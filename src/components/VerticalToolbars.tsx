@@ -93,7 +93,12 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
     >
       {/* Toolbar Header Grip */}
       <button
-        onClick={() => setCollapsed((c) => !c)}
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          e.currentTarget.blur();
+          setCollapsed((c) => !c);
+        }}
         title={`${collapsed ? 'Expand' : 'Collapse'} ${title} Toolbar`}
         className="flex items-center justify-center gap-0.5 h-5 px-1 bg-[#191c23] border-b border-[#313845] text-[9px] font-semibold tracking-wider text-[#94a3b8] hover:text-white"
       >
@@ -118,14 +123,20 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
             return (
               <button
                 key={tool.id}
-                onClick={() => onSelectCommand(tool.id)}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onSelectCommand(tool.id);
+                }}
                 title={`${tool.label} (${tool.alias})`}
                 aria-label={`${tool.label} (${tool.alias})`}
+                aria-pressed={isActive}
                 className={`flex items-center justify-center rounded-sm border transition-colors shrink-0 ${
                   compactTouch ? 'w-8 h-8' : 'w-[28px] h-[27px]'
                 } ${
                   isActive
-                    ? 'bg-[#38bdf8]/25 border-[#38bdf8] shadow-inner'
+                    ? 'bg-[#38bdf8]/30 border-[#38bdf8] shadow-[inset_0_0_0_1px_rgba(56,189,248,0.45)]'
                     : 'border-transparent hover:bg-[#2f3644] hover:border-[#434c5e]'
                 }`}
               >

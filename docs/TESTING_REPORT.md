@@ -8,7 +8,7 @@ This report documents the automated test suite, static type verification, and pr
 | --- | --- | --- | --- |
 | TypeScript Strict Check | `npm run lint` (`tsc --noEmit`) | All `src/` modules, UI components, and `tests/*.test.ts` | **Passed (0 errors)** |
 | Production Bundle Build | `npm run build` (`vite build`) | Shared CAD engine + React UI + Tailwind v4 assets | **Passed** |
-| CAD Engine Unit & Integration Tests | `npm test` (`tsx --test tests/*.test.ts`) | 13 test suites across geometry, OSNAP, commands, DXF, PDF | **Passed (13/13)** |
+| CAD Engine Unit & Integration Tests | `npm test` (`tsx --test tests/*.test.ts`) | 16 test suites across geometry, OSNAP, commands, toolbars, DXF, PDF | **Passed (16/16)** |
 
 ## 2. Test Suite Breakdown
 
@@ -30,6 +30,11 @@ This report documents the automated test suite, static type verification, and pr
 11. `ASCII DXF export and re-import preserves layers, blocks, and geometry counts` — verifies AC1015 header extents (`$EXTMIN`, `$EXTMAX`), `LAYER` table, `BLOCKS`, and `ENTITIES`.
 12. `DXF export includes polygon and hatch entities cleanly` — verifies polygon and `BRICK` hatch entity DXF serialization and import.
 13. `Vector PDF 1.4 generator produces valid PDF structure with xref and vector paths` — verifies PDF 1.4 header, page tree, vector stroke streams, `xref` offsets, and `%%EOF`.
+
+### D. Toolbar Coverage & Compound Modify Workflows (`tests/commands-workflow.test.ts`)
+14. `All 48 Draw/Modify/Dimension toolbar tools resolve cleanly via command registry and aliases` — verifies all 18 Draw, 18 Modify, and 12 Dimension toolbar items resolve by command ID and alias.
+15. `Exploding compound Rect/MLine enables Trim, Fillet, Chamfer, Extend, and Join` — verifies compound-entity segment operations and polyline re-joining.
+16. `Polygon offset and MLine explode + Building Plan dimension baseline availability` — verifies polygon offsetting, multiline explosion, and baseline/continue dimension lookup.
 
 ## 3. Platform & Packaging Notes
 - **Web / PWA Viewport**: Verified responsive switching across Windows Desktop, Android Tablet, and Android Phone layouts, including touch-crosshair precision mode and bottom command action controls.

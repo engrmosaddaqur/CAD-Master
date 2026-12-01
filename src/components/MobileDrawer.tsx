@@ -24,9 +24,11 @@ interface MobileBottomDockProps {
   touchCrosshairMode: boolean;
   onToggleTouchCrosshair: () => void;
   activePrompt?: string;
+  canConfirmSelection?: boolean;
   canFinishCommand?: boolean;
   canCloseChain?: boolean;
   canUndoVertex?: boolean;
+  onConfirmSelection?: () => void;
   onFinishCommand?: () => void;
   onCloseChain?: () => void;
   onUndoVertex?: () => void;
@@ -49,9 +51,11 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
   touchCrosshairMode,
   onToggleTouchCrosshair,
   activePrompt,
+  canConfirmSelection = false,
   canFinishCommand = false,
   canCloseChain = false,
   canUndoVertex = false,
+  onConfirmSelection,
   onFinishCommand,
   onCloseChain,
   onUndoVertex,
@@ -70,6 +74,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
       {/* Floating Canvas Quick Controls */}
       <div className="fixed right-3 top-14 z-20 flex flex-col gap-2">
         <button
+          type="button"
           onClick={onZoomExtents}
           title="Zoom Extents"
           className="w-11 h-11 rounded-full bg-[#1e232d]/90 border border-[#3a4354] text-[#e2e8f0] flex items-center justify-center shadow-lg active:scale-95"
@@ -77,6 +82,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
           <Maximize2 size={18} />
         </button>
         <button
+          type="button"
           onClick={onToggleTouchCrosshair}
           title="Touch Crosshair Precision Mode"
           className={`w-11 h-11 rounded-full border flex items-center justify-center shadow-lg active:scale-95 ${
@@ -89,9 +95,9 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
         </button>
       </div>
 
-      {/* Floating Active Command Action Bar (Phone Ergonomics) */}
+      {/* Stacked Active Command Action Bar (sits cleanly above CommandAndStatus, never overlapping) */}
       {activeCommand && !activeSheet && (
-        <div className="fixed inset-x-2 bottom-16 z-20 bg-[#1a1f28]/95 border border-[#3a4354] rounded-lg px-2.5 py-1.5 shadow-xl flex items-center justify-between gap-2">
+        <div className="bg-[#1a1f28] border-t border-[#3a4354] px-2.5 py-1.5 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0 flex-1">
             <div className="text-[10px] font-bold text-[#38bdf8] uppercase tracking-wide">
               {activeCommand}
@@ -101,8 +107,18 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {canConfirmSelection && onConfirmSelection && (
+              <button
+                type="button"
+                onClick={onConfirmSelection}
+                className="min-h-[38px] px-2.5 rounded bg-[#38bdf8] text-[#0f172a] text-[11px] font-semibold active:scale-95"
+              >
+                Done ({selectedIds.size})
+              </button>
+            )}
             {canUndoVertex && onUndoVertex && (
               <button
+                type="button"
                 onClick={onUndoVertex}
                 className="min-h-[38px] px-2.5 rounded bg-[#272e3b] border border-[#3e4758] text-[#e2e8f0] text-[11px] font-medium active:scale-95"
               >
@@ -111,6 +127,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             )}
             {canCloseChain && onCloseChain && (
               <button
+                type="button"
                 onClick={onCloseChain}
                 className="min-h-[38px] px-2.5 rounded bg-[#272e3b] border border-[#3e4758] text-[#fde68a] text-[11px] font-medium active:scale-95"
               >
@@ -119,6 +136,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             )}
             {canFinishCommand && onFinishCommand && (
               <button
+                type="button"
                 onClick={onFinishCommand}
                 className="min-h-[38px] px-2.5 rounded bg-[#38bdf8] text-[#0f172a] text-[11px] font-semibold active:scale-95"
               >
@@ -127,6 +145,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             )}
             {onCancelCommand && (
               <button
+                type="button"
                 onClick={onCancelCommand}
                 className="min-h-[38px] px-2.5 rounded bg-[#3a2126] border border-[#7f1d1d] text-[#fca5a5] text-[11px] font-medium active:scale-95"
               >

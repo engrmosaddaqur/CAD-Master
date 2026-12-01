@@ -104,7 +104,83 @@ interface ActiveCommandSession {
 
 const MAX_UNDO = 40;
 
+const SELECTION_STEP_COMMANDS: ReadonlySet<CadCommandId> = new Set([
+  'MOVE',
+  'COPY',
+  'ROTATE',
+  'SCALE',
+  'MIRROR',
+  'ALIGN',
+  'BLOCK',
+  'JOIN',
+  'ARRAY',
+]);
+
+function isSelectionPhase(cmd: ActiveCommandSession | null): boolean {
+  return Boolean(cmd && cmd.step === 0 && SELECTION_STEP_COMMANDS.has(cmd.id));
+}
+
+function isModelDraftingCommand(cmdId: CadCommandId): boolean {
+  return ![
+    'SELECT',
+    'PAN',
+    'ZOOM_IN',
+    'ZOOM_OUT',
+    'ZOOM_EXTENTS',
+    'ZOOM_WINDOW',
+    'UNDO',
+    'REDO',
+    'LAYER',
+    'PROPERTIES',
+    'DIMSTYLE',
+    'NEW',
+    'OPEN',
+    'SAVE',
+    'SAVEAS',
+    'PRINT',
+  ].includes(cmdId);
+}
+
+class CadErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(err: Error) {
+    return { hasError: true, message: err?.message || 'Unexpected CAD workspace error' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex flex-col items-center justify-center w-full h-full bg-[#171a21] text-[#e2e8f0] p-6 text-center gap-3">
+          <div className="text-sm font-bold text-[#f87171]">CAD MASTER Workspace Recovery</div>
+          <div className="text-xs text-[#94a3b8] max-w-md">{this.state.message}</div>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: '' })}
+            className="px-4 py-2 rounded bg-[#38bdf8] text-[#0f172a] text-xs font-semibold"
+          >
+            Resume Workspace
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
+  return (
+    <CadErrorBoundary>
+      <CadMasterApp />
+    </CadErrorBoundary>
+  );
+}
+
+function CadMasterApp() {
   const [doc, setDoc] = useState<DrawingDocument>(() => createBuildingPlanDocument());
   const [undoStack, setUndoStack] = useState<DrawingDocument[]>([]);
   const [redoStack, setRedoStack] = useState<DrawingDocument[]>([]);
@@ -127,7 +203,9 @@ export default function App() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
 
   const [rightTab, setRightTab] = useState<RightPanelTab>('layers');
-  const [showRightPanels, setShowRightPanels] = useState(true);
+  const [showRightPanels, setShowRightPanels] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 900 : true
+  );
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
   const [textModalPrompt, setTextModalPrompt] = useState<{ title: string; defaultVal: string; onConfirm: (val: string) => void } | null>(null);
   const [arrayModalOpen, setArrayModalOpen] = useState(false);
@@ -142,6 +220,13 @@ export default function App() {
     { id: 'init1', text: 'CAD MASTER 2D Precision Engine ready. Loaded Building_Plan.cadmaster.', kind: 'info' },
     { id: 'init2', text: 'Type a command (e.g. LINE, CIRCLE, MOVE, DLI, Z) or select from the Draw/Modify toolbars.', kind: 'info' },
   ]);
+
+  const docRef = useRef<DrawingDocument>(doc);
+  docRef.current = doc;
+  const undoStackRef = useRef<DrawingDocument[]>(undoStack);
+  undoStackRef.current = undoStack;
+  const redoStackRef = useRef<DrawingDocument[]>(redoStack);
+  redoStackRef.current = redoStack;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -163,7 +248,7 @@ export default function App() {
 
   const resolvedPlatform: 'desktop' | 'tablet' | 'phone' = useMemo(() => {
     if (platformMode !== 'auto') return platformMode;
-    if (windowWidth < 768) return 'phone';
+    if (windowWidth < 640) return 'phone';
     if (windowWidth < 1080) return 'tablet';
     return 'desktop';
   }, [platformMode, windowWidth]);
@@ -190,63 +275,72 @@ export default function App() {
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (isDirty) {
-        saveAutoRecoverySnapshot(doc);
+        saveAutoRecoverySnapshot(docRef.current);
       }
     }, 15000);
     return () => window.clearInterval(timer);
-  }, [doc, isDirty]);
+  }, [isDirty]);
 
   const updateDocument = useCallback(
     (updater: (prev: DrawingDocument) => DrawingDocument, recordUndo = true) => {
-      setDoc((prev) => {
-        if (recordUndo) {
-          setUndoStack((u) => [...u.slice(-(MAX_UNDO - 1)), prev]);
-          setRedoStack([]);
-        }
-        const nextRaw = updater(prev);
-        const syncedEntities = syncAssociativeDimensions(nextRaw.entities);
-        setIsDirty(true);
-        return {
-          ...nextRaw,
-          entities: syncedEntities,
-        };
-      });
+      const prev = docRef.current;
+      const nextRaw = updater(prev);
+      const next: DrawingDocument = {
+        ...nextRaw,
+        entities: syncAssociativeDimensions(nextRaw.entities),
+      };
+      docRef.current = next;
+      setDoc(next);
+      setIsDirty(true);
+      if (recordUndo) {
+        const nextUndo = [...undoStackRef.current.slice(-(MAX_UNDO - 1)), prev];
+        undoStackRef.current = nextUndo;
+        redoStackRef.current = [];
+        setUndoStack(nextUndo);
+        setRedoStack([]);
+      }
     },
     []
   );
 
   const handleUndo = useCallback(() => {
-    setUndoStack((u) => {
-      if (u.length === 0) {
-        appendLog('Nothing to undo.', 'info');
-        return u;
-      }
-      const prev = u[u.length - 1];
-      setDoc((curr) => {
-        setRedoStack((r) => [...r, curr]);
-        return prev;
-      });
-      setSelectedIds(new Set());
-      appendLog('Undo completed.', 'command');
-      return u.slice(0, -1);
-    });
+    const stack = undoStackRef.current;
+    if (stack.length === 0) {
+      appendLog('Nothing to undo.', 'info');
+      return;
+    }
+    const prev = stack[stack.length - 1];
+    const curr = docRef.current;
+    const nextUndo = stack.slice(0, -1);
+    const nextRedo = [...redoStackRef.current, curr];
+    undoStackRef.current = nextUndo;
+    redoStackRef.current = nextRedo;
+    docRef.current = prev;
+    setUndoStack(nextUndo);
+    setRedoStack(nextRedo);
+    setDoc(prev);
+    setSelectedIds(new Set());
+    appendLog('Undo completed.', 'command');
   }, [appendLog]);
 
   const handleRedo = useCallback(() => {
-    setRedoStack((r) => {
-      if (r.length === 0) {
-        appendLog('Nothing to redo.', 'info');
-        return r;
-      }
-      const next = r[r.length - 1];
-      setDoc((curr) => {
-        setUndoStack((u) => [...u, curr]);
-        return next;
-      });
-      setSelectedIds(new Set());
-      appendLog('Redo completed.', 'command');
-      return r.slice(0, -1);
-    });
+    const stack = redoStackRef.current;
+    if (stack.length === 0) {
+      appendLog('Nothing to redo.', 'info');
+      return;
+    }
+    const next = stack[stack.length - 1];
+    const curr = docRef.current;
+    const nextRedo = stack.slice(0, -1);
+    const nextUndo = [...undoStackRef.current, curr];
+    redoStackRef.current = nextRedo;
+    undoStackRef.current = nextUndo;
+    docRef.current = next;
+    setRedoStack(nextRedo);
+    setUndoStack(nextUndo);
+    setDoc(next);
+    setSelectedIds(new Set());
+    appendLog('Redo completed.', 'command');
   }, [appendLog]);
 
   const zoomExtents = useCallback(
@@ -338,9 +432,89 @@ export default function App() {
     });
   }, [doc.entities, doc.layers]);
 
+  const openBlockPromptForSelection = useCallback(
+    (ids: string[]) => {
+      const selSet = new Set(ids);
+      const chosen = docRef.current.entities.filter((e) => selSet.has(e.id));
+      if (chosen.length === 0) {
+        appendLog('BLOCK: Select at least one object first.', 'error');
+        return;
+      }
+      setTextModalPrompt({
+        title: 'Create Block Definition',
+        defaultVal: `BLOCK_${Object.keys(docRef.current.blocks).length + 1}`,
+        onConfirm: (name) => {
+          const clean = name.trim().toUpperCase().replace(/\s+/g, '_');
+          if (!clean) return;
+          const bbox = getDocumentBBox(chosen, docRef.current.blocks);
+          const basePt = bbox ? { x: bbox.minX, y: bbox.minY } : { x: 0, y: 0 };
+          updateDocument((prev) => ({
+            ...prev,
+            blocks: {
+              ...prev.blocks,
+              [clean]: { name: clean, basePoint: basePt, entities: chosen, description: 'User-defined block' },
+            },
+            entities: [
+              ...prev.entities.filter((e) => !selSet.has(e.id)),
+              {
+                ...baseEntityProps(),
+                id: createId('blk'),
+                type: 'blockref',
+                blockName: clean,
+                position: basePt,
+                scaleX: 1,
+                scaleY: 1,
+                rotation: 0,
+              },
+            ],
+          }));
+          setSelectedIds(new Set());
+          appendLog(`Block "${clean}" created from ${chosen.length} objects.`, 'info');
+        },
+      });
+    },
+    [appendLog, baseEntityProps, updateDocument]
+  );
+
+  const runJoinForIds = useCallback(
+    (ids: string[]) => {
+      const selSet = new Set(ids);
+      const rawSel = docRef.current.entities.filter((e) => selSet.has(e.id));
+      const expanded: CadEntity[] = [];
+      for (const ent of rawSel) {
+        if (ent.type === 'rect' || ent.type === 'polygon' || ent.type === 'mline') {
+          expanded.push(...explodeEntity(ent, docRef.current.blocks));
+        } else {
+          expanded.push(ent);
+        }
+      }
+      const joined = joinEntities(expanded);
+      if (joined) {
+        updateDocument((prev) => ({
+          ...prev,
+          entities: [...prev.entities.filter((e) => !selSet.has(e.id)), joined],
+        }));
+        setSelectedIds(new Set([joined.id]));
+        appendLog(`JOIN: Combined ${rawSel.length} object(s) into polyline.`, 'command');
+        return true;
+      }
+      appendLog('JOIN: Selected lines/polylines must share connected endpoints.', 'error');
+      return false;
+    },
+    [appendLog, updateDocument]
+  );
+
   const startCommand = useCallback(
     (cmdId: CadCommandId) => {
       setContextMenu(null);
+      const currentDoc = docRef.current;
+
+      // Auto-switch from Paper Space to Model Space when activating drafting commands
+      const activeLay = currentDoc.layouts.find((l) => l.id === currentDoc.activeLayoutId) || currentDoc.layouts[0];
+      if (activeLay && !activeLay.isModel && isModelDraftingCommand(cmdId)) {
+        updateDocument((prev) => ({ ...prev, activeLayoutId: 'model' }), false);
+        appendLog('Switched to Model Space for drafting.', 'info');
+      }
 
       // Immediate commands (no multi-step canvas state needed)
       if (cmdId === 'SELECT') {
@@ -394,67 +568,33 @@ export default function App() {
         return;
       }
       if (cmdId === 'SAVE' || cmdId === 'SAVEAS') {
-        const json = serializeNativeDocument(doc);
+        const json = serializeNativeDocument(currentDoc);
         const blob = new Blob([json], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = doc.metadata.filename.endsWith('.cadmaster')
-          ? doc.metadata.filename
-          : `${doc.metadata.filename}.cadmaster`;
+        a.download = currentDoc.metadata.filename.endsWith('.cadmaster')
+          ? currentDoc.metadata.filename
+          : `${currentDoc.metadata.filename}.cadmaster`;
         a.click();
         URL.revokeObjectURL(url);
-        saveRecentFile(doc);
+        saveRecentFile(currentDoc);
         setIsDirty(false);
         appendLog(`Saved ${a.download}`, 'info');
         return;
       }
 
-      if (cmdId === 'BLOCK') {
-        if (selectedIds.size === 0) {
-          appendLog('BLOCK: Select objects first, then run BLOCK.', 'error');
-          return;
-        }
-        setTextModalPrompt({
-          title: 'Create Block Definition',
-          defaultVal: `BLOCK_${Object.keys(doc.blocks).length + 1}`,
-          onConfirm: (name) => {
-            const clean = name.trim().toUpperCase().replace(/\s+/g, '_');
-            if (!clean) return;
-            const chosen = doc.entities.filter((e) => selectedIds.has(e.id));
-            const bbox = getDocumentBBox(chosen, doc.blocks);
-            const basePt = bbox ? { x: bbox.minX, y: bbox.minY } : { x: 0, y: 0 };
-            updateDocument((prev) => ({
-              ...prev,
-              blocks: {
-                ...prev.blocks,
-                [clean]: { name: clean, basePoint: basePt, entities: chosen, description: 'User-defined block' },
-              },
-              entities: [
-                ...prev.entities.filter((e) => !selectedIds.has(e.id)),
-                {
-                  ...baseEntityProps(),
-                  id: createId('blk'),
-                  type: 'blockref',
-                  blockName: clean,
-                  position: basePt,
-                  scaleX: 1,
-                  scaleY: 1,
-                  rotation: 0,
-                },
-              ],
-            }));
-            setSelectedIds(new Set());
-            appendLog(`Block "${clean}" created from ${chosen.length} objects.`, 'info');
-          },
-        });
+      if (cmdId === 'BLOCK' && selectedIds.size > 0) {
+        setLastCommandId('BLOCK');
+        openBlockPromptForSelection(Array.from(selectedIds));
         return;
       }
 
       if (cmdId === 'INSERT') {
+        setLastCommandId('INSERT');
         setRightTab('blocks');
         setShowRightPanels(true);
-        const firstBlk = Object.keys(doc.blocks)[0] || 'DOOR_900';
+        const firstBlk = Object.keys(currentDoc.blocks)[0] || 'DOOR_900';
         setActiveCommand({
           id: 'INSERT',
           step: 0,
@@ -483,11 +623,16 @@ export default function App() {
       }
 
       if (cmdId === 'EXPLODE' && selectedIds.size > 0) {
+        let explodedCount = 0;
         updateDocument((prev) => {
           const next: CadEntity[] = [];
           for (const e of prev.entities) {
             if (selectedIds.has(e.id) && !isLayerLocked(e.layerId)) {
-              next.push(...explodeEntity(e, prev.blocks));
+              const parts = explodeEntity(e, prev.blocks);
+              if (parts.length > 1 || (parts.length === 1 && parts[0] !== e)) {
+                explodedCount++;
+              }
+              next.push(...parts);
             } else {
               next.push(e);
             }
@@ -495,35 +640,31 @@ export default function App() {
           return { ...prev, entities: next };
         });
         setSelectedIds(new Set());
-        appendLog('EXPLODE: Compound entities exploded into primitives.', 'command');
+        appendLog(
+          explodedCount > 0
+            ? `EXPLODE: Exploded ${explodedCount} compound entity/entities.`
+            : 'EXPLODE: Selected entities are already primitives.',
+          explodedCount > 0 ? 'command' : 'info'
+        );
         setLastCommandId('EXPLODE');
         return;
       }
 
       if (cmdId === 'JOIN' && selectedIds.size >= 2) {
-        const sel = doc.entities.filter((e) => selectedIds.has(e.id));
-        const joined = joinEntities(sel);
-        if (joined) {
-          updateDocument((prev) => ({
-            ...prev,
-            entities: [...prev.entities.filter((e) => !selectedIds.has(e.id)), joined],
-          }));
-          setSelectedIds(new Set([joined.id]));
-          appendLog('JOIN: Combined segments into polyline.', 'command');
-        } else {
-          appendLog('JOIN: Selected lines/polylines do not share connected endpoints.', 'error');
-        }
+        setLastCommandId('JOIN');
+        runJoinForIds(Array.from(selectedIds));
         return;
       }
 
       if (cmdId === 'ARRAY' && selectedIds.size > 0) {
+        setLastCommandId('ARRAY');
         setArrayModalOpen(true);
         return;
       }
 
       if (cmdId === 'HATCH' && selectedIds.size > 0) {
         const hatches: CadEntity[] = [];
-        for (const ent of doc.entities) {
+        for (const ent of currentDoc.entities) {
           if (!selectedIds.has(ent.id)) continue;
           let boundary: Point2D[] = [];
           if (ent.type === 'rect') {
@@ -567,6 +708,20 @@ export default function App() {
         }
       }
 
+      if (cmdId === 'DIMCONTINUE' || cmdId === 'DIMBASELINE') {
+        const fallbackDim =
+          lastLinearDim ||
+          [...currentDoc.entities]
+            .reverse()
+            .find((e): e is DimensionEntity => e.type === 'dimension' && (e.subtype === 'linear' || e.subtype === 'aligned')) ||
+          null;
+        if (!fallbackDim) {
+          appendLog(`${cmdId}: Create a Linear or Aligned dimension first.`, 'error');
+          return;
+        }
+        if (!lastLinearDim) setLastLinearDim(fallbackDim);
+      }
+
       // Interactive multi-step commands
       setLastCommandId(cmdId);
       const selArr = Array.from(selectedIds);
@@ -604,10 +759,12 @@ export default function App() {
     [
       appendLog,
       baseEntityProps,
-      doc,
       handleRedo,
       handleUndo,
       isLayerLocked,
+      lastLinearDim,
+      openBlockPromptForSelection,
+      runJoinForIds,
       selectedIds,
       updateDocument,
       zoomByFactor,
@@ -669,44 +826,73 @@ export default function App() {
           ? { prompt: `Number of sides <${c.numericParam}> — Specify center point:` }
           : { prompt: 'Specify radius of circle:' };
       case 'POINT':
-        return { prompt: 'Specify point location:' };
+        return { prompt: 'Specify point location (ESC or Enter when done):' };
       case 'HATCH':
         return { prompt: 'Click inside a closed rectangle, polygon, circle, ellipse, or polyline:' };
       case 'BOUNDARY':
-        return { prompt: 'Click boundary vertices or click closed shape:' };
+        return c.points.length === 0
+          ? { prompt: 'Click inside a closed shape or pick boundary vertices:' }
+          : {
+              prompt: 'Specify next boundary vertex:',
+              options: [
+                ...(c.points.length >= 3 ? [{ label: 'Close & Finish', value: '' }] : []),
+                { label: 'Undo', value: 'U' },
+              ],
+            };
       case 'TEXT':
       case 'MTEXT':
         return { prompt: 'Specify insertion point for text:' };
+      case 'BLOCK':
+        return {
+          prompt: `Select objects for block (${c.selectedIdsAtStart.length} selected), then click Done:`,
+          options: [{ label: `Done (${c.selectedIdsAtStart.length})`, value: 'DONE' }],
+        };
       case 'INSERT':
         return { prompt: `Specify insertion point for block [${c.textParam}]:` };
       case 'MOVE':
       case 'COPY':
-        if (c.step === 0) return { prompt: 'Select objects to transform, then click Done:', options: [{ label: 'Done Selecting', value: 'DONE' }] };
+        if (c.step === 0)
+          return {
+            prompt: `Select objects (${c.selectedIdsAtStart.length} selected), then click Done or press Enter:`,
+            options: [{ label: `Done (${c.selectedIdsAtStart.length})`, value: 'DONE' }],
+          };
         if (c.points.length === 0) return { prompt: 'Specify base point:' };
         return {
           prompt: c.id === 'COPY' ? 'Specify second point (Enter to finish):' : 'Specify second point of displacement:',
           options: c.id === 'COPY' ? [{ label: 'Finish', value: '' }] : undefined,
         };
       case 'ROTATE':
-        if (c.step === 0) return { prompt: 'Select objects, then click Done:', options: [{ label: 'Done Selecting', value: 'DONE' }] };
+        if (c.step === 0)
+          return {
+            prompt: `Select objects (${c.selectedIdsAtStart.length} selected), then click Done or press Enter:`,
+            options: [{ label: `Done (${c.selectedIdsAtStart.length})`, value: 'DONE' }],
+          };
         if (c.points.length === 0) return { prompt: 'Specify base point:' };
         return { prompt: 'Specify rotation angle (click or type degrees):' };
       case 'SCALE':
-        if (c.step === 0) return { prompt: 'Select objects, then click Done:', options: [{ label: 'Done Selecting', value: 'DONE' }] };
+        if (c.step === 0)
+          return {
+            prompt: `Select objects (${c.selectedIdsAtStart.length} selected), then click Done or press Enter:`,
+            options: [{ label: `Done (${c.selectedIdsAtStart.length})`, value: 'DONE' }],
+          };
         if (c.points.length === 0) return { prompt: 'Specify base point:' };
         if (c.points.length === 1) return { prompt: 'Type scale factor (e.g. 2 or 0.5) or click reference point:' };
         return { prompt: 'Specify new target length point (or type target length):' };
       case 'MIRROR':
-        if (c.step === 0) return { prompt: 'Select objects, then click Done:', options: [{ label: 'Done Selecting', value: 'DONE' }] };
+        if (c.step === 0)
+          return {
+            prompt: `Select objects (${c.selectedIdsAtStart.length} selected), then click Done or press Enter:`,
+            options: [{ label: `Done (${c.selectedIdsAtStart.length})`, value: 'DONE' }],
+          };
         if (c.points.length === 0) return { prompt: 'Specify first point of mirror line:' };
         return { prompt: 'Specify second point of mirror line:' };
       case 'OFFSET':
         if (c.step === 0) return { prompt: `Specify offset distance <${c.numericParam}> or click object to offset:` };
         return { prompt: 'Specify point on side to offset:' };
       case 'TRIM':
-        return { prompt: 'Click line segment to trim at nearest intersection (ESC to exit):' };
+        return { prompt: 'Click line/wall segment to trim at nearest intersection (Enter/ESC to exit):' };
       case 'EXTEND':
-        return { prompt: 'Click near line end to extend to nearest boundary (ESC to exit):' };
+        return { prompt: 'Click near line/wall end to extend to nearest boundary (Enter/ESC to exit):' };
       case 'FILLET':
         return c.targetEntityIds.length === 0
           ? { prompt: `Select first line (Radius=${c.numericParam}, type number to change):` }
@@ -721,17 +907,33 @@ export default function App() {
         if (c.points.length === 2) return { prompt: 'Specify base point:' };
         return { prompt: 'Specify second point of displacement:' };
       case 'BREAK':
-        return { prompt: 'Click a line at the exact break point:' };
+        return { prompt: 'Click line/wall at exact break point:' };
+      case 'JOIN':
+        return {
+          prompt: `Select 2+ connected lines/polylines (${c.selectedIdsAtStart.length} selected), then click Done:`,
+          options: [{ label: `Done (${c.selectedIdsAtStart.length})`, value: 'DONE' }],
+        };
+      case 'EXPLODE':
+        return { prompt: 'Click compound object (Block, Polyline, Rect, Multiline, Polygon) to explode:' };
+      case 'ARRAY':
+        return {
+          prompt: `Select objects for Rectangular Array (${c.selectedIdsAtStart.length} selected), then click Done:`,
+          options: [{ label: `Done (${c.selectedIdsAtStart.length})`, value: 'DONE' }],
+        };
       case 'ALIGN':
-        if (c.step === 0) return { prompt: 'Select objects to align, then click Done:', options: [{ label: 'Done Selecting', value: 'DONE' }] };
+        if (c.step === 0)
+          return {
+            prompt: `Select objects to align (${c.selectedIdsAtStart.length} selected), then click Done:`,
+            options: [{ label: `Done (${c.selectedIdsAtStart.length})`, value: 'DONE' }],
+          };
         if (c.points.length === 0) return { prompt: 'Specify first source point:' };
         if (c.points.length === 1) return { prompt: 'Specify first destination point:' };
         if (c.points.length === 2) return { prompt: 'Specify second source point:' };
         return { prompt: 'Specify second destination point:' };
       case 'LENGTHEN':
-        return { prompt: `Click near line end to lengthen by +${c.numericParam} (type number to change delta):` };
+        return { prompt: `Click near line or arc end to lengthen by +${c.numericParam} (type number to change delta):` };
       case 'ERASE':
-        return { prompt: 'Click objects to erase (ESC to exit):' };
+        return { prompt: 'Click objects to erase (Enter/ESC to exit):' };
       case 'DIMLINEAR':
       case 'DIMALIGNED':
         if (c.points.length === 0) return { prompt: 'Specify first extension line origin:' };
@@ -750,7 +952,12 @@ export default function App() {
           : { prompt: 'Specify dimension text location:' };
       case 'DIMCONTINUE':
       case 'DIMBASELINE':
-        return { prompt: lastLinearDim ? 'Specify next extension line origin:' : 'Create a Linear/Aligned dimension first.' };
+        return {
+          prompt:
+            lastLinearDim || doc.entities.some((e) => e.type === 'dimension' && (e.subtype === 'linear' || e.subtype === 'aligned'))
+              ? 'Specify next extension line origin (Enter/ESC to finish):'
+              : 'Create a Linear/Aligned dimension first.',
+        };
       case 'DIMORDINATE':
         return c.points.length === 0 ? { prompt: 'Specify feature location:' } : { prompt: 'Specify leader endpoint:' };
       case 'LEADER':
@@ -765,7 +972,7 @@ export default function App() {
       default:
         return { prompt: 'Specify point:' };
     }
-  }, [activeCommand, lastLinearDim]);
+  }, [activeCommand, doc.entities, lastLinearDim]);
 
   // Compute associative ref if snapped to an entity grip
   const captureAssocRef = useCallback(
@@ -977,37 +1184,42 @@ export default function App() {
         }
 
         case 'BOUNDARY': {
-          // Find enclosing rect/polyline or build from clicked loop
+          // Find enclosing rect/polygon/polyline/mline/circle or build from clicked loop
           const enclosing = visibleEntities.find((e) => {
-            if (e.type === 'rect') {
-              const b = getEntityBBox(e);
-              return pt.x >= b.minX && pt.x <= b.maxX && pt.y >= b.minY && pt.y <= b.maxY;
-            }
+            if (e.type === 'rect') return pointInPolygon(pt, getRectVertices(e));
+            if (e.type === 'polygon') return pointInPolygon(pt, getPolygonVertices(e));
             if (e.type === 'polyline' && e.closed) return pointInPolygon(pt, e.points);
+            if (e.type === 'mline' && e.closed) return pointInPolygon(pt, e.points);
+            if (e.type === 'circle') return dist(pt, e.center) <= e.radius;
             return false;
           });
           if (enclosing) {
-            const pts =
-              enclosing.type === 'rect'
-                ? [
-                    enclosing.p1,
-                    { x: enclosing.p2.x, y: enclosing.p1.y },
-                    enclosing.p2,
-                    { x: enclosing.p1.x, y: enclosing.p2.y },
-                  ]
-                : (enclosing as { points: Point2D[] }).points;
-            updateDocument(
-              (prev) => ({
-                ...prev,
-                entities: [
-                  ...prev.entities,
-                  { ...baseProps, id: createId('bnd'), type: 'polyline', points: pts, closed: true },
-                ],
-              }),
-              true
-            );
-            appendLog('BOUNDARY: Closed polyline boundary generated.', 'info');
-            setActiveCommand(null);
+            let pts: Point2D[] = [];
+            if (enclosing.type === 'rect') {
+              pts = getRectVertices(enclosing);
+            } else if (enclosing.type === 'polygon') {
+              pts = getPolygonVertices(enclosing);
+            } else if (enclosing.type === 'circle') {
+              for (let i = 0; i < 36; i++) {
+                pts.push(polarPoint(enclosing.center, enclosing.radius, (i * Math.PI * 2) / 36));
+              }
+            } else if (enclosing.type === 'polyline' || enclosing.type === 'mline') {
+              pts = [...enclosing.points];
+            }
+            if (pts.length >= 3) {
+              updateDocument(
+                (prev) => ({
+                  ...prev,
+                  entities: [
+                    ...prev.entities,
+                    { ...baseProps, id: createId('bnd'), type: 'polyline', points: pts, closed: true },
+                  ],
+                }),
+                true
+              );
+              appendLog('BOUNDARY: Closed polyline boundary generated.', 'info');
+              setActiveCommand(null);
+            }
           } else {
             setActiveCommand({ ...c, points: [...c.points, pt] });
           }
@@ -1169,7 +1381,8 @@ export default function App() {
             const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
-              nextSel.add(hit.id);
+              if (nextSel.has(hit.id)) nextSel.delete(hit.id);
+              else nextSel.add(hit.id);
               setSelectedIds(nextSel);
               setActiveCommand({ ...c, selectedIdsAtStart: Array.from(nextSel) });
             }
@@ -1214,7 +1427,8 @@ export default function App() {
             const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
-              nextSel.add(hit.id);
+              if (nextSel.has(hit.id)) nextSel.delete(hit.id);
+              else nextSel.add(hit.id);
               setSelectedIds(nextSel);
               setActiveCommand({ ...c, selectedIdsAtStart: Array.from(nextSel) });
             }
@@ -1245,7 +1459,8 @@ export default function App() {
             const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
-              nextSel.add(hit.id);
+              if (nextSel.has(hit.id)) nextSel.delete(hit.id);
+              else nextSel.add(hit.id);
               setSelectedIds(nextSel);
               setActiveCommand({ ...c, selectedIdsAtStart: Array.from(nextSel) });
             }
@@ -1285,7 +1500,8 @@ export default function App() {
             const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
-              nextSel.add(hit.id);
+              if (nextSel.has(hit.id)) nextSel.delete(hit.id);
+              else nextSel.add(hit.id);
               setSelectedIds(nextSel);
               setActiveCommand({ ...c, selectedIdsAtStart: Array.from(nextSel) });
             }
@@ -1315,8 +1531,12 @@ export default function App() {
 
         case 'OFFSET': {
           if (c.step === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
-            if (hit) {
+            const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+            if (!hit) {
+              appendLog('OFFSET: No object found at pick point.', 'error');
+            } else if (hit.type === 'text' || hit.type === 'mtext' || hit.type === 'blockref' || hit.type === 'dimension' || hit.type === 'hatch' || hit.type === 'point') {
+              appendLog(`OFFSET: Cannot offset entity of type "${hit.type}". Pick a Line, Circle, Arc, Rectangle, Polyline, or Polygon.`, 'error');
+            } else {
               setActiveCommand({ ...c, step: 1, targetEntityIds: [hit.id] });
             }
           } else {
@@ -1336,8 +1556,16 @@ export default function App() {
         }
 
         case 'TRIM': {
-          const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
-          if (hit && hit.type === 'line' && !isLayerLocked(hit.layerId)) {
+          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          if (!hit) {
+            appendLog('TRIM: Click directly on a line, polyline, rectangle, or wall segment to trim.', 'error');
+            break;
+          }
+          if (isLayerLocked(hit.layerId)) {
+            appendLog('TRIM: Entity is on a locked layer.', 'error');
+            break;
+          }
+          if (hit.type === 'line') {
             const trimmed = trimLineAtPick(hit, pt, visibleEntities);
             if (trimmed) {
               updateDocument(
@@ -1351,13 +1579,54 @@ export default function App() {
             } else {
               appendLog('TRIM: No intersecting cutting edge found on this line.', 'error');
             }
+          } else if (hit.type === 'polyline' || hit.type === 'rect' || hit.type === 'polygon' || hit.type === 'mline') {
+            const explodedLines = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
+            let bestSeg: LineEntity | null = null;
+            let bestD = Infinity;
+            for (const seg of explodedLines) {
+              const d = closestPointOnSegment(pt, seg.p1, seg.p2).distance;
+              if (d < bestD) {
+                bestD = d;
+                bestSeg = seg;
+              }
+            }
+            if (bestSeg) {
+              const others = [...visibleEntities.filter((e) => e.id !== hit.id), ...explodedLines.filter((s) => s.id !== bestSeg!.id)];
+              const trimmed = trimLineAtPick(bestSeg, pt, others);
+              if (trimmed) {
+                updateDocument(
+                  (prev) => ({
+                    ...prev,
+                    entities: [
+                      ...prev.entities.filter((e) => e.id !== hit.id),
+                      ...explodedLines.filter((s) => s.id !== bestSeg!.id),
+                      ...trimmed,
+                    ],
+                  }),
+                  true
+                );
+                appendLog(`TRIM: Trimmed ${hit.type} segment at intersection.`, 'info');
+              } else {
+                appendLog('TRIM: No intersecting cutting edge found on this segment.', 'error');
+              }
+            }
+          } else {
+            appendLog(`TRIM: Entity type "${hit.type}" cannot be trimmed directly.`, 'error');
           }
           break;
         }
 
         case 'EXTEND': {
-          const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
-          if (hit && hit.type === 'line' && !isLayerLocked(hit.layerId)) {
+          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          if (!hit) {
+            appendLog('EXTEND: Click near the end of a line or wall segment to extend.', 'error');
+            break;
+          }
+          if (isLayerLocked(hit.layerId)) {
+            appendLog('EXTEND: Entity is on a locked layer.', 'error');
+            break;
+          }
+          if (hit.type === 'line') {
             const extended = extendLineToBoundary(hit, pt, visibleEntities);
             if (extended) {
               updateDocument(
@@ -1371,52 +1640,135 @@ export default function App() {
             } else {
               appendLog('EXTEND: No boundary edge found in extension direction.', 'error');
             }
+          } else if (hit.type === 'polyline' || hit.type === 'mline') {
+            const explodedLines = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
+            let bestSeg: LineEntity | null = null;
+            let bestD = Infinity;
+            for (const seg of explodedLines) {
+              const d = closestPointOnSegment(pt, seg.p1, seg.p2).distance;
+              if (d < bestD) {
+                bestD = d;
+                bestSeg = seg;
+              }
+            }
+            if (bestSeg) {
+              const others = [...visibleEntities.filter((e) => e.id !== hit.id), ...explodedLines.filter((s) => s.id !== bestSeg!.id)];
+              const extended = extendLineToBoundary(bestSeg, pt, others);
+              if (extended) {
+                updateDocument(
+                  (prev) => ({
+                    ...prev,
+                    entities: [
+                      ...prev.entities.filter((e) => e.id !== hit.id),
+                      ...explodedLines.map((s) => (s.id === bestSeg!.id ? extended : s)),
+                    ],
+                  }),
+                  true
+                );
+                appendLog(`EXTEND: Extended ${hit.type} segment to boundary.`, 'info');
+              } else {
+                appendLog('EXTEND: No boundary edge found in extension direction.', 'error');
+              }
+            }
+          } else {
+            appendLog(`EXTEND: Select a Line, Polyline, or Multiline to extend.`, 'error');
           }
           break;
         }
 
         case 'FILLET':
         case 'CHAMFER': {
-          const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
-          if (!hit || hit.type !== 'line' || isLayerLocked(hit.layerId)) break;
+          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          if (!hit) {
+            appendLog(`${c.id}: Click directly on a line segment.`, 'error');
+            break;
+          }
+          if (isLayerLocked(hit.layerId)) {
+            appendLog(`${c.id}: Entity is on a locked layer.`, 'error');
+            break;
+          }
+          let pickedLine: LineEntity | null = hit.type === 'line' ? hit : null;
+          let explodedReplacement: { origId: string; parts: LineEntity[] } | null = null;
+          if (!pickedLine && (hit.type === 'rect' || hit.type === 'polyline' || hit.type === 'polygon' || hit.type === 'mline')) {
+            const parts = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
+            let bestSeg: LineEntity | null = null;
+            let bestD = Infinity;
+            for (const seg of parts) {
+              const d = closestPointOnSegment(pt, seg.p1, seg.p2).distance;
+              if (d < bestD) {
+                bestD = d;
+                bestSeg = seg;
+              }
+            }
+            if (bestSeg) {
+              pickedLine = bestSeg;
+              explodedReplacement = { origId: hit.id, parts };
+            }
+          }
+          if (!pickedLine) {
+            appendLog(`${c.id}: Select a Line, Polyline, Rectangle, or Polygon edge.`, 'error');
+            break;
+          }
+
+          if (explodedReplacement) {
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                entities: [
+                  ...prev.entities.filter((e) => e.id !== explodedReplacement!.origId),
+                  ...explodedReplacement!.parts,
+                ],
+              }),
+              true
+            );
+          }
+
           if (c.targetEntityIds.length === 0) {
-            setActiveCommand({ ...c, targetEntityIds: [hit.id] });
+            setActiveCommand({ ...c, targetEntityIds: [pickedLine.id] });
           } else {
-            const l1 = doc.entities.find((e) => e.id === c.targetEntityIds[0]);
-            if (l1 && l1.type === 'line' && l1.id !== hit.id) {
+            const l1 = docRef.current.entities.find((e) => e.id === c.targetEntityIds[0]);
+            if (l1 && l1.type === 'line' && l1.id !== pickedLine.id) {
               if (c.id === 'FILLET') {
-                const res = filletLines(l1, hit, c.numericParam);
+                const res = filletLines(l1, pickedLine, c.numericParam);
                 if (res) {
                   updateDocument(
                     (prev) => ({
                       ...prev,
                       entities: [
                         ...prev.entities.map((e) =>
-                          e.id === l1.id ? res.line1 : e.id === hit.id ? res.line2 : e
+                          e.id === l1.id ? res.line1 : e.id === pickedLine!.id ? res.line2 : e
                         ),
                         ...(res.arc ? [res.arc] : []),
                       ],
                     }),
                     true
                   );
+                  appendLog(`FILLET: Created fillet corner (R=${c.numericParam}).`, 'info');
+                } else {
+                  appendLog('FILLET: Lines are parallel or radius is incompatible with corner.', 'error');
                 }
               } else {
-                const res = chamferLines(l1, hit, c.numericParam, c.numericParam2);
+                const res = chamferLines(l1, pickedLine, c.numericParam, c.numericParam2);
                 if (res) {
                   updateDocument(
                     (prev) => ({
                       ...prev,
                       entities: [
                         ...prev.entities.map((e) =>
-                          e.id === l1.id ? res.line1 : e.id === hit.id ? res.line2 : e
+                          e.id === l1.id ? res.line1 : e.id === pickedLine!.id ? res.line2 : e
                         ),
                         ...(res.chamferLine ? [res.chamferLine] : []),
                       ],
                     }),
                     true
                   );
+                  appendLog(`CHAMFER: Created chamfer bevel (D=${c.numericParam}).`, 'info');
+                } else {
+                  appendLog('CHAMFER: Lines are parallel and cannot be chamfered.', 'error');
                 }
               }
+            } else {
+              appendLog(`${c.id}: Second line must be distinct from the first line.`, 'error');
             }
             setActiveCommand(null);
           }
@@ -1451,8 +1803,16 @@ export default function App() {
         }
 
         case 'BREAK': {
-          const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
-          if (hit && hit.type === 'line' && !isLayerLocked(hit.layerId)) {
+          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          if (!hit) {
+            appendLog('BREAK: Click directly on a line or polyline segment.', 'error');
+            break;
+          }
+          if (isLayerLocked(hit.layerId)) {
+            appendLog('BREAK: Entity is on a locked layer.', 'error');
+            break;
+          }
+          if (hit.type === 'line') {
             const cp = closestPointOnSegment(pt, hit.p1, hit.p2);
             if (cp.t > 0.02 && cp.t < 0.98) {
               const l1: LineEntity = { ...hit, p2: cp.point };
@@ -1465,18 +1825,62 @@ export default function App() {
                 true
               );
               appendLog('BREAK: Line split into two segments.', 'info');
+            } else {
+              appendLog('BREAK: Pick closer to the interior of the line (away from endpoints).', 'error');
             }
             setActiveCommand(null);
+          } else if (hit.type === 'polyline' || hit.type === 'rect' || hit.type === 'polygon' || hit.type === 'mline') {
+            const parts = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
+            let bestSeg: LineEntity | null = null;
+            let bestD = Infinity;
+            for (const seg of parts) {
+              const d = closestPointOnSegment(pt, seg.p1, seg.p2).distance;
+              if (d < bestD) {
+                bestD = d;
+                bestSeg = seg;
+              }
+            }
+            if (bestSeg) {
+              const cp = closestPointOnSegment(pt, bestSeg.p1, bestSeg.p2);
+              if (cp.t > 0.02 && cp.t < 0.98) {
+                const l1: LineEntity = { ...bestSeg, p2: cp.point };
+                const l2: LineEntity = { ...bestSeg, id: createId('line'), p1: cp.point };
+                updateDocument(
+                  (prev) => ({
+                    ...prev,
+                    entities: [
+                      ...prev.entities.filter((e) => e.id !== hit.id),
+                      ...parts.filter((s) => s.id !== bestSeg!.id),
+                      l1,
+                      l2,
+                    ],
+                  }),
+                  true
+                );
+                appendLog(`BREAK: Split ${hit.type} segment at pick point.`, 'info');
+              }
+            }
+            setActiveCommand(null);
+          } else {
+            appendLog(`BREAK: Entity type "${hit.type}" cannot be broken.`, 'error');
           }
           break;
         }
 
         case 'LENGTHEN': {
-          const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
-          if (hit && hit.type === 'line' && !isLayerLocked(hit.layerId)) {
+          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          if (!hit) {
+            appendLog('LENGTHEN: Click near the end of a line or arc.', 'error');
+            break;
+          }
+          if (isLayerLocked(hit.layerId)) {
+            appendLog('LENGTHEN: Entity is on a locked layer.', 'error');
+            break;
+          }
+          const delta = c.numericParam || 500;
+          if (hit.type === 'line') {
             const moveP2 = dist(pt, hit.p2) <= dist(pt, hit.p1);
             const dir = normalize(sub(hit.p2, hit.p1));
-            const delta = c.numericParam || 500;
             const nextLine: LineEntity = moveP2
               ? { ...hit, p2: add(hit.p2, { x: dir.x * delta, y: dir.y * delta }) }
               : { ...hit, p1: sub(hit.p1, { x: dir.x * delta, y: dir.y * delta }) };
@@ -1488,6 +1892,67 @@ export default function App() {
               true
             );
             appendLog(`LENGTHEN: Adjusted line length by ${delta}.`, 'info');
+          } else if (hit.type === 'arc') {
+            const pStart = polarPoint(hit.center, hit.radius, hit.startAngle);
+            const pEnd = polarPoint(hit.center, hit.radius, hit.endAngle);
+            const dAng = delta / Math.max(1e-3, hit.radius);
+            const moveEnd = dist(pt, pEnd) <= dist(pt, pStart);
+            const nextArc = moveEnd
+              ? { ...hit, endAngle: hit.endAngle + dAng }
+              : { ...hit, startAngle: hit.startAngle - dAng };
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                entities: prev.entities.map((e) => (e.id === hit.id ? nextArc : e)),
+              }),
+              true
+            );
+            appendLog(`LENGTHEN: Adjusted arc length by ${delta}.`, 'info');
+          } else {
+            appendLog('LENGTHEN: Pick a Line or Arc endpoint.', 'error');
+          }
+          break;
+        }
+
+        case 'BLOCK':
+        case 'JOIN':
+        case 'ARRAY': {
+          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          if (hit) {
+            const nextSel = new Set(selectedIds);
+            if (nextSel.has(hit.id)) nextSel.delete(hit.id);
+            else nextSel.add(hit.id);
+            setSelectedIds(nextSel);
+            setActiveCommand({ ...c, selectedIdsAtStart: Array.from(nextSel) });
+          } else {
+            appendLog(`${c.id}: Click an object (or drag a selection box), then click Done or press Enter.`, 'info');
+          }
+          break;
+        }
+
+        case 'EXPLODE': {
+          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          if (!hit) {
+            appendLog('EXPLODE: Click a Block, Polyline, Rectangle, Multiline, or Polygon.', 'error');
+            break;
+          }
+          if (isLayerLocked(hit.layerId)) {
+            appendLog('EXPLODE: Entity is on a locked layer.', 'error');
+            break;
+          }
+          const parts = explodeEntity(hit, doc.blocks);
+          if (parts.length === 1 && parts[0] === hit) {
+            appendLog(`EXPLODE: "${hit.type}" is already a primitive entity.`, 'info');
+          } else {
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                entities: [...prev.entities.filter((e) => e.id !== hit.id), ...parts],
+              }),
+              true
+            );
+            appendLog(`EXPLODE: Exploded ${hit.type} into ${parts.length} entities.`, 'command');
+            setActiveCommand(null);
           }
           break;
         }
@@ -1497,7 +1962,8 @@ export default function App() {
             const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
-              nextSel.add(hit.id);
+              if (nextSel.has(hit.id)) nextSel.delete(hit.id);
+              else nextSel.add(hit.id);
               setSelectedIds(nextSel);
               setActiveCommand({ ...c, selectedIdsAtStart: Array.from(nextSel) });
             }
@@ -1535,6 +2001,9 @@ export default function App() {
               (prev) => ({ ...prev, entities: prev.entities.filter((e) => e.id !== hit.id) }),
               true
             );
+            appendLog(`ERASE: Deleted ${hit.type}.`, 'info');
+          } else if (!hit) {
+            appendLog('ERASE: No object at pick point.', 'info');
           }
           break;
         }
@@ -1570,23 +2039,29 @@ export default function App() {
 
         case 'DIMCONTINUE':
         case 'DIMBASELINE': {
-          if (!lastLinearDim) {
+          const baseDim =
+            lastLinearDim ||
+            [...doc.entities]
+              .reverse()
+              .find((e): e is DimensionEntity => e.type === 'dimension' && (e.subtype === 'linear' || e.subtype === 'aligned')) ||
+            null;
+          if (!baseDim) {
             appendLog(`${c.id}: Create a Linear/Aligned dimension first.`, 'error');
             setActiveCommand(null);
             break;
           }
           const isCont = c.id === 'DIMCONTINUE';
-          const newP1 = isCont ? lastLinearDim.p2 : lastLinearDim.p1;
+          const newP1 = isCont ? baseDim.p2 : baseDim.p1;
           const offsetY = isCont ? 0 : 450;
           const newDim: DimensionEntity = {
             ...baseProps,
             id: createId('dim'),
             type: 'dimension',
-            subtype: lastLinearDim.subtype,
-            linearAxis: lastLinearDim.linearAxis,
+            subtype: baseDim.subtype,
+            linearAxis: baseDim.linearAxis,
             p1: newP1,
             p2: pt,
-            textPos: { x: (newP1.x + pt.x) / 2, y: lastLinearDim.textPos.y + offsetY },
+            textPos: { x: (newP1.x + pt.x) / 2, y: baseDim.textPos.y + offsetY },
             styleId: doc.activeDimStyleId,
           };
           updateDocument((prev) => ({ ...prev, entities: [...prev.entities, newDim] }), true);
@@ -1733,9 +2208,46 @@ export default function App() {
     ]
   );
 
+  const confirmSelectionStep = useCallback(() => {
+    if (!activeCommand || !isSelectionPhase(activeCommand)) return false;
+    const ids =
+      activeCommand.selectedIdsAtStart.length > 0
+        ? activeCommand.selectedIdsAtStart
+        : Array.from(selectedIds);
+    if (ids.length === 0) {
+      appendLog(`${activeCommand.id}: Select at least one object first (click or drag a box).`, 'error');
+      return false;
+    }
+    if (activeCommand.id === 'BLOCK') {
+      setActiveCommand(null);
+      openBlockPromptForSelection(ids);
+      return true;
+    }
+    if (activeCommand.id === 'ARRAY') {
+      setActiveCommand(null);
+      setArrayModalOpen(true);
+      return true;
+    }
+    if (activeCommand.id === 'JOIN') {
+      if (ids.length < 2) {
+        appendLog('JOIN: Select at least 2 connected objects.', 'error');
+        return false;
+      }
+      runJoinForIds(ids);
+      setActiveCommand(null);
+      return true;
+    }
+    setActiveCommand({ ...activeCommand, step: 1, selectedIdsAtStart: ids });
+    return true;
+  }, [activeCommand, appendLog, openBlockPromptForSelection, runJoinForIds, selectedIds]);
+
   const finishMultiPointCommand = useCallback(
     (closeChain = false) => {
       if (!activeCommand) return;
+      if (isSelectionPhase(activeCommand)) {
+        confirmSelectionStep();
+        return;
+      }
       const c = activeCommand;
       const baseProps = baseEntityProps();
 
@@ -1849,7 +2361,7 @@ export default function App() {
       }
       setActiveCommand(null);
     },
-    [activeCommand, baseEntityProps, updateDocument]
+    [activeCommand, baseEntityProps, confirmSelectionStep, updateDocument]
   );
 
   // Command Line text submission
@@ -1871,12 +2383,8 @@ export default function App() {
       }
 
       const up = trimmed.toUpperCase();
-      if (up === 'DONE' && activeCommand.step === 0) {
-        if (activeCommand.selectedIdsAtStart.length > 0) {
-          setActiveCommand({ ...activeCommand, step: 1 });
-        } else {
-          appendLog('No objects selected.', 'error');
-        }
+      if ((up === 'DONE' || trimmed === '') && isSelectionPhase(activeCommand)) {
+        confirmSelectionStep();
         return;
       }
 
@@ -1964,6 +2472,7 @@ export default function App() {
     [
       activeCommand,
       appendLog,
+      confirmSelectionStep,
       cursorWorld,
       finishMultiPointCommand,
       handleCommandPoint,
@@ -2305,7 +2814,7 @@ export default function App() {
         startCommand('ERASE');
         return;
       }
-      if (e.key === 'Enter' && !inInput && !activeModal && !textModalPrompt && !arrayModalOpen) {
+      if ((e.key === 'Enter' || e.key === ' ') && !inInput && !activeModal && !textModalPrompt && !arrayModalOpen) {
         e.preventDefault();
         if (activeCommand) {
           finishMultiPointCommand(false);
@@ -2318,10 +2827,13 @@ export default function App() {
       // CAD Function Key Shortcuts
       const toggle = (k: 'osnap' | 'grid' | 'ortho' | 'snap' | 'polar' | 'otrack' | 'dynInput') => {
         e.preventDefault();
-        setDoc((prev) => ({
-          ...prev,
-          settings: { ...prev.settings, [k]: !prev.settings[k] },
-        }));
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: { ...prev.settings, [k]: !prev.settings[k] },
+          }),
+          false
+        );
       };
       if (e.key === 'F3') toggle('osnap');
       if (e.key === 'F7') toggle('grid');
@@ -2393,6 +2905,21 @@ export default function App() {
 
     const { w, snap } = updatePointerAndSnap(scr);
     const resolvedPt = snap ? snap.point : w;
+
+    // If in object-selection phase of a Modify/Block/Join/Array command, support click OR drag selection box
+    if (activeCommand && isSelectionPhase(activeCommand)) {
+      const hit = hitTestEntities(w, visibleEntities, 10 / camera.zoom, doc.blocks);
+      if (hit) {
+        const next = new Set(selectedIds);
+        if (next.has(hit.id)) next.delete(hit.id);
+        else next.add(hit.id);
+        setSelectedIds(next);
+        setActiveCommand({ ...activeCommand, selectedIdsAtStart: Array.from(next) });
+      } else {
+        setSelectionBox({ startScreen: scr, currentScreen: scr });
+      }
+      return;
+    }
 
     // If an active CAD command is running, handle point input
     if (activeCommand) {
@@ -2485,7 +3012,9 @@ export default function App() {
         selectionBox.currentScreen.y - selectionBox.startScreen.y
       );
       if (movedPx < 4) {
-        if (!e.shiftKey) setSelectedIds(new Set());
+        if (!e.shiftKey && !isSelectionPhase(activeCommand)) {
+          setSelectedIds(new Set());
+        }
       } else {
         const box: BBox = {
           minX: Math.min(w1.x, w2.x),
@@ -2497,11 +3026,13 @@ export default function App() {
         const matched = visibleEntities.filter((ent) =>
           isCrossing ? entityIntersectsBox(ent, box, doc.blocks) : entityInsideBox(ent, box, doc.blocks)
         );
-        setSelectedIds((prev) => {
-          const next = new Set(e.shiftKey ? prev : []);
-          for (const m of matched) next.add(m.id);
-          return next;
-        });
+        const keepExisting = e.shiftKey || isSelectionPhase(activeCommand);
+        const next = new Set(keepExisting ? selectedIds : []);
+        for (const m of matched) next.add(m.id);
+        setSelectedIds(next);
+        if (activeCommand && isSelectionPhase(activeCommand)) {
+          setActiveCommand({ ...activeCommand, selectedIdsAtStart: Array.from(next) });
+        }
       }
       setSelectionBox(null);
     }
@@ -2612,6 +3143,9 @@ export default function App() {
       if (file.name.toLowerCase().endsWith('.dxf')) {
         const report = importFromDxf(text, file.name);
         if (report.document) {
+          docRef.current = report.document;
+          undoStackRef.current = [];
+          redoStackRef.current = [];
           setDoc(report.document);
           setUndoStack([]);
           setRedoStack([]);
@@ -2631,6 +3165,9 @@ export default function App() {
         appendLog('Binary .dwg requires ODA Drawings SDK bridge; use ASCII .dxf or .cadmaster.', 'error');
       } else {
         const loaded = parseNativeDocument(text);
+        docRef.current = loaded;
+        undoStackRef.current = [];
+        redoStackRef.current = [];
         setDoc(loaded);
         setUndoStack([]);
         setRedoStack([]);
@@ -2667,6 +3204,9 @@ export default function App() {
           : key === 'railway'
             ? createRailwayLayoutDocument()
             : createBlankMetricDocument();
+    docRef.current = next;
+    undoStackRef.current = [];
+    redoStackRef.current = [];
     setDoc(next);
     setUndoStack([]);
     setRedoStack([]);
@@ -2810,13 +3350,84 @@ export default function App() {
               onTouchMove={handleTouchMove}
               onTouchEnd={handleTouchEnd}
               className={`w-full h-full block cad-canvas-surface ${
-                activeCommand?.id === 'PAN'
-                  ? 'cursor-grab'
-                  : resolvedPlatform === 'phone'
-                    ? 'cursor-crosshair'
-                    : 'cursor-none'
+                activeCommand?.id === 'PAN' ? 'cursor-grab' : 'cursor-crosshair'
               }`}
             />
+
+            {/* Crisp On-Canvas Active Command HUD (Desktop & Tablet) */}
+            {activeCommand && resolvedPlatform !== 'phone' && (
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute top-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[92%] flex items-center gap-2.5 px-3 py-1.5 rounded bg-[#161a21]/92 border border-[#38bdf8]/55 shadow-lg text-xs"
+              >
+                <span className="font-mono-cad font-bold text-[#38bdf8] whitespace-nowrap shrink-0">
+                  {activeCommand.id}
+                </span>
+                <span className="text-[#e2e8f0] truncate max-w-[440px]">
+                  {activePromptInfo.prompt}
+                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  {isSelectionPhase(activeCommand) && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => confirmSelectionStep()}
+                      className="px-2 py-0.5 rounded bg-[#38bdf8] text-[#0f172a] text-[11px] font-semibold hover:bg-[#7dd3fc] whitespace-nowrap"
+                    >
+                      Done ({activeCommand.selectedIdsAtStart.length})
+                    </button>
+                  )}
+                  {activeCommand.points.length > 0 && ['LINE', 'PLINE', 'MLINE', 'SPLINE', 'BOUNDARY'].includes(activeCommand.id) && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() =>
+                        setActiveCommand((prev) =>
+                          prev && prev.points.length > 0 ? { ...prev, points: prev.points.slice(0, -1) } : prev
+                        )
+                      }
+                      className="px-2 py-0.5 rounded bg-[#272e3b] border border-[#3e4758] text-[#e2e8f0] text-[11px] hover:bg-[#323b4c] whitespace-nowrap"
+                    >
+                      Undo Pt
+                    </button>
+                  )}
+                  {activeCommand.points.length >= 3 && ['LINE', 'PLINE', 'MLINE', 'SPLINE'].includes(activeCommand.id) && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => finishMultiPointCommand(true)}
+                      className="px-2 py-0.5 rounded bg-[#272e3b] border border-[#3e4758] text-[#fde68a] text-[11px] hover:bg-[#323b4c] whitespace-nowrap"
+                    >
+                      Close
+                    </button>
+                  )}
+                  {!isSelectionPhase(activeCommand) &&
+                    ((activeCommand.id === 'LINE' && activeCommand.points.length >= 2) ||
+                      (['PLINE', 'MLINE', 'SPLINE', 'LEADER', 'MLEADER', 'BOUNDARY', 'COPY'].includes(activeCommand.id) &&
+                        activeCommand.points.length >= 1)) && (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => finishMultiPointCommand(false)}
+                        className="px-2 py-0.5 rounded bg-[#38bdf8] text-[#0f172a] text-[11px] font-semibold hover:bg-[#7dd3fc] whitespace-nowrap"
+                      >
+                        Finish
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setActiveCommand(null);
+                      appendLog('Command cancelled (*Cancel*).', 'info');
+                    }}
+                    className="px-2 py-0.5 rounded bg-[#332025] border border-[#7f1d1d] text-[#fca5a5] text-[11px] hover:bg-[#4c262d] whitespace-nowrap"
+                  >
+                    Esc
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Right-Click / Long-Press Context Menu */}
             {contextMenu && (
@@ -2833,7 +3444,7 @@ export default function App() {
                 />
                 {activeCommand && (
                   <CtxItem
-                    label="Finish / Enter"
+                    label={isSelectionPhase(activeCommand) ? 'Confirm Selection' : 'Finish / Enter'}
                     onClick={() => {
                       setContextMenu(null);
                       finishMultiPointCommand(false);
@@ -3007,6 +3618,7 @@ export default function App() {
           touchCrosshairMode={touchCrosshairMode}
           onToggleTouchCrosshair={() => setTouchCrosshairMode((v) => !v)}
           activePrompt={activePromptInfo.prompt}
+          canConfirmSelection={isSelectionPhase(activeCommand)}
           canFinishCommand={Boolean(
             activeCommand &&
               ((activeCommand.id === 'LINE' && activeCommand.points.length >= 2) ||
@@ -3019,6 +3631,7 @@ export default function App() {
               activeCommand.points.length >= 3
           )}
           canUndoVertex={Boolean(activeCommand && activeCommand.points.length > 0)}
+          onConfirmSelection={() => confirmSelectionStep()}
           onFinishCommand={() => finishMultiPointCommand(false)}
           onCloseChain={() => finishMultiPointCommand(true)}
           onUndoVertex={() =>

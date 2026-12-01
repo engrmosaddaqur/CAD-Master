@@ -1156,6 +1156,12 @@ export function offsetEntity(entity: CadEntity, distance: number, sidePoint: Poi
         points: side > 0 ? left : right,
       };
     }
+    case 'polygon': {
+      const outside = dist(sidePoint, entity.center) >= entity.radius;
+      const newR = outside ? entity.radius + distance : entity.radius - distance;
+      if (newR <= 0.1) return null;
+      return { ...entity, id: createId('poly'), radius: newR };
+    }
     default:
       return null;
   }

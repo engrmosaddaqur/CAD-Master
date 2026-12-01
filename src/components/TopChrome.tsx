@@ -19,6 +19,7 @@ import {
   Minus,
   Square,
   X,
+  Menu,
 } from 'lucide-react';
 import { CadBrandLogo } from './CadIcons';
 import type { CadCommandId } from '../engine/commands';
@@ -72,18 +73,30 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   showRightPanels,
   onToggleRightPanels,
 }) => {
-  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [openMenu, setOpenMenu] = useState<{ name: string; left: number; top: number } | null>(null);
+  const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const close = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setOpenMenu(null);
+        setPhoneMenuOpen(false);
       }
     };
     window.addEventListener('mousedown', close);
     return () => window.removeEventListener('mousedown', close);
   }, []);
+
+  const openMenuAtButton = (menuName: string, btn: HTMLButtonElement) => {
+    const rect = btn.getBoundingClientRect();
+    const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 248 : rect.left;
+    setOpenMenu({
+      name: menuName,
+      left: Math.max(4, Math.min(rect.left, maxLeft)),
+      top: rect.bottom + 2,
+    });
+  };
 
   const menus: Record<string, MenuItemDef[]> = {
     File: [
@@ -207,8 +220,17 @@ export const TopChrome: React.FC<TopChromeProps> = ({
 
   if (isPhone) {
     return (
-      <header className="flex items-center justify-between gap-2 px-2.5 h-11 bg-[#1b1f27] border-b border-[#343b48] shrink-0">
+      <header className="flex items-center justify-between gap-2 px-2.5 h-11 bg-[#1b1f27] border-b border-[#343b48] shrink-0 relative" ref={menuRef}>
         <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setPhoneMenuOpen((v) => !v)}
+            title="File, View & Workspace Menu"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded bg-[#242934] text-[#e2e8f0]"
+          >
+            <Menu size={17} />
+          </button>
           <CadBrandLogo size={20} />
           <div className="min-w-0">
             <div className="text-xs font-bold text-white truncate leading-tight">
@@ -222,6 +244,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => onEditAction('undo')}
             disabled={!canUndo}
             title="Undo"
@@ -230,6 +254,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             <Undo2 size={16} />
           </button>
           <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => onEditAction('redo')}
             disabled={!canRedo}
             title="Redo"
@@ -238,6 +264,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             <Redo2 size={16} />
           </button>
           <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => onFileAction('save')}
             title="Save"
             className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded bg-[#242934] text-[#38bdf8]"
@@ -245,13 +273,42 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             <Save size={16} />
           </button>
           <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => onChangePlatformMode(platformMode === 'desktop' ? 'auto' : 'desktop')}
-            title="Switch Workspace Mode"
+            title="Switch to Desktop Classic Workspace"
             className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded bg-[#242934] text-[#cbd5e1]"
           >
             <Monitor size={15} />
           </button>
         </div>
+
+        {phoneMenuOpen && (
+          <div className="fixed left-2 top-12 z-50 w-60 bg-[#1e232d] border border-[#3c4556] rounded shadow-2xl py-1 text-xs">
+            {[
+              { label: 'New / Templates...', action: () => onFileAction('templates') },
+              { label: 'Open (.cadmaster / .dxf)...', action: () => onFileAction('open') },
+              { label: 'Export ASCII DXF...', action: () => onFileAction('export_dxf') },
+              { label: 'Plot / Vector PDF...', action: () => onFileAction('print') },
+              { label: 'Dimension Style Manager...', action: () => onOpenModal('dimstyle') },
+              { label: 'Drafting & OSNAP Settings...', action: () => onOpenModal('settings') },
+              { label: 'Switch to Desktop Workspace', action: () => onChangePlatformMode('desktop') },
+            ].map((item, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setPhoneMenuOpen(false);
+                  item.action();
+                }}
+                className="w-full px-3 py-2 text-left text-[#e2e8f0] hover:bg-[#2f3848] hover:text-[#38bdf8]"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
     );
   }
@@ -329,43 +386,59 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         {Object.keys(menus).map((menuName) => (
           <div key={menuName} className="relative">
             <button
-              onClick={() => setOpenMenu(openMenu === menuName ? null : menuName)}
-              onMouseEnter={() => openMenu && setOpenMenu(menuName)}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                if (openMenu?.name === menuName) {
+                  setOpenMenu(null);
+                } else {
+                  openMenuAtButton(menuName, e.currentTarget);
+                }
+              }}
+              onMouseEnter={(e) => {
+                if (openMenu) openMenuAtButton(menuName, e.currentTarget);
+              }}
               className={`px-2 py-0.5 rounded-sm transition-colors whitespace-nowrap ${
-                openMenu === menuName
+                openMenu?.name === menuName
                   ? 'bg-[#38bdf8]/20 text-[#38bdf8]'
                   : 'text-[#d1d6e0] hover:bg-[#2c3340] hover:text-white'
               }`}
             >
               {menuName}
             </button>
-
-            {openMenu === menuName && (
-              <div className="fixed z-50 mt-0.5 w-60 bg-[#1e232d] border border-[#3c4556] rounded shadow-2xl py-1">
-                {menus[menuName].map((item, idx) => (
-                  <React.Fragment key={idx}>
-                    {item.divider && <div className="my-1 border-t border-[#2f3644]" />}
-                    <button
-                      onClick={() => {
-                        setOpenMenu(null);
-                        item.action();
-                      }}
-                      className="w-full px-3 py-1.5 text-left text-[11.5px] text-[#e2e8f0] hover:bg-[#2f3848] hover:text-[#38bdf8] flex items-center justify-between"
-                    >
-                      <span>{item.label}</span>
-                      {item.shortcut && (
-                        <span className="text-[10px] font-mono-cad text-[#64748b]">
-                          {item.shortcut}
-                        </span>
-                      )}
-                    </button>
-                  </React.Fragment>
-                ))}
-              </div>
-            )}
           </div>
         ))}
       </nav>
+
+      {openMenu && menus[openMenu.name] && (
+        <div
+          style={{ left: openMenu.left, top: openMenu.top }}
+          className="fixed z-50 w-60 bg-[#1e232d] border border-[#3c4556] rounded shadow-2xl py-1"
+        >
+          {menus[openMenu.name].map((item, idx) => (
+            <React.Fragment key={idx}>
+              {item.divider && <div className="my-1 border-t border-[#2f3644]" />}
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setOpenMenu(null);
+                  item.action();
+                }}
+                className="w-full px-3 py-1.5 text-left text-[11.5px] text-[#e2e8f0] hover:bg-[#2f3848] hover:text-[#38bdf8] flex items-center justify-between"
+              >
+                <span>{item.label}</span>
+                {item.shortcut && (
+                  <span className="text-[10px] font-mono-cad text-[#64748b]">
+                    {item.shortcut}
+                  </span>
+                )}
+              </button>
+            </React.Fragment>
+          ))}
+        </div>
+      )}
 
       {/* C. Standard Toolbar */}
       <div className="flex items-center gap-1 px-2 py-1 bg-[#222731] overflow-x-auto cad-scroll">
@@ -433,7 +506,12 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         <div className="flex-1" />
 
         <button
-          onClick={onToggleRightPanels}
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onToggleRightPanels();
+          }}
           className={`px-2 py-0.5 rounded text-[11px] border transition-colors whitespace-nowrap shrink-0 ${
             showRightPanels
               ? 'bg-[#38bdf8]/15 border-[#38bdf8]/50 text-[#38bdf8]'
@@ -460,7 +538,12 @@ const StdBtn: React.FC<{
   disabled?: boolean;
 }> = ({ icon, title, onClick, active, disabled }) => (
   <button
-    onClick={onClick}
+    type="button"
+    onMouseDown={(e) => e.preventDefault()}
+    onClick={(e) => {
+      e.currentTarget.blur();
+      onClick();
+    }}
     disabled={disabled}
     title={title}
     className={`w-6 h-6 flex items-center justify-center rounded-sm border transition-colors shrink-0 ${

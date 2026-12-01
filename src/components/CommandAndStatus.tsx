@@ -155,6 +155,8 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           {suggestions.map((cmd) => (
             <button
               key={cmd.id}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 setInput('');
                 onSubmitInput(cmd.id);
@@ -202,7 +204,10 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       )}
 
       {/* Active Command Input Bar */}
-      <div className="flex items-center gap-2 px-2.5 py-1 bg-[#171b22] border-b border-[#2d3340]">
+      <div
+        onClick={() => inputRef.current?.focus()}
+        className="flex items-center gap-2 px-2.5 py-1 bg-[#171b22] border-b border-[#2d3340] cursor-text"
+      >
         <span className="font-mono-cad text-[11px] font-semibold text-[#38bdf8] whitespace-nowrap shrink-0">
           {activeCommand ? `${activeCommand}:` : 'Command:'}
         </span>
@@ -215,8 +220,14 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           <div className="flex items-center gap-1 shrink-0">
             {promptOptions.map((opt) => (
               <button
-                key={opt.value}
-                onClick={() => onSubmitInput(opt.value)}
+                key={opt.value + opt.label}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.blur();
+                  onSubmitInput(opt.value);
+                }}
                 className="px-1.5 py-0.5 text-[10px] font-medium bg-[#2a313e] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#fde68a] border border-[#3e4758] rounded transition-colors whitespace-nowrap"
               >
                 {opt.label}
@@ -239,7 +250,13 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
         />
         {!compact && (
           <button
-            onClick={() => setExpandedLog((v) => !v)}
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation();
+              e.currentTarget.blur();
+              setExpandedLog((v) => !v);
+            }}
             title={expandedLog ? 'Collapse Command History' : 'Expand Command History'}
             className="p-0.5 text-[#94a3b8] hover:text-white"
           >
@@ -262,7 +279,12 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               return (
                 <button
                   key={btn.key}
-                  onClick={() => onToggleSetting(btn.key)}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleSetting(btn.key);
+                  }}
                   title={btn.title}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
                     active
@@ -280,7 +302,12 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
         {/* Right Status Controls */}
         <div className="flex items-center gap-2 shrink-0">
           <button
-            onClick={onToggleModelPaper}
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleModelPaper();
+            }}
             title="Switch Model / Paper Space"
             className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#282e39] hover:bg-[#333b49] text-[#e2e8f0] border border-[#3d4554] whitespace-nowrap"
           >
@@ -293,7 +320,12 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
             Zoom {(zoom * 100).toFixed(1)}%
           </span>
           <button
-            onClick={onOpenSettings}
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenSettings();
+            }}
             title="Workspace & Drafting Settings"
             className="p-1 rounded text-[#94a3b8] hover:text-white hover:bg-[#2c3340]"
           >
