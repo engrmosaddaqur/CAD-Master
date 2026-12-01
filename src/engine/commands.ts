@@ -159,6 +159,14 @@ export function resolveCommandInput(input: string): CommandDefinition | null {
       return cmd;
     }
   }
+  if (clean.length >= 2) {
+    const prefixMatches = COMMAND_REGISTRY.filter(
+      (cmd) => cmd.id.startsWith(clean) || cmd.aliases.some((a) => a.startsWith(clean))
+    );
+    if (prefixMatches.length === 1) {
+      return prefixMatches[0];
+    }
+  }
   return null;
 }
 

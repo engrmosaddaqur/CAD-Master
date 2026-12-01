@@ -2270,6 +2270,9 @@ function CadMasterApp() {
             true
           );
         }
+        if (c.points.length >= 2) {
+          appendLog('LINE: Completed.', 'info');
+        }
         setActiveCommand(null);
         return;
       }
@@ -2285,6 +2288,7 @@ function CadMasterApp() {
           }),
           true
         );
+        appendLog('PLINE: Polyline created.', 'info');
       } else if (c.id === 'MLINE' && c.points.length >= 2) {
         updateDocument(
           (prev) => ({
@@ -2303,6 +2307,7 @@ function CadMasterApp() {
           }),
           true
         );
+        appendLog('MLINE: Multiline created.', 'info');
       } else if (c.id === 'SPLINE' && c.points.length >= 2) {
         updateDocument(
           (prev) => ({
@@ -2320,6 +2325,7 @@ function CadMasterApp() {
           }),
           true
         );
+        appendLog('SPLINE: Spline created.', 'info');
       } else if (c.id === 'BOUNDARY' && c.points.length >= 3) {
         updateDocument(
           (prev) => ({
@@ -2331,6 +2337,7 @@ function CadMasterApp() {
           }),
           true
         );
+        appendLog('BOUNDARY: Closed boundary created.', 'info');
       } else if ((c.id === 'LEADER' || c.id === 'MLEADER') && c.points.length >= 2) {
         const pts = [...c.points];
         const isMulti = c.id === 'MLEADER';
@@ -2358,10 +2365,12 @@ function CadMasterApp() {
             );
           },
         });
+      } else {
+        appendLog(`${c.id}: Finished.`, 'info');
       }
       setActiveCommand(null);
     },
-    [activeCommand, baseEntityProps, confirmSelectionStep, updateDocument]
+    [activeCommand, appendLog, baseEntityProps, confirmSelectionStep, updateDocument]
   );
 
   // Command Line text submission
@@ -2757,10 +2766,22 @@ function CadMasterApp() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+      const inInput = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+      );
 
       if (e.key === 'Escape') {
         setContextMenu(null);
+        if (textModalPrompt || arrayModalOpen || activeModal) {
+          setTextModalPrompt(null);
+          setArrayModalOpen(false);
+          setActiveModal(null);
+          return;
+        }
         if (activeCommand) {
           setActiveCommand(null);
           appendLog('Command cancelled (*Cancel*).', 'info');
@@ -2814,8 +2835,13 @@ function CadMasterApp() {
         startCommand('ERASE');
         return;
       }
-      if ((e.key === 'Enter' || e.key === ' ') && !inInput && !activeModal && !textModalPrompt && !arrayModalOpen) {
+      const isSpace = e.key === ' ' || e.code === 'Space';
+      if ((e.key === 'Enter' || isSpace) && !inInput && !activeModal && !textModalPrompt && !arrayModalOpen) {
         e.preventDefault();
+        setContextMenu(null);
+        if (target && target.tagName === 'BUTTON') {
+          target.blur();
+        }
         if (activeCommand) {
           finishMultiPointCommand(false);
         } else {
@@ -3488,9 +3514,12 @@ function CadMasterApp() {
                 return (
                   <button
                     key={lay.id}
-                    onClick={() =>
-                      updateDocument((prev) => ({ ...prev, activeLayoutId: lay.id }), false)
-                    }
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      updateDocument((prev) => ({ ...prev, activeLayoutId: lay.id }), false);
+                    }}
                     className={`px-3 h-5 rounded-t text-[11px] font-medium transition-colors ${
                       active
                         ? 'bg-[#2a313e] text-[#38bdf8] border-t-2 border-t-[#38bdf8]'

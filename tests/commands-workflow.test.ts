@@ -44,6 +44,10 @@ test('All 48 Draw/Modify/Dimension toolbar tools resolve cleanly via command reg
       assert.equal(resolveCommandInput(alias)?.id, def.id);
     }
   }
+
+  assert.equal(resolveCommandInput('lin')?.id, 'LINE');
+  assert.equal(resolveCommandInput('rect')?.id, 'RECTANG');
+  assert.equal(resolveCommandInput('unknown_cmd'), null);
 });
 
 test('Exploding compound Rect/MLine enables Trim, Fillet, Chamfer, Extend, and Join', () => {

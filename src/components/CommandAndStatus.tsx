@@ -100,11 +100,14 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
+    const isSpace = e.key === ' ' || e.code === 'Space';
+    if ((e.key === 'Enter' || isSpace) && !e.nativeEvent.isComposing) {
       e.preventDefault();
+      e.stopPropagation();
       submit(input);
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       setInput('');
       onCancelCommand();
     } else if (e.key === 'Tab' && suggestions.length > 0) {
@@ -128,6 +131,20 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
         setInput(cmdHistory[nextIdx]);
       }
     }
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const nextVal = e.target.value;
+    const native = e.nativeEvent as InputEvent | undefined;
+    if (
+      native?.inputType === 'insertText' &&
+      native.data === ' ' &&
+      nextVal.endsWith(' ')
+    ) {
+      submit(nextVal.slice(0, -1));
+      return;
+    }
+    setInput(nextVal);
   };
 
   const p = settings.precision;
@@ -239,12 +256,12 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           ref={inputRef}
           type="text"
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={handleInputChange}
           onKeyDown={handleKeyDown}
           placeholder={
             activeCommand
-              ? 'Type coordinate (e.g. 500,200 or @300<45) or distance...'
-              : 'Type a command (LINE, CIRCLE, MOVE, DLI, Z...) or alias'
+              ? 'Type coordinate (500,200 or @300<45), distance, or press Space/Enter to finish'
+              : 'Type command (LINE, L, CIRCLE, MOVE, DLI, Z...) + Space or Enter'
           }
           className="flex-1 min-w-0 bg-transparent text-xs font-mono-cad text-white placeholder-[#64748b] focus:outline-none"
         />
