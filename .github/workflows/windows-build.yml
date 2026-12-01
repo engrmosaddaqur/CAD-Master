@@ -1,0 +1,29 @@
+name: Windows Desktop Build (.EXE)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install Electron & Builder
+        run: npm install --no-save electron electron-builder
+      - name: Package Windows x64 Installer & Portable
+        run: npx electron-builder --win --x64 --config electron-builder.yml
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CAD-Master-Windows-x64
+          path: |
+            release/windows/CAD-Master-Setup.exe
+            release/windows/CAD-Master-Portable.exe

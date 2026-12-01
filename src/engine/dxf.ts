@@ -1,0 +1,827 @@
+import { createId, degToRad, getDocumentBBox, getEntitySegments, radToDeg } from './math';
+import { createBlankMetricDocument } from './templates';
+import type {
+  BlockDefinition,
+  CadEntity,
+  DrawingDocument,
+  Layer,
+  LinetypeName,
+  Point2D,
+} from './types';
+
+export interface DxfConversionReport {
+  document?: DrawingDocument;
+  dxfText?: string;
+  importedEntities: number;
+  importedLayers: number;
+  importedBlocks: number;
+  warnings: string[];
+  skippedTypes: Record<string, number>;
+}
+
+const ACI_TO_HEX: Record<number, string> = {
+  1: '#ef4444',
+  2: '#facc15',
+  3: '#4ade80',
+  4: '#22d3ee',
+  5: '#3b82f6',
+  6: '#e879f9',
+  7: '#ffffff',
+  8: '#64748b',
+  9: '#94a3b8',
+  30: '#fb923c',
+  140: '#38bdf8',
+  200: '#a78bfa',
+};
+
+function hexToAci(hex: string): number {
+  if (!hex || hex === 'BYLAYER') return 256;
+  const norm = hex.toLowerCase();
+  for (const [code, h] of Object.entries(ACI_TO_HEX)) {
+    if (h.toLowerCase() === norm) return Number(code);
+  }
+  // Nearest RGB match
+  const m = /^#?([0-9a-f]{6})$/i.exec(norm);
+  if (!m) return 7;
+  const r = parseInt(m[1].slice(0, 2), 16);
+  const g = parseInt(m[1].slice(2, 4), 16);
+  const b = parseInt(m[1].slice(4, 6), 16);
+  let best = 7;
+  let bestDist = Infinity;
+  for (const [code, h] of Object.entries(ACI_TO_HEX)) {
+    const hr = parseInt(h.slice(1, 3), 16);
+    const hg = parseInt(h.slice(3, 5), 16);
+    const hb = parseInt(h.slice(5, 7), 16);
+    const d = (r - hr) ** 2 + (g - hg) ** 2 + (b - hb) ** 2;
+    if (d < bestDist) {
+      bestDist = d;
+      best = Number(code);
+    }
+  }
+  return best;
+}
+
+function aciToHex(aci: number): string {
+  const abs = Math.abs(aci);
+  return ACI_TO_HEX[abs] || '#ffffff';
+}
+
+function normalizeLinetype(lt?: string): LinetypeName {
+  if (!lt) return 'Continuous';
+  const up = lt.toUpperCase();
+  if (up.includes('DASHED') || up.includes('DASH')) return 'Dashed';
+  if (up.includes('CENTER')) return 'Center';
+  if (up.includes('HIDDEN')) return 'Hidden';
+  if (up.includes('PHANTOM')) return 'Phantom';
+  if (up.includes('DASHDOT')) return 'DashDot';
+  return 'Continuous';
+}
+
+export function serializeNativeDocument(doc: DrawingDocument): string {
+  const updated: DrawingDocument = {
+    ...doc,
+    metadata: {
+      ...doc.metadata,
+      modifiedAt: new Date().toISOString(),
+    },
+  };
+  return JSON.stringify(updated, null, 2);
+}
+
+export function parseNativeDocument(jsonText: string): DrawingDocument {
+  const parsed = JSON.parse(jsonText) as DrawingDocument;
+  if (!parsed || !Array.isArray(parsed.entities) || !Array.isArray(parsed.layers)) {
+    throw new Error('Invalid .cadmaster drawing format: missing entities or layers array.');
+  }
+  return parsed;
+}
+
+export function exportToDxf(doc: DrawingDocument): DxfConversionReport {
+  const lines: string[] = [];
+  const warnings: string[] = [];
+  const skippedTypes: Record<string, number> = {};
+  const pair = (code: number, val: string | number) => {
+    lines.push(String(code), String(val));
+  };
+
+  const ext = getDocumentBBox(doc.entities, doc.blocks) || { minX: 0, minY: 0, maxX: 1000, maxY: 1000 };
+
+  // HEADER
+  pair(0, 'SECTION');
+  pair(2, 'HEADER');
+  pair(9, '$ACADVER');
+  pair(1, 'AC1015'); // AutoCAD 2000/2004/2007 compatible DXF
+  pair(9, '$INSUNITS');
+  const unitCode = doc.settings.units === 'mm' ? 4 : doc.settings.units === 'cm' ? 5 : doc.settings.units === 'm' ? 6 : doc.settings.units === 'in' ? 1 : 2;
+  pair(70, unitCode);
+  pair(9, '$EXTMIN');
+  pair(10, ext.minX.toFixed(6));
+  pair(20, ext.minY.toFixed(6));
+  pair(30, 0);
+  pair(9, '$EXTMAX');
+  pair(10, ext.maxX.toFixed(6));
+  pair(20, ext.maxY.toFixed(6));
+  pair(30, 0);
+  pair(0, 'ENDSEC');
+
+  // TABLES (LTYPE + LAYER)
+  pair(0, 'SECTION');
+  pair(2, 'TABLES');
+  pair(0, 'TABLE');
+  pair(2, 'LAYER');
+  pair(70, doc.layers.length);
+  for (const layer of doc.layers) {
+    pair(0, 'LAYER');
+    pair(2, layer.name);
+    pair(70, (layer.frozen ? 1 : 0) | (layer.locked ? 4 : 0));
+    const aci = hexToAci(layer.color);
+    pair(62, layer.visible ? aci : -aci);
+    pair(6, layer.linetype.toUpperCase());
+  }
+  pair(0, 'ENDTAB');
+  pair(0, 'ENDSEC');
+
+  const layerNameById = new Map<string, string>();
+  for (const l of doc.layers) layerNameById.set(l.id, l.name);
+
+  const writeEntity = (ent: CadEntity) => {
+    const layerName = layerNameById.get(ent.layerId) || '0';
+    const writeCommon = () => {
+      pair(8, layerName);
+      if (ent.color !== 'BYLAYER') pair(62, hexToAci(ent.color));
+      if (ent.linetype !== 'BYLAYER') pair(6, ent.linetype.toUpperCase());
+    };
+
+    switch (ent.type) {
+      case 'line':
+        pair(0, 'LINE');
+        writeCommon();
+        pair(10, ent.p1.x.toFixed(6));
+        pair(20, ent.p1.y.toFixed(6));
+        pair(30, 0);
+        pair(11, ent.p2.x.toFixed(6));
+        pair(21, ent.p2.y.toFixed(6));
+        pair(31, 0);
+        break;
+      case 'circle':
+        pair(0, 'CIRCLE');
+        writeCommon();
+        pair(10, ent.center.x.toFixed(6));
+        pair(20, ent.center.y.toFixed(6));
+        pair(30, 0);
+        pair(40, ent.radius.toFixed(6));
+        break;
+      case 'arc':
+        pair(0, 'ARC');
+        writeCommon();
+        pair(10, ent.center.x.toFixed(6));
+        pair(20, ent.center.y.toFixed(6));
+        pair(30, 0);
+        pair(40, ent.radius.toFixed(6));
+        pair(50, radToDeg(ent.startAngle).toFixed(6));
+        pair(51, radToDeg(ent.endAngle).toFixed(6));
+        break;
+      case 'ellipse':
+        pair(0, 'ELLIPSE');
+        writeCommon();
+        pair(10, ent.center.x.toFixed(6));
+        pair(20, ent.center.y.toFixed(6));
+        pair(30, 0);
+        pair(11, (ent.rx * Math.cos(ent.rotation)).toFixed(6));
+        pair(21, (ent.rx * Math.sin(ent.rotation)).toFixed(6));
+        pair(31, 0);
+        pair(40, (ent.ry / Math.max(1e-6, ent.rx)).toFixed(6));
+        pair(41, 0);
+        pair(42, (Math.PI * 2).toFixed(6));
+        break;
+      case 'polyline':
+        pair(0, 'LWPOLYLINE');
+        writeCommon();
+        pair(90, ent.points.length);
+        pair(70, ent.closed ? 1 : 0);
+        for (const p of ent.points) {
+          pair(10, p.x.toFixed(6));
+          pair(20, p.y.toFixed(6));
+        }
+        break;
+      case 'rect':
+      case 'polygon': {
+        const segs = getEntitySegments(ent);
+        const pts = segs.map((s) => s[0]);
+        pair(0, 'LWPOLYLINE');
+        writeCommon();
+        pair(90, pts.length);
+        pair(70, 1);
+        for (const p of pts) {
+          pair(10, p.x.toFixed(6));
+          pair(20, p.y.toFixed(6));
+        }
+        break;
+      }
+      case 'mline': {
+        for (const [a, b] of getEntitySegments(ent)) {
+          pair(0, 'LINE');
+          writeCommon();
+          pair(10, a.x.toFixed(6));
+          pair(20, a.y.toFixed(6));
+          pair(11, b.x.toFixed(6));
+          pair(21, b.y.toFixed(6));
+        }
+        break;
+      }
+      case 'point':
+        pair(0, 'POINT');
+        writeCommon();
+        pair(10, ent.position.x.toFixed(6));
+        pair(20, ent.position.y.toFixed(6));
+        pair(30, 0);
+        break;
+      case 'text':
+        pair(0, 'TEXT');
+        writeCommon();
+        pair(10, ent.position.x.toFixed(6));
+        pair(20, ent.position.y.toFixed(6));
+        pair(30, 0);
+        pair(40, ent.height.toFixed(4));
+        pair(1, ent.text);
+        pair(50, ent.rotation.toFixed(4));
+        break;
+      case 'mtext':
+        pair(0, 'MTEXT');
+        writeCommon();
+        pair(10, ent.position.x.toFixed(6));
+        pair(20, ent.position.y.toFixed(6));
+        pair(30, 0);
+        pair(40, ent.height.toFixed(4));
+        pair(41, ent.width.toFixed(4));
+        pair(1, ent.text.replace(/\n/g, '\\P'));
+        break;
+      case 'spline':
+        pair(0, 'SPLINE');
+        writeCommon();
+        pair(70, ent.closed ? 1 : 0);
+        pair(71, 3);
+        pair(73, ent.controlPoints.length);
+        for (const p of ent.controlPoints) {
+          pair(10, p.x.toFixed(6));
+          pair(20, p.y.toFixed(6));
+          pair(30, 0);
+        }
+        break;
+      case 'blockref':
+        pair(0, 'INSERT');
+        writeCommon();
+        pair(2, ent.blockName);
+        pair(10, ent.position.x.toFixed(6));
+        pair(20, ent.position.y.toFixed(6));
+        pair(30, 0);
+        pair(41, ent.scaleX.toFixed(6));
+        pair(42, ent.scaleY.toFixed(6));
+        pair(50, ent.rotation.toFixed(4));
+        break;
+      case 'dimension':
+        pair(0, 'DIMENSION');
+        writeCommon();
+        pair(10, ent.textPos.x.toFixed(6));
+        pair(20, ent.textPos.y.toFixed(6));
+        pair(11, ent.textPos.x.toFixed(6));
+        pair(21, ent.textPos.y.toFixed(6));
+        pair(13, ent.p1.x.toFixed(6));
+        pair(23, ent.p1.y.toFixed(6));
+        pair(14, ent.p2.x.toFixed(6));
+        pair(24, ent.p2.y.toFixed(6));
+        pair(70, ent.subtype === 'aligned' ? 1 : ent.subtype === 'angular' ? 2 : ent.subtype === 'diameter' ? 3 : ent.subtype === 'radius' ? 4 : 0);
+        if (ent.overrideText) pair(1, ent.overrideText);
+        break;
+      case 'hatch':
+        pair(0, 'HATCH');
+        writeCommon();
+        pair(2, ent.pattern);
+        pair(70, ent.pattern === 'SOLID' ? 1 : 0);
+        pair(91, 1);
+        pair(92, 2);
+        pair(93, ent.boundary.length);
+        for (const p of ent.boundary) {
+          pair(10, p.x.toFixed(6));
+          pair(20, p.y.toFixed(6));
+        }
+        pair(52, ent.angle.toFixed(4));
+        pair(41, ent.scale.toFixed(4));
+        break;
+      case 'xline':
+      case 'ray':
+        pair(0, ent.type === 'xline' ? 'XLINE' : 'RAY');
+        writeCommon();
+        pair(10, ent.origin.x.toFixed(6));
+        pair(20, ent.origin.y.toFixed(6));
+        pair(11, ent.direction.x.toFixed(6));
+        pair(21, ent.direction.y.toFixed(6));
+        break;
+      case 'leader':
+        pair(0, 'LEADER');
+        writeCommon();
+        pair(76, ent.points.length);
+        for (const p of ent.points) {
+          pair(10, p.x.toFixed(6));
+          pair(20, p.y.toFixed(6));
+        }
+        break;
+      default: {
+        const t = (ent as CadEntity).type;
+        skippedTypes[t] = (skippedTypes[t] || 0) + 1;
+      }
+    }
+  };
+
+  // BLOCKS
+  pair(0, 'SECTION');
+  pair(2, 'BLOCKS');
+  for (const blk of Object.values(doc.blocks)) {
+    pair(0, 'BLOCK');
+    pair(8, '0');
+    pair(2, blk.name);
+    pair(70, 0);
+    pair(10, blk.basePoint.x.toFixed(6));
+    pair(20, blk.basePoint.y.toFixed(6));
+    pair(30, 0);
+    for (const child of blk.entities) writeEntity(child);
+    pair(0, 'ENDBLK');
+  }
+  pair(0, 'ENDSEC');
+
+  // ENTITIES
+  pair(0, 'SECTION');
+  pair(2, 'ENTITIES');
+  for (const ent of doc.entities) {
+    writeEntity(ent);
+  }
+  pair(0, 'ENDSEC');
+  pair(0, 'EOF');
+
+  if (Object.keys(skippedTypes).length > 0) {
+    warnings.push(`Unsupported entity types skipped: ${JSON.stringify(skippedTypes)}`);
+  }
+
+  return {
+    dxfText: lines.join('\n'),
+    importedEntities: doc.entities.length,
+    importedLayers: doc.layers.length,
+    importedBlocks: Object.keys(doc.blocks).length,
+    warnings,
+    skippedTypes,
+  };
+}
+
+export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfConversionReport {
+  const rawLines = dxfText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const pairs: Array<{ code: number; value: string }> = [];
+  for (let i = 0; i + 1 < rawLines.length; i += 2) {
+    const code = parseInt(rawLines[i].trim(), 10);
+    if (!Number.isNaN(code)) {
+      pairs.push({ code, value: rawLines[i + 1].trim() });
+    }
+  }
+
+  const doc = createBlankMetricDocument(filename.replace(/\.dxf$/i, '.cadmaster'));
+  doc.entities = [];
+  const layersMap = new Map<string, Layer>();
+  for (const l of doc.layers) layersMap.set(l.name.toUpperCase(), l);
+
+  const ensureLayer = (name: string): Layer => {
+    const key = (name || '0').toUpperCase();
+    const existing = layersMap.get(key);
+    if (existing) return existing;
+    const created: Layer = {
+      id: name || '0',
+      name: name || '0',
+      color: '#ffffff',
+      linetype: 'Continuous',
+      lineweight: 0.25,
+      transparency: 0,
+      visible: true,
+      frozen: false,
+      locked: false,
+    };
+    layersMap.set(key, created);
+    doc.layers.push(created);
+    return created;
+  };
+
+  let section = '';
+  let tableType = '';
+  let idx = 0;
+  let importedLayers = 0;
+  let importedBlocks = 0;
+  const skippedTypes: Record<string, number> = {};
+  const warnings: string[] = [];
+
+  const readEntityBlock = (entityType: string, startIdx: number): { entity: CadEntity | null; nextIdx: number } => {
+    const props: Array<{ code: number; value: string }> = [];
+    let j = startIdx;
+    while (j < pairs.length && pairs[j].code !== 0) {
+      props.push(pairs[j]);
+      j++;
+    }
+
+    const first = (c: number, def = ''): string => props.find((p) => p.code === c)?.value ?? def;
+    const num = (c: number, def = 0): number => {
+      const v = parseFloat(first(c, String(def)));
+      return Number.isFinite(v) ? v : def;
+    };
+    const allNum = (c: number): number[] => props.filter((p) => p.code === c).map((p) => parseFloat(p.value));
+
+    const layerName = first(8, '0');
+    const layer = ensureLayer(layerName);
+    const aci = first(62);
+    const color = aci ? aciToHex(parseInt(aci, 10)) : 'BYLAYER';
+    const lt = first(6);
+    const linetype: LinetypeName | 'BYLAYER' = lt ? normalizeLinetype(lt) : 'BYLAYER';
+    const base = {
+      layerId: layer.id,
+      color,
+      linetype,
+      lineweight: -1,
+      transparency: 0,
+    };
+
+    switch (entityType) {
+      case 'LINE':
+        return {
+          entity: {
+            ...base,
+            id: createId('line'),
+            type: 'line',
+            p1: { x: num(10), y: num(20) },
+            p2: { x: num(11), y: num(21) },
+          },
+          nextIdx: j,
+        };
+      case 'CIRCLE':
+        return {
+          entity: {
+            ...base,
+            id: createId('circle'),
+            type: 'circle',
+            center: { x: num(10), y: num(20) },
+            radius: Math.max(0.01, num(40, 10)),
+          },
+          nextIdx: j,
+        };
+      case 'ARC':
+        return {
+          entity: {
+            ...base,
+            id: createId('arc'),
+            type: 'arc',
+            center: { x: num(10), y: num(20) },
+            radius: Math.max(0.01, num(40, 10)),
+            startAngle: degToRad(num(50, 0)),
+            endAngle: degToRad(num(51, 90)),
+          },
+          nextIdx: j,
+        };
+      case 'ELLIPSE': {
+        const cx = num(10);
+        const cy = num(20);
+        const mx = num(11, 10);
+        const my = num(21, 0);
+        const rx = Math.max(0.01, Math.hypot(mx, my));
+        const ratio = num(40, 0.5);
+        return {
+          entity: {
+            ...base,
+            id: createId('ellipse'),
+            type: 'ellipse',
+            center: { x: cx, y: cy },
+            rx,
+            ry: Math.max(0.01, rx * ratio),
+            rotation: Math.atan2(my, mx),
+          },
+          nextIdx: j,
+        };
+      }
+      case 'LWPOLYLINE': {
+        const xs = allNum(10);
+        const ys = allNum(20);
+        const pts: Point2D[] = xs.map((x, k) => ({ x, y: ys[k] ?? 0 }));
+        const flags = parseInt(first(70, '0'), 10);
+        return {
+          entity: {
+            ...base,
+            id: createId('pline'),
+            type: 'polyline',
+            points: pts,
+            closed: (flags & 1) === 1,
+          },
+          nextIdx: j,
+        };
+      }
+      case 'POINT':
+        return {
+          entity: {
+            ...base,
+            id: createId('pt'),
+            type: 'point',
+            position: { x: num(10), y: num(20) },
+          },
+          nextIdx: j,
+        };
+      case 'TEXT':
+        return {
+          entity: {
+            ...base,
+            id: createId('txt'),
+            type: 'text',
+            position: { x: num(10), y: num(20) },
+            height: Math.max(1, num(40, 180)),
+            text: first(1, ''),
+            rotation: num(50, 0),
+            align: 'left',
+            styleId: 'txt_standard',
+          },
+          nextIdx: j,
+        };
+      case 'MTEXT':
+        return {
+          entity: {
+            ...base,
+            id: createId('mtxt'),
+            type: 'mtext',
+            position: { x: num(10), y: num(20) },
+            height: Math.max(1, num(40, 180)),
+            width: Math.max(10, num(41, 1000)),
+            text: first(1, '').replace(/\\P/g, '\n'),
+            rotation: num(50, 0),
+            align: 'left',
+            styleId: 'txt_standard',
+          },
+          nextIdx: j,
+        };
+      case 'SPLINE': {
+        const xs = allNum(10);
+        const ys = allNum(20);
+        const pts: Point2D[] = xs.map((x, k) => ({ x, y: ys[k] ?? 0 }));
+        const flags = parseInt(first(70, '0'), 10);
+        return {
+          entity: {
+            ...base,
+            id: createId('spl'),
+            type: 'spline',
+            controlPoints: pts,
+            closed: (flags & 1) === 1,
+          },
+          nextIdx: j,
+        };
+      }
+      case 'INSERT':
+        return {
+          entity: {
+            ...base,
+            id: createId('blk'),
+            type: 'blockref',
+            blockName: first(2, 'DOOR_900'),
+            position: { x: num(10), y: num(20) },
+            scaleX: num(41, 1),
+            scaleY: num(42, 1),
+            rotation: num(50, 0),
+          },
+          nextIdx: j,
+        };
+      case 'DIMENSION': {
+        const dimType = parseInt(first(70, '0'), 10) & 7;
+        const subtype =
+          dimType === 1
+            ? 'aligned'
+            : dimType === 2
+              ? 'angular'
+              : dimType === 3
+                ? 'diameter'
+                : dimType === 4
+                  ? 'radius'
+                  : 'linear';
+        return {
+          entity: {
+            ...base,
+            id: createId('dim'),
+            type: 'dimension',
+            subtype,
+            p1: { x: num(13), y: num(23) },
+            p2: { x: num(14), y: num(24) },
+            textPos: { x: num(11, num(10)), y: num(21, num(20)) },
+            overrideText: first(1) || undefined,
+            styleId: 'dim_iso25',
+          },
+          nextIdx: j,
+        };
+      }
+      case 'XLINE':
+        return {
+          entity: {
+            ...base,
+            id: createId('xline'),
+            type: 'xline',
+            origin: { x: num(10), y: num(20) },
+            direction: { x: num(11, 1), y: num(21, 0) },
+          },
+          nextIdx: j,
+        };
+      case 'RAY':
+        return {
+          entity: {
+            ...base,
+            id: createId('ray'),
+            type: 'ray',
+            origin: { x: num(10), y: num(20) },
+            direction: { x: num(11, 1), y: num(21, 0) },
+          },
+          nextIdx: j,
+        };
+      case 'HATCH': {
+        const xs = allNum(10);
+        const ys = allNum(20);
+        const pts: Point2D[] = xs.map((x, k) => ({ x, y: ys[k] ?? 0 }));
+        if (pts.length < 3) return { entity: null, nextIdx: j };
+        return {
+          entity: {
+            ...base,
+            id: createId('hatch'),
+            type: 'hatch',
+            boundary: pts,
+            pattern: first(2, 'ANSI31') === 'SOLID' ? 'SOLID' : 'ANSI31',
+            scale: num(41, 100),
+            angle: num(52, 45),
+          },
+          nextIdx: j,
+        };
+      }
+      case 'LEADER': {
+        const xs = allNum(10);
+        const ys = allNum(20);
+        const pts: Point2D[] = xs.map((x, k) => ({ x, y: ys[k] ?? 0 }));
+        return {
+          entity: {
+            ...base,
+            id: createId('lead'),
+            type: 'leader',
+            points: pts,
+            text: '',
+            textHeight: 150,
+            isMulti: false,
+          },
+          nextIdx: j,
+        };
+      }
+      default:
+        skippedTypes[entityType] = (skippedTypes[entityType] || 0) + 1;
+        return { entity: null, nextIdx: j };
+    }
+  };
+
+  while (idx < pairs.length) {
+    const p = pairs[idx];
+    if (p.code === 0 && p.value === 'SECTION') {
+      section = pairs[idx + 1]?.code === 2 ? pairs[idx + 1].value : '';
+      idx += 2;
+      continue;
+    }
+    if (p.code === 0 && p.value === 'ENDSEC') {
+      section = '';
+      idx++;
+      continue;
+    }
+
+    if (section === 'TABLES') {
+      if (p.code === 0 && p.value === 'TABLE') {
+        tableType = pairs[idx + 1]?.code === 2 ? pairs[idx + 1].value : '';
+        idx += 2;
+        continue;
+      }
+      if (tableType === 'LAYER' && p.code === 0 && p.value === 'LAYER') {
+        idx++;
+        let name = '0';
+        let colorNum = 7;
+        let lt = 'Continuous';
+        let flags = 0;
+        while (idx < pairs.length && pairs[idx].code !== 0) {
+          if (pairs[idx].code === 2) name = pairs[idx].value;
+          if (pairs[idx].code === 62) colorNum = parseInt(pairs[idx].value, 10);
+          if (pairs[idx].code === 6) lt = pairs[idx].value;
+          if (pairs[idx].code === 70) flags = parseInt(pairs[idx].value, 10);
+          idx++;
+        }
+        const layer = ensureLayer(name);
+        layer.color = aciToHex(colorNum);
+        layer.visible = colorNum >= 0;
+        layer.frozen = (flags & 1) === 1;
+        layer.locked = (flags & 4) === 4;
+        layer.linetype = normalizeLinetype(lt);
+        importedLayers++;
+        continue;
+      }
+    }
+
+    if (section === 'BLOCKS' && p.code === 0 && p.value === 'BLOCK') {
+      idx++;
+      let blkName = '';
+      let bx = 0;
+      let by = 0;
+      while (idx < pairs.length && pairs[idx].code !== 0) {
+        if (pairs[idx].code === 2) blkName = pairs[idx].value;
+        if (pairs[idx].code === 10) bx = parseFloat(pairs[idx].value) || 0;
+        if (pairs[idx].code === 20) by = parseFloat(pairs[idx].value) || 0;
+        idx++;
+      }
+      const blkEnts: CadEntity[] = [];
+      while (idx < pairs.length && !(pairs[idx].code === 0 && pairs[idx].value === 'ENDBLK')) {
+        if (pairs[idx].code === 0) {
+          const res = readEntityBlock(pairs[idx].value, idx + 1);
+          if (res.entity) blkEnts.push(res.entity);
+          idx = res.nextIdx;
+        } else {
+          idx++;
+        }
+      }
+      if (blkName && !blkName.startsWith('*')) {
+        const blk: BlockDefinition = {
+          name: blkName,
+          basePoint: { x: bx, y: by },
+          entities: blkEnts,
+        };
+        doc.blocks[blkName] = blk;
+        importedBlocks++;
+      }
+      idx++;
+      continue;
+    }
+
+    if (section === 'ENTITIES' && p.code === 0) {
+      if (p.value === 'POLYLINE') {
+        // Legacy DXF POLYLINE + VERTEX sequence
+        idx++;
+        let layerName = '0';
+        let flags = 0;
+        while (idx < pairs.length && pairs[idx].code !== 0) {
+          if (pairs[idx].code === 8) layerName = pairs[idx].value;
+          if (pairs[idx].code === 70) flags = parseInt(pairs[idx].value, 10);
+          idx++;
+        }
+        const pts: Point2D[] = [];
+        while (idx < pairs.length && !(pairs[idx].code === 0 && pairs[idx].value === 'SEQEND')) {
+          if (pairs[idx].code === 0 && pairs[idx].value === 'VERTEX') {
+            idx++;
+            let vx = 0,
+              vy = 0;
+            while (idx < pairs.length && pairs[idx].code !== 0) {
+              if (pairs[idx].code === 10) vx = parseFloat(pairs[idx].value) || 0;
+              if (pairs[idx].code === 20) vy = parseFloat(pairs[idx].value) || 0;
+              idx++;
+            }
+            pts.push({ x: vx, y: vy });
+          } else {
+            idx++;
+          }
+        }
+        const layer = ensureLayer(layerName);
+        if (pts.length >= 2) {
+          doc.entities.push({
+            id: createId('pline'),
+            type: 'polyline',
+            layerId: layer.id,
+            color: 'BYLAYER',
+            linetype: 'BYLAYER',
+            lineweight: -1,
+            transparency: 0,
+            points: pts,
+            closed: (flags & 1) === 1,
+          });
+        }
+        idx++;
+        continue;
+      }
+
+      const res = readEntityBlock(p.value, idx + 1);
+      if (res.entity) doc.entities.push(res.entity);
+      idx = res.nextIdx;
+      continue;
+    }
+
+    idx++;
+  }
+
+  if (Object.keys(skippedTypes).length > 0) {
+    warnings.push(
+      `Some DXF entity types are not directly editable and were flagged: ${Object.entries(skippedTypes)
+        .map(([k, v]) => `${k} (${v})`)
+        .join(', ')}.`
+    );
+  }
+
+  return {
+    document: doc,
+    importedEntities: doc.entities.length,
+    importedLayers,
+    importedBlocks,
+    warnings,
+    skippedTypes,
+  };
+}

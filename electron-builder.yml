@@ -1,0 +1,28 @@
+appId: com.cadmaster.desktop
+productName: CAD MASTER
+copyright: Copyright © 2026 CAD MASTER
+directories:
+  output: release/windows
+  buildResources: assets/icons
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: CAD-Master-${arch}-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  artifactName: CAD-Master-Setup.exe
+portable:
+  artifactName: CAD-Master-Portable.exe

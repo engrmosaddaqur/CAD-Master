@@ -1,0 +1,306 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Settings, ChevronUp, ChevronDown } from 'lucide-react';
+import { getCommandSuggestions } from '../engine/commands';
+import type { CadCommandId, CommandDefinition } from '../engine/commands';
+import type { DraftingSettings, Point2D } from '../engine/types';
+
+export interface CommandLogEntry {
+  id: string;
+  text: string;
+  kind: 'command' | 'prompt' | 'info' | 'error';
+}
+
+interface CommandAndStatusProps {
+  logs: CommandLogEntry[];
+  activePrompt: string;
+  activeCommand: CadCommandId | null;
+  promptOptions?: Array<{ label: string; value: string }>;
+  onSubmitInput: (value: string) => void;
+  onCancelCommand: () => void;
+  onRepeatLastCommand: () => void;
+  cursorWorld: Point2D;
+  settings: DraftingSettings;
+  onToggleSetting: (key: keyof Pick<DraftingSettings, 'snap' | 'grid' | 'ortho' | 'polar' | 'osnap' | 'otrack' | 'dynInput' | 'lineweightDisplay'>) => void;
+  isModelSpace: boolean;
+  onToggleModelPaper: () => void;
+  zoom: number;
+  onOpenSettings: () => void;
+  compact?: boolean;
+  directTypeEnabled?: boolean;
+}
+
+export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
+  logs,
+  activePrompt,
+  activeCommand,
+  promptOptions,
+  onSubmitInput,
+  onCancelCommand,
+  onRepeatLastCommand,
+  cursorWorld,
+  settings,
+  onToggleSetting,
+  isModelSpace,
+  onToggleModelPaper,
+  zoom,
+  onOpenSettings,
+  compact = false,
+  directTypeEnabled = true,
+}) => {
+  const [input, setInput] = useState('');
+  const [historyIdx, setHistoryIdx] = useState(-1);
+  const [cmdHistory, setCmdHistory] = useState<string[]>([]);
+  const [expandedLog, setExpandedLog] = useState(false);
+  const logEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const suggestions: CommandDefinition[] =
+    !activeCommand && input.trim().length > 0 ? getCommandSuggestions(input) : [];
+
+  useEffect(() => {
+    logEndRef.current?.scrollIntoView({ behavior: 'auto' });
+  }, [logs, expandedLog]);
+
+  useEffect(() => {
+    if (!directTypeEnabled || compact) return;
+    const onWindowKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (inInput) return;
+      if (e.key.length === 1 && /^[a-zA-Z0-9@<.,\-_+*/]$/.test(e.key)) {
+        e.preventDefault();
+        setInput((prev) => prev + e.key);
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onWindowKeyDown);
+    return () => window.removeEventListener('keydown', onWindowKeyDown);
+  }, [compact, directTypeEnabled]);
+
+  const submit = (val: string) => {
+    const trimmed = val.trim();
+    if (!trimmed) {
+      if (activeCommand) {
+        onSubmitInput('');
+      } else {
+        onRepeatLastCommand();
+      }
+      return;
+    }
+    setCmdHistory((prev) => [trimmed, ...prev.slice(0, 49)]);
+    setHistoryIdx(-1);
+    setInput('');
+    onSubmitInput(trimmed);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submit(input);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setInput('');
+      onCancelCommand();
+    } else if (e.key === 'Tab' && suggestions.length > 0) {
+      e.preventDefault();
+      setInput(suggestions[0].id);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const nextIdx = Math.min(cmdHistory.length - 1, historyIdx + 1);
+      if (cmdHistory[nextIdx] !== undefined) {
+        setHistoryIdx(nextIdx);
+        setInput(cmdHistory[nextIdx]);
+      }
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const nextIdx = historyIdx - 1;
+      if (nextIdx < 0) {
+        setHistoryIdx(-1);
+        setInput('');
+      } else if (cmdHistory[nextIdx] !== undefined) {
+        setHistoryIdx(nextIdx);
+        setInput(cmdHistory[nextIdx]);
+      }
+    }
+  };
+
+  const p = settings.precision;
+
+  const statusButtons: Array<{
+    key: keyof Pick<DraftingSettings, 'snap' | 'grid' | 'ortho' | 'polar' | 'osnap' | 'otrack' | 'dynInput' | 'lineweightDisplay'>;
+    label: string;
+    title: string;
+  }> = [
+    { key: 'snap', label: 'SNAP', title: 'Grid Snap (F9)' },
+    { key: 'grid', label: 'GRID', title: 'Grid Display (F7)' },
+    { key: 'ortho', label: 'ORTHO', title: 'Ortho Mode 90° (F8)' },
+    { key: 'polar', label: 'POLAR', title: 'Polar Tracking (F10)' },
+    { key: 'osnap', label: 'OSNAP', title: 'Object Snap (F3)' },
+    { key: 'otrack', label: 'OTRACK', title: 'Object Snap Tracking (F11)' },
+    { key: 'dynInput', label: 'DYN', title: 'Dynamic Input HUD (F12)' },
+    { key: 'lineweightDisplay', label: 'LWT', title: 'Show/Hide Lineweight' },
+  ];
+
+  return (
+    <div className="bg-[#1b1f27] border-t border-[#343b48] select-none shrink-0 relative">
+      {/* Autocomplete Popup */}
+      {suggestions.length > 0 && (
+        <div className="absolute bottom-full left-2 mb-1 z-40 w-72 bg-[#1e232d] border border-[#3d4657] rounded shadow-xl overflow-hidden">
+          {suggestions.map((cmd) => (
+            <button
+              key={cmd.id}
+              onClick={() => {
+                setInput('');
+                onSubmitInput(cmd.id);
+                inputRef.current?.focus();
+              }}
+              className="w-full px-2.5 py-1.5 text-left text-xs hover:bg-[#2c3442] flex items-center justify-between border-b border-[#2a303c] last:border-0"
+            >
+              <div>
+                <span className="font-semibold text-[#38bdf8]">{cmd.id}</span>
+                <span className="text-[#94a3b8] ml-2">{cmd.label}</span>
+              </div>
+              <span className="text-[10px] font-mono-cad text-[#64748b]">
+                {cmd.aliases[0]}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Command History */}
+      {!compact && (
+        <div
+          className={`bg-[#14171d] border-b border-[#2c3340] px-2.5 py-1 font-mono-cad text-[11px] overflow-y-auto cad-scroll transition-all ${
+            expandedLog ? 'h-32' : 'h-12'
+          }`}
+        >
+          {logs.map((entry) => (
+            <div
+              key={entry.id}
+              className={`leading-tight py-0.5 ${
+                entry.kind === 'error'
+                  ? 'text-[#f87171]'
+                  : entry.kind === 'command'
+                    ? 'text-[#38bdf8]'
+                    : entry.kind === 'prompt'
+                      ? 'text-[#fde68a]'
+                      : 'text-[#94a3b8]'
+              }`}
+            >
+              {entry.text}
+            </div>
+          ))}
+          <div ref={logEndRef} />
+        </div>
+      )}
+
+      {/* Active Command Input Bar */}
+      <div className="flex items-center gap-2 px-2.5 py-1 bg-[#171b22] border-b border-[#2d3340]">
+        <span className="font-mono-cad text-[11px] font-semibold text-[#38bdf8] whitespace-nowrap shrink-0">
+          {activeCommand ? `${activeCommand}:` : 'Command:'}
+        </span>
+        {activeCommand && (
+          <span className="text-[11px] text-[#e2e8f0] truncate max-w-[38vw]">
+            {activePrompt}
+          </span>
+        )}
+        {promptOptions && promptOptions.length > 0 && (
+          <div className="flex items-center gap-1 shrink-0">
+            {promptOptions.map((opt) => (
+              <button
+                key={opt.value}
+                onClick={() => onSubmitInput(opt.value)}
+                className="px-1.5 py-0.5 text-[10px] font-medium bg-[#2a313e] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#fde68a] border border-[#3e4758] rounded transition-colors whitespace-nowrap"
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
+        <input
+          ref={inputRef}
+          type="text"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder={
+            activeCommand
+              ? 'Type coordinate (e.g. 500,200 or @300<45) or distance...'
+              : 'Type a command (LINE, CIRCLE, MOVE, DLI, Z...) or alias'
+          }
+          className="flex-1 min-w-0 bg-transparent text-xs font-mono-cad text-white placeholder-[#64748b] focus:outline-none"
+        />
+        {!compact && (
+          <button
+            onClick={() => setExpandedLog((v) => !v)}
+            title={expandedLog ? 'Collapse Command History' : 'Expand Command History'}
+            className="p-0.5 text-[#94a3b8] hover:text-white"
+          >
+            {expandedLog ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+          </button>
+        )}
+      </div>
+
+      {/* Bottom Status Bar */}
+      <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-[#1e222a] text-[11px] overflow-x-auto cad-scroll">
+        {/* Live Coordinates */}
+        <div className="flex items-center gap-3 shrink-0">
+          <div className="font-mono-cad tabular-nums text-[#cbd5e1] min-w-[155px]">
+            {cursorWorld.x.toFixed(p)}, {cursorWorld.y.toFixed(p)}, 0.00
+          </div>
+
+          <div className="flex items-center gap-1">
+            {statusButtons.map((btn) => {
+              const active = settings[btn.key];
+              return (
+                <button
+                  key={btn.key}
+                  onClick={() => onToggleSetting(btn.key)}
+                  title={btn.title}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
+                    active
+                      ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/60'
+                      : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
+                  }`}
+                >
+                  {btn.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Right Status Controls */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={onToggleModelPaper}
+            title="Switch Model / Paper Space"
+            className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#282e39] hover:bg-[#333b49] text-[#e2e8f0] border border-[#3d4554] whitespace-nowrap"
+          >
+            {isModelSpace ? 'MODEL' : 'PAPER'}
+          </button>
+          <span
+            title="Current Viewport Magnification"
+            className="font-mono-cad tabular-nums text-[10px] text-[#94a3b8] px-1.5"
+          >
+            Zoom {(zoom * 100).toFixed(1)}%
+          </span>
+          <button
+            onClick={onOpenSettings}
+            title="Workspace & Drafting Settings"
+            className="p-1 rounded text-[#94a3b8] hover:text-white hover:bg-[#2c3340]"
+          >
+            <Settings size={13} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,6 @@
+{
+  "name": "CAD MASTER",
+  "description": "Professional Cross-Platform 2D CAD Design & Drafting Software with Classic CAD Workspace, Precision Geometry Engine, Associative Dimensioning, Layer Management, DXF Interoperability, and Vector PDF Export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
