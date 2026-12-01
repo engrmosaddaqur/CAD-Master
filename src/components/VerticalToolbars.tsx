@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { CadToolIcon } from './CadIcons';
-import type { CadCommandId } from '../engine/commands';
+import { getCommandDefinition, type CadCommandId } from '../engine/commands';
 
 export interface ToolButtonSpec {
   id: CadCommandId;
@@ -84,12 +84,20 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
   compactTouch = false,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
+  const [hovered, setHovered] = useState<{
+    tool: ToolButtonSpec;
+    top: number;
+    anchorX: number;
+  } | null>(null);
+
+  const hoveredDef = hovered ? getCommandDefinition(hovered.tool.id) : undefined;
 
   return (
     <div
       className={`flex flex-col bg-[#21252e] ${
         side === 'left' ? 'border-r border-[#333a47]' : 'border-l border-[#333a47]'
-      } select-none shrink-0`}
+      } select-none shrink-0 relative`}
+      onMouseLeave={() => setHovered(null)}
     >
       {/* Toolbar Header Grip */}
       <button
@@ -98,6 +106,7 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
         onClick={(e) => {
           e.currentTarget.blur();
           setCollapsed((c) => !c);
+          setHovered(null);
         }}
         title={`${collapsed ? 'Expand' : 'Collapse'} ${title} Toolbar`}
         className="flex items-center justify-center gap-0.5 h-5 px-1 bg-[#191c23] border-b border-[#313845] text-[9px] font-semibold tracking-wider text-[#94a3b8] hover:text-white"
@@ -125,11 +134,21 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
                 key={tool.id}
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const maxTop = typeof window !== 'undefined' ? window.innerHeight - 210 : r.top;
+                  setHovered({
+                    tool,
+                    top: Math.max(58, Math.min(r.top, maxTop)),
+                    anchorX: side === 'left' ? r.right + 8 : r.left - 8,
+                  });
+                }}
+                onMouseLeave={() => setHovered(null)}
                 onClick={(e) => {
                   e.currentTarget.blur();
+                  setHovered(null);
                   onSelectCommand(tool.id);
                 }}
-                title={`${tool.label} (${tool.alias})`}
                 aria-label={`${tool.label} (${tool.alias})`}
                 aria-pressed={isActive}
                 className={`flex items-center justify-center rounded-sm border transition-colors shrink-0 ${
@@ -146,6 +165,44 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
           })}
         </div>
       )}
+
+      {/* Rich Floating CAD Tool Usage Card */}
+      {hovered && hoveredDef && (
+        <div
+          style={
+            side === 'left'
+              ? { left: hovered.anchorX, top: hovered.top }
+              : { right: typeof window !== 'undefined' ? window.innerWidth - hovered.anchorX : 42, top: hovered.top }
+          }
+          className="fixed z-50 w-64 pointer-events-none bg-[#181c24]/95 backdrop-blur-xs border border-[#3d4758] rounded-md shadow-2xl p-2.5 text-[11px] space-y-1.5"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-[#2e3543] pb-1">
+            <span className="font-semibold text-white truncate">{hoveredDef.label}</span>
+            <span className="font-mono-cad text-[10px] px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] shrink-0">
+              {hoveredDef.id} ({hoveredDef.aliases[0]})
+            </span>
+          </div>
+          <div className="text-[#cbd5e1] leading-snug">{hoveredDef.description}</div>
+          {hoveredDef.steps.length > 0 && (
+            <div className="space-y-0.5 pt-0.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-[#94a3b8]">
+                How to Use
+              </div>
+              <ol className="list-decimal pl-4 space-y-0.5 text-[#cbd5e1] leading-snug">
+                {hoveredDef.steps.map((st, idx) => (
+                  <li key={idx}>{st}</li>
+                ))}
+              </ol>
+            </div>
+          )}
+          {hoveredDef.tip && (
+            <div className="text-[10px] text-[#fde68a] bg-[#f59e0b]/10 border border-[#f59e0b]/25 rounded px-1.5 py-1">
+              Tip: {hoveredDef.tip}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
+

@@ -15,11 +15,18 @@ import {
   Sliders,
   Compass,
   FolderSearch,
+  Combine,
+  CheckSquare,
+  Square,
+  Sparkles,
 } from 'lucide-react';
 import {
   getEntityGeometricSummary,
+  getSelectionGeometricSummary,
+  polarPoint,
   radToDeg,
   degToRad,
+  dist,
 } from '../engine/math';
 import { PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
 import type {
@@ -29,6 +36,7 @@ import type {
   Layer,
   LinetypeName,
   PaperSizeName,
+  Point2D,
   UnitName,
 } from '../engine/types';
 
@@ -45,6 +53,10 @@ interface RightPanelsProps {
   onCreateBlockFromSelection: () => void;
   onZoomToEntity: (entity: CadEntity) => void;
   onClose?: () => void;
+  multiSelectMode?: boolean;
+  onToggleMultiSelect?: () => void;
+  onSelectSimilar?: () => void;
+  onJoinSelection?: () => void;
 }
 
 const LINETYPES: LinetypeName[] = ['Continuous', 'Dashed', 'Center', 'Hidden', 'Phantom', 'DashDot'];
@@ -72,6 +84,10 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   onInsertBlock,
   onCreateBlockFromSelection,
   onZoomToEntity,
+  multiSelectMode = false,
+  onToggleMultiSelect,
+  onSelectSimilar,
+  onJoinSelection,
 }) => {
   const [newLayerName, setNewLayerName] = useState('');
   const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
@@ -83,6 +99,26 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
   const selectedEntities = doc.entities.filter((e) => selectedIds.has(e.id));
   const primaryEntity = selectedEntities.length === 1 ? selectedEntities[0] : null;
+  const selectionGeo =
+    selectedEntities.length > 0 ? getSelectionGeometricSummary(selectedEntities, doc.blocks) : null;
+  const selectedTypeCounts = selectedEntities.reduce<Record<string, number>>((acc, ent) => {
+    acc[ent.type] = (acc[ent.type] || 0) + 1;
+    return acc;
+  }, {});
+  const distinctLayerIds = Array.from(new Set(selectedEntities.map((e) => e.layerId)));
+  const distinctColors = Array.from(new Set(selectedEntities.map((e) => e.color)));
+  const distinctLinetypes = Array.from(new Set(selectedEntities.map((e) => e.linetype)));
+  const distinctLineweights = Array.from(new Set(selectedEntities.map((e) => e.lineweight)));
+  const distinctTransp = Array.from(new Set(selectedEntities.map((e) => e.transparency)));
+  const commonLayerId = distinctLayerIds.length === 1 ? distinctLayerIds[0] : '__MIXED__';
+  const commonColor = distinctColors.length === 1 ? distinctColors[0] : '__MIXED__';
+  const commonLinetype = distinctLinetypes.length === 1 ? distinctLinetypes[0] : '__MIXED__';
+  const commonLineweight = distinctLineweights.length === 1 ? distinctLineweights[0] : '__MIXED__';
+  const commonTransp = distinctTransp.length === 1 ? distinctTransp[0] : null;
+  const commonLayerObj =
+    commonLayerId !== '__MIXED__' ? doc.layers.find((l) => l.id === commonLayerId) : undefined;
+  const canJoinSelection =
+    selectedEntities.filter((e) => e.type === 'line' || e.type === 'polyline' || e.type === 'rect' || e.type === 'polygon' || e.type === 'mline').length >= 2;
 
   const handleAddLayer = () => {
     const clean = newLayerName.trim() || `LAYER_${doc.layers.length + 1}`;
@@ -375,83 +411,184 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
         {activeTab === 'properties' && (
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between border-b border-[#343b48] pb-1.5">
-              <span className="font-semibold text-[#e2e8f0]">
+            <div className="flex items-center justify-between gap-1 border-b border-[#343b48] pb-1.5">
+              <span className="font-semibold text-[#e2e8f0] truncate">
                 {selectedEntities.length === 0
                   ? 'No Selection (Defaults)'
                   : selectedEntities.length === 1
                     ? `Object: ${primaryEntity!.type.toUpperCase()}`
                     : `${selectedEntities.length} Objects Selected`}
               </span>
-              {selectedEntities.length > 0 && (
-                <button
-                  onClick={() => onSelectIds(new Set())}
-                  className="text-[11px] text-[#38bdf8] hover:underline"
-                >
-                  Clear
-                </button>
-              )}
+              <div className="flex items-center gap-1 shrink-0">
+                {onToggleMultiSelect && (
+                  <button
+                    type="button"
+                    onClick={onToggleMultiSelect}
+                    title="Toggle Click-to-Add Multi-Select Mode"
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors ${
+                      multiSelectMode
+                        ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc]'
+                        : 'bg-[#1a1e26] text-[#94a3b8] border-[#343b48] hover:text-white'
+                    }`}
+                  >
+                    +Multi
+                  </button>
+                )}
+                {selectedEntities.length > 0 && onSelectSimilar && (
+                  <button
+                    type="button"
+                    onClick={onSelectSimilar}
+                    title="Select all objects of same type & layer (SELECTSIMILAR)"
+                    className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[#252b36] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] border border-[#3a4354] flex items-center gap-0.5 transition-colors"
+                  >
+                    <Sparkles size={10} />
+                    Similar
+                  </button>
+                )}
+                {selectedEntities.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectIds(new Set())}
+                    className="text-[11px] text-[#38bdf8] hover:underline px-1"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
             </div>
+
+            {/* Object Type Filter Chips when multiple entities are selected */}
+            {selectedEntities.length > 1 && (
+              <div className="flex flex-wrap gap-1">
+                <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 border border-[#38bdf8]/40 text-[#38bdf8] text-[10px] font-semibold">
+                  All ({selectedEntities.length})
+                </span>
+                {Object.entries(selectedTypeCounts).map(([typeKey, cnt]) => (
+                  <button
+                    key={typeKey}
+                    type="button"
+                    onClick={() =>
+                      onSelectIds(
+                        new Set(
+                          selectedEntities.filter((e) => e.type === typeKey).map((e) => e.id)
+                        )
+                      )
+                    }
+                    title={`Keep only ${typeKey.toUpperCase()} objects selected`}
+                    className="px-1.5 py-0.5 rounded bg-[#1b1f27] hover:bg-[#2c3442] border border-[#343b48] hover:border-[#38bdf8] text-[#cbd5e1] text-[10px] uppercase transition-colors"
+                  >
+                    {typeKey} ({cnt})
+                  </button>
+                ))}
+              </div>
+            )}
 
             {selectedEntities.length > 0 ? (
               <div className="space-y-2">
                 {/* General Properties */}
                 <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
                   <div className="text-[10px] font-semibold text-[#94a3b8]">GENERAL</div>
+                  <PropRow label="Object Type">
+                    <span className="text-[#38bdf8] font-semibold uppercase text-[11px]">
+                      {primaryEntity
+                        ? primaryEntity.type
+                        : `Mixed (${Object.keys(selectedTypeCounts).length} types)`}
+                    </span>
+                  </PropRow>
+                  {primaryEntity && (
+                    <PropRow label="Object ID">
+                      <span className="text-[#94a3b8] font-mono-cad text-[10px] truncate block">
+                        {primaryEntity.id}
+                      </span>
+                    </PropRow>
+                  )}
                   <PropRow label="Layer">
-                    <select
-                      value={primaryEntity ? primaryEntity.layerId : doc.activeLayerId}
-                      onChange={(e) =>
-                        updateSelectedEntities((ent) => ({ ...ent, layerId: e.target.value }))
-                      }
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
-                    >
-                      {doc.layers.map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.name}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="flex items-center gap-1.5">
+                      {commonLayerObj && (
+                        <span
+                          className="w-2.5 h-2.5 rounded-sm shrink-0 border border-white/20"
+                          style={{ backgroundColor: commonLayerObj.color }}
+                        />
+                      )}
+                      <select
+                        value={commonLayerId}
+                        onChange={(e) => {
+                          if (e.target.value === '__MIXED__') return;
+                          updateSelectedEntities((ent) => ({ ...ent, layerId: e.target.value }));
+                        }}
+                        className="w-full min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                      >
+                        {commonLayerId === '__MIXED__' && (
+                          <option value="__MIXED__">— Mixed Layers —</option>
+                        )}
+                        {doc.layers.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </PropRow>
                   <PropRow label="Color">
                     <div className="flex items-center gap-1">
                       <select
-                        value={primaryEntity?.color === 'BYLAYER' ? 'BYLAYER' : 'CUSTOM'}
-                        onChange={(e) =>
+                        value={
+                          commonColor === '__MIXED__'
+                            ? '__MIXED__'
+                            : commonColor === 'BYLAYER'
+                              ? 'BYLAYER'
+                              : 'CUSTOM'
+                        }
+                        onChange={(e) => {
+                          if (e.target.value === '__MIXED__') return;
                           updateSelectedEntities((ent) => ({
                             ...ent,
-                            color: e.target.value === 'BYLAYER' ? 'BYLAYER' : '#ffffff',
-                          }))
-                        }
-                        className="flex-1 bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-white"
+                            color:
+                              e.target.value === 'BYLAYER'
+                                ? 'BYLAYER'
+                                : commonLayerObj?.color || '#ffffff',
+                          }));
+                        }}
+                        className="flex-1 min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-white"
                       >
-                        <option value="BYLAYER">ByLayer</option>
+                        {commonColor === '__MIXED__' && (
+                          <option value="__MIXED__">— Mixed —</option>
+                        )}
+                        <option value="BYLAYER">
+                          ByLayer{commonLayerObj ? ` (${commonLayerObj.color})` : ''}
+                        </option>
                         <option value="CUSTOM">Custom</option>
                       </select>
-                      {primaryEntity && primaryEntity.color !== 'BYLAYER' && (
+                      {commonColor !== '__MIXED__' && commonColor !== 'BYLAYER' && (
                         <input
                           type="color"
-                          value={primaryEntity.color}
+                          value={commonColor}
                           onChange={(e) =>
                             updateSelectedEntities((ent) => ({ ...ent, color: e.target.value }))
                           }
-                          className="w-6 h-5 bg-transparent border-0 cursor-pointer"
+                          className="w-6 h-5 bg-transparent border-0 cursor-pointer shrink-0"
                         />
                       )}
                     </div>
                   </PropRow>
                   <PropRow label="Linetype">
                     <select
-                      value={primaryEntity?.linetype || 'BYLAYER'}
-                      onChange={(e) =>
+                      value={commonLinetype}
+                      onChange={(e) => {
+                        if (e.target.value === '__MIXED__') return;
                         updateSelectedEntities((ent) => ({
                           ...ent,
                           linetype: e.target.value as LinetypeName | 'BYLAYER',
-                        }))
-                      }
+                        }));
+                      }}
                       className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
                     >
-                      <option value="BYLAYER">ByLayer</option>
+                      {commonLinetype === '__MIXED__' && (
+                        <option value="__MIXED__">— Mixed —</option>
+                      )}
+                      <option value="BYLAYER">
+                        ByLayer{commonLayerObj ? ` (${commonLayerObj.linetype})` : ''}
+                      </option>
                       {LINETYPES.map((lt) => (
                         <option key={lt} value={lt}>
                           {lt}
@@ -461,18 +598,24 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   </PropRow>
                   <PropRow label="Lineweight">
                     <select
-                      value={primaryEntity?.lineweight ?? -1}
-                      onChange={(e) =>
+                      value={commonLineweight === '__MIXED__' ? '__MIXED__' : String(commonLineweight)}
+                      onChange={(e) => {
+                        if (e.target.value === '__MIXED__') return;
                         updateSelectedEntities((ent) => ({
                           ...ent,
                           lineweight: parseFloat(e.target.value),
-                        }))
-                      }
+                        }));
+                      }}
                       className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
                     >
-                      <option value={-1}>ByLayer</option>
+                      {commonLineweight === '__MIXED__' && (
+                        <option value="__MIXED__">— Mixed —</option>
+                      )}
+                      <option value="-1">
+                        ByLayer{commonLayerObj ? ` (${commonLayerObj.lineweight.toFixed(2)} mm)` : ''}
+                      </option>
                       {LINEWEIGHTS.map((lw) => (
-                        <option key={lw} value={lw}>
+                        <option key={lw} value={String(lw)}>
                           {lw.toFixed(2)} mm
                         </option>
                       ))}
@@ -483,22 +626,118 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       type="number"
                       min={0}
                       max={90}
-                      value={primaryEntity?.transparency ?? 0}
+                      placeholder={commonTransp === null ? 'Mixed' : undefined}
+                      value={commonTransp === null ? '' : commonTransp}
                       onChange={(e) =>
                         updateSelectedEntities((ent) => ({
                           ...ent,
                           transparency: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
                         }))
                       }
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums placeholder-[#64748b]"
                     />
                   </PropRow>
                 </div>
+
+                {/* Multi-Selection Geometry, Perimeter & Closed-Loop Area Detection */}
+                {selectedEntities.length > 1 && selectionGeo && (
+                  <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+                    <div className="text-[10px] font-semibold text-[#94a3b8]">
+                      SELECTION GEOMETRY &amp; AREA
+                    </div>
+                    <div className="space-y-1 text-[11px]">
+                      <div className="flex justify-between text-[#94a3b8]">
+                        <span>Total Length / Perim.</span>
+                        <span className="text-[#38bdf8] font-mono-cad tabular-nums">
+                          {selectionGeo.totalLength.toFixed(doc.settings.precision)} {doc.settings.units}
+                        </span>
+                      </div>
+                      {selectionGeo.directArea > 0 && (
+                        <div className="flex justify-between text-[#94a3b8]">
+                          <span>Closed Objects Area</span>
+                          <span className="text-[#4ade80] font-mono-cad tabular-nums">
+                            {selectionGeo.directArea.toFixed(doc.settings.precision)} {doc.settings.units}²
+                          </span>
+                        </div>
+                      )}
+                      {selectionGeo.bbox && (
+                        <>
+                          <div className="flex justify-between text-[#94a3b8]">
+                            <span>Bounding Size (W×H)</span>
+                            <span className="text-[#e2e8f0] font-mono-cad tabular-nums">
+                              {(selectionGeo.bbox.maxX - selectionGeo.bbox.minX).toFixed(doc.settings.precision)} ×{' '}
+                              {(selectionGeo.bbox.maxY - selectionGeo.bbox.minY).toFixed(doc.settings.precision)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between text-[#94a3b8] text-[10px]">
+                            <span>Bounds Min → Max</span>
+                            <span className="text-[#cbd5e1] font-mono-cad tabular-nums">
+                              ({selectionGeo.bbox.minX.toFixed(1)}, {selectionGeo.bbox.minY.toFixed(1)}) → (
+                              {selectionGeo.bbox.maxX.toFixed(1)}, {selectionGeo.bbox.maxY.toFixed(1)})
+                            </span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {selectionGeo.closedLoops.map((loop, idx) => (
+                      <div
+                        key={`loop_${idx}`}
+                        className="mt-1.5 p-2 rounded bg-[#0f2920]/70 border border-[#22c55e]/45 space-y-1 text-[11px]"
+                      >
+                        <div className="font-semibold text-[#4ade80] flex items-center justify-between">
+                          <span>
+                            {loop.isRectangle
+                              ? 'Closed Rectangle Loop Detected'
+                              : `Closed Loop #${idx + 1} Detected`}
+                          </span>
+                          <span className="text-[10px] text-[#86efac]">
+                            {loop.vertices.length} corners
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-[#bbf7d0]">
+                          <span>Enclosed Area</span>
+                          <span className="font-bold text-white font-mono-cad tabular-nums">
+                            {loop.area.toFixed(doc.settings.precision)} {doc.settings.units}²
+                          </span>
+                        </div>
+                        {loop.isRectangle && loop.rectWidth !== undefined && loop.rectHeight !== undefined && (
+                          <div className="flex justify-between text-[#bbf7d0]">
+                            <span>Loop Width × Height</span>
+                            <span className="font-mono-cad tabular-nums text-white">
+                              {loop.rectWidth.toFixed(doc.settings.precision)} ×{' '}
+                              {loop.rectHeight.toFixed(doc.settings.precision)}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex justify-between text-[#bbf7d0]">
+                          <span>Loop Perimeter</span>
+                          <span className="font-mono-cad tabular-nums">
+                            {loop.perimeter.toFixed(doc.settings.precision)} {doc.settings.units}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+
+                    {canJoinSelection && onJoinSelection && (
+                      <button
+                        type="button"
+                        onClick={onJoinSelection}
+                        className="w-full mt-1 py-1.5 px-2 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Combine size={12} />
+                        Join Selected into Polyline
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Geometry Inspector for Single Entity */}
                 {primaryEntity && (
                   <GeometryInspector
                     entity={primaryEntity}
+                    blocks={doc.blocks}
+                    units={doc.settings.units}
                     precision={doc.settings.precision}
                     onChange={(nextEnt) =>
                       onUpdateDocument(
@@ -514,7 +753,9 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               </div>
             ) : (
               <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2.5 space-y-2 text-[#94a3b8]">
-                <p>Select any object in Model Space to inspect and edit its exact coordinates, dimensions, and display properties.</p>
+                <p>
+                  Select any object in Model Space—or toggle <span className="text-[#38bdf8] font-semibold">+Multi</span> / hold <span className="text-white">Shift</span> to select multiple objects (e.g. 4 lines forming a rectangle to inspect total enclosed area).
+                </p>
                 <div className="pt-2 border-t border-[#2f3643] space-y-1 text-[11px]">
                   <div className="flex justify-between">
                     <span>Active Layer:</span>
@@ -920,7 +1161,16 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   return (
                     <div
                       key={ent.id}
-                      onClick={() => onSelectIds(new Set([ent.id]))}
+                      onClick={(ev) => {
+                        if (ev.shiftKey || ev.ctrlKey || ev.metaKey || multiSelectMode) {
+                          const next = new Set(selectedIds);
+                          if (next.has(ent.id)) next.delete(ent.id);
+                          else next.add(ent.id);
+                          onSelectIds(next);
+                        } else {
+                          onSelectIds(new Set([ent.id]));
+                        }
+                      }}
                       className={`flex items-center justify-between gap-1 px-2 py-1 rounded border cursor-pointer ${
                         isSel
                           ? 'bg-[#2a3342] border-[#38bdf8]'
@@ -928,6 +1178,24 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-1.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            const next = new Set(selectedIds);
+                            if (next.has(ent.id)) next.delete(ent.id);
+                            else next.add(ent.id);
+                            onSelectIds(next);
+                          }}
+                          title="Toggle in selection"
+                          className="text-[#94a3b8] hover:text-[#38bdf8] shrink-0"
+                        >
+                          {isSel ? (
+                            <CheckSquare size={12} className="text-[#38bdf8]" />
+                          ) : (
+                            <Square size={12} />
+                          )}
+                        </button>
                         <span
                           className="w-2 h-2 rounded-sm shrink-0"
                           style={{ backgroundColor: layer?.color || '#fff' }}
@@ -991,14 +1259,40 @@ const NumInput: React.FC<{
 
 const GeometryInspector: React.FC<{
   entity: CadEntity;
+  blocks: DrawingDocument['blocks'];
+  units: UnitName;
   precision: number;
   onChange: (next: CadEntity) => void;
-}> = ({ entity, precision, onChange }) => {
-  const summary = getEntityGeometricSummary(entity);
+}> = ({ entity, blocks, units, precision, onChange }) => {
+  const [vertexIdx, setVertexIdx] = useState(0);
+  const summary = getEntityGeometricSummary(entity, blocks);
+
+  const editPointsEntity =
+    entity.type === 'polyline' || entity.type === 'mline' || entity.type === 'spline'
+      ? entity
+      : null;
+  const editPoints: Point2D[] = editPointsEntity
+    ? editPointsEntity.type === 'spline'
+      ? editPointsEntity.controlPoints
+      : editPointsEntity.points
+    : [];
+  const clampedVertexIdx = editPointsEntity
+    ? Math.max(0, Math.min(vertexIdx, Math.max(0, editPoints.length - 1)))
+    : 0;
+  const activePt = editPoints[clampedVertexIdx];
+  const updateEditVertex = (updater: (pt: Point2D) => Point2D) => {
+    if (!editPointsEntity) return;
+    const nextPts = editPoints.map((pt, i) => (i === clampedVertexIdx ? updater(pt) : pt));
+    if (editPointsEntity.type === 'spline') {
+      onChange({ ...editPointsEntity, controlPoints: nextPts });
+    } else {
+      onChange({ ...editPointsEntity, points: nextPts });
+    }
+  };
 
   return (
     <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
-      <div className="text-[10px] font-semibold text-[#94a3b8]">GEOMETRY</div>
+      <div className="text-[10px] font-semibold text-[#94a3b8]">GEOMETRY &amp; COORDINATES</div>
 
       {entity.type === 'line' && (
         <>
@@ -1028,6 +1322,143 @@ const GeometryInspector: React.FC<{
               value={entity.p2.y}
               precision={precision}
               onCommit={(y) => onChange({ ...entity, p2: { ...entity.p2, y } })}
+            />
+          </PropRow>
+          <PropRow label="Length">
+            <NumInput
+              value={dist(entity.p1, entity.p2)}
+              precision={precision}
+              onCommit={(len) => {
+                const rad = Math.atan2(entity.p2.y - entity.p1.y, entity.p2.x - entity.p1.x);
+                onChange({ ...entity, p2: polarPoint(entity.p1, Math.max(0.01, len), rad) });
+              }}
+            />
+          </PropRow>
+          <PropRow label="Angle (°)">
+            <NumInput
+              value={summary.angleDeg ?? 0}
+              precision={1}
+              onCommit={(deg) => {
+                const len = Math.max(0.01, dist(entity.p1, entity.p2));
+                onChange({ ...entity, p2: polarPoint(entity.p1, len, degToRad(deg)) });
+              }}
+            />
+          </PropRow>
+          <PropRow label="ΔX / ΔY">
+            <span className="text-[#cbd5e1] font-mono-cad tabular-nums text-[10px]">
+              {(entity.p2.x - entity.p1.x).toFixed(precision)}, {(entity.p2.y - entity.p1.y).toFixed(precision)}
+            </span>
+          </PropRow>
+        </>
+      )}
+
+      {editPointsEntity && activePt && (
+        <>
+          <PropRow label={editPointsEntity.type === 'spline' ? 'Ctrl Points' : 'Vertices'}>
+            <span className="text-white font-mono-cad tabular-nums">
+              {editPoints.length}
+            </span>
+          </PropRow>
+          <PropRow label="Closed">
+            <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editPointsEntity.closed}
+                onChange={(e) =>
+                  onChange({ ...editPointsEntity, closed: e.target.checked })
+                }
+                className="accent-[#38bdf8]"
+              />
+              {editPointsEntity.closed ? 'Closed Loop' : 'Open'}
+            </label>
+          </PropRow>
+          {editPointsEntity.type === 'mline' && (
+            <PropRow label="Wall Width">
+              <NumInput
+                value={editPointsEntity.offset}
+                precision={precision}
+                onCommit={(offset) =>
+                  onChange({ ...editPointsEntity, offset: Math.max(1, offset) })
+                }
+              />
+            </PropRow>
+          )}
+          <PropRow label={editPointsEntity.type === 'spline' ? 'Control #' : 'Vertex #'}>
+            <select
+              value={clampedVertexIdx}
+              onChange={(e) => setVertexIdx(Number(e.target.value))}
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+            >
+              {editPoints.map((_, idx) => (
+                <option key={idx} value={idx}>
+                  {editPointsEntity.type === 'spline' ? `Control ${idx + 1}` : `Vertex ${idx + 1}`}
+                </option>
+              ))}
+            </select>
+          </PropRow>
+          <PropRow label={editPointsEntity.type === 'spline' ? 'Ctrl X' : 'Vertex X'}>
+            <NumInput
+              value={activePt.x}
+              precision={precision}
+              onCommit={(x) => updateEditVertex((pt) => ({ ...pt, x }))}
+            />
+          </PropRow>
+          <PropRow label={editPointsEntity.type === 'spline' ? 'Ctrl Y' : 'Vertex Y'}>
+            <NumInput
+              value={activePt.y}
+              precision={precision}
+              onCommit={(y) => updateEditVertex((pt) => ({ ...pt, y }))}
+            />
+          </PropRow>
+        </>
+      )}
+
+      {(entity.type === 'xline' || entity.type === 'ray') && (
+        <>
+          <PropRow label="Origin X">
+            <NumInput
+              value={entity.origin.x}
+              precision={precision}
+              onCommit={(x) => onChange({ ...entity, origin: { ...entity.origin, x } })}
+            />
+          </PropRow>
+          <PropRow label="Origin Y">
+            <NumInput
+              value={entity.origin.y}
+              precision={precision}
+              onCommit={(y) => onChange({ ...entity, origin: { ...entity.origin, y } })}
+            />
+          </PropRow>
+          <PropRow label="Dir Angle (°)">
+            <NumInput
+              value={summary.angleDeg ?? 0}
+              precision={1}
+              onCommit={(deg) => {
+                const rad = degToRad(deg);
+                onChange({
+                  ...entity,
+                  direction: { x: Math.cos(rad), y: Math.sin(rad) },
+                });
+              }}
+            />
+          </PropRow>
+        </>
+      )}
+
+      {entity.type === 'point' && (
+        <>
+          <PropRow label="Pos X">
+            <NumInput
+              value={entity.position.x}
+              precision={precision}
+              onCommit={(x) => onChange({ ...entity, position: { ...entity.position, x } })}
+            />
+          </PropRow>
+          <PropRow label="Pos Y">
+            <NumInput
+              value={entity.position.y}
+              precision={precision}
+              onCommit={(y) => onChange({ ...entity, position: { ...entity.position, y } })}
             />
           </PropRow>
         </>
@@ -1089,19 +1520,24 @@ const GeometryInspector: React.FC<{
               onCommit={(r) => onChange({ ...entity, radius: Math.max(0.1, r) })}
             />
           </PropRow>
-          <PropRow label="Start Ang">
+          <PropRow label="Start Ang (°)">
             <NumInput
               value={radToDeg(entity.startAngle)}
               precision={1}
               onCommit={(d) => onChange({ ...entity, startAngle: degToRad(d) })}
             />
           </PropRow>
-          <PropRow label="End Ang">
+          <PropRow label="End Ang (°)">
             <NumInput
               value={radToDeg(entity.endAngle)}
               precision={1}
               onCommit={(d) => onChange({ ...entity, endAngle: degToRad(d) })}
             />
+          </PropRow>
+          <PropRow label="Sweep (°)">
+            <span className="text-[#facc15] font-mono-cad tabular-nums text-[11px]">
+              {(summary.angleDeg ?? 0).toFixed(1)}°
+            </span>
           </PropRow>
         </>
       )}
@@ -1134,7 +1570,11 @@ const GeometryInspector: React.FC<{
               precision={precision}
               onCommit={(w) => {
                 const x0 = Math.min(entity.p1.x, entity.p2.x);
-                onChange({ ...entity, p1: { ...entity.p1, x: x0 }, p2: { ...entity.p2, x: x0 + Math.max(0.1, w) } });
+                onChange({
+                  ...entity,
+                  p1: { ...entity.p1, x: x0 },
+                  p2: { ...entity.p2, x: x0 + Math.max(0.1, w) },
+                });
               }}
             />
           </PropRow>
@@ -1144,8 +1584,73 @@ const GeometryInspector: React.FC<{
               precision={precision}
               onCommit={(h) => {
                 const y0 = Math.min(entity.p1.y, entity.p2.y);
-                onChange({ ...entity, p1: { ...entity.p1, y: y0 }, p2: { ...entity.p2, y: y0 + Math.max(0.1, h) } });
+                onChange({
+                  ...entity,
+                  p1: { ...entity.p1, y: y0 },
+                  p2: { ...entity.p2, y: y0 + Math.max(0.1, h) },
+                });
               }}
+            />
+          </PropRow>
+          <PropRow label="Rotation (°)">
+            <NumInput
+              value={radToDeg(entity.rotation || 0)}
+              precision={1}
+              onCommit={(deg) => onChange({ ...entity, rotation: degToRad(deg) })}
+            />
+          </PropRow>
+        </>
+      )}
+
+      {entity.type === 'polygon' && (
+        <>
+          <PropRow label="Center X">
+            <NumInput
+              value={entity.center.x}
+              precision={precision}
+              onCommit={(x) => onChange({ ...entity, center: { ...entity.center, x } })}
+            />
+          </PropRow>
+          <PropRow label="Center Y">
+            <NumInput
+              value={entity.center.y}
+              precision={precision}
+              onCommit={(y) => onChange({ ...entity, center: { ...entity.center, y } })}
+            />
+          </PropRow>
+          <PropRow label="Sides">
+            <NumInput
+              value={entity.sides}
+              precision={0}
+              onCommit={(s) =>
+                onChange({ ...entity, sides: Math.max(3, Math.min(32, Math.round(s))) })
+              }
+            />
+          </PropRow>
+          <PropRow label="Radius">
+            <NumInput
+              value={entity.radius}
+              precision={precision}
+              onCommit={(r) => onChange({ ...entity, radius: Math.max(0.1, r) })}
+            />
+          </PropRow>
+          <PropRow label="Mode">
+            <select
+              value={entity.inscribed ? 'inscribed' : 'circumscribed'}
+              onChange={(e) =>
+                onChange({ ...entity, inscribed: e.target.value === 'inscribed' })
+              }
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+            >
+              <option value="inscribed">Inscribed</option>
+              <option value="circumscribed">Circumscribed</option>
+            </select>
+          </PropRow>
+          <PropRow label="Rotation (°)">
+            <NumInput
+              value={radToDeg(entity.rotation)}
+              precision={1}
+              onCommit={(deg) => onChange({ ...entity, rotation: degToRad(deg) })}
             />
           </PropRow>
         </>
@@ -1153,6 +1658,20 @@ const GeometryInspector: React.FC<{
 
       {entity.type === 'ellipse' && (
         <>
+          <PropRow label="Center X">
+            <NumInput
+              value={entity.center.x}
+              precision={precision}
+              onCommit={(x) => onChange({ ...entity, center: { ...entity.center, x } })}
+            />
+          </PropRow>
+          <PropRow label="Center Y">
+            <NumInput
+              value={entity.center.y}
+              precision={precision}
+              onCommit={(y) => onChange({ ...entity, center: { ...entity.center, y } })}
+            />
+          </PropRow>
           <PropRow label="Major R">
             <NumInput
               value={entity.rx}
@@ -1167,7 +1686,7 @@ const GeometryInspector: React.FC<{
               onCommit={(ry) => onChange({ ...entity, ry: Math.max(0.1, ry) })}
             />
           </PropRow>
-          <PropRow label="Rotation">
+          <PropRow label="Rotation (°)">
             <NumInput
               value={radToDeg(entity.rotation)}
               precision={1}
@@ -1185,6 +1704,20 @@ const GeometryInspector: React.FC<{
               value={entity.text}
               onChange={(e) => onChange({ ...entity, text: e.target.value })}
               className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-1 text-white resize-y leading-snug"
+            />
+          </PropRow>
+          <PropRow label="Pos X">
+            <NumInput
+              value={entity.position.x}
+              precision={precision}
+              onCommit={(x) => onChange({ ...entity, position: { ...entity.position, x } })}
+            />
+          </PropRow>
+          <PropRow label="Pos Y">
+            <NumInput
+              value={entity.position.y}
+              precision={precision}
+              onCommit={(y) => onChange({ ...entity, position: { ...entity.position, y } })}
             />
           </PropRow>
           <PropRow label="Align">
@@ -1207,7 +1740,16 @@ const GeometryInspector: React.FC<{
               onCommit={(h) => onChange({ ...entity, height: Math.max(1, h) })}
             />
           </PropRow>
-          <PropRow label="Rotation">
+          {entity.type === 'mtext' && (
+            <PropRow label="Box Width">
+              <NumInput
+                value={entity.width}
+                precision={precision}
+                onCommit={(width) => onChange({ ...entity, width: Math.max(10, width) })}
+              />
+            </PropRow>
+          )}
+          <PropRow label="Rotation (°)">
             <NumInput
               value={entity.rotation}
               precision={1}
@@ -1234,6 +1776,66 @@ const GeometryInspector: React.FC<{
               onCommit={(h) => onChange({ ...entity, textHeight: Math.max(1, h) })}
             />
           </PropRow>
+          {entity.points.length > 0 && (
+            <>
+              <PropRow label="Arrow X">
+                <NumInput
+                  value={entity.points[0].x}
+                  precision={precision}
+                  onCommit={(x) =>
+                    onChange({
+                      ...entity,
+                      points: entity.points.map((pt, i) => (i === 0 ? { ...pt, x } : pt)),
+                    })
+                  }
+                />
+              </PropRow>
+              <PropRow label="Arrow Y">
+                <NumInput
+                  value={entity.points[0].y}
+                  precision={precision}
+                  onCommit={(y) =>
+                    onChange({
+                      ...entity,
+                      points: entity.points.map((pt, i) => (i === 0 ? { ...pt, y } : pt)),
+                    })
+                  }
+                />
+              </PropRow>
+            </>
+          )}
+          {entity.points.length > 1 && (
+            <>
+              <PropRow label="Land X">
+                <NumInput
+                  value={entity.points[entity.points.length - 1].x}
+                  precision={precision}
+                  onCommit={(x) =>
+                    onChange({
+                      ...entity,
+                      points: entity.points.map((pt, i) =>
+                        i === entity.points.length - 1 ? { ...pt, x } : pt
+                      ),
+                    })
+                  }
+                />
+              </PropRow>
+              <PropRow label="Land Y">
+                <NumInput
+                  value={entity.points[entity.points.length - 1].y}
+                  precision={precision}
+                  onCommit={(y) =>
+                    onChange({
+                      ...entity,
+                      points: entity.points.map((pt, i) =>
+                        i === entity.points.length - 1 ? { ...pt, y } : pt
+                      ),
+                    })
+                  }
+                />
+              </PropRow>
+            </>
+          )}
         </>
       )}
 
@@ -1261,12 +1863,17 @@ const GeometryInspector: React.FC<{
               onCommit={(scale) => onChange({ ...entity, scale: Math.max(1, scale) })}
             />
           </PropRow>
-          <PropRow label="Angle">
+          <PropRow label="Angle (°)">
             <NumInput
               value={entity.angle}
               precision={1}
               onCommit={(angle) => onChange({ ...entity, angle })}
             />
+          </PropRow>
+          <PropRow label="Boundary Pts">
+            <span className="text-white font-mono-cad tabular-nums">
+              {entity.boundary.length}
+            </span>
           </PropRow>
         </>
       )}
@@ -1297,12 +1904,24 @@ const GeometryInspector: React.FC<{
               onCommit={(scaleX) => onChange({ ...entity, scaleX: scaleX || 1 })}
             />
           </PropRow>
-          <PropRow label="Rotation">
+          <PropRow label="Scale Y">
+            <NumInput
+              value={entity.scaleY}
+              precision={2}
+              onCommit={(scaleY) => onChange({ ...entity, scaleY: scaleY || 1 })}
+            />
+          </PropRow>
+          <PropRow label="Rotation (°)">
             <NumInput
               value={entity.rotation}
               precision={1}
               onCommit={(rotation) => onChange({ ...entity, rotation })}
             />
+          </PropRow>
+          <PropRow label="Members">
+            <span className="text-[#94a3b8] font-mono-cad tabular-nums">
+              {blocks[entity.blockName]?.entities.length ?? 0} objects
+            </span>
           </PropRow>
         </>
       )}
@@ -1333,47 +1952,113 @@ const GeometryInspector: React.FC<{
               )}
             </div>
           </PropRow>
+          <PropRow label="P1 X / Y">
+            <div className="grid grid-cols-2 gap-1">
+              <NumInput
+                value={entity.p1.x}
+                precision={precision}
+                onCommit={(x) => onChange({ ...entity, p1: { ...entity.p1, x } })}
+              />
+              <NumInput
+                value={entity.p1.y}
+                precision={precision}
+                onCommit={(y) => onChange({ ...entity, p1: { ...entity.p1, y } })}
+              />
+            </div>
+          </PropRow>
+          <PropRow label="P2 X / Y">
+            <div className="grid grid-cols-2 gap-1">
+              <NumInput
+                value={entity.p2.x}
+                precision={precision}
+                onCommit={(x) => onChange({ ...entity, p2: { ...entity.p2, x } })}
+              />
+              <NumInput
+                value={entity.p2.y}
+                precision={precision}
+                onCommit={(y) => onChange({ ...entity, p2: { ...entity.p2, y } })}
+              />
+            </div>
+          </PropRow>
+          <PropRow label="Text Pos X/Y">
+            <div className="grid grid-cols-2 gap-1">
+              <NumInput
+                value={entity.textPos.x}
+                precision={precision}
+                onCommit={(x) =>
+                  onChange({ ...entity, textPos: { ...entity.textPos, x } })
+                }
+              />
+              <NumInput
+                value={entity.textPos.y}
+                precision={precision}
+                onCommit={(y) =>
+                  onChange({ ...entity, textPos: { ...entity.textPos, y } })
+                }
+              />
+            </div>
+          </PropRow>
         </>
       )}
 
-      {entity.type === 'mline' && (
-        <PropRow label="Wall Width">
-          <NumInput
-            value={entity.offset}
-            precision={precision}
-            onCommit={(offset) => onChange({ ...entity, offset: Math.max(1, offset) })}
-          />
-        </PropRow>
-      )}
-
-      {(summary.length !== undefined || summary.area !== undefined || summary.angleDeg !== undefined) && (
-        <div className="pt-1.5 mt-1 border-t border-[#2f3643] space-y-1 text-[11px]">
-          {summary.length !== undefined && (
-            <div className="flex justify-between text-[#94a3b8]">
-              <span>Length / Perim.</span>
-              <span className="text-[#38bdf8] font-mono-cad tabular-nums">
-                {summary.length.toFixed(precision)}
-              </span>
-            </div>
-          )}
-          {summary.area !== undefined && (
-            <div className="flex justify-between text-[#94a3b8]">
-              <span>Area</span>
-              <span className="text-[#4ade80] font-mono-cad tabular-nums">
-                {summary.area.toFixed(precision)}
-              </span>
-            </div>
-          )}
-          {summary.angleDeg !== undefined && (
-            <div className="flex justify-between text-[#94a3b8]">
-              <span>Angle</span>
-              <span className="text-[#facc15] font-mono-cad tabular-nums">
-                {summary.angleDeg.toFixed(1)}°
-              </span>
-            </div>
-          )}
-        </div>
-      )}
+      <div className="pt-1.5 mt-1 border-t border-[#2f3643] space-y-1 text-[11px]">
+        {summary.length !== undefined && (
+          <div className="flex justify-between text-[#94a3b8]">
+            <span>Length / Perim.</span>
+            <span className="text-[#38bdf8] font-mono-cad tabular-nums">
+              {summary.length.toFixed(precision)} {units}
+            </span>
+          </div>
+        )}
+        {summary.area !== undefined && (
+          <div className="flex justify-between text-[#94a3b8]">
+            <span>Area</span>
+            <span className="text-[#4ade80] font-mono-cad tabular-nums">
+              {summary.area.toFixed(precision)} {units}²
+            </span>
+          </div>
+        )}
+        {summary.angleDeg !== undefined && (
+          <div className="flex justify-between text-[#94a3b8]">
+            <span>Angle / Rotation</span>
+            <span className="text-[#facc15] font-mono-cad tabular-nums">
+              {summary.angleDeg.toFixed(1)}°
+            </span>
+          </div>
+        )}
+        {summary.width !== undefined && summary.height !== undefined && (
+          <div className="flex justify-between text-[#94a3b8]">
+            <span>Bounds (W × H)</span>
+            <span className="text-[#e2e8f0] font-mono-cad tabular-nums">
+              {summary.width.toFixed(precision)} × {summary.height.toFixed(precision)}
+            </span>
+          </div>
+        )}
+        {summary.centerPoint && (
+          <div className="flex justify-between text-[#94a3b8] text-[10px]">
+            <span>Center (X, Y)</span>
+            <span className="text-[#cbd5e1] font-mono-cad tabular-nums">
+              ({summary.centerPoint.x.toFixed(precision)}, {summary.centerPoint.y.toFixed(precision)})
+            </span>
+          </div>
+        )}
+        {summary.startPoint && (
+          <div className="flex justify-between text-[#94a3b8] text-[10px]">
+            <span>Start (X, Y)</span>
+            <span className="text-[#cbd5e1] font-mono-cad tabular-nums">
+              ({summary.startPoint.x.toFixed(precision)}, {summary.startPoint.y.toFixed(precision)})
+            </span>
+          </div>
+        )}
+        {summary.endPoint && (
+          <div className="flex justify-between text-[#94a3b8] text-[10px]">
+            <span>End (X, Y)</span>
+            <span className="text-[#cbd5e1] font-mono-cad tabular-nums">
+              ({summary.endPoint.x.toFixed(precision)}, {summary.endPoint.y.toFixed(precision)})
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

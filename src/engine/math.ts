@@ -1646,61 +1646,424 @@ export function syncAssociativeDimensions(entities: CadEntity[]): CadEntity[] {
   });
 }
 
-export function getEntityGeometricSummary(entity: CadEntity): {
+export function polygonShoelaceArea(pts: Point2D[]): number {
+  if (pts.length < 3) return 0;
+  let sum = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p1 = pts[i];
+    const p2 = pts[(i + 1) % pts.length];
+    sum += p1.x * p2.y - p2.x * p1.y;
+  }
+  return Math.abs(sum) / 2;
+}
+
+export interface EntityGeometricSummary {
   length?: number;
   area?: number;
   angleDeg?: number;
-} {
+  width?: number;
+  height?: number;
+  deltaX?: number;
+  deltaY?: number;
+  startPoint?: Point2D;
+  endPoint?: Point2D;
+  centerPoint?: Point2D;
+}
+
+export function getEntityGeometricSummary(
+  entity: CadEntity,
+  blocks?: Record<string, BlockDefinition>
+): EntityGeometricSummary {
+  const b = getEntityBBox(entity, blocks);
+  const bboxW = entity.type === 'xline' || entity.type === 'ray' ? undefined : Math.abs(b.maxX - b.minX);
+  const bboxH = entity.type === 'xline' || entity.type === 'ray' ? undefined : Math.abs(b.maxY - b.minY);
+
   switch (entity.type) {
     case 'line': {
       const dx = entity.p2.x - entity.p1.x;
       const dy = entity.p2.y - entity.p1.y;
-      return { length: Math.hypot(dx, dy), angleDeg: normalizeAngle(Math.atan2(dy, dx)) * (180 / Math.PI) };
+      return {
+        length: Math.hypot(dx, dy),
+        angleDeg: normalizeAngle(Math.atan2(dy, dx)) * (180 / Math.PI),
+        deltaX: dx,
+        deltaY: dy,
+        width: bboxW,
+        height: bboxH,
+        startPoint: entity.p1,
+        endPoint: entity.p2,
+        centerPoint: midpoint(entity.p1, entity.p2),
+      };
     }
     case 'polyline': {
       const segs = getEntitySegments(entity);
-      const length = segs.reduce((acc, [a, b]) => acc + dist(a, b), 0);
-      let area: number | undefined;
-      if (entity.closed && entity.points.length >= 3) {
-        let sum = 0;
-        for (let i = 0; i < entity.points.length; i++) {
-          const p1 = entity.points[i];
-          const p2 = entity.points[(i + 1) % entity.points.length];
-          sum += p1.x * p2.y - p2.x * p1.y;
-        }
-        area = Math.abs(sum) / 2;
-      }
-      return { length, area };
+      const length = segs.reduce((acc, [a, c]) => acc + dist(a, c), 0);
+      const area = entity.closed && entity.points.length >= 3 ? polygonShoelaceArea(entity.points) : undefined;
+      return {
+        length,
+        area,
+        width: bboxW,
+        height: bboxH,
+        startPoint: entity.points[0],
+        endPoint: entity.points[entity.points.length - 1],
+        centerPoint: { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 },
+      };
+    }
+    case 'mline': {
+      const len = entity.points.reduce(
+        (acc, pt, idx) => (idx > 0 ? acc + dist(entity.points[idx - 1], pt) : acc),
+        0
+      );
+      const area = entity.closed && entity.points.length >= 3 ? polygonShoelaceArea(entity.points) : undefined;
+      return {
+        length: len,
+        area,
+        width: bboxW,
+        height: bboxH,
+        startPoint: entity.points[0],
+        endPoint: entity.points[entity.points.length - 1],
+      };
+    }
+    case 'xline':
+    case 'ray': {
+      return {
+        angleDeg: radToDeg(normalizeAngle(Math.atan2(entity.direction.y, entity.direction.x))),
+        startPoint: entity.origin,
+      };
     }
     case 'circle':
       return {
         length: 2 * Math.PI * entity.radius,
         area: Math.PI * entity.radius * entity.radius,
+        width: entity.radius * 2,
+        height: entity.radius * 2,
+        centerPoint: entity.center,
       };
     case 'arc': {
       const sweep = arcSweep(entity.startAngle, entity.endAngle);
-      return { length: entity.radius * sweep, angleDeg: radToDeg(sweep) };
+      const pStart = polarPoint(entity.center, entity.radius, entity.startAngle);
+      const pEnd = polarPoint(entity.center, entity.radius, entity.endAngle);
+      return {
+        length: entity.radius * sweep,
+        area: 0.5 * entity.radius * entity.radius * sweep,
+        angleDeg: radToDeg(sweep),
+        width: bboxW,
+        height: bboxH,
+        startPoint: pStart,
+        endPoint: pEnd,
+        centerPoint: entity.center,
+      };
+    }
+    case 'ellipse': {
+      const a = Math.max(entity.rx, entity.ry);
+      const c = Math.min(entity.rx, entity.ry);
+      const h = ((a - c) * (a - c)) / Math.max(1e-9, (a + c) * (a + c));
+      const approxCirc = Math.PI * (a + c) * (1 + (3 * h) / (10 + Math.sqrt(Math.max(0, 4 - 3 * h))));
+      return {
+        length: approxCirc,
+        area: Math.PI * entity.rx * entity.ry,
+        angleDeg: radToDeg(normalizeAngle(entity.rotation)),
+        width: bboxW,
+        height: bboxH,
+        centerPoint: entity.center,
+      };
     }
     case 'rect': {
       const w = Math.abs(entity.p2.x - entity.p1.x);
       const h = Math.abs(entity.p2.y - entity.p1.y);
-      return { length: 2 * (w + h), area: w * h };
+      return {
+        length: 2 * (w + h),
+        area: w * h,
+        angleDeg: entity.rotation ? radToDeg(normalizeAngle(entity.rotation)) : 0,
+        width: w,
+        height: h,
+        startPoint: entity.p1,
+        endPoint: entity.p2,
+        centerPoint: midpoint(entity.p1, entity.p2),
+      };
     }
-    case 'ellipse':
-      return { area: Math.PI * entity.rx * entity.ry };
     case 'polygon': {
       const verts = getPolygonVertices(entity);
       let len = 0;
-      let sum = 0;
       for (let i = 0; i < verts.length; i++) {
-        const a = verts[i];
-        const b = verts[(i + 1) % verts.length];
-        len += dist(a, b);
-        sum += a.x * b.y - b.x * a.y;
+        len += dist(verts[i], verts[(i + 1) % verts.length]);
       }
-      return { length: len, area: Math.abs(sum) / 2 };
+      return {
+        length: len,
+        area: polygonShoelaceArea(verts),
+        angleDeg: radToDeg(normalizeAngle(entity.rotation)),
+        width: bboxW,
+        height: bboxH,
+        centerPoint: entity.center,
+      };
     }
-    default:
-      return {};
+    case 'spline': {
+      const pts = getSplinePoints(entity, 12);
+      let len = 0;
+      for (let i = 0; i < pts.length - 1; i++) len += dist(pts[i], pts[i + 1]);
+      return {
+        length: len,
+        area: entity.closed && pts.length >= 3 ? polygonShoelaceArea(pts) : undefined,
+        width: bboxW,
+        height: bboxH,
+        startPoint: entity.controlPoints[0],
+        endPoint: entity.controlPoints[entity.controlPoints.length - 1],
+      };
+    }
+    case 'hatch': {
+      let len = 0;
+      for (let i = 0; i < entity.boundary.length; i++) {
+        len += dist(entity.boundary[i], entity.boundary[(i + 1) % entity.boundary.length]);
+      }
+      return {
+        length: len,
+        area: polygonShoelaceArea(entity.boundary),
+        angleDeg: entity.angle,
+        width: bboxW,
+        height: bboxH,
+        centerPoint: { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 },
+      };
+    }
+    case 'point':
+      return {
+        centerPoint: entity.position,
+        width: 0,
+        height: 0,
+      };
+    case 'text':
+    case 'mtext':
+      return {
+        angleDeg: entity.rotation,
+        width: bboxW,
+        height: bboxH,
+        startPoint: entity.position,
+      };
+    case 'blockref':
+      return {
+        angleDeg: entity.rotation,
+        width: bboxW,
+        height: bboxH,
+        centerPoint: entity.position,
+      };
+    case 'leader': {
+      let len = 0;
+      for (let i = 0; i < entity.points.length - 1; i++) {
+        len += dist(entity.points[i], entity.points[i + 1]);
+      }
+      return {
+        length: len,
+        width: bboxW,
+        height: bboxH,
+        startPoint: entity.points[0],
+        endPoint: entity.points[entity.points.length - 1],
+      };
+    }
+    case 'dimension': {
+      const geom = getDimensionGeometry(entity);
+      const dx = entity.p2.x - entity.p1.x;
+      const dy = entity.p2.y - entity.p1.y;
+      return {
+        length: computeDimensionMeasurement(entity),
+        angleDeg:
+          entity.subtype === 'linear' || entity.subtype === 'aligned'
+            ? radToDeg(normalizeAngle(Math.atan2(dy, dx)))
+            : undefined,
+        deltaX: dx,
+        deltaY: dy,
+        width: bboxW,
+        height: bboxH,
+        startPoint: entity.p1,
+        endPoint: entity.p2,
+        centerPoint: geom.textCenter,
+      };
+    }
   }
 }
+
+export interface DetectedClosedLoop {
+  vertices: Point2D[];
+  area: number;
+  perimeter: number;
+  isRectangle: boolean;
+  rectWidth?: number;
+  rectHeight?: number;
+}
+
+export function detectClosedLoopsFromEntities(
+  entities: CadEntity[],
+  tolerance = 0.5
+): DetectedClosedLoop[] {
+  const segs: Array<[Point2D, Point2D]> = [];
+  for (const ent of entities) {
+    if (ent.type === 'line') {
+      if (dist(ent.p1, ent.p2) > 1e-4) segs.push([ent.p1, ent.p2]);
+    } else if (ent.type === 'polyline' && !ent.closed) {
+      for (let i = 0; i < ent.points.length - 1; i++) {
+        if (dist(ent.points[i], ent.points[i + 1]) > 1e-4) {
+          segs.push([ent.points[i], ent.points[i + 1]]);
+        }
+      }
+    }
+  }
+  if (segs.length < 3) return [];
+
+  // Cluster endpoints within tolerance into canonical nodes
+  const nodes: Point2D[] = [];
+  const getNode = (pt: Point2D): number => {
+    for (let i = 0; i < nodes.length; i++) {
+      if (dist(nodes[i], pt) <= tolerance) return i;
+    }
+    nodes.push(pt);
+    return nodes.length - 1;
+  };
+
+  interface Edge {
+    u: number;
+    v: number;
+    used: boolean;
+  }
+  const edges: Edge[] = [];
+  const adj = new Map<number, number[]>();
+  const addAdj = (node: number, edgeIdx: number) => {
+    const arr = adj.get(node);
+    if (arr) arr.push(edgeIdx);
+    else adj.set(node, [edgeIdx]);
+  };
+
+  for (const [a, b] of segs) {
+    const u = getNode(a);
+    const v = getNode(b);
+    if (u === v) continue;
+    const ei = edges.length;
+    edges.push({ u, v, used: false });
+    addAdj(u, ei);
+    addAdj(v, ei);
+  }
+
+  const loops: DetectedClosedLoop[] = [];
+  for (let startEdge = 0; startEdge < edges.length; startEdge++) {
+    if (edges[startEdge].used) continue;
+    // Follow simple degree-2 chains cleanly (or greedily trace cycle back to startNode)
+    const startNode = edges[startEdge].u;
+    let currNode = edges[startEdge].v;
+    edges[startEdge].used = true;
+    const cycleNodes: number[] = [startNode, currNode];
+    const visitedNodes = new Set<number>([startNode, currNode]);
+    let closed = false;
+
+    while (cycleNodes.length <= edges.length + 1) {
+      if (currNode === startNode && cycleNodes.length >= 4) {
+        closed = true;
+        break;
+      }
+      const inc = (adj.get(currNode) || []).filter((ei) => !edges[ei].used);
+      if (inc.length === 0) break;
+      // Prefer closing back to startNode when >= 3 segments traversed
+      let chosen = -1;
+      for (const ei of inc) {
+        const other = edges[ei].u === currNode ? edges[ei].v : edges[ei].u;
+        if (other === startNode && cycleNodes.length >= 3) {
+          chosen = ei;
+          break;
+        }
+      }
+      if (chosen === -1) {
+        for (const ei of inc) {
+          const other = edges[ei].u === currNode ? edges[ei].v : edges[ei].u;
+          if (!visitedNodes.has(other)) {
+            chosen = ei;
+            break;
+          }
+        }
+      }
+      if (chosen === -1) break;
+      edges[chosen].used = true;
+      const nextNode = edges[chosen].u === currNode ? edges[chosen].v : edges[chosen].u;
+      if (nextNode === startNode) {
+        closed = true;
+        break;
+      }
+      cycleNodes.push(nextNode);
+      visitedNodes.add(nextNode);
+      currNode = nextNode;
+    }
+
+    if (closed && cycleNodes.length >= 3) {
+      const verts = cycleNodes.map((ni) => nodes[ni]);
+      const area = polygonShoelaceArea(verts);
+      if (area > 1e-4) {
+        let perimeter = 0;
+        for (let i = 0; i < verts.length; i++) {
+          perimeter += dist(verts[i], verts[(i + 1) % verts.length]);
+        }
+        let isRectangle = false;
+        let rectWidth: number | undefined;
+        let rectHeight: number | undefined;
+        if (verts.length === 4) {
+          const d01 = dist(verts[0], verts[1]);
+          const d12 = dist(verts[1], verts[2]);
+          const d23 = dist(verts[2], verts[3]);
+          const d30 = dist(verts[3], verts[0]);
+          const diag1 = dist(verts[0], verts[2]);
+          const diag2 = dist(verts[1], verts[3]);
+          const tolLen = Math.max(tolerance * 2, Math.max(d01, d12) * 1e-3);
+          if (
+            Math.abs(d01 - d23) <= tolLen &&
+            Math.abs(d12 - d30) <= tolLen &&
+            Math.abs(diag1 - diag2) <= tolLen
+          ) {
+            isRectangle = true;
+            rectWidth = d01;
+            rectHeight = d12;
+          }
+        }
+        loops.push({ vertices: verts, area, perimeter, isRectangle, rectWidth, rectHeight });
+      }
+    }
+  }
+
+  return loops;
+}
+
+export interface SelectionGeometricSummary {
+  count: number;
+  typeCounts: Record<string, number>;
+  totalLength: number;
+  directArea: number;
+  closedLoops: DetectedClosedLoop[];
+  closedLoopArea: number;
+  totalEffectiveArea: number;
+  bbox: BBox | null;
+  bboxWidth: number;
+  bboxHeight: number;
+}
+
+export function getSelectionGeometricSummary(
+  entities: CadEntity[],
+  blocks?: Record<string, BlockDefinition>
+): SelectionGeometricSummary {
+  const typeCounts: Record<string, number> = {};
+  let totalLength = 0;
+  let directArea = 0;
+  for (const ent of entities) {
+    typeCounts[ent.type] = (typeCounts[ent.type] || 0) + 1;
+    const s = getEntityGeometricSummary(ent, blocks);
+    if (s.length !== undefined) totalLength += s.length;
+    if (s.area !== undefined) directArea += s.area;
+  }
+  const closedLoops = detectClosedLoopsFromEntities(entities);
+  const closedLoopArea = closedLoops.reduce((acc, lp) => acc + lp.area, 0);
+  const bbox = getDocumentBBox(entities, blocks);
+  return {
+    count: entities.length,
+    typeCounts,
+    totalLength,
+    directArea,
+    closedLoops,
+    closedLoopArea,
+    totalEffectiveArea: directArea + closedLoopArea,
+    bbox,
+    bboxWidth: bbox ? Math.max(0, bbox.maxX - bbox.minX) : 0,
+    bboxHeight: bbox ? Math.max(0, bbox.maxY - bbox.minY) : 0,
+  };
+}
+

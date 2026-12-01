@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Settings, ChevronUp, ChevronDown } from 'lucide-react';
+import { Settings, ChevronUp, ChevronDown, HelpCircle } from 'lucide-react';
 import { getCommandSuggestions } from '../engine/commands';
 import type { CadCommandId, CommandDefinition } from '../engine/commands';
 import type { DraftingSettings, Point2D } from '../engine/types';
@@ -27,6 +27,10 @@ interface CommandAndStatusProps {
   onOpenSettings: () => void;
   compact?: boolean;
   directTypeEnabled?: boolean;
+  multiSelectMode?: boolean;
+  selectedCount?: number;
+  onToggleMultiSelect?: () => void;
+  onOpenGuide?: () => void;
 }
 
 export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
@@ -46,6 +50,10 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   onOpenSettings,
   compact = false,
   directTypeEnabled = true,
+  multiSelectMode = false,
+  selectedCount = 0,
+  onToggleMultiSelect,
+  onOpenGuide,
 }) => {
   const [input, setInput] = useState('');
   const [historyIdx, setHistoryIdx] = useState(-1);
@@ -313,6 +321,24 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                 </button>
               );
             })}
+            {onToggleMultiSelect && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleMultiSelect();
+                }}
+                title="Toggle Multi-Select Mode (click objects to add/remove without holding Shift)"
+                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
+                  multiSelectMode
+                    ? 'bg-[#38bdf8]/25 text-[#38bdf8] border-[#38bdf8]'
+                    : 'bg-[#171a20] text-[#94a3b8] border-[#2e3440] hover:text-[#e2e8f0]'
+                }`}
+              >
+                {selectedCount > 0 ? `MULTI (${selectedCount})` : 'MULTI'}
+              </button>
+            )}
           </div>
         </div>
 
@@ -336,6 +362,20 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           >
             Zoom {(zoom * 100).toFixed(1)}%
           </span>
+          {onOpenGuide && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenGuide();
+              }}
+              title="Toolbar & Command Usage Guide (F1)"
+              className="p-1 rounded text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#2c3340]"
+            >
+              <HelpCircle size={13} />
+            </button>
+          )}
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}

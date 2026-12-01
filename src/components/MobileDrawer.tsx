@@ -1,8 +1,20 @@
 import React, { useState } from 'react';
-import { Layers, Sliders, PenTool, Wrench, Ruler, X, Maximize2, Crosshair } from 'lucide-react';
+import {
+  Layers,
+  Sliders,
+  PenTool,
+  Wrench,
+  Ruler,
+  X,
+  Maximize2,
+  Crosshair,
+  HelpCircle,
+  CheckSquare,
+} from 'lucide-react';
 import { CadToolIcon } from './CadIcons';
 import { DRAW_TOOLS, MODIFY_TOOLS, DIMENSION_TOOLS } from './VerticalToolbars';
 import { RightPanels } from './RightPanels';
+import { getCommandDefinition } from '../engine/commands';
 import type { CadCommandId } from '../engine/commands';
 import type { CadEntity, DrawingDocument } from '../engine/types';
 
@@ -23,6 +35,11 @@ interface MobileBottomDockProps {
   onZoomExtents: () => void;
   touchCrosshairMode: boolean;
   onToggleTouchCrosshair: () => void;
+  multiSelectMode?: boolean;
+  onToggleMultiSelect?: () => void;
+  onSelectSimilar?: () => void;
+  onJoinSelection?: () => void;
+  onOpenGuide?: () => void;
   activePrompt?: string;
   canConfirmSelection?: boolean;
   canFinishCommand?: boolean;
@@ -50,6 +67,11 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
   onZoomExtents,
   touchCrosshairMode,
   onToggleTouchCrosshair,
+  multiSelectMode = false,
+  onToggleMultiSelect,
+  onSelectSimilar,
+  onJoinSelection,
+  onOpenGuide,
   activePrompt,
   canConfirmSelection = false,
   canFinishCommand = false,
@@ -62,6 +84,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
   onCancelCommand,
 }) => {
   const [panelTab, setPanelTab] = useState<'layers' | 'properties' | 'blocks' | 'design' | 'explorer'>('layers');
+  const [showMobileToolGuide, setShowMobileToolGuide] = useState(false);
 
   const openSheetTab = (mode: MobileSheetMode) => {
     if (mode === 'layers') setPanelTab('layers');
@@ -93,6 +116,35 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
         >
           <Crosshair size={18} />
         </button>
+        {onToggleMultiSelect && (
+          <button
+            type="button"
+            onClick={onToggleMultiSelect}
+            title="Toggle Multi-Select Mode"
+            className={`relative w-11 h-11 rounded-full border flex items-center justify-center shadow-lg active:scale-95 ${
+              multiSelectMode
+                ? 'bg-[#38bdf8] border-[#7dd3fc] text-[#0f172a]'
+                : 'bg-[#1e232d]/90 border-[#3a4354] text-[#e2e8f0]'
+            }`}
+          >
+            <CheckSquare size={17} />
+            {selectedIds.size > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#22c55e] text-[#0f172a] text-[10px] font-bold flex items-center justify-center">
+                {selectedIds.size}
+              </span>
+            )}
+          </button>
+        )}
+        {onOpenGuide && (
+          <button
+            type="button"
+            onClick={onOpenGuide}
+            title="Command & Toolbar Usage Guide"
+            className="w-11 h-11 rounded-full bg-[#1e232d]/90 border border-[#3a4354] text-[#e2e8f0] flex items-center justify-center shadow-lg active:scale-95"
+          >
+            <HelpCircle size={18} />
+          </button>
+        )}
       </div>
 
       {/* Stacked Active Command Action Bar (sits cleanly above CommandAndStatus, never overlapping) */}
@@ -173,43 +225,113 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                       ? 'Layer Manager'
                       : 'Object Properties'}
             </span>
-            <button
-              onClick={() => onChangeSheet(null)}
-              className="w-8 h-8 flex items-center justify-center rounded text-[#94a3b8] hover:text-white"
-            >
-              <X size={16} />
-            </button>
+            <div className="flex items-center gap-1.5">
+              {(activeSheet === 'draw' || activeSheet === 'modify' || activeSheet === 'dim') && (
+                <button
+                  type="button"
+                  onClick={() => setShowMobileToolGuide((v) => !v)}
+                  className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 border ${
+                    showMobileToolGuide
+                      ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc]'
+                      : 'bg-[#252a35] text-[#cbd5e1] border-[#3a4354]'
+                  }`}
+                >
+                  <HelpCircle size={12} />
+                  {showMobileToolGuide ? 'Grid' : 'How to Use'}
+                </button>
+              )}
+              <button
+                onClick={() => onChangeSheet(null)}
+                className="w-8 h-8 flex items-center justify-center rounded text-[#94a3b8] hover:text-white"
+              >
+                <X size={16} />
+              </button>
+            </div>
           </div>
 
-          {(activeSheet === 'draw' || activeSheet === 'modify' || activeSheet === 'dim') && (
-            <div className="p-3 grid grid-cols-4 gap-2 overflow-y-auto cad-scroll">
-              {(activeSheet === 'draw'
-                ? DRAW_TOOLS
-                : activeSheet === 'modify'
-                  ? MODIFY_TOOLS
-                  : DIMENSION_TOOLS
-              ).map((tool) => {
-                const active = activeCommand === tool.id;
-                return (
-                  <button
-                    key={tool.id}
-                    onClick={() => {
-                      onSelectCommand(tool.id);
-                      onChangeSheet(null);
-                    }}
-                    className={`min-h-[56px] flex flex-col items-center justify-center gap-1 p-1.5 rounded-lg border text-[10px] font-medium transition-colors ${
-                      active
-                        ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
-                        : 'bg-[#252a35] border-[#333b4a] text-[#e2e8f0]'
-                    }`}
-                  >
-                    <CadToolIcon command={tool.id} size={20} />
-                    <span className="truncate w-full text-center">{tool.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          {(activeSheet === 'draw' || activeSheet === 'modify' || activeSheet === 'dim') &&
+            (!showMobileToolGuide ? (
+              <div className="p-3 grid grid-cols-4 gap-2 overflow-y-auto cad-scroll">
+                {(activeSheet === 'draw'
+                  ? DRAW_TOOLS
+                  : activeSheet === 'modify'
+                    ? MODIFY_TOOLS
+                    : DIMENSION_TOOLS
+                ).map((tool) => {
+                  const active = activeCommand === tool.id;
+                  return (
+                    <button
+                      key={tool.id}
+                      onClick={() => {
+                        onSelectCommand(tool.id);
+                        onChangeSheet(null);
+                      }}
+                      className={`min-h-[56px] flex flex-col items-center justify-center gap-1 p-1.5 rounded-lg border text-[10px] font-medium transition-colors ${
+                        active
+                          ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                          : 'bg-[#252a35] border-[#333b4a] text-[#e2e8f0]'
+                      }`}
+                    >
+                      <CadToolIcon command={tool.id} size={20} />
+                      <span className="truncate w-full text-center">{tool.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="p-3 space-y-2 overflow-y-auto cad-scroll">
+                {(activeSheet === 'draw'
+                  ? DRAW_TOOLS
+                  : activeSheet === 'modify'
+                    ? MODIFY_TOOLS
+                    : DIMENSION_TOOLS
+                ).map((tool) => {
+                  const def = getCommandDefinition(tool.id);
+                  return (
+                    <div
+                      key={tool.id}
+                      className="rounded-lg border border-[#333b4a] bg-[#252a35] p-2.5 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <CadToolIcon command={tool.id} size={18} />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-white truncate">
+                              {tool.label}{' '}
+                              <span className="text-[10px] font-mono-cad text-[#38bdf8]">
+                                ({tool.id} / {tool.alias})
+                              </span>
+                            </div>
+                            {def && (
+                              <div className="text-[10px] text-[#94a3b8] truncate">
+                                {def.description}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectCommand(tool.id);
+                            onChangeSheet(null);
+                          }}
+                          className="px-2.5 py-1 rounded bg-[#38bdf8] text-[#0f172a] text-[11px] font-semibold shrink-0"
+                        >
+                          Use
+                        </button>
+                      </div>
+                      {def && def.steps.length > 0 && (
+                        <ol className="space-y-0.5 pl-4 list-decimal text-[11px] text-[#cbd5e1]">
+                          {def.steps.map((s, idx) => (
+                            <li key={idx}>{s}</li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
 
           {(activeSheet === 'layers' || activeSheet === 'properties') && (
             <div className="flex-1 overflow-hidden">
@@ -222,6 +344,10 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                 onUpdateDocument={onUpdateDocument}
                 onInsertBlock={onInsertBlock}
                 onCreateBlockFromSelection={onCreateBlockFromSelection}
+                multiSelectMode={multiSelectMode}
+                onToggleMultiSelect={onToggleMultiSelect}
+                onSelectSimilar={onSelectSimilar}
+                onJoinSelection={onJoinSelection}
                 onZoomToEntity={(ent) => {
                   onZoomToEntity(ent);
                   onChangeSheet(null);

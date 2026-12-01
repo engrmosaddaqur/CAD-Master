@@ -17,6 +17,7 @@ import {
   getEntityGrips,
   getPolygonVertices,
   getRectVertices,
+  getSelectionGeometricSummary,
   hitTestEntities,
   joinEntities,
   midpoint,
@@ -24,6 +25,8 @@ import {
   offsetEntity,
   pointInPolygon,
   polarPoint,
+  polygonShoelaceArea,
+  radToDeg,
   rotateEntity,
   rotatePoint,
   scaleEntity,
@@ -70,7 +73,7 @@ import {
   saveAutoRecoverySnapshot,
   saveRecentFile,
 } from './engine/storage';
-import { parseCoordinateInput, resolveCommandInput } from './engine/commands';
+import { getCommandDefinition, parseCoordinateInput, resolveCommandInput } from './engine/commands';
 import type { CadCommandId } from './engine/commands';
 import type {
   AssociativeRef,
@@ -99,6 +102,7 @@ import {
   PrintPlotModal,
   SaveAsModal,
   TemplatesModal,
+  ToolGuideModal,
   WorkspaceSettingsModal,
   type ActiveModalType,
   type SaveAsFormat,
@@ -138,6 +142,7 @@ function isSelectionPhase(cmd: ActiveCommandSession | null): boolean {
 function isModelDraftingCommand(cmdId: CadCommandId): boolean {
   return ![
     'SELECT',
+    'SELECTSIMILAR',
     'PAN',
     'ZOOM_IN',
     'ZOOM_OUT',
@@ -153,6 +158,10 @@ function isModelDraftingCommand(cmdId: CadCommandId): boolean {
     'SAVE',
     'SAVEAS',
     'PRINT',
+    'DXFOUT',
+    'SVGOUT',
+    'PNGOUT',
+    'DWG',
   ].includes(cmdId);
 }
 
@@ -234,6 +243,8 @@ function CadMasterApp() {
   const [windowWidth, setWindowWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1440));
   const [mobileSheet, setMobileSheet] = useState<MobileSheetMode>(null);
   const [touchCrosshairMode, setTouchCrosshairMode] = useState(false);
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [showHudGuide, setShowHudGuide] = useState(false);
 
   const [recoveryDoc, setRecoveryDoc] = useState<DrawingDocument | null>(null);
   const [isDragOverFile, setIsDragOverFile] = useState(false);
@@ -698,6 +709,51 @@ function CadMasterApp() {
         setActiveCommand(null);
         return;
       }
+      if (cmdId === 'SELECTSIMILAR') {
+        if (selectedIds.size > 0) {
+          const seed = visibleEntities.filter((e) => selectedIds.has(e.id));
+          const signatures = new Set(seed.map((e) => `${e.type}::${e.layerId}`));
+          const matched = visibleEntities.filter((e) => signatures.has(`${e.type}::${e.layerId}`));
+          setSelectedIds(new Set(matched.map((e) => e.id)));
+          setRightTab('properties');
+          setShowRightPanels(true);
+          appendLog(`SELECTSIMILAR: Selected ${matched.length} similar object(s).`, 'command');
+          return;
+        }
+        setLastCommandId('SELECTSIMILAR');
+        setActiveCommand({
+          id: 'SELECTSIMILAR',
+          step: 0,
+          points: [],
+          refs: [],
+          selectedIdsAtStart: [],
+          numericParam: 0,
+          numericParam2: 0,
+          textParam: '',
+          targetEntityIds: [],
+        });
+        appendLog('SELECTSIMILAR: Click any object to select all objects of the same type & layer.', 'command');
+        return;
+      }
+      if (cmdId === 'AREA' && selectedIds.size > 0) {
+        const chosen = currentDoc.entities.filter((e) => selectedIds.has(e.id));
+        const selGeo = getSelectionGeometricSummary(chosen, currentDoc.blocks);
+        if (selGeo.closedLoops.length > 0 || selGeo.directArea > 0) {
+          const loopArea = selGeo.closedLoops.reduce((acc, l) => acc + l.area, 0);
+          const totalArea = selGeo.directArea + loopArea;
+          const totalPerim =
+            selGeo.closedLoops.length > 0
+              ? selGeo.closedLoops.reduce((acc, l) => acc + l.perimeter, 0)
+              : selGeo.totalLength;
+          setRightTab('properties');
+          setShowRightPanels(true);
+          appendLog(
+            `AREA (${chosen.length} selected): Area = ${totalArea.toFixed(currentDoc.settings.precision)} ${currentDoc.settings.units}² | Perimeter = ${totalPerim.toFixed(currentDoc.settings.precision)} ${currentDoc.settings.units}.`,
+            'info'
+          );
+          return;
+        }
+      }
       if (cmdId === 'ZOOM_IN') {
         zoomByFactor(1.25);
         return;
@@ -992,6 +1048,7 @@ function CadMasterApp() {
       saveDocumentAs,
       selectedIds,
       updateDocument,
+      visibleEntities,
       zoomByFactor,
       zoomExtents,
     ]
@@ -1196,6 +1253,22 @@ function CadMasterApp() {
         return { prompt: 'Drag on canvas to Pan viewport (ESC to exit).' };
       case 'ZOOM_WINDOW':
         return c.points.length === 0 ? { prompt: 'Specify first corner of zoom window:' } : { prompt: 'Specify opposite corner:' };
+      case 'SELECTSIMILAR':
+        return { prompt: 'Click an object to select all objects of same type & layer:' };
+      case 'DIST':
+        return c.points.length === 0
+          ? { prompt: 'Specify first point to measure:' }
+          : { prompt: 'Specify second point to measure distance & angle:' };
+      case 'AREA':
+        return c.points.length === 0
+          ? { prompt: 'Specify first corner point of area boundary:' }
+          : {
+              prompt: 'Specify next boundary vertex (Space/Enter when 3+ points):',
+              options: [
+                ...(c.points.length >= 3 ? [{ label: 'Compute Area', value: '' }] : []),
+                { label: 'Undo', value: 'U' },
+              ],
+            };
       default:
         return { prompt: 'Specify point:' };
     }
@@ -2440,6 +2513,47 @@ function CadMasterApp() {
           }
           break;
         }
+
+        case 'SELECTSIMILAR': {
+          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          if (hit) {
+            const matched = visibleEntities.filter(
+              (e) => e.type === hit.type && e.layerId === hit.layerId
+            );
+            setSelectedIds(new Set(matched.map((e) => e.id)));
+            setRightTab('properties');
+            setShowRightPanels(true);
+            appendLog(`SELECTSIMILAR: Selected ${matched.length} similar ${hit.type.toUpperCase()} object(s).`, 'command');
+            setActiveCommand(null);
+          } else {
+            appendLog('SELECTSIMILAR: Click directly on a sample object.', 'error');
+          }
+          break;
+        }
+
+        case 'DIST': {
+          if (c.points.length === 0) {
+            setActiveCommand({ ...c, points: [pt] });
+          } else {
+            const p0 = c.points[0];
+            const d = dist(p0, pt);
+            const dx = pt.x - p0.x;
+            const dy = pt.y - p0.y;
+            const ang = radToDeg(Math.atan2(dy, dx));
+            const pr = doc.settings.precision;
+            appendLog(
+              `DIST: Distance = ${d.toFixed(pr)} ${doc.settings.units} | ΔX = ${dx.toFixed(pr)} | ΔY = ${dy.toFixed(pr)} | Angle = ${ang.toFixed(1)}°`,
+              'info'
+            );
+            setActiveCommand(null);
+          }
+          break;
+        }
+
+        case 'AREA': {
+          setActiveCommand({ ...c, points: [...c.points, pt] });
+          break;
+        }
       }
     },
     [
@@ -2451,6 +2565,8 @@ function CadMasterApp() {
       doc.activeDimStyleId,
       doc.blocks,
       doc.entities,
+      doc.settings.precision,
+      doc.settings.units,
       isLayerLocked,
       lastLinearDim,
       openEditTextForEntity,
@@ -2617,12 +2733,22 @@ function CadMasterApp() {
             );
           },
         });
+      } else if (c.id === 'AREA' && c.points.length >= 3) {
+        const area = polygonShoelaceArea(c.points);
+        let perim = 0;
+        for (let i = 0; i < c.points.length; i++) {
+          perim += dist(c.points[i], c.points[(i + 1) % c.points.length]);
+        }
+        appendLog(
+          `AREA: Enclosed Area = ${area.toFixed(doc.settings.precision)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(doc.settings.precision)} ${doc.settings.units}.`,
+          'info'
+        );
       } else {
         appendLog(`${c.id}: Finished.`, 'info');
       }
       setActiveCommand(null);
     },
-    [activeCommand, appendLog, baseEntityProps, confirmSelectionStep, updateDocument]
+    [activeCommand, appendLog, baseEntityProps, confirmSelectionStep, doc.settings.precision, doc.settings.units, updateDocument]
   );
 
   // Command Line text submission
@@ -2960,6 +3086,20 @@ function CadMasterApp() {
           .map((e) => ({ ...stretchEntity(e, box, delta), id: `prev_${e.id}`, color: '#38bdf8' }));
       }
     }
+    if (c.id === 'DIST' && c.points.length === 1) {
+      return [{ ...base, color: '#22c55e', type: 'line', p1: c.points[0], p2: targetPt }];
+    }
+    if (c.id === 'AREA' && c.points.length >= 1) {
+      return [
+        {
+          ...base,
+          color: '#22c55e',
+          type: 'polyline',
+          points: [...c.points, targetPt],
+          closed: c.points.length >= 2,
+        },
+      ];
+    }
     return [];
   }, [activeCommand, baseEntityProps, cursorWorld, doc.activeDimStyleId, doc.blocks, doc.entities, snapResult]);
 
@@ -3113,6 +3253,11 @@ function CadMasterApp() {
           false
         );
       };
+      if (e.key === 'F1') {
+        e.preventDefault();
+        setActiveModal((m) => (m === 'tool_guide' ? null : 'tool_guide'));
+        return;
+      }
       if (e.key === 'F3') toggle('osnap');
       if (e.key === 'F7') toggle('grid');
       if (e.key === 'F8') toggle('ortho');
@@ -3224,9 +3369,10 @@ function CadMasterApp() {
     // Otherwise hit-test entity or start Window / Crossing selection box
     const hit = hitTestEntities(w, visibleEntities, 9 / camera.zoom, doc.blocks);
     if (hit) {
+      const additive = e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode;
       setSelectedIds((prev) => {
-        const next = new Set(e.shiftKey ? prev : []);
-        if (e.shiftKey && prev.has(hit.id)) next.delete(hit.id);
+        const next = new Set(additive ? prev : []);
+        if (additive && prev.has(hit.id)) next.delete(hit.id);
         else next.add(hit.id);
         return next;
       });
@@ -3290,7 +3436,7 @@ function CadMasterApp() {
         selectionBox.currentScreen.y - selectionBox.startScreen.y
       );
       if (movedPx < 4) {
-        if (!e.shiftKey && !isSelectionPhase(activeCommand)) {
+        if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !multiSelectMode && !isSelectionPhase(activeCommand)) {
           setSelectedIds(new Set());
         }
       } else {
@@ -3304,7 +3450,7 @@ function CadMasterApp() {
         const matched = visibleEntities.filter((ent) =>
           isCrossing ? entityIntersectsBox(ent, box, doc.blocks) : entityInsideBox(ent, box, doc.blocks)
         );
-        const keepExisting = e.shiftKey || isSelectionPhase(activeCommand);
+        const keepExisting = e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode || isSelectionPhase(activeCommand);
         const next = new Set(keepExisting ? selectedIds : []);
         for (const m of matched) next.add(m.id);
         setSelectedIds(next);
@@ -3417,8 +3563,20 @@ function CadMasterApp() {
         handleCommandPoint(pt, snap);
       } else {
         const hit = hitTestEntities(w, visibleEntities, 18 / camera.zoom, doc.blocks);
-        if (hit) setSelectedIds(new Set([hit.id]));
-        else setSelectedIds(new Set());
+        if (hit) {
+          if (multiSelectMode) {
+            setSelectedIds((prev) => {
+              const next = new Set(prev);
+              if (next.has(hit.id)) next.delete(hit.id);
+              else next.add(hit.id);
+              return next;
+            });
+          } else {
+            setSelectedIds(new Set([hit.id]));
+          }
+        } else if (!multiSelectMode) {
+          setSelectedIds(new Set());
+        }
       }
     }
   };
@@ -3669,6 +3827,9 @@ function CadMasterApp() {
         onCreateBlock={() => startCommand('BLOCK')}
         showRightPanels={showRightPanels}
         onToggleRightPanels={() => setShowRightPanels((v) => !v)}
+        multiSelectMode={multiSelectMode}
+        selectedCount={selectedIds.size}
+        onToggleMultiSelect={() => setMultiSelectMode((v) => !v)}
       />
 
       {/* Main CAD Workspace Area */}
@@ -3756,82 +3917,119 @@ function CadMasterApp() {
             {activeCommand && resolvedPlatform !== 'phone' && (
               <div
                 onMouseDown={(e) => e.stopPropagation()}
-                className="absolute top-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[92%] flex items-center gap-2.5 px-3 py-1.5 rounded bg-[#161a21]/92 border border-[#38bdf8]/55 shadow-lg text-xs"
+                className="absolute top-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[92%] flex flex-col items-center gap-1"
               >
-                <span className="font-mono-cad font-bold text-[#38bdf8] whitespace-nowrap shrink-0">
-                  {activeCommand.id}
-                </span>
-                <span className="text-[#e2e8f0] truncate max-w-[440px]">
-                  {activePromptInfo.prompt}
-                </span>
-                <div className="flex items-center gap-1 shrink-0">
-                  {isSelectionPhase(activeCommand) && (
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => confirmSelectionStep()}
-                      className="px-2 py-0.5 rounded bg-[#38bdf8] text-[#0f172a] text-[11px] font-semibold hover:bg-[#7dd3fc] whitespace-nowrap"
-                    >
-                      Done ({activeCommand.selectedIdsAtStart.length})
-                    </button>
-                  )}
-                  {activeCommand.points.length > 0 && ['LINE', 'PLINE', 'MLINE', 'SPLINE', 'BOUNDARY'].includes(activeCommand.id) && (
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() =>
-                        setActiveCommand((prev) =>
-                          prev && prev.points.length > 0 ? { ...prev, points: prev.points.slice(0, -1) } : prev
-                        )
-                      }
-                      className="px-2 py-0.5 rounded bg-[#272e3b] border border-[#3e4758] text-[#e2e8f0] text-[11px] hover:bg-[#323b4c] whitespace-nowrap"
-                    >
-                      Undo Pt
-                    </button>
-                  )}
-                  {activeCommand.points.length >= 3 && ['LINE', 'PLINE', 'MLINE', 'SPLINE'].includes(activeCommand.id) && (
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => finishMultiPointCommand(true)}
-                      className="px-2 py-0.5 rounded bg-[#272e3b] border border-[#3e4758] text-[#fde68a] text-[11px] hover:bg-[#323b4c] whitespace-nowrap"
-                    >
-                      Close
-                    </button>
-                  )}
-                  {!isSelectionPhase(activeCommand) &&
-                    ((activeCommand.id === 'LINE' && activeCommand.points.length >= 2) ||
-                      (['PLINE', 'MLINE', 'SPLINE', 'LEADER', 'MLEADER', 'BOUNDARY', 'COPY'].includes(activeCommand.id) &&
-                        activeCommand.points.length >= 1)) && (
+                <div className="flex items-center gap-2.5 px-3 py-1.5 rounded bg-[#161a21]/92 border border-[#38bdf8]/55 shadow-lg text-xs">
+                  <span className="font-mono-cad font-bold text-[#38bdf8] whitespace-nowrap shrink-0">
+                    {activeCommand.id}
+                  </span>
+                  <span className="text-[#e2e8f0] truncate max-w-[440px]">
+                    {activePromptInfo.prompt}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {isSelectionPhase(activeCommand) && (
                       <button
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => finishMultiPointCommand(false)}
+                        onClick={() => confirmSelectionStep()}
                         className="px-2 py-0.5 rounded bg-[#38bdf8] text-[#0f172a] text-[11px] font-semibold hover:bg-[#7dd3fc] whitespace-nowrap"
                       >
-                        Finish
+                        Done ({activeCommand.selectedIdsAtStart.length})
                       </button>
                     )}
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      setActiveCommand(null);
-                      appendLog('Command cancelled (*Cancel*).', 'info');
-                    }}
-                    className="px-2 py-0.5 rounded bg-[#332025] border border-[#7f1d1d] text-[#fca5a5] text-[11px] hover:bg-[#4c262d] whitespace-nowrap"
-                  >
-                    Esc
-                  </button>
+                    {activeCommand.points.length > 0 && ['LINE', 'PLINE', 'MLINE', 'SPLINE', 'BOUNDARY', 'AREA'].includes(activeCommand.id) && (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() =>
+                          setActiveCommand((prev) =>
+                            prev && prev.points.length > 0 ? { ...prev, points: prev.points.slice(0, -1) } : prev
+                          )
+                        }
+                        className="px-2 py-0.5 rounded bg-[#272e3b] border border-[#3e4758] text-[#e2e8f0] text-[11px] hover:bg-[#323b4c] whitespace-nowrap"
+                      >
+                        Undo Pt
+                      </button>
+                    )}
+                    {activeCommand.points.length >= 3 && ['LINE', 'PLINE', 'MLINE', 'SPLINE'].includes(activeCommand.id) && (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => finishMultiPointCommand(true)}
+                        className="px-2 py-0.5 rounded bg-[#272e3b] border border-[#3e4758] text-[#fde68a] text-[11px] hover:bg-[#323b4c] whitespace-nowrap"
+                      >
+                        Close
+                      </button>
+                    )}
+                    {!isSelectionPhase(activeCommand) &&
+                      ((activeCommand.id === 'LINE' && activeCommand.points.length >= 2) ||
+                        (activeCommand.id === 'AREA' && activeCommand.points.length >= 3) ||
+                        (['PLINE', 'MLINE', 'SPLINE', 'LEADER', 'MLEADER', 'BOUNDARY', 'COPY'].includes(activeCommand.id) &&
+                          activeCommand.points.length >= 1)) && (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => finishMultiPointCommand(false)}
+                          className="px-2 py-0.5 rounded bg-[#38bdf8] text-[#0f172a] text-[11px] font-semibold hover:bg-[#7dd3fc] whitespace-nowrap"
+                        >
+                          {activeCommand.id === 'AREA' ? 'Compute' : 'Finish'}
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setShowHudGuide((v) => !v)}
+                      title="Show / hide step-by-step usage steps for this command"
+                      className={`px-1.5 py-0.5 rounded border text-[11px] font-semibold whitespace-nowrap ${
+                        showHudGuide
+                          ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc]'
+                          : 'bg-[#272e3b] text-[#cbd5e1] border-[#3e4758] hover:text-white'
+                      }`}
+                    >
+                      ?
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setActiveCommand(null);
+                        appendLog('Command cancelled (*Cancel*).', 'info');
+                      }}
+                      className="px-2 py-0.5 rounded bg-[#332025] border border-[#7f1d1d] text-[#fca5a5] text-[11px] hover:bg-[#4c262d] whitespace-nowrap"
+                    >
+                      Esc
+                    </button>
+                  </div>
                 </div>
+                {showHudGuide &&
+                  (() => {
+                    const def = getCommandDefinition(activeCommand.id);
+                    if (!def) return null;
+                    return (
+                      <div className="w-full max-w-lg rounded bg-[#141820]/95 border border-[#38bdf8]/40 px-3 py-2 text-[11px] text-[#cbd5e1] shadow-xl space-y-1">
+                        <div className="flex items-center justify-between text-[#38bdf8] font-semibold">
+                          <span>How to Use: {def.label} ({def.id})</span>
+                          <span className="text-[10px] text-[#94a3b8] font-mono-cad">
+                            {def.aliases.join(' / ')}
+                          </span>
+                        </div>
+                        <ol className="list-decimal pl-4 space-y-0.5 text-[#e2e8f0]">
+                          {def.steps.map((s, idx) => (
+                            <li key={idx}>{s}</li>
+                          ))}
+                        </ol>
+                        {def.tip && <div className="text-[10px] text-[#fde68a]">Tip: {def.tip}</div>}
+                      </div>
+                    );
+                  })()}
               </div>
             )}
 
             {/* Right-Click / Long-Press Context Menu */}
             {contextMenu && (
               <div
-                style={{ left: Math.min(contextMenu.x, window.innerWidth - 190), top: Math.min(contextMenu.y, window.innerHeight - 250) }}
-                className="fixed z-50 w-44 bg-[#1f242e] border border-[#3c4556] rounded shadow-2xl py-1 text-xs"
+                style={{ left: Math.min(contextMenu.x, window.innerWidth - 190), top: Math.min(contextMenu.y, window.innerHeight - 280) }}
+                className="fixed z-50 w-48 bg-[#1f242e] border border-[#3c4556] rounded shadow-2xl py-1 text-xs"
               >
                 <CtxItem
                   label={`Repeat ${lastCommandId}`}
@@ -3849,6 +4047,13 @@ function CadMasterApp() {
                     }}
                   />
                 )}
+                <CtxItem
+                  label={multiSelectMode ? 'Multi-Select: ON (Disable)' : 'Multi-Select: OFF (Enable)'}
+                  onClick={() => {
+                    setContextMenu(null);
+                    setMultiSelectMode((v) => !v);
+                  }}
+                />
                 {selectedIds.size === 1 &&
                   (() => {
                     const onlyEnt = doc.entities.find((item) => selectedIds.has(item.id));
@@ -3874,6 +4079,16 @@ function CadMasterApp() {
                 {selectedIds.size > 0 && (
                   <>
                     <div className="my-1 border-t border-[#2f3644]" />
+                    <CtxItem label="Select Similar" onClick={() => startCommand('SELECTSIMILAR')} />
+                    {selectedIds.size >= 2 && (
+                      <CtxItem
+                        label="Join Selected Lines"
+                        onClick={() => {
+                          setContextMenu(null);
+                          runJoinForIds(Array.from(selectedIds));
+                        }}
+                      />
+                    )}
                     <CtxItem label="Move" onClick={() => startCommand('MOVE')} />
                     <CtxItem label="Copy" onClick={() => startCommand('COPY')} />
                     <CtxItem label="Rotate" onClick={() => startCommand('ROTATE')} />
@@ -3970,6 +4185,10 @@ function CadMasterApp() {
                 appendLog(`INSERT: Click insertion point for "${blkName}".`, 'command');
               }}
               onCreateBlockFromSelection={() => startCommand('BLOCK')}
+              multiSelectMode={multiSelectMode}
+              onToggleMultiSelect={() => setMultiSelectMode((v) => !v)}
+              onSelectSimilar={() => startCommand('SELECTSIMILAR')}
+              onJoinSelection={() => runJoinForIds(Array.from(selectedIds))}
               onZoomToEntity={zoomToEntity}
             />
           </div>
@@ -4008,6 +4227,10 @@ function CadMasterApp() {
         onOpenSettings={() => setActiveModal('settings')}
         compact={resolvedPlatform === 'phone'}
         directTypeEnabled={!activeModal && !textModalPrompt && !arrayModalOpen}
+        multiSelectMode={multiSelectMode}
+        selectedCount={selectedIds.size}
+        onToggleMultiSelect={() => setMultiSelectMode((v) => !v)}
+        onOpenGuide={() => setActiveModal('tool_guide')}
       />
 
       {/* ANDROID PHONE TOUCH BOTTOM DOCK & DRAWERS */}
@@ -4036,6 +4259,11 @@ function CadMasterApp() {
             setMobileSheet(null);
           }}
           onCreateBlockFromSelection={() => startCommand('BLOCK')}
+          multiSelectMode={multiSelectMode}
+          onToggleMultiSelect={() => setMultiSelectMode((v) => !v)}
+          onSelectSimilar={() => startCommand('SELECTSIMILAR')}
+          onJoinSelection={() => runJoinForIds(Array.from(selectedIds))}
+          onOpenGuide={() => setActiveModal('tool_guide')}
           onZoomToEntity={zoomToEntity}
           onZoomExtents={() => zoomExtents()}
           touchCrosshairMode={touchCrosshairMode}
@@ -4045,6 +4273,7 @@ function CadMasterApp() {
           canFinishCommand={Boolean(
             activeCommand &&
               ((activeCommand.id === 'LINE' && activeCommand.points.length >= 2) ||
+                (activeCommand.id === 'AREA' && activeCommand.points.length >= 3) ||
                 (['PLINE', 'MLINE', 'SPLINE', 'LEADER', 'MLEADER', 'BOUNDARY', 'COPY'].includes(activeCommand.id) &&
                   activeCommand.points.length >= 1))
           )}
@@ -4113,6 +4342,9 @@ function CadMasterApp() {
           onConvertDwgToDxf={() => dwgConvertInputRef.current?.click()}
           onClose={() => setActiveModal(null)}
         />
+      )}
+      {activeModal === 'tool_guide' && (
+        <ToolGuideModal onRunCommand={startCommand} onClose={() => setActiveModal(null)} />
       )}
       {activeModal === 'about' && <AboutModal onClose={() => setActiveModal(null)} />}
 

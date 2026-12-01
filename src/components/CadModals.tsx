@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Download, Printer, Check, FileCode, Layers } from 'lucide-react';
+import { X, Download, Printer, Check, FileCode, Layers, Search, Play } from 'lucide-react';
 import { generateVectorPdf, PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
 import { renderCadViewport } from '../engine/renderer';
 import { getDocumentBBox } from '../engine/math';
+import { COMMAND_REGISTRY, type CadCommandId, type CommandDefinition } from '../engine/commands';
+import { CadToolIcon } from './CadIcons';
 import type { RecentFileEntry } from '../engine/storage';
 import type {
   DimensionStyle,
@@ -20,6 +22,7 @@ export type ActiveModalType =
   | 'templates'
   | 'dwg_notice'
   | 'save_as'
+  | 'tool_guide'
   | 'text_prompt'
   | 'array_prompt'
   | 'about';
@@ -848,6 +851,126 @@ export const SaveAsModal: React.FC<{
           </button>
         </div>
       </form>
+    </ModalShell>
+  );
+};
+
+export const ToolGuideModal: React.FC<{
+  onRunCommand: (cmd: CadCommandId) => void;
+  onClose: () => void;
+}> = ({ onRunCommand, onClose }) => {
+  const [cat, setCat] = useState<'all' | CommandDefinition['category']>('all');
+  const [query, setQuery] = useState('');
+
+  const categories: Array<{ id: 'all' | CommandDefinition['category']; label: string }> = [
+    { id: 'all', label: `All (${COMMAND_REGISTRY.length})` },
+    { id: 'draw', label: 'Draw Toolbar' },
+    { id: 'modify', label: 'Modify Toolbar' },
+    { id: 'dimension', label: 'Dimension Toolbar' },
+    { id: 'view', label: 'View & Measure' },
+    { id: 'file', label: 'File & Export' },
+    { id: 'manage', label: 'Manage' },
+  ];
+
+  const filtered = COMMAND_REGISTRY.filter((cmd) => {
+    if (cat !== 'all' && cmd.category !== cat) return false;
+    if (!query.trim()) return true;
+    const q = query.toLowerCase();
+    return (
+      cmd.id.toLowerCase().includes(q) ||
+      cmd.label.toLowerCase().includes(q) ||
+      cmd.description.toLowerCase().includes(q) ||
+      cmd.aliases.some((a) => a.toLowerCase().includes(q)) ||
+      cmd.steps.some((s) => s.toLowerCase().includes(q))
+    );
+  });
+
+  return (
+    <ModalShell title="Toolbar & Command Usage Guide" onClose={onClose} width="max-w-3xl">
+      <div className="space-y-3 text-xs">
+        <div className="flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1">
+            <Search size={13} className="absolute left-2.5 top-2 text-[#64748b]" />
+            <input
+              type="text"
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search any tool, shortcut (L, M, DLI, DI, SS...), or step..."
+              className="w-full bg-[#13161c] border border-[#343b48] rounded pl-8 pr-3 py-1.5 text-white placeholder-[#64748b] focus:outline-none focus:border-[#38bdf8]"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {categories.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setCat(c.id)}
+                className={`px-2 py-1 rounded border text-[11px] transition-colors ${
+                  cat === c.id
+                    ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8] font-medium'
+                    : 'bg-[#181c23] border-[#313846] text-[#94a3b8] hover:text-white'
+                }`}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="max-h-[58vh] overflow-y-auto cad-scroll grid grid-cols-1 md:grid-cols-2 gap-2 pr-1">
+          {filtered.map((cmd) => (
+            <div
+              key={cmd.id}
+              className="bg-[#181c23] border border-[#2f3643] rounded p-2.5 flex flex-col justify-between gap-2"
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded bg-[#222834] border border-[#363e4d] flex items-center justify-center shrink-0">
+                      <CadToolIcon command={cmd.id} size={16} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-white truncate">{cmd.label}</div>
+                      <div className="text-[10px] font-mono-cad text-[#38bdf8] truncate">
+                        {cmd.id} · Shortcuts: {cmd.aliases.join(', ')}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onRunCommand(cmd.id);
+                    }}
+                    title={`Activate ${cmd.label}`}
+                    className="px-2 py-1 rounded bg-[#2a3240] hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0f172a] text-[10px] font-semibold flex items-center gap-1 shrink-0 transition-colors"
+                  >
+                    <Play size={10} />
+                    Use
+                  </button>
+                </div>
+                <p className="text-[11px] text-[#cbd5e1] leading-snug">{cmd.description}</p>
+                <ol className="list-decimal pl-4 space-y-0.5 text-[11px] text-[#94a3b8] leading-snug">
+                  {cmd.steps.map((s, idx) => (
+                    <li key={idx}>{s}</li>
+                  ))}
+                </ol>
+                {cmd.tip && (
+                  <div className="text-[10px] text-[#fde68a] bg-[#f59e0b]/10 border border-[#f59e0b]/25 rounded px-2 py-1">
+                    Tip: {cmd.tip}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+          {filtered.length === 0 && (
+            <div className="col-span-full py-8 text-center text-[#64748b]">
+              No commands match "{query}".
+            </div>
+          )}
+        </div>
+      </div>
     </ModalShell>
   );
 };

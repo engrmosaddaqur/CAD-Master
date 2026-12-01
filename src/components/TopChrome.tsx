@@ -20,6 +20,9 @@ import {
   Square,
   X,
   Menu,
+  HelpCircle,
+  CheckSquare,
+  Ruler,
 } from 'lucide-react';
 import { CadBrandLogo } from './CadIcons';
 import type { CadCommandId } from '../engine/commands';
@@ -40,6 +43,9 @@ interface TopChromeProps {
   canUndo: boolean;
   canRedo: boolean;
   activeCommand: CadCommandId | null;
+  multiSelectMode: boolean;
+  selectedCount: number;
+  onToggleMultiSelect: () => void;
   platformMode: WorkspacePlatformMode;
   resolvedPlatform: 'desktop' | 'tablet' | 'phone';
   onChangePlatformMode: (mode: WorkspacePlatformMode) => void;
@@ -47,7 +53,7 @@ interface TopChromeProps {
   onFileAction: (action: 'new' | 'templates' | 'open' | 'save' | 'saveas' | 'export_dxf' | 'export_svg' | 'export_png' | 'dwg_info' | 'print') => void;
   onEditAction: (action: 'undo' | 'redo' | 'copy_clip' | 'paste_clip' | 'select_all' | 'deselect') => void;
   onSetActiveLayer: (layerId: string) => void;
-  onOpenModal: (modal: 'dimstyle' | 'print' | 'settings' | 'templates' | 'dwg_notice' | 'about') => void;
+  onOpenModal: (modal: 'dimstyle' | 'print' | 'settings' | 'templates' | 'dwg_notice' | 'tool_guide' | 'about') => void;
   onTogglePanelTab: (tab: 'layers' | 'properties' | 'blocks' | 'design' | 'explorer') => void;
   onCreateBlock: () => void;
   showRightPanels: boolean;
@@ -60,6 +66,9 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   canUndo,
   canRedo,
   activeCommand,
+  multiSelectMode,
+  selectedCount,
+  onToggleMultiSelect,
   platformMode,
   resolvedPlatform,
   onChangePlatformMode,
@@ -116,7 +125,9 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Redo', shortcut: 'Ctrl+Y', action: () => onEditAction('redo') },
       { label: 'Copy Selection', shortcut: 'Ctrl+C', divider: true, action: () => onEditAction('copy_clip') },
       { label: 'Paste', shortcut: 'Ctrl+V', action: () => onEditAction('paste_clip') },
-      { label: 'Select All', shortcut: 'Ctrl+A', divider: true, action: () => onEditAction('select_all') },
+      { label: multiSelectMode ? 'Disable Multi-Select Mode' : 'Enable Multi-Select Mode', divider: true, action: onToggleMultiSelect },
+      { label: 'Select Similar Objects', shortcut: 'SS', action: () => onExecuteCommand('SELECTSIMILAR') },
+      { label: 'Select All', shortcut: 'Ctrl+A', action: () => onEditAction('select_all') },
       { label: 'Deselect All', shortcut: 'Esc', action: () => onEditAction('deselect') },
     ],
     View: [
@@ -140,6 +151,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     Tools: [
       { label: 'Object Properties', shortcut: 'PR', action: () => onTogglePanelTab('properties') },
       { label: 'Drawing Explorer', action: () => onTogglePanelTab('explorer') },
+      { label: 'Measure Distance & Angle', shortcut: 'DI', divider: true, action: () => onExecuteCommand('DIST') },
+      { label: 'Measure Area & Perimeter', shortcut: 'AA', action: () => onExecuteCommand('AREA') },
       { label: 'Drafting & OSNAP Settings...', divider: true, action: () => onOpenModal('settings') },
     ],
     Draw: [
@@ -197,7 +210,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Auto-Detect Device', divider: true, action: () => onChangePlatformMode('auto') },
     ],
     Help: [
-      { label: 'Engineering Templates', action: () => onOpenModal('templates') },
+      { label: 'Toolbar & Command Usage Guide...', shortcut: 'F1', action: () => onOpenModal('tool_guide') },
+      { label: 'Engineering Templates', divider: true, action: () => onOpenModal('templates') },
       { label: 'DWG / DXF Compatibility', action: () => onOpenModal('dwg_notice') },
       { label: 'About CAD MASTER', action: () => onOpenModal('about') },
     ],
@@ -297,6 +311,11 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               { label: 'Export High-Res .PNG...', action: () => onFileAction('export_png') },
               { label: 'DWG Converter & Formats...', action: () => onFileAction('dwg_info') },
               { label: 'Plot / Vector PDF...', action: () => onFileAction('print') },
+              { label: 'Toolbar & Command Guide...', action: () => onOpenModal('tool_guide') },
+              { label: multiSelectMode ? 'Multi-Select: ON (Tap to Disable)' : 'Multi-Select: OFF (Tap to Enable)', action: onToggleMultiSelect },
+              { label: 'Select Similar Objects', action: () => onExecuteCommand('SELECTSIMILAR') },
+              { label: 'Measure Distance (DI)', action: () => onExecuteCommand('DIST') },
+              { label: 'Measure Area (AA)', action: () => onExecuteCommand('AREA') },
               { label: 'Dimension Style Manager...', action: () => onOpenModal('dimstyle') },
               { label: 'Drafting & OSNAP Settings...', action: () => onOpenModal('settings') },
               { label: 'Switch to Desktop Workspace', action: () => onChangePlatformMode('desktop') },
@@ -490,6 +509,34 @@ export const TopChrome: React.FC<TopChromeProps> = ({
 
         <div className="w-px h-4 bg-[#363e4d] mx-1 shrink-0" />
 
+        {/* Multi-Select Mode & Measure Quick Tools */}
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onToggleMultiSelect();
+          }}
+          title="Multi-Select Mode (Click multiple objects to add/remove without holding Shift)"
+          className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border transition-colors whitespace-nowrap shrink-0 ${
+            multiSelectMode
+              ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8] font-semibold'
+              : 'bg-[#181b22] border-[#343b48] text-[#cbd5e1] hover:text-white'
+          }`}
+        >
+          <CheckSquare size={12} />
+          <span>Multi{selectedCount > 0 ? ` (${selectedCount})` : ''}</span>
+        </button>
+
+        <StdBtn
+          icon={<Ruler size={14} />}
+          title="Measure Distance & Angle (DI)"
+          active={activeCommand === 'DIST'}
+          onClick={() => onExecuteCommand('DIST')}
+        />
+
+        <div className="w-px h-4 bg-[#363e4d] mx-1 shrink-0" />
+
         {/* Quick Layer Selector */}
         <div className="flex items-center gap-1.5 bg-[#161a21] border border-[#343b48] rounded px-2 py-0.5 shrink-0">
           <span
@@ -512,6 +559,19 @@ export const TopChrome: React.FC<TopChromeProps> = ({
 
         <div className="flex-1" />
 
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onOpenModal('tool_guide');
+          }}
+          title="Toolbar & Command Usage Guide (F1)"
+          className="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border bg-[#181b22] border-[#343b48] text-[#fde68a] hover:border-[#f59e0b] whitespace-nowrap shrink-0"
+        >
+          <HelpCircle size={12} />
+          <span>Guide</span>
+        </button>
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
