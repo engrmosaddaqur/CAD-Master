@@ -30,7 +30,9 @@ export async function getLibreDwg(): Promise<LibreDwgEx> {
   if (!libreDwgPromise) {
     const wasmDir =
       typeof window !== 'undefined'
-        ? '/wasm'
+        ? window.location.protocol === 'file:'
+          ? './wasm'
+          : '/wasm'
         : './node_modules/@mlightcad/libredwg-web/wasm';
     libreDwgPromise = LibreDwg.create(wasmDir).catch((err) => {
       libreDwgPromise = null;

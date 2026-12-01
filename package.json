@@ -1,7 +1,10 @@
 {
-  "name": "react-example",
+  "name": "cad-master",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "CAD MASTER — Professional Cross-Platform 2D CAD Design & Drafting Software",
+  "author": "CAD MASTER",
+  "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",

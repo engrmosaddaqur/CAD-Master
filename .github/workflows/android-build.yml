@@ -1,9 +1,10 @@
 name: Android Phone & Tablet Build (APK & AAB)
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, master]
 
 jobs:
   build-android:
@@ -17,36 +18,61 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
       - uses: android-actions/setup-android@v3
       - run: npm ci
       - run: npm run build
       - name: Initialize Capacitor Android Project
         run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
-          npx cap add android || true
+          npm install --no-save @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
           npx cap sync android
-      - name: Build Debug & Release APK / AAB
+      - name: Build Release APK & AAB
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease bundleRelease
-      - name: Sign Release Artifacts (if keystore secret configured)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      - name: Sign or Package Release Artifacts
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_B64" | base64 -d > release.keystore
-          apksigner sign --ks release.keystore --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS --ks-key-alias "$KEY_ALIAS" --out CAD-Master-Android.apk android/app/build/outputs/apk/release/app-release-unsigned.apk
-          cp android/app/build/outputs/bundle/release/app-release.aab CAD-Master-Android.aab
-      - name: Prepare Unsigned Fallback Names
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 == '' }}
-        run: |
-          cp android/app/build/outputs/apk/release/app-release-unsigned.apk CAD-Master-Android.apk
-          cp android/app/build/outputs/bundle/release/app-release.aab CAD-Master-Android.aab
+          APK_SRC=""
+          if [ -f android/app/build/outputs/apk/release/app-release-unsigned.apk ]; then
+            APK_SRC="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          elif [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          else
+            echo "Release APK not found!" >&2
+            ls -la android/app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+
+          AAB_SRC="android/app/build/outputs/bundle/release/app-release.aab"
+          if [ ! -f "$AAB_SRC" ]; then
+            echo "Release AAB not found!" >&2
+            ls -la android/app/build/outputs/bundle/release/ || true
+            exit 1
+          fi
+
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > release.keystore
+            APKSIGNER_BIN="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -n "$APKSIGNER_BIN" ]; then
+              "$APKSIGNER_BIN" sign --ks release.keystore --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS --ks-key-alias "$KEY_ALIAS" --out CAD-Master-Android.apk "$APK_SRC"
+            else
+              cp "$APK_SRC" CAD-Master-Android.apk
+            fi
+            cp "$AAB_SRC" CAD-Master-Android.aab
+            jarsigner -keystore release.keystore -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" CAD-Master-Android.aab "$KEY_ALIAS" || true
+          else
+            cp "$APK_SRC" CAD-Master-Android.apk
+            cp "$AAB_SRC" CAD-Master-Android.aab
+          fi
       - name: Upload Android Artifacts
         uses: actions/upload-artifact@v4
         with:
