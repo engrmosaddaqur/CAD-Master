@@ -242,6 +242,19 @@ test('Packaging & GitHub CI artifacts are properly configured for Electron, Andr
   const ebYml = fs.readFileSync(path.resolve('electron-builder.yml'), 'utf8');
   assert.ok(ebYml.includes('npmRebuild: false'));
   assert.ok(ebYml.includes('assets/icons/icon.png'));
+
+  // Android GitHub workflow avoids deprecated setup-android@v3, accepts SDK 35 licenses, and signs APK
+  const androidWf = fs.readFileSync(path.resolve('.github/workflows/android-build.yml'), 'utf8');
+  assert.equal(androidWf.includes('android-actions/setup-android@v3'), false);
+  assert.ok(androidWf.includes('platforms;android-35'));
+  assert.ok(androidWf.includes('build-tools;35.0.0'));
+  assert.ok(androidWf.includes('apksigner'));
+  assert.ok(androidWf.includes('CAD-Master-Android.apk'));
+
+  // Release workflow publishes direct downloadable assets on main pushes and tags
+  const releaseWf = fs.readFileSync(path.resolve('.github/workflows/release.yml'), 'utf8');
+  assert.ok(releaseWf.includes('softprops/action-gh-release@v2'));
+  assert.ok(releaseWf.includes('branches: [main, master]'));
 });
 
 test('Closed-loop detector computes rectangle width, height, and area from 4 separate lines', () => {

@@ -20,19 +20,61 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
+
+      - name: Configure Preinstalled Android SDK 35 & Licenses
+        run: |
+          set -e
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_DIR" ]; then
+            SDK_DIR="$HOME/android-sdk"
+            mkdir -p "$SDK_DIR"
+          fi
+          if [ ! -w "$SDK_DIR" ]; then
+            sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR" || true
+          fi
+
+          mkdir -p "$SDK_DIR/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$SDK_DIR/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_DIR/licenses/android-sdk-preview-license"
+          printf "\n8403addf88ab4874007e1c1e80a0025de2550a37\n" > "$SDK_DIR/licenses/android-sdk-arm-dbt-license"
+          printf "\n33b6a2b64607f11b759f320ef9dff4ae5c47d97a\n" > "$SDK_DIR/licenses/google-gdk-license"
+
+          SDKMANAGER="$(find "$SDK_DIR" -path "*cmdline-tools*" -name sdkmanager -type f 2>/dev/null | head -n 1 || command -v sdkmanager 2>/dev/null || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            mkdir -p "$SDK_DIR/cmdline-tools"
+            unzip -q /tmp/cmdline-tools.zip -d "$SDK_DIR/cmdline-tools"
+            mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
+            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+          export ANDROID_HOME="$SDK_DIR"
+          export ANDROID_SDK_ROOT="$SDK_DIR"
+
+          (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+          (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+
       - name: Install Dependencies
         run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+
       - name: Build Web Bundle
         run: npm run build
+
       - name: Initialize Capacitor Android Project
         run: |
           npm install --no-save --no-audit --no-fund @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
@@ -40,18 +82,28 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+          if [ -f android/gradle.properties ]; then
+            grep -q "org.gradle.jvmargs" android/gradle.properties || echo "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8" >> android/gradle.properties
+          fi
+
       - name: Build Release APK & AAB
         working-directory: android
+        env:
+          ORG_GRADLE_PROJECT_minSdkVersion: "23"
+          ORG_GRADLE_PROJECT_compileSdkVersion: "35"
+          ORG_GRADLE_PROJECT_targetSdkVersion: "35"
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease bundleRelease --no-daemon
-      - name: Sign or Package Release Artifacts
+          ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
+
+      - name: Sign & Package Installable Release APK & AAB
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -e
           APK_SRC=""
           if [ -f android/app/build/outputs/apk/release/app-release-unsigned.apk ]; then
             APK_SRC="android/app/build/outputs/apk/release/app-release-unsigned.apk"
@@ -70,20 +122,43 @@ jobs:
             exit 1
           fi
 
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ZIPALIGN_BIN="$(find "$SDK_DIR/build-tools" -name zipalign -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+          APKSIGNER_BIN="$(find "$SDK_DIR/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+
+          ALIGNED_APK="app-release-aligned.apk"
+          if [ -n "$ZIPALIGN_BIN" ]; then
+            "$ZIPALIGN_BIN" -p -f 4 "$APK_SRC" "$ALIGNED_APK"
+          else
+            cp "$APK_SRC" "$ALIGNED_APK"
+          fi
+
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEY_ALIAS" ]; then
             echo "$KEYSTORE_B64" | base64 -d > release.keystore
-            APKSIGNER_BIN="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
             if [ -n "$APKSIGNER_BIN" ]; then
-              "$APKSIGNER_BIN" sign --ks release.keystore --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS --ks-key-alias "$KEY_ALIAS" --out CAD-Master-Android.apk "$APK_SRC"
+              "$APKSIGNER_BIN" sign --ks release.keystore --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS --ks-key-alias "$KEY_ALIAS" --out CAD-Master-Android.apk "$ALIGNED_APK"
             else
-              cp "$APK_SRC" CAD-Master-Android.apk
+              cp "$ALIGNED_APK" CAD-Master-Android.apk
             fi
             cp "$AAB_SRC" CAD-Master-Android.aab
             jarsigner -keystore release.keystore -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" CAD-Master-Android.aab "$KEY_ALIAS" || true
           else
-            cp "$APK_SRC" CAD-Master-Android.apk
+            # Generate ad-hoc Android signing key so CAD-Master-Android.apk installs directly on Android devices
+            keytool -genkeypair -v -keystore release-adhoc.keystore -alias cadmaster \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=CAD MASTER, OU=Engineering, O=CAD MASTER, L=Dhaka, S=Dhaka, C=BD"
+            if [ -n "$APKSIGNER_BIN" ]; then
+              "$APKSIGNER_BIN" sign --ks release-adhoc.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias cadmaster --out CAD-Master-Android.apk "$ALIGNED_APK"
+            else
+              jarsigner -keystore release-adhoc.keystore -storepass android -keypass android "$ALIGNED_APK" cadmaster
+              cp "$ALIGNED_APK" CAD-Master-Android.apk
+            fi
             cp "$AAB_SRC" CAD-Master-Android.aab
           fi
+
+          ls -lh CAD-Master-Android.apk CAD-Master-Android.aab
+
       - name: Upload Android Artifacts
         uses: actions/upload-artifact@v4
         with:

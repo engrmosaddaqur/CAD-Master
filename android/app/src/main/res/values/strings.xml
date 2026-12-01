@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CAD MASTER</string>
+    <string name="title_activity_main">CAD MASTER</string>
+    <string name="package_name">com.cadmaster.app</string>
+    <string name="custom_url_scheme">com.cadmaster.app</string>
+</resources>

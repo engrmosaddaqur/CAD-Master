@@ -2,11 +2,17 @@ name: Cross-Platform Release
 
 on:
   push:
+    branches: [main, master]
     tags:
       - 'v*.*.*'
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -23,15 +29,24 @@ jobs:
 
   release:
     needs: [windows, android]
+    if: ${{ !cancelled() && (needs.windows.result == 'success' || needs.android.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Create GitHub Release
+
+      - name: List Built Release Assets
+        run: find artifacts -type f -exec ls -lh {} +
+
+      - name: Publish GitHub Release with Downloadable APK & EXE Links
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && format('CAD MASTER {0}', github.ref_name) || 'CAD MASTER Latest Build (APK & EXE)' }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
           generate_release_notes: true
+          fail_on_unmatched_files: false
           files: |
             artifacts/CAD-Master-Windows-x64/*
             artifacts/CAD-Master-Android/*
