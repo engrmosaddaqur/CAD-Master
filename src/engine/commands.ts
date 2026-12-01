@@ -68,6 +68,10 @@ export type CadCommandId =
   | 'OPEN'
   | 'SAVE'
   | 'SAVEAS'
+  | 'DXFOUT'
+  | 'SVGOUT'
+  | 'PNGOUT'
+  | 'DWG'
   | 'PRINT';
 
 export interface CommandDefinition {
@@ -145,9 +149,13 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   { id: 'LAYER', aliases: ['LA'], category: 'manage', label: 'Layer Manager', description: 'Opens or focuses the Layer Properties Manager' },
   { id: 'PROPERTIES', aliases: ['PR', 'MO'], category: 'manage', label: 'Properties', description: 'Opens or focuses the Object Properties Inspector' },
   { id: 'NEW', aliases: ['NEW'], category: 'file', label: 'New Drawing', description: 'Creates a new drawing' },
-  { id: 'OPEN', aliases: ['OPEN'], category: 'file', label: 'Open Drawing', description: 'Opens a .cadmaster or .dxf file' },
-  { id: 'SAVE', aliases: ['QSAVE', 'SAVE'], category: 'file', label: 'Save', description: 'Saves the current drawing' },
-  { id: 'SAVEAS', aliases: ['SAVEAS'], category: 'file', label: 'Save As', description: 'Saves a copy of the drawing' },
+  { id: 'OPEN', aliases: ['OPEN', 'IMPORT', 'DWGIN', 'DXFIN'], category: 'file', label: 'Open / Import Drawing', description: 'Opens a .dwg, .dxf, .svg, or .cadmaster file' },
+  { id: 'SAVE', aliases: ['QSAVE', 'SAVE'], category: 'file', label: 'Save', description: 'Saves the current drawing (.cadmaster)' },
+  { id: 'SAVEAS', aliases: ['SAVEAS'], category: 'file', label: 'Save As', description: 'Saves a copy of the drawing (.cadmaster)' },
+  { id: 'DXFOUT', aliases: ['DXF', 'DXFOUT'], category: 'file', label: 'Export AutoCAD DXF', description: 'Exports the drawing to AutoCAD ASCII .DXF' },
+  { id: 'SVGOUT', aliases: ['SVG', 'SVGOUT'], category: 'file', label: 'Export Vector SVG', description: 'Exports layered vector graphics as .SVG' },
+  { id: 'PNGOUT', aliases: ['PNG', 'PNGOUT'], category: 'file', label: 'Export PNG Image', description: 'Exports a high-resolution .PNG blueprint image' },
+  { id: 'DWG', aliases: ['DWG', 'DWG2DXF', 'EXPORT'], category: 'file', label: 'DWG & Format Center', description: 'Opens CAD File Formats & .DWG to .DXF Converter' },
   { id: 'PRINT', aliases: ['PLOT', 'PRINT'], category: 'file', label: 'Print / PDF', description: 'Opens Page Setup & Vector PDF Export' },
 ];
 

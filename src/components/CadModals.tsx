@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Download, Printer, Check, AlertTriangle, FileCode, Layers } from 'lucide-react';
+import { X, Download, Printer, Check, FileCode, Layers } from 'lucide-react';
 import { generateVectorPdf, PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
 import { renderCadViewport } from '../engine/renderer';
 import { getDocumentBBox } from '../engine/math';
@@ -569,50 +569,106 @@ export const TemplatesModal: React.FC<{
 
 export const DwgCompatibilityModal: React.FC<{
   onExportDxf: () => void;
+  onExportSvg: () => void;
+  onExportPng: () => void;
+  onExportNative: () => void;
   onImportFile: () => void;
+  onConvertDwgToDxf: () => void;
   onClose: () => void;
-}> = ({ onExportDxf, onImportFile, onClose }) => (
-  <ModalShell title="DWG / DXF File Interoperability" onClose={onClose} width="max-w-lg">
+}> = ({
+  onExportDxf,
+  onExportSvg,
+  onExportPng,
+  onExportNative,
+  onImportFile,
+  onConvertDwgToDxf,
+  onClose,
+}) => (
+  <ModalShell title="CAD File Formats & .DWG Converter" onClose={onClose} width="max-w-xl">
     <div className="space-y-3 text-xs text-[#cbd5e1] leading-relaxed">
-      <div className="flex items-start gap-2.5 p-2.5 rounded bg-[#f59e0b]/10 border border-[#f59e0b]/40 text-[#fde68a]">
-        <AlertTriangle size={18} className="shrink-0 mt-0.5 text-[#f59e0b]" />
+      <div className="flex items-start gap-2.5 p-2.5 rounded bg-[#38bdf8]/10 border border-[#38bdf8]/40 text-[#bae6fd]">
+        <FileCode size={18} className="shrink-0 mt-0.5 text-[#38bdf8]" />
         <div>
-          <div className="font-semibold mb-0.5">Proprietary .DWG Notice</div>
-          CAD MASTER does not bundle a proprietary ODA Drawings SDK license in the browser runtime, so direct binary <code>.dwg</code> parsing is not claimed here.
+          <div className="font-semibold mb-0.5 text-white">AutoCAD .DWG Binary Import & .DXF Converter Ready</div>
+          CAD MASTER runs an embedded LibreDWG WebAssembly engine directly in your workspace to parse binary <code>.dwg</code> files (R13–R2022+) with layers, blocks, hatches, dimensions, splines, and polylines, or convert <code>.dwg</code> files directly to <code>.dxf</code>.
         </div>
       </div>
+
       <div className="p-2.5 rounded bg-[#161a21] border border-[#2f3643] space-y-1.5">
-        <div className="font-semibold text-white flex items-center gap-1.5">
-          <FileCode size={14} className="text-[#38bdf8]" />
-          Supported Precision Formats
-        </div>
+        <div className="font-semibold text-white">Supported Drawing File Formats</div>
         <ul className="list-disc pl-4 space-y-1 text-[#94a3b8]">
           <li>
-            <strong className="text-[#e2e8f0]">.cadmaster</strong> — Full lossless native schema preserving layers, blocks, hatches, associative dimensions, styles, and layouts.
+            <strong className="text-[#e2e8f0]">.DWG (AutoCAD Binary R13–R2022+)</strong> — Direct import onto the CAD canvas + 1-click <code>.DWG → .DXF</code> converter. (For exporting back to AutoCAD, use <code>.DXF</code>.)
           </li>
           <li>
-            <strong className="text-[#e2e8f0]">.dxf (ASCII AC1015)</strong> — Real bi-directional DXF parser & exporter supporting Layers, Blocks, Line, LWPolyline, Circle, Arc, Ellipse, Spline, Hatch, Text, MText, Insert, and Dimension entities with conversion warnings.
+            <strong className="text-[#e2e8f0]">.DXF (ASCII AC1015 &amp; Binary DXF)</strong> — Full bi-directional import/export preserving layers, blocks, units, bulges, splines, hatches, text, and dimensions.
+          </li>
+          <li>
+            <strong className="text-[#e2e8f0]">.CADMASTER</strong> — Native lossless CAD MASTER project format with all styles, layouts, and associative dims.
+          </li>
+          <li>
+            <strong className="text-[#e2e8f0]">.SVG / .PNG / Vector .PDF</strong> — Scalable layered SVG import &amp; export, high-resolution PNG blueprint image export, and Vector PDF 1.4 plotting.
           </li>
         </ul>
       </div>
-      <div className="flex gap-2 pt-1">
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
         <button
           onClick={() => {
             onImportFile();
             onClose();
           }}
-          className="flex-1 py-2 bg-[#2c3442] hover:bg-[#38bdf8] hover:text-[#0f172a] rounded font-medium transition-colors"
+          className="py-2 px-3 bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold rounded transition-colors"
         >
-          Import .DXF / .CADMASTER
+          Open / Import (.DWG, .DXF, .SVG, .CADMASTER)
         </button>
+        <button
+          onClick={() => {
+            onConvertDwgToDxf();
+            onClose();
+          }}
+          className="py-2 px-3 bg-[#2c3442] hover:bg-[#3b4556] text-[#38bdf8] border border-[#38bdf8]/40 rounded font-medium transition-colors"
+        >
+          Convert .DWG File → .DXF...
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <button
           onClick={() => {
             onExportDxf();
             onClose();
           }}
-          className="flex-1 py-2 bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold rounded transition-colors"
+          className="py-1.5 px-2 bg-[#1c212b] hover:bg-[#2a3140] border border-[#363f50] rounded text-[#e2e8f0]"
         >
-          Export ASCII .DXF
+          Export .DXF
+        </button>
+        <button
+          onClick={() => {
+            onExportSvg();
+            onClose();
+          }}
+          className="py-1.5 px-2 bg-[#1c212b] hover:bg-[#2a3140] border border-[#363f50] rounded text-[#e2e8f0]"
+        >
+          Export .SVG
+        </button>
+        <button
+          onClick={() => {
+            onExportPng();
+            onClose();
+          }}
+          className="py-1.5 px-2 bg-[#1c212b] hover:bg-[#2a3140] border border-[#363f50] rounded text-[#e2e8f0]"
+        >
+          Export .PNG
+        </button>
+        <button
+          onClick={() => {
+            onExportNative();
+            onClose();
+          }}
+          className="py-1.5 px-2 bg-[#1c212b] hover:bg-[#2a3140] border border-[#363f50] rounded text-[#e2e8f0]"
+        >
+          Save .CADMASTER
         </button>
       </div>
     </div>

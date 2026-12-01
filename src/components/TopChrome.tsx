@@ -44,7 +44,7 @@ interface TopChromeProps {
   resolvedPlatform: 'desktop' | 'tablet' | 'phone';
   onChangePlatformMode: (mode: WorkspacePlatformMode) => void;
   onExecuteCommand: (cmd: CadCommandId) => void;
-  onFileAction: (action: 'new' | 'templates' | 'open' | 'save' | 'saveas' | 'export_dxf' | 'dwg_info' | 'print') => void;
+  onFileAction: (action: 'new' | 'templates' | 'open' | 'save' | 'saveas' | 'export_dxf' | 'export_svg' | 'export_png' | 'dwg_info' | 'print') => void;
   onEditAction: (action: 'undo' | 'redo' | 'copy_clip' | 'paste_clip' | 'select_all' | 'deselect') => void;
   onSetActiveLayer: (layerId: string) => void;
   onOpenModal: (modal: 'dimstyle' | 'print' | 'settings' | 'templates' | 'dwg_notice' | 'about') => void;
@@ -102,11 +102,13 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     File: [
       { label: 'New Blank Drawing', shortcut: 'Ctrl+N', action: () => onFileAction('new') },
       { label: 'New from Template...', action: () => onFileAction('templates') },
-      { label: 'Open (.cadmaster / .dxf)...', shortcut: 'Ctrl+O', action: () => onFileAction('open') },
+      { label: 'Open (.dwg, .dxf, .svg, .cadmaster)...', shortcut: 'Ctrl+O', action: () => onFileAction('open') },
       { label: 'Save (.cadmaster)', shortcut: 'Ctrl+S', divider: true, action: () => onFileAction('save') },
       { label: 'Save As...', action: () => onFileAction('saveas') },
-      { label: 'Export ASCII DXF...', action: () => onFileAction('export_dxf') },
-      { label: 'DWG Compatibility Info...', action: () => onFileAction('dwg_info') },
+      { label: 'Export AutoCAD .DXF...', action: () => onFileAction('export_dxf') },
+      { label: 'Export Vector .SVG...', action: () => onFileAction('export_svg') },
+      { label: 'Export High-Res .PNG...', action: () => onFileAction('export_png') },
+      { label: 'DWG Converter & Format Center...', action: () => onFileAction('dwg_info') },
       { label: 'Plot / Export Vector PDF...', shortcut: 'Ctrl+P', divider: true, action: () => onFileAction('print') },
     ],
     Edit: [
@@ -128,7 +130,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     Insert: [
       { label: 'Insert Block...', shortcut: 'I', action: () => onTogglePanelTab('blocks') },
       { label: 'Create Block from Selection', shortcut: 'B', action: onCreateBlock },
-      { label: 'Import DXF Geometry...', action: () => onFileAction('open') },
+      { label: 'Import .DWG / .DXF / .SVG File...', action: () => onFileAction('open') },
     ],
     Format: [
       { label: 'Layer Properties Manager...', shortcut: 'LA', action: () => onTogglePanelTab('layers') },
@@ -287,8 +289,11 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           <div className="fixed left-2 top-12 z-50 w-60 bg-[#1e232d] border border-[#3c4556] rounded shadow-2xl py-1 text-xs">
             {[
               { label: 'New / Templates...', action: () => onFileAction('templates') },
-              { label: 'Open (.cadmaster / .dxf)...', action: () => onFileAction('open') },
-              { label: 'Export ASCII DXF...', action: () => onFileAction('export_dxf') },
+              { label: 'Open (.dwg / .dxf / .svg)...', action: () => onFileAction('open') },
+              { label: 'Export AutoCAD .DXF...', action: () => onFileAction('export_dxf') },
+              { label: 'Export Vector .SVG...', action: () => onFileAction('export_svg') },
+              { label: 'Export High-Res .PNG...', action: () => onFileAction('export_png') },
+              { label: 'DWG Converter & Formats...', action: () => onFileAction('dwg_info') },
               { label: 'Plot / Vector PDF...', action: () => onFileAction('print') },
               { label: 'Dimension Style Manager...', action: () => onOpenModal('dimstyle') },
               { label: 'Drafting & OSNAP Settings...', action: () => onOpenModal('settings') },
@@ -443,7 +448,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       {/* C. Standard Toolbar */}
       <div className="flex items-center gap-1 px-2 py-1 bg-[#222731] overflow-x-auto cad-scroll">
         <StdBtn icon={<FilePlus size={14} />} title="New Drawing (Ctrl+N)" onClick={() => onFileAction('templates')} />
-        <StdBtn icon={<FolderOpen size={14} />} title="Open (.cadmaster / .dxf)" onClick={() => onFileAction('open')} />
+        <StdBtn icon={<FolderOpen size={14} />} title="Open (.dwg, .dxf, .svg, .cadmaster)" onClick={() => onFileAction('open')} />
         <StdBtn icon={<Save size={14} />} title="Save Drawing (Ctrl+S)" onClick={() => onFileAction('save')} />
         <StdBtn icon={<SaveAll size={14} />} title="Save As..." onClick={() => onFileAction('saveas')} />
         <StdBtn icon={<Printer size={14} />} title="Plot / Vector PDF Export" onClick={() => onFileAction('print')} />

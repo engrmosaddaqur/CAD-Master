@@ -61,12 +61,12 @@ function hexToAci(hex: string): number {
   return best;
 }
 
-function aciToHex(aci: number): string {
+export function aciToHex(aci: number): string {
   const abs = Math.abs(aci);
   return ACI_TO_HEX[abs] || '#ffffff';
 }
 
-function normalizeLinetype(lt?: string): LinetypeName {
+export function normalizeLinetype(lt?: string): LinetypeName {
   if (!lt) return 'Continuous';
   const up = lt.toUpperCase();
   if (up.includes('DASHED') || up.includes('DASH')) return 'Dashed';
@@ -75,6 +75,90 @@ function normalizeLinetype(lt?: string): LinetypeName {
   if (up.includes('PHANTOM')) return 'Phantom';
   if (up.includes('DASHDOT')) return 'DashDot';
   return 'Continuous';
+}
+
+export function cleanAutoCadText(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/\\P/gi, '\n')
+    .replace(/\\~/g, ' ')
+    .replace(/\{\\f[^;]*;([^}]*)\}/gi, '$1')
+    .replace(/\{\\[^;]*;([^}]*)\}/gi, '$1')
+    .replace(/\\[fHLWACTQ][^;]*;/gi, '')
+    .replace(/\\p[^;]*;/gi, '')
+    .replace(/[{}]/g, '')
+    .replace(/%%d/gi, '°')
+    .replace(/%%c/gi, 'Ø')
+    .replace(/%%p/gi, '±')
+    .trim();
+}
+
+export function tessellateBulgeSegment(p1: Point2D, p2: Point2D, bulge: number): Point2D[] {
+  if (!Number.isFinite(bulge) || Math.abs(bulge) < 1e-4) return [];
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const chord = Math.hypot(dx, dy);
+  if (chord < 1e-6) return [];
+
+  const theta = 4 * Math.atan(bulge);
+  const sinHalf = Math.sin(Math.abs(theta) / 2);
+  if (sinHalf < 1e-6) return [];
+  const radius = chord / (2 * sinHalf);
+  const sagitta = Math.abs(bulge) * (chord / 2);
+  const distToCenter = radius - sagitta;
+
+  const midX = (p1.x + p2.x) / 2;
+  const midY = (p1.y + p2.y) / 2;
+  const nx = -dy / chord;
+  const ny = dx / chord;
+  const sign = bulge >= 0 ? 1 : -1;
+  const cx = midX + nx * distToCenter * sign;
+  const cy = midY + ny * distToCenter * sign;
+
+  const startAng = Math.atan2(p1.y - cy, p1.x - cx);
+  const steps = Math.max(4, Math.min(24, Math.ceil((Math.abs(theta) / (Math.PI * 2)) * 32)));
+  const pts: Point2D[] = [];
+  for (let i = 1; i < steps; i++) {
+    const a = startAng + (theta * i) / steps;
+    pts.push({ x: cx + radius * Math.cos(a), y: cy + radius * Math.sin(a) });
+  }
+  return pts;
+}
+
+export function tessellateBulgePolyline(
+  vertices: Array<{ x: number; y: number; bulge?: number }>,
+  closed: boolean
+): Point2D[] {
+  if (vertices.length === 0) return [];
+  const out: Point2D[] = [];
+  const n = vertices.length;
+  for (let i = 0; i < n; i++) {
+    const curr = vertices[i];
+    out.push({ x: curr.x, y: curr.y });
+    const nextIdx = i + 1 < n ? i + 1 : closed ? 0 : -1;
+    if (nextIdx !== -1 && curr.bulge && Math.abs(curr.bulge) > 1e-4) {
+      const next = vertices[nextIdx];
+      out.push(...tessellateBulgeSegment(curr, next, curr.bulge));
+    }
+  }
+  return out;
+}
+
+export function insunitsToUnitName(insunits?: number): DrawingDocument['settings']['units'] | null {
+  switch (insunits) {
+    case 1:
+      return 'in';
+    case 2:
+      return 'ft';
+    case 4:
+      return 'mm';
+    case 5:
+      return 'cm';
+    case 6:
+      return 'm';
+    default:
+      return null;
+  }
 }
 
 export function serializeNativeDocument(doc: DrawingDocument): string {
@@ -290,7 +374,24 @@ export function exportToDxf(doc: DrawingDocument): DxfConversionReport {
         pair(23, ent.p1.y.toFixed(6));
         pair(14, ent.p2.x.toFixed(6));
         pair(24, ent.p2.y.toFixed(6));
-        pair(70, ent.subtype === 'aligned' ? 1 : ent.subtype === 'angular' ? 2 : ent.subtype === 'diameter' ? 3 : ent.subtype === 'radius' ? 4 : 0);
+        if (ent.p3) {
+          pair(15, ent.p3.x.toFixed(6));
+          pair(25, ent.p3.y.toFixed(6));
+        }
+        pair(
+          70,
+          ent.subtype === 'aligned'
+            ? 1
+            : ent.subtype === 'angular'
+              ? 2
+              : ent.subtype === 'diameter'
+                ? 3
+                : ent.subtype === 'radius'
+                  ? 4
+                  : ent.subtype === 'ordinate'
+                    ? 6 | (ent.ordinateAxis === 'X' ? 64 : 0)
+                    : 0
+        );
         if (ent.overrideText) pair(1, ent.overrideText);
         break;
       case 'hatch':
@@ -501,17 +602,73 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
         };
       }
       case 'LWPOLYLINE': {
-        const xs = allNum(10);
-        const ys = allNum(20);
-        const pts: Point2D[] = xs.map((x, k) => ({ x, y: ys[k] ?? 0 }));
+        const verts: Array<{ x: number; y: number; bulge?: number }> = [];
+        let cur: { x: number; y: number; bulge?: number } | null = null;
+        for (const pr of props) {
+          if (pr.code === 10) {
+            if (cur) verts.push(cur);
+            cur = { x: parseFloat(pr.value) || 0, y: 0, bulge: 0 };
+          } else if (pr.code === 20 && cur) {
+            cur.y = parseFloat(pr.value) || 0;
+          } else if (pr.code === 42 && cur) {
+            cur.bulge = parseFloat(pr.value) || 0;
+          }
+        }
+        if (cur) verts.push(cur);
         const flags = parseInt(first(70, '0'), 10);
+        const closed = (flags & 1) === 1;
+        const pts = tessellateBulgePolyline(verts, closed);
+        if (pts.length < 2) return { entity: null, nextIdx: j };
         return {
           entity: {
             ...base,
             id: createId('pline'),
             type: 'polyline',
             points: pts,
-            closed: (flags & 1) === 1,
+            closed,
+          },
+          nextIdx: j,
+        };
+      }
+      case 'SOLID':
+      case '3DFACE': {
+        const p1 = { x: num(10), y: num(20) };
+        const p2 = { x: num(11), y: num(21) };
+        const p3 = { x: num(12), y: num(22) };
+        const hasP4 = props.some((pr) => pr.code === 13);
+        const p4 = hasP4 ? { x: num(13), y: num(23) } : p3;
+        // DXF SOLID stores corners 3 & 4 swapped in Z-order (1, 2, 4, 3)
+        const pts =
+          entityType === 'SOLID' && hasP4 && (p4.x !== p3.x || p4.y !== p3.y)
+            ? [p1, p2, p4, p3]
+            : hasP4 && (p4.x !== p3.x || p4.y !== p3.y)
+              ? [p1, p2, p3, p4]
+              : [p1, p2, p3];
+        return {
+          entity: {
+            ...base,
+            id: createId('solid'),
+            type: 'polyline',
+            points: pts,
+            closed: true,
+          },
+          nextIdx: j,
+        };
+      }
+      case 'MLINE': {
+        const xs = allNum(11);
+        const ys = allNum(21);
+        const pts: Point2D[] = xs.map((x, k) => ({ x, y: ys[k] ?? 0 }));
+        if (pts.length < 2) return { entity: null, nextIdx: j };
+        const flags = parseInt(first(71, '0'), 10);
+        return {
+          entity: {
+            ...base,
+            id: createId('mline'),
+            type: 'mline',
+            points: pts,
+            offset: Math.max(10, Math.abs(num(40, 200))),
+            closed: (flags & 2) === 2,
           },
           nextIdx: j,
         };
@@ -534,7 +691,7 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
             type: 'text',
             position: { x: num(10), y: num(20) },
             height: Math.max(1, num(40, 180)),
-            text: first(1, ''),
+            text: cleanAutoCadText(first(1, '')),
             rotation: num(50, 0),
             align: 'left',
             styleId: 'txt_standard',
@@ -550,7 +707,7 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
             position: { x: num(10), y: num(20) },
             height: Math.max(1, num(40, 180)),
             width: Math.max(10, num(41, 1000)),
-            text: first(1, '').replace(/\\P/g, '\n'),
+            text: cleanAutoCadText(first(1, '')),
             rotation: num(50, 0),
             align: 'left',
             styleId: 'txt_standard',
@@ -588,17 +745,21 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
           nextIdx: j,
         };
       case 'DIMENSION': {
-        const dimType = parseInt(first(70, '0'), 10) & 7;
+        const rawFlag = parseInt(first(70, '0'), 10);
+        const dimType = rawFlag & 7;
         const subtype =
           dimType === 1
             ? 'aligned'
-            : dimType === 2
+            : dimType === 2 || dimType === 5
               ? 'angular'
               : dimType === 3
                 ? 'diameter'
                 : dimType === 4
                   ? 'radius'
-                  : 'linear';
+                  : dimType === 6
+                    ? 'ordinate'
+                    : 'linear';
+        const hasP3 = props.some((pr) => pr.code === 15);
         return {
           entity: {
             ...base,
@@ -607,6 +768,8 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
             subtype,
             p1: { x: num(13), y: num(23) },
             p2: { x: num(14), y: num(24) },
+            p3: hasP3 ? { x: num(15), y: num(25) } : undefined,
+            ordinateAxis: dimType === 6 ? ((rawFlag & 64) === 64 ? 'X' : 'Y') : undefined,
             textPos: { x: num(11, num(10)), y: num(21, num(20)) },
             overrideText: first(1) || undefined,
             styleId: 'dim_iso25',
@@ -690,6 +853,16 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
       continue;
     }
 
+    if (section === 'HEADER' && p.code === 9 && p.value === '$INSUNITS') {
+      const nextPair = pairs[idx + 1];
+      if (nextPair && nextPair.code === 70) {
+        const unit = insunitsToUnitName(parseInt(nextPair.value, 10));
+        if (unit) doc.settings.units = unit;
+        idx += 2;
+        continue;
+      }
+    }
+
     if (section === 'TABLES') {
       if (p.code === 0 && p.value === 'TABLE') {
         tableType = pairs[idx + 1]?.code === 2 ? pairs[idx + 1].value : '';
@@ -765,23 +938,27 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
           if (pairs[idx].code === 70) flags = parseInt(pairs[idx].value, 10);
           idx++;
         }
-        const pts: Point2D[] = [];
+        const verts: Array<{ x: number; y: number; bulge?: number }> = [];
         while (idx < pairs.length && !(pairs[idx].code === 0 && pairs[idx].value === 'SEQEND')) {
           if (pairs[idx].code === 0 && pairs[idx].value === 'VERTEX') {
             idx++;
             let vx = 0,
-              vy = 0;
+              vy = 0,
+              bulge = 0;
             while (idx < pairs.length && pairs[idx].code !== 0) {
               if (pairs[idx].code === 10) vx = parseFloat(pairs[idx].value) || 0;
               if (pairs[idx].code === 20) vy = parseFloat(pairs[idx].value) || 0;
+              if (pairs[idx].code === 42) bulge = parseFloat(pairs[idx].value) || 0;
               idx++;
             }
-            pts.push({ x: vx, y: vy });
+            verts.push({ x: vx, y: vy, bulge });
           } else {
             idx++;
           }
         }
         const layer = ensureLayer(layerName);
+        const closed = (flags & 1) === 1;
+        const pts = tessellateBulgePolyline(verts, closed);
         if (pts.length >= 2) {
           doc.entities.push({
             id: createId('pline'),
@@ -792,7 +969,7 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
             lineweight: -1,
             transparency: 0,
             points: pts,
-            closed: (flags & 1) === 1,
+            closed,
           });
         }
         idx++;

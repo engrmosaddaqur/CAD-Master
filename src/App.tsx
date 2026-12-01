@@ -49,7 +49,19 @@ import {
   importFromDxf,
   parseNativeDocument,
   serializeNativeDocument,
+  type DxfConversionReport,
 } from './engine/dxf';
+import {
+  convertDwgToDxf,
+  importDxfViaLibreDwg,
+  importFromDwg,
+  isBinaryDxf,
+} from './engine/dwg';
+import {
+  exportToSvg,
+  importFromSvg,
+  renderDocumentToPngBlob,
+} from './engine/svgExchange';
 import {
   listRecentFiles,
   loadAutoRecoverySnapshot,
@@ -216,9 +228,10 @@ function CadMasterApp() {
   const [touchCrosshairMode, setTouchCrosshairMode] = useState(false);
 
   const [recoveryDoc, setRecoveryDoc] = useState<DrawingDocument | null>(null);
+  const [isDragOverFile, setIsDragOverFile] = useState(false);
   const [logs, setLogs] = useState<CommandLogEntry[]>([
     { id: 'init1', text: 'CAD MASTER 2D Precision Engine ready. Loaded Building_Plan.cadmaster.', kind: 'info' },
-    { id: 'init2', text: 'Type a command (e.g. LINE, CIRCLE, MOVE, DLI, Z) or select from the Draw/Modify toolbars.', kind: 'info' },
+    { id: 'init2', text: 'Supports .DWG (R13-R2022+), .DXF, .SVG, .PDF, .PNG & .CADMASTER. Type LINE, CIRCLE, DWG, DXFOUT, etc.', kind: 'info' },
   ]);
 
   const docRef = useRef<DrawingDocument>(doc);
@@ -231,6 +244,7 @@ function CadMasterApp() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dwgConvertInputRef = useRef<HTMLInputElement | null>(null);
 
   // Pan / Drag / Touch refs
   const panStateRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
@@ -575,12 +589,56 @@ function CadMasterApp() {
         a.href = url;
         a.download = currentDoc.metadata.filename.endsWith('.cadmaster')
           ? currentDoc.metadata.filename
-          : `${currentDoc.metadata.filename}.cadmaster`;
+          : `${currentDoc.metadata.filename.replace(/\.[^.]+$/, '')}.cadmaster`;
         a.click();
         URL.revokeObjectURL(url);
         saveRecentFile(currentDoc);
         setIsDirty(false);
         appendLog(`Saved ${a.download}`, 'info');
+        return;
+      }
+      if (cmdId === 'DXFOUT') {
+        const report = exportToDxf(currentDoc);
+        if (report.dxfText) {
+          const blob = new Blob([report.dxfText], { type: 'application/dxf' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${currentDoc.metadata.filename.replace(/\.[^.]+$/, '')}.dxf`;
+          a.click();
+          URL.revokeObjectURL(url);
+          appendLog(`Exported ${a.download} (${report.importedEntities} entities).`, 'info');
+        }
+        return;
+      }
+      if (cmdId === 'SVGOUT') {
+        const { svgText, exportedEntities } = exportToSvg(currentDoc, { background: 'dark' });
+        const blob = new Blob([svgText], { type: 'image/svg+xml' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${currentDoc.metadata.filename.replace(/\.[^.]+$/, '')}.svg`;
+        a.click();
+        URL.revokeObjectURL(url);
+        appendLog(`Exported ${a.download} (${exportedEntities} entities).`, 'info');
+        return;
+      }
+      if (cmdId === 'PNGOUT') {
+        renderDocumentToPngBlob(currentDoc, { width: 2400, height: 1600, background: 'dark' })
+          .then((blob) => {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${currentDoc.metadata.filename.replace(/\.[^.]+$/, '')}.png`;
+            a.click();
+            URL.revokeObjectURL(url);
+            appendLog(`Exported ${a.download} (2400x1600 PNG).`, 'info');
+          })
+          .catch((err) => appendLog(`PNG export failed: ${(err as Error).message}`, 'error'));
+        return;
+      }
+      if (cmdId === 'DWG') {
+        setActiveModal('dwg_notice');
         return;
       }
 
@@ -3160,66 +3218,132 @@ function CadMasterApp() {
     }
   };
 
+  const applyImportedDocument = useCallback(
+    (loaded: DrawingDocument) => {
+      docRef.current = loaded;
+      undoStackRef.current = [];
+      redoStackRef.current = [];
+      setDoc(loaded);
+      setUndoStack([]);
+      setRedoStack([]);
+      setSelectedIds(new Set());
+      setActiveCommand(null);
+      setIsDirty(false);
+      window.setTimeout(() => zoomExtents(loaded), 30);
+    },
+    [zoomExtents]
+  );
+
+  const importFileObject = useCallback(
+    async (file: File) => {
+      const lower = file.name.toLowerCase();
+      try {
+        if (lower.endsWith('.dwg')) {
+          appendLog(`Parsing AutoCAD binary "${file.name}" via LibreDWG WASM...`, 'command');
+          const buf = await file.arrayBuffer();
+          const report = await importFromDwg(buf, file.name);
+          if (report.document) {
+            applyImportedDocument(report.document);
+            appendLog(
+              `Imported DWG "${file.name}" (${report.dwgVersion || 'DWG'}): ${report.importedEntities} entities, ${report.importedLayers} layers, ${report.importedBlocks} blocks.`,
+              'info'
+            );
+            if (report.warnings.length > 0) {
+              appendLog(report.warnings.join(' '), 'error');
+            }
+          }
+          return;
+        }
+
+        if (lower.endsWith('.dxf')) {
+          const buf = await file.arrayBuffer();
+          let report: DxfConversionReport & { dwgVersion?: string };
+          if (isBinaryDxf(buf)) {
+            appendLog(`Parsing Binary DXF "${file.name}" via LibreDWG WASM...`, 'command');
+            report = await importDxfViaLibreDwg(buf, file.name);
+          } else {
+            const text = new TextDecoder('utf-8').decode(buf);
+            report = importFromDxf(text, file.name);
+            if (report.importedEntities === 0 && text.trim().length > 0) {
+              try {
+                const fallback = await importDxfViaLibreDwg(text, file.name);
+                if (fallback.importedEntities > 0) report = fallback;
+              } catch {
+                // Keep primary ASCII DXF report
+              }
+            }
+          }
+          if (report.document) {
+            applyImportedDocument(report.document);
+            appendLog(
+              `Imported DXF "${file.name}": ${report.importedEntities} entities, ${report.importedLayers} layers, ${report.importedBlocks} blocks.`,
+              'info'
+            );
+            if (report.warnings.length > 0) {
+              appendLog(report.warnings.join(' '), 'error');
+            }
+          }
+          return;
+        }
+
+        if (lower.endsWith('.svg')) {
+          const text = await file.text();
+          const report = importFromSvg(text, file.name);
+          if (report.document) {
+            applyImportedDocument(report.document);
+            appendLog(
+              `Imported SVG "${file.name}": ${report.importedEntities} vector entities, ${report.importedLayers} layer(s).`,
+              'info'
+            );
+          }
+          return;
+        }
+
+        const text = await file.text();
+        const loaded = parseNativeDocument(text);
+        applyImportedDocument(loaded);
+        appendLog(`Opened "${file.name}" (${loaded.entities.length} entities).`, 'info');
+      } catch (err) {
+        appendLog(`Failed to open "${file.name}": ${(err as Error).message}`, 'error');
+      }
+    },
+    [appendLog, applyImportedDocument]
+  );
+
   // File Open / Export handlers
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
+    await importFileObject(file);
+    e.target.value = '';
+  };
+
+  const handleConvertDwgSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
     try {
-      if (file.name.toLowerCase().endsWith('.dxf')) {
-        const report = importFromDxf(text, file.name);
-        if (report.document) {
-          docRef.current = report.document;
-          undoStackRef.current = [];
-          redoStackRef.current = [];
-          setDoc(report.document);
-          setUndoStack([]);
-          setRedoStack([]);
-          setSelectedIds(new Set());
-          setIsDirty(false);
-          zoomExtents(report.document);
-          appendLog(
-            `Imported DXF "${file.name}": ${report.importedEntities} entities, ${report.importedLayers} layers.`,
-            'info'
-          );
-          if (report.warnings.length > 0) {
-            appendLog(report.warnings.join(' '), 'error');
-          }
-        }
-      } else if (file.name.toLowerCase().endsWith('.dwg')) {
-        setActiveModal('dwg_notice');
-        appendLog('Binary .dwg requires ODA Drawings SDK bridge; use ASCII .dxf or .cadmaster.', 'error');
-      } else {
-        const loaded = parseNativeDocument(text);
-        docRef.current = loaded;
-        undoStackRef.current = [];
-        redoStackRef.current = [];
-        setDoc(loaded);
-        setUndoStack([]);
-        setRedoStack([]);
-        setSelectedIds(new Set());
-        setIsDirty(false);
-        zoomExtents(loaded);
-        appendLog(`Opened "${file.name}" (${loaded.entities.length} entities).`, 'info');
-      }
+      appendLog(`Converting "${file.name}" to AutoCAD .DXF...`, 'command');
+      const buf = await file.arrayBuffer();
+      const dxfBytes = await convertDwgToDxf(buf);
+      const copy = new Uint8Array(dxfBytes.byteLength);
+      copy.set(dxfBytes);
+      const blob = new Blob([copy.buffer], { type: 'application/dxf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${file.name.replace(/\.dwg$/i, '')}.dxf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      appendLog(`Converted "${file.name}" → "${a.download}" cleanly.`, 'info');
     } catch (err) {
-      appendLog(`Failed to open "${file.name}": ${(err as Error).message}`, 'error');
+      appendLog(`DWG conversion failed: ${(err as Error).message}`, 'error');
     }
     e.target.value = '';
   };
 
-  const handleExportDxf = () => {
-    const report = exportToDxf(doc);
-    if (!report.dxfText) return;
-    const blob = new Blob([report.dxfText], { type: 'application/dxf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${doc.metadata.filename.replace(/\.[^.]+$/, '')}.dxf`;
-    a.click();
-    URL.revokeObjectURL(url);
-    appendLog(`Exported ${a.download} (${report.importedEntities} entities).`, 'info');
-  };
+  const handleExportDxf = () => startCommand('DXFOUT');
+  const handleExportSvg = () => startCommand('SVGOUT');
+  const handleExportPng = () => startCommand('PNGOUT');
 
   const loadTemplate = (key: 'building' | 'blank' | 'flange' | 'railway') => {
     const next =
@@ -3248,12 +3372,19 @@ function CadMasterApp() {
 
   return (
     <div className="flex flex-col w-full h-full bg-[#1b1e24] text-[#e2e6ee] overflow-hidden">
-      {/* Hidden File Input for Open/Import */}
+      {/* Hidden File Inputs for Open/Import & DWG->DXF Converter */}
       <input
         ref={fileInputRef}
         type="file"
-        accept=".cadmaster,.json,.dxf,.dwg"
+        accept=".cadmaster,.json,.dxf,.dwg,.svg"
         onChange={handleFileSelected}
+        className="hidden"
+      />
+      <input
+        ref={dwgConvertInputRef}
+        type="file"
+        accept=".dwg"
+        onChange={handleConvertDwgSelected}
         className="hidden"
       />
 
@@ -3302,6 +3433,8 @@ function CadMasterApp() {
           if (act === 'open') startCommand('OPEN');
           if (act === 'save' || act === 'saveas') startCommand('SAVE');
           if (act === 'export_dxf') handleExportDxf();
+          if (act === 'export_svg') handleExportSvg();
+          if (act === 'export_png') handleExportPng();
           if (act === 'dwg_info') setActiveModal('dwg_notice');
           if (act === 'print') setActiveModal('print');
         }}
@@ -3357,7 +3490,24 @@ function CadMasterApp() {
         )}
 
         {/* CENTRAL MODEL / PAPER SPACE */}
-        <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
+        <div
+          className="flex-1 flex flex-col min-w-0 min-h-0 relative"
+          onDragOver={(e) => {
+            if (e.dataTransfer?.types?.includes('Files')) {
+              e.preventDefault();
+              setIsDragOverFile(true);
+            }
+          }}
+          onDragLeave={() => setIsDragOverFile(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragOverFile(false);
+            const dropped = e.dataTransfer?.files?.[0];
+            if (dropped) {
+              void importFileObject(dropped);
+            }
+          }}
+        >
           <div
             ref={containerRef}
             className="flex-1 relative overflow-hidden bg-black"
@@ -3366,6 +3516,13 @@ function CadMasterApp() {
               setContextMenu({ x: e.clientX, y: e.clientY });
             }}
           >
+            {isDragOverFile && (
+              <div className="pointer-events-none absolute inset-3 z-30 rounded-md border-2 border-dashed border-[#38bdf8] bg-[#0f172a]/70 flex items-center justify-center">
+                <div className="px-4 py-2 rounded bg-[#161a21] border border-[#38bdf8] text-xs font-semibold text-[#38bdf8]">
+                  Drop .DWG, .DXF, .SVG, or .CADMASTER file to open
+                </div>
+              </div>
+            )}
             <canvas
               ref={canvasRef}
               onMouseDown={handleMouseDown}
@@ -3702,7 +3859,11 @@ function CadMasterApp() {
       {activeModal === 'dwg_notice' && (
         <DwgCompatibilityModal
           onExportDxf={handleExportDxf}
+          onExportSvg={handleExportSvg}
+          onExportPng={handleExportPng}
+          onExportNative={() => startCommand('SAVE')}
           onImportFile={() => fileInputRef.current?.click()}
+          onConvertDwgToDxf={() => dwgConvertInputRef.current?.click()}
           onClose={() => setActiveModal(null)}
         />
       )}
