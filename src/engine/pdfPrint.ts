@@ -1,5 +1,6 @@
 import {
   formatDimensionText,
+  getDimensionGeometry,
   getDocumentBBox,
   getEntitySegments,
   getSplinePoints,
@@ -226,11 +227,42 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
       case 'dimension': {
         const style = dimStyleMap.get(ent.styleId) || doc.dimStyles[0];
         const label = formatDimensionText(ent, style);
-        drawSegment(ent.p1, ent.textPos);
-        drawSegment(ent.p2, ent.textPos);
-        const [tx, ty] = toPdf(ent.textPos);
+        const geom = getDimensionGeometry(ent);
         const fontPt = Math.max(6, Math.min(14, style.textHeight * scalePtPerUnit));
-        ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${tx.toFixed(2)} ${(ty + 3).toFixed(2)} Td (${escapePdfText(label)}) Tj ET`);
+        if ((ent.subtype === 'linear' || ent.subtype === 'aligned') && geom.d1 && geom.d2) {
+          drawSegment(ent.p1, geom.d1);
+          drawSegment(ent.p2, geom.d2);
+          const [x1, y1] = toPdf(geom.d1);
+          const [x2, y2] = toPdf(geom.d2);
+          const [mx, my] = toPdf(geom.textCenter);
+          const lineLenPt = Math.hypot(x2 - x1, y2 - y1);
+          const approxTextW = Math.max(12, label.length * fontPt * 0.62);
+          const gapHalf = style?.textPlacement !== 'above' ? Math.min(lineLenPt * 0.42, approxTextW / 2 + 4) : 0;
+          if (gapHalf > 0 && lineLenPt > gapHalf * 2 + 4) {
+            const ux = (x2 - x1) / lineLenPt;
+            const uy = (y2 - y1) / lineLenPt;
+            ops.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${(mx - ux * gapHalf).toFixed(2)} ${(my - uy * gapHalf).toFixed(2)} l S`);
+            ops.push(`${(mx + ux * gapHalf).toFixed(2)} ${(my + uy * gapHalf).toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+          } else {
+            ops.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+          }
+          let ang = Math.atan2(y2 - y1, x2 - x1);
+          if (ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI;
+          const c = Math.cos(ang);
+          const s = Math.sin(ang);
+          const yOff = style?.textPlacement === 'above' ? fontPt * 0.45 : -fontPt * 0.34;
+          const ox = -approxTextW / 2;
+          const tx = mx + ox * c - yOff * s;
+          const ty = my + ox * s + yOff * c;
+          ops.push(
+            `BT /F1 ${fontPt.toFixed(2)} Tf ${c.toFixed(4)} ${s.toFixed(4)} ${(-s).toFixed(4)} ${c.toFixed(4)} ${tx.toFixed(2)} ${ty.toFixed(2)} Tm (${escapePdfText(label)}) Tj ET`
+          );
+        } else {
+          for (const [a, b] of geom.segments) drawSegment(a, b);
+          const [tx, ty] = toPdf(geom.textCenter);
+          const approxTextW = Math.max(12, label.length * fontPt * 0.6);
+          ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${(tx - approxTextW / 2).toFixed(2)} ${(ty - fontPt * 0.34).toFixed(2)} Td (${escapePdfText(label)}) Tj ET`);
+        }
         break;
       }
       case 'hatch': {

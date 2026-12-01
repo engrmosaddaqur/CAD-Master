@@ -19,6 +19,7 @@ export type ActiveModalType =
   | 'settings'
   | 'templates'
   | 'dwg_notice'
+  | 'save_as'
   | 'text_prompt'
   | 'array_prompt'
   | 'about';
@@ -674,6 +675,182 @@ export const DwgCompatibilityModal: React.FC<{
     </div>
   </ModalShell>
 );
+
+export type SaveAsFormat = 'dxf' | 'cadmaster' | 'svg' | 'pdf' | 'png';
+
+export const SaveAsModal: React.FC<{
+  filename: string;
+  onSaveFormat: (format: SaveAsFormat, baseName: string, options: { background: 'dark' | 'light' }) => void;
+  onConvertDwgToDxf: () => void;
+  onClose: () => void;
+}> = ({ filename, onSaveFormat, onConvertDwgToDxf, onClose }) => {
+  const initialBase = filename.replace(/\.[^.]+$/, '') || 'Drawing';
+  const defaultFmt: SaveAsFormat = filename.toLowerCase().endsWith('.dxf') || filename.toLowerCase().endsWith('.dwg')
+    ? 'dxf'
+    : 'cadmaster';
+  const [baseName, setBaseName] = useState(initialBase);
+  const [format, setFormat] = useState<SaveAsFormat>(defaultFmt);
+  const [background, setBackground] = useState<'dark' | 'light'>('dark');
+
+  const formatOptions: Array<{
+    id: SaveAsFormat;
+    ext: string;
+    title: string;
+    desc: string;
+    badge?: string;
+  }> = [
+    {
+      id: 'dxf',
+      ext: '.DXF',
+      title: 'AutoCAD Drawing Exchange (.dxf)',
+      desc: 'Universal AutoCAD AC1015 format preserving layers, blocks, arcs, hatches, text & dimensions.',
+      badge: 'AutoCAD Ready',
+    },
+    {
+      id: 'cadmaster',
+      ext: '.CADMASTER',
+      title: 'CAD MASTER Native Project (.cadmaster)',
+      desc: 'Lossless project archive with all dimension styles, associative refs, and paper layouts.',
+    },
+    {
+      id: 'svg',
+      ext: '.SVG',
+      title: 'Scalable Vector Graphics (.svg)',
+      desc: 'Layered vector CAD output for Illustrator, Inkscape, web publishing, and laser cutters.',
+    },
+    {
+      id: 'pdf',
+      ext: '.PDF',
+      title: 'Vector Plot PDF (.pdf)',
+      desc: 'Open Page Setup & Plot dialog to export scaled A0–A4 architectural/engineering PDF sheets.',
+    },
+    {
+      id: 'png',
+      ext: '.PNG',
+      title: 'High-Res Blueprint Image (.png)',
+      desc: 'Crisp 2400×1600 raster drawing snapshot for reports, WhatsApp/email sharing, and previews.',
+    },
+  ];
+
+  const handleConfirm = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanBase = baseName.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'Drawing';
+    onSaveFormat(format, cleanBase, { background });
+    onClose();
+  };
+
+  return (
+    <ModalShell title="Save Drawing As" onClose={onClose} width="max-w-xl">
+      <form onSubmit={handleConfirm} className="space-y-3.5 text-xs">
+        <Field label="File Name">
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              autoFocus
+              value={baseName}
+              onChange={(e) => setBaseName(e.target.value)}
+              className="flex-1 bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white focus:outline-none focus:border-[#38bdf8]"
+            />
+            <span className="px-2.5 py-1.5 rounded bg-[#181c23] border border-[#343b48] font-mono-cad text-[#38bdf8] font-semibold">
+              .{format}
+            </span>
+          </div>
+        </Field>
+
+        <div className="space-y-1.5">
+          <div className="text-[11px] text-[#94a3b8]">Save as type</div>
+          <div className="space-y-1.5 max-h-64 overflow-y-auto cad-scroll pr-0.5">
+            {formatOptions.map((opt) => {
+              const selected = format === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFormat(opt.id)}
+                  className={`w-full text-left p-2.5 rounded border transition-colors flex items-start justify-between gap-3 ${
+                    selected
+                      ? 'bg-[#38bdf8]/15 border-[#38bdf8] text-white'
+                      : 'bg-[#181c23] border-[#313846] text-[#cbd5e1] hover:bg-[#222833]'
+                  }`}
+                >
+                  <div className="space-y-0.5">
+                    <div className="font-semibold flex items-center gap-2">
+                      <span>{opt.title}</span>
+                      {opt.badge && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/20 text-[#38bdf8] text-[10px] font-medium">
+                          {opt.badge}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-[#94a3b8] leading-snug">{opt.desc}</div>
+                  </div>
+                  <span className="font-mono-cad text-[11px] font-semibold text-[#38bdf8] shrink-0">
+                    {opt.ext}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {(format === 'svg' || format === 'png') && (
+          <div className="flex items-center justify-between p-2 rounded bg-[#181c23] border border-[#2f3643]">
+            <span className="text-[#94a3b8]">Export Background Theme</span>
+            <div className="flex items-center gap-1">
+              {(['dark', 'light'] as const).map((bg) => (
+                <button
+                  key={bg}
+                  type="button"
+                  onClick={() => setBackground(bg)}
+                  className={`px-2.5 py-1 rounded border capitalize ${
+                    background === bg
+                      ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                      : 'bg-[#13161c] border-[#343b48] text-[#94a3b8]'
+                  }`}
+                >
+                  {bg}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="p-2 rounded bg-[#161a21] border border-[#2f3643] flex items-center justify-between gap-2 text-[11px] text-[#94a3b8]">
+          <span>
+            Need AutoCAD compatibility? Save as <strong className="text-[#e2e8f0]">.DXF</strong> (opens directly in AutoCAD) or convert an existing binary <strong className="text-[#e2e8f0]">.DWG</strong> file.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onConvertDwgToDxf();
+            }}
+            className="px-2 py-1 rounded bg-[#2c3442] hover:bg-[#3b4556] text-[#38bdf8] whitespace-nowrap shrink-0"
+          >
+            .DWG → .DXF
+          </button>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3.5 py-1.5 rounded bg-[#2c3340] hover:bg-[#374050] text-[#cbd5e1]"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold flex items-center gap-1.5"
+          >
+            <Download size={14} />
+            {format === 'pdf' ? 'Continue to Plot Setup' : `Save as .${format.toUpperCase()}`}
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
 
 export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
   <ModalShell title="About CAD MASTER" onClose={onClose} width="max-w-md">

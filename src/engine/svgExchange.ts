@@ -1,5 +1,6 @@
 import {
   formatDimensionText,
+  getDimensionGeometry,
   getDocumentBBox,
   getEntitySegments,
   getPolygonVertices,
@@ -233,16 +234,49 @@ export function exportToSvg(
         const style = dimMap.get(ent.styleId) || doc.dimStyles[0];
         const dimStroke = style?.color || stroke;
         const dimColor = bg === 'light' && dimStroke.toLowerCase() === '#ffffff' ? '#0f172a' : dimStroke;
-        for (const [a, b] of getEntitySegments(ent)) {
-          out.push(
-            `<line x1="${a.x.toFixed(3)}" y1="${(-a.y).toFixed(3)}" x2="${b.x.toFixed(3)}" y2="${(-b.y).toFixed(3)}" stroke="${escapeXml(dimColor)}" stroke-width="${sw}" fill="none" />`
-          );
-        }
+        const geom = getDimensionGeometry(ent);
         const label = formatDimensionText(ent, style);
         const th = style?.textHeight || Math.max(10, span * 0.015);
-        out.push(
-          `<text x="${ent.textPos.x.toFixed(3)}" y="${(-ent.textPos.y).toFixed(3)}" font-size="${th.toFixed(2)}" font-family="sans-serif" fill="${escapeXml(dimColor)}" text-anchor="middle">${escapeXml(label)}</text>`
-        );
+        if ((ent.subtype === 'linear' || ent.subtype === 'aligned') && geom.d1 && geom.d2) {
+          out.push(
+            `<line x1="${ent.p1.x.toFixed(3)}" y1="${(-ent.p1.y).toFixed(3)}" x2="${geom.d1.x.toFixed(3)}" y2="${(-geom.d1.y).toFixed(3)}" stroke="${escapeXml(dimColor)}" stroke-width="${sw}" fill="none" />`,
+            `<line x1="${ent.p2.x.toFixed(3)}" y1="${(-ent.p2.y).toFixed(3)}" x2="${geom.d2.x.toFixed(3)}" y2="${(-geom.d2.y).toFixed(3)}" stroke="${escapeXml(dimColor)}" stroke-width="${sw}" fill="none" />`
+          );
+          const dx = geom.d2.x - geom.d1.x;
+          const dy = geom.d2.y - geom.d1.y;
+          const lineLen = Math.hypot(dx, dy);
+          const approxW = Math.max(th, label.length * th * 0.65 + th * 0.5);
+          const isCentered = !style || style.textPlacement !== 'above';
+          const gapHalf = isCentered ? Math.min(lineLen * 0.42, approxW / 2) : 0;
+          if (gapHalf > 0 && lineLen > gapHalf * 2 + th * 0.2) {
+            const ux = dx / lineLen;
+            const uy = dy / lineLen;
+            out.push(
+              `<line x1="${geom.d1.x.toFixed(3)}" y1="${(-geom.d1.y).toFixed(3)}" x2="${(geom.textCenter.x - ux * gapHalf).toFixed(3)}" y2="${(-(geom.textCenter.y - uy * gapHalf)).toFixed(3)}" stroke="${escapeXml(dimColor)}" stroke-width="${sw}" fill="none" />`,
+              `<line x1="${(geom.textCenter.x + ux * gapHalf).toFixed(3)}" y1="${(-(geom.textCenter.y + uy * gapHalf)).toFixed(3)}" x2="${geom.d2.x.toFixed(3)}" y2="${(-geom.d2.y).toFixed(3)}" stroke="${escapeXml(dimColor)}" stroke-width="${sw}" fill="none" />`
+            );
+          } else {
+            out.push(
+              `<line x1="${geom.d1.x.toFixed(3)}" y1="${(-geom.d1.y).toFixed(3)}" x2="${geom.d2.x.toFixed(3)}" y2="${(-geom.d2.y).toFixed(3)}" stroke="${escapeXml(dimColor)}" stroke-width="${sw}" fill="none" />`
+            );
+          }
+          let deg = -((Math.atan2(dy, dx) * 180) / Math.PI);
+          if (deg > 90 || deg < -90) deg += 180;
+          const tx = geom.textCenter.x.toFixed(3);
+          const ty = (-geom.textCenter.y).toFixed(3);
+          out.push(
+            `<text x="${tx}" y="${ty}" font-size="${th.toFixed(2)}" font-family="sans-serif" fill="${escapeXml(dimColor)}" text-anchor="middle" dominant-baseline="central" transform="rotate(${deg.toFixed(2)} ${tx} ${ty})">${escapeXml(label)}</text>`
+          );
+        } else {
+          for (const [a, b] of geom.segments) {
+            out.push(
+              `<line x1="${a.x.toFixed(3)}" y1="${(-a.y).toFixed(3)}" x2="${b.x.toFixed(3)}" y2="${(-b.y).toFixed(3)}" stroke="${escapeXml(dimColor)}" stroke-width="${sw}" fill="none" />`
+            );
+          }
+          out.push(
+            `<text x="${geom.textCenter.x.toFixed(3)}" y="${(-geom.textCenter.y).toFixed(3)}" font-size="${th.toFixed(2)}" font-family="sans-serif" fill="${escapeXml(dimColor)}" text-anchor="middle" dominant-baseline="central">${escapeXml(label)}</text>`
+          );
+        }
         break;
       }
 

@@ -19,6 +19,7 @@ export type CadCommandId =
   | 'BOUNDARY'
   | 'TEXT'
   | 'MTEXT'
+  | 'TEXTEDIT'
   | 'BLOCK'
   | 'INSERT'
   // Modify (18)
@@ -100,6 +101,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   { id: 'BOUNDARY', aliases: ['BO'], category: 'draw', label: 'Boundary', description: 'Creates a closed polyline boundary around a region' },
   { id: 'TEXT', aliases: ['T', 'DT'], category: 'draw', label: 'Text', description: 'Creates a single-line text object' },
   { id: 'MTEXT', aliases: ['MT'], category: 'draw', label: 'Multiline Text', description: 'Creates a multiline text block' },
+  { id: 'TEXTEDIT', aliases: ['ED', 'DDEDIT', 'TEDIT'], category: 'modify', label: 'Edit Text', description: 'Edits existing text, mtext, leader, or dimension text' },
   { id: 'BLOCK', aliases: ['B'], category: 'draw', label: 'Create Block', description: 'Defines a reusable block from selected objects' },
   { id: 'INSERT', aliases: ['I'], category: 'draw', label: 'Insert Block', description: 'Inserts a named block into the drawing' },
 

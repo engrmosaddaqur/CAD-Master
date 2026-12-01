@@ -103,8 +103,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'New Blank Drawing', shortcut: 'Ctrl+N', action: () => onFileAction('new') },
       { label: 'New from Template...', action: () => onFileAction('templates') },
       { label: 'Open (.dwg, .dxf, .svg, .cadmaster)...', shortcut: 'Ctrl+O', action: () => onFileAction('open') },
-      { label: 'Save (.cadmaster)', shortcut: 'Ctrl+S', divider: true, action: () => onFileAction('save') },
-      { label: 'Save As...', action: () => onFileAction('saveas') },
+      { label: 'Save Drawing', shortcut: 'Ctrl+S', divider: true, action: () => onFileAction('save') },
+      { label: 'Save As (.DXF, .CADMASTER, .SVG, .PDF)...', action: () => onFileAction('saveas') },
       { label: 'Export AutoCAD .DXF...', action: () => onFileAction('export_dxf') },
       { label: 'Export Vector .SVG...', action: () => onFileAction('export_svg') },
       { label: 'Export High-Res .PNG...', action: () => onFileAction('export_png') },
@@ -169,6 +169,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Fillet', shortcut: 'F', action: () => onExecuteCommand('FILLET') },
       { label: 'Chamfer', shortcut: 'CHA', action: () => onExecuteCommand('CHAMFER') },
       { label: 'Explode', shortcut: 'X', divider: true, action: () => onExecuteCommand('EXPLODE') },
+      { label: 'Edit Text / Dimension...', shortcut: 'ED', divider: true, action: () => onExecuteCommand('TEXTEDIT') },
       { label: 'Erase', shortcut: 'E', action: () => onExecuteCommand('ERASE') },
     ],
     Dimension: [
@@ -290,6 +291,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             {[
               { label: 'New / Templates...', action: () => onFileAction('templates') },
               { label: 'Open (.dwg / .dxf / .svg)...', action: () => onFileAction('open') },
+              { label: 'Save As (Choose Format)...', action: () => onFileAction('saveas') },
               { label: 'Export AutoCAD .DXF...', action: () => onFileAction('export_dxf') },
               { label: 'Export Vector .SVG...', action: () => onFileAction('export_svg') },
               { label: 'Export High-Res .PNG...', action: () => onFileAction('export_png') },
@@ -450,7 +452,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         <StdBtn icon={<FilePlus size={14} />} title="New Drawing (Ctrl+N)" onClick={() => onFileAction('templates')} />
         <StdBtn icon={<FolderOpen size={14} />} title="Open (.dwg, .dxf, .svg, .cadmaster)" onClick={() => onFileAction('open')} />
         <StdBtn icon={<Save size={14} />} title="Save Drawing (Ctrl+S)" onClick={() => onFileAction('save')} />
-        <StdBtn icon={<SaveAll size={14} />} title="Save As..." onClick={() => onFileAction('saveas')} />
+        <StdBtn icon={<SaveAll size={14} />} title="Save As (.DXF, .CADMASTER, .SVG, .PDF, .PNG)" onClick={() => onFileAction('saveas')} />
         <StdBtn icon={<Printer size={14} />} title="Plot / Vector PDF Export" onClick={() => onFileAction('print')} />
 
         <div className="w-px h-4 bg-[#363e4d] mx-1 shrink-0" />

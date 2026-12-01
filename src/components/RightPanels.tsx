@@ -1180,12 +1180,25 @@ const GeometryInspector: React.FC<{
       {(entity.type === 'text' || entity.type === 'mtext') && (
         <>
           <PropRow label="Contents">
-            <input
-              type="text"
+            <textarea
+              rows={entity.type === 'mtext' ? 3 : 2}
               value={entity.text}
               onChange={(e) => onChange({ ...entity, text: e.target.value })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-1 text-white resize-y leading-snug"
             />
+          </PropRow>
+          <PropRow label="Align">
+            <select
+              value={entity.align}
+              onChange={(e) =>
+                onChange({ ...entity, align: e.target.value as 'left' | 'center' | 'right' })
+              }
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+            >
+              <option value="left">Left</option>
+              <option value="center">Center</option>
+              <option value="right">Right</option>
+            </select>
           </PropRow>
           <PropRow label="Height">
             <NumInput
@@ -1199,6 +1212,26 @@ const GeometryInspector: React.FC<{
               value={entity.rotation}
               precision={1}
               onCommit={(rotation) => onChange({ ...entity, rotation })}
+            />
+          </PropRow>
+        </>
+      )}
+
+      {entity.type === 'leader' && (
+        <>
+          <PropRow label="Callout">
+            <textarea
+              rows={2}
+              value={entity.text}
+              onChange={(e) => onChange({ ...entity, text: e.target.value })}
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-1 text-white resize-y leading-snug"
+            />
+          </PropRow>
+          <PropRow label="Height">
+            <NumInput
+              value={entity.textHeight}
+              precision={1}
+              onCommit={(h) => onChange({ ...entity, textHeight: Math.max(1, h) })}
             />
           </PropRow>
         </>
@@ -1279,14 +1312,26 @@ const GeometryInspector: React.FC<{
           <PropRow label="Subtype">
             <span className="text-[#22d3ee] uppercase text-[11px]">{entity.subtype}</span>
           </PropRow>
-          <PropRow label="Override">
-            <input
-              type="text"
-              placeholder="Auto-measured"
-              value={entity.overrideText || ''}
-              onChange={(e) => onChange({ ...entity, overrideText: e.target.value })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
-            />
+          <PropRow label="Text Value">
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                placeholder="Auto (leave blank)"
+                value={entity.overrideText || ''}
+                onChange={(e) => onChange({ ...entity, overrideText: e.target.value })}
+                className="w-full min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+              />
+              {entity.overrideText && (
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...entity, overrideText: '' })}
+                  title="Reset to automatic measured value"
+                  className="px-1.5 py-0.5 rounded bg-[#2a313e] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px] text-[#cbd5e1] shrink-0"
+                >
+                  Auto
+                </button>
+              )}
+            </div>
           </PropRow>
         </>
       )}

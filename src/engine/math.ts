@@ -610,6 +610,14 @@ export function distanceToEntity(p: Point2D, entity: CadEntity, blocks?: Record<
     for (const [a, b] of segs) {
       minD = Math.min(minD, closestPointOnSegment(p, a, b).distance);
     }
+    if (entity.type === 'leader' && entity.text && entity.points.length > 0) {
+      const last = entity.points[entity.points.length - 1];
+      const w = Math.max(1, entity.text.length) * entity.textHeight * 0.65;
+      const h = entity.textHeight * 0.8;
+      const cx = Math.max(last.x, Math.min(p.x, last.x + w));
+      const cy = Math.max(last.y - h, Math.min(p.y, last.y + h));
+      minD = Math.min(minD, dist(p, { x: cx, y: cy }));
+    }
     if (entity.type === 'hatch' && pointInPolygon(p, entity.boundary)) {
       return 0;
     }
@@ -654,10 +662,18 @@ export function distanceToEntity(p: Point2D, entity: CadEntity, blocks?: Record<
       return dist(p, entity.position);
     case 'text':
     case 'mtext': {
-      const b = getEntityBBox(entity);
-      const cx = Math.max(b.minX, Math.min(p.x, b.maxX));
-      const cy = Math.max(b.minY, Math.min(p.y, b.maxY));
-      return dist(p, { x: cx, y: cy });
+      const local = rotatePoint(sub(p, entity.position), { x: 0, y: 0 }, -degToRad(entity.rotation));
+      const lines = entity.text.split('\n');
+      const maxLen = Math.max(1, ...lines.map((l) => l.length));
+      const w = entity.type === 'mtext' ? Math.max(entity.width, maxLen * entity.height * 0.65) : maxLen * entity.height * 0.65;
+      const lineStep = entity.height * 1.32;
+      const minX = entity.align === 'center' ? -w / 2 : entity.align === 'right' ? -w : 0;
+      const maxX = entity.align === 'center' ? w / 2 : entity.align === 'right' ? 0 : w;
+      const minY = -Math.max(0, lines.length - 1) * lineStep - entity.height * 0.25;
+      const maxY = entity.height * 1.05;
+      const cx = Math.max(minX, Math.min(local.x, maxX));
+      const cy = Math.max(minY, Math.min(local.y, maxY));
+      return dist(local, { x: cx, y: cy });
     }
     case 'blockref': {
       const def = blocks?.[entity.blockName];
@@ -674,10 +690,12 @@ export function distanceToEntity(p: Point2D, entity: CadEntity, blocks?: Record<
       return minD;
     }
     case 'dimension': {
-      const d1 = closestPointOnSegment(p, entity.p1, entity.textPos).distance;
-      const d2 = closestPointOnSegment(p, entity.p2, entity.textPos).distance;
-      const d3 = dist(p, entity.textPos);
-      return Math.min(d1, d2, d3);
+      const geom = getDimensionGeometry(entity);
+      let minD = dist(p, geom.textCenter);
+      for (const [a, b] of geom.segments) {
+        minD = Math.min(minD, closestPointOnSegment(p, a, b).distance);
+      }
+      return minD;
     }
     default:
       return Infinity;
@@ -1492,6 +1510,103 @@ export function computeDimensionMeasurement(dim: DimensionEntity): number {
     case 'ordinate':
       return dim.ordinateAxis === 'Y' ? dim.p1.y : dim.p1.x;
   }
+}
+
+export interface DimensionGeometry {
+  segments: Array<[Point2D, Point2D]>;
+  d1?: Point2D;
+  d2?: Point2D;
+  textCenter: Point2D;
+  linearAxis?: 'horizontal' | 'vertical';
+}
+
+export function getDimensionGeometry(dim: DimensionEntity): DimensionGeometry {
+  if (dim.subtype === 'linear' || dim.subtype === 'aligned') {
+    let d1: Point2D;
+    let d2: Point2D;
+    let linearAxis: 'horizontal' | 'vertical' | undefined;
+    if (dim.subtype === 'linear') {
+      const dx = Math.abs(dim.p2.x - dim.p1.x);
+      const dy = Math.abs(dim.p2.y - dim.p1.y);
+      const isHoriz =
+        dim.linearAxis === 'horizontal'
+          ? true
+          : dim.linearAxis === 'vertical'
+            ? false
+            : Math.abs(dim.textPos.y - (dim.p1.y + dim.p2.y) / 2) >=
+                Math.abs(dim.textPos.x - (dim.p1.x + dim.p2.x) / 2) && dx >= 1e-4
+              ? true
+              : dy < 1e-4;
+      linearAxis = isHoriz ? 'horizontal' : 'vertical';
+      if (isHoriz) {
+        d1 = { x: dim.p1.x, y: dim.textPos.y };
+        d2 = { x: dim.p2.x, y: dim.textPos.y };
+      } else {
+        d1 = { x: dim.textPos.x, y: dim.p1.y };
+        d2 = { x: dim.textPos.x, y: dim.p2.y };
+      }
+    } else {
+      const len = Math.max(1e-5, dist(dim.p1, dim.p2));
+      const ux = (dim.p2.x - dim.p1.x) / len;
+      const uy = (dim.p2.y - dim.p1.y) / len;
+      const nx = -uy;
+      const ny = ux;
+      const off = (dim.textPos.x - dim.p1.x) * nx + (dim.textPos.y - dim.p1.y) * ny;
+      d1 = { x: dim.p1.x + nx * off, y: dim.p1.y + ny * off };
+      d2 = { x: dim.p2.x + nx * off, y: dim.p2.y + ny * off };
+    }
+    const mid = midpoint(d1, d2);
+    return {
+      d1,
+      d2,
+      textCenter: mid,
+      linearAxis,
+      segments: [
+        [dim.p1, d1],
+        [dim.p2, d2],
+        [d1, d2],
+      ],
+    };
+  }
+
+  if (dim.subtype === 'radius' || dim.subtype === 'diameter') {
+    const segs: Array<[Point2D, Point2D]> = [];
+    if (dim.subtype === 'diameter') {
+      const opp = { x: 2 * dim.p1.x - dim.p2.x, y: 2 * dim.p1.y - dim.p2.y };
+      segs.push([opp, dim.p2]);
+    } else {
+      segs.push([dim.p1, dim.p2]);
+    }
+    segs.push([dim.p2, dim.textPos]);
+    return { segments: segs, textCenter: dim.textPos };
+  }
+
+  if (dim.subtype === 'angular' || dim.subtype === 'arcLength') {
+    const vertex = dim.p3 ?? { x: 0, y: 0 };
+    const r = Math.max(1e-3, dist(vertex, dim.textPos));
+    const a1 = Math.atan2(dim.p1.y - vertex.y, dim.p1.x - vertex.x);
+    const a2 = Math.atan2(dim.p2.y - vertex.y, dim.p2.x - vertex.x);
+    let sw = a2 - a1;
+    while (sw <= -Math.PI) sw += Math.PI * 2;
+    while (sw > Math.PI) sw -= Math.PI * 2;
+    const midA = a1 + sw / 2;
+    const textCenter = dim.subtype === 'angular' ? polarPoint(vertex, r, midA) : dim.textPos;
+    return {
+      segments:
+        dim.subtype === 'angular'
+          ? [
+              [vertex, dim.p1],
+              [vertex, dim.p2],
+            ]
+          : [],
+      textCenter,
+    };
+  }
+
+  return {
+    segments: [[dim.p1, dim.textPos]],
+    textCenter: dim.textPos,
+  };
 }
 
 export function formatDimensionText(dim: DimensionEntity, style: DimensionStyle): string {

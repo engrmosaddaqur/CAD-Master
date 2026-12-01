@@ -60,7 +60,7 @@ export const DEFAULT_DIM_STYLES: DimensionStyle[] = [
     unitSuffix: '',
     scaleFactor: 1,
     color: '#22d3ee',
-    textPlacement: 'above',
+    textPlacement: 'centered',
   },
   {
     id: 'dim_arch',
@@ -76,7 +76,7 @@ export const DEFAULT_DIM_STYLES: DimensionStyle[] = [
     unitSuffix: ' mm',
     scaleFactor: 1,
     color: '#fbbf24',
-    textPlacement: 'above',
+    textPlacement: 'centered',
   },
   {
     id: 'dim_mech',

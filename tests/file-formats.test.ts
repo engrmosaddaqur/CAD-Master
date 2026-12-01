@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBuildingPlanDocument } from '../src/engine/templates';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createBuildingPlanDocument, DEFAULT_DIM_STYLES } from '../src/engine/templates';
 import { cleanAutoCadText, exportToDxf, importFromDxf } from '../src/engine/dxf';
 import { importDxfViaLibreDwg, isBinaryDxf, mapDwgDatabaseToDocument } from '../src/engine/dwg';
 import { exportToSvg, importFromSvg } from '../src/engine/svgExchange';
 import { resolveCommandInput } from '../src/engine/commands';
+import { distanceToEntity, getDimensionGeometry } from '../src/engine/math';
 
 test('DXF enhancements handle $INSUNITS, LWPOLYLINE bulge curves, SOLID, MLINE, and MTEXT formatting', () => {
   assert.equal(cleanAutoCadText('{\\fArial|b1;Room 1\\P120%%d %%c900 %%p5}'), 'Room 1\n120° Ø900 ±5');
@@ -167,4 +170,65 @@ test('LibreDWG WebAssembly parses DXF stream and maps DWG database entities accu
   assert.equal(resolveCommandInput('SVGOUT')?.id, 'SVGOUT');
   assert.equal(resolveCommandInput('PNGOUT')?.id, 'PNGOUT');
   assert.equal(resolveCommandInput('DWG')?.id, 'DWG');
+  assert.equal(resolveCommandInput('TEXTEDIT')?.id, 'TEXTEDIT');
+  assert.equal(resolveCommandInput('ED')?.id, 'TEXTEDIT');
+  assert.equal(resolveCommandInput('DDEDIT')?.id, 'TEXTEDIT');
+  assert.equal(resolveCommandInput('TEDIT')?.id, 'TEXTEDIT');
+});
+
+test('Dimension text placement defaults to centered and getDimensionGeometry centers text between both side lines', () => {
+  assert.ok(DEFAULT_DIM_STYLES.length >= 2);
+  for (const style of DEFAULT_DIM_STYLES) {
+    assert.equal(style.textPlacement, 'centered');
+  }
+
+  // Even if textPos was offset horizontally toward p2 during pick, textCenter sits strictly halfway between d1 and d2
+  const horizGeom = getDimensionGeometry({
+    id: 'dim-h',
+    type: 'dimension',
+    subtype: 'linear',
+    layerId: '0',
+    color: 'BYLAYER',
+    linetype: 'BYLAYER',
+    lineweight: -1,
+    transparency: 0,
+    p1: { x: 0, y: 0 },
+    p2: { x: 1000, y: 0 },
+    textPos: { x: 820, y: 400 },
+    styleId: 'ISO-25',
+  });
+  assert.equal(horizGeom.linearAxis, 'horizontal');
+  assert.deepEqual(horizGeom.d1, { x: 0, y: 400 });
+  assert.deepEqual(horizGeom.d2, { x: 1000, y: 400 });
+  assert.deepEqual(horizGeom.textCenter, { x: 500, y: 400 });
+  assert.equal(horizGeom.segments.length, 3);
+
+  // Rotated text hit-testing covers the rotated glyph box cleanly
+  const rotDist = distanceToEntity(
+    { x: 100, y: 250 },
+    {
+      id: 'txt-rot',
+      type: 'text',
+      layerId: '0',
+      color: 'BYLAYER',
+      linetype: 'BYLAYER',
+      lineweight: -1,
+      transparency: 0,
+      position: { x: 100, y: 100 },
+      text: 'NORTH ELEVATION',
+      height: 50,
+      rotation: 90,
+      align: 'left',
+      styleId: 'Standard',
+    }
+  );
+  assert.ok(rotDist < 5, `Expected rotated text hit distance near 0, got ${rotDist}`);
+});
+
+test('Packaging & GitHub CI artifacts are properly configured for Electron and npm ci', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
+  assert.equal(pkg.main, 'electron/main.cjs');
+  assert.ok(fs.existsSync(path.resolve('package-lock.json')));
+  assert.ok(fs.existsSync(path.resolve('.npmrc')));
+  assert.ok(fs.existsSync(path.resolve('assets/icons/icon.png')));
 });

@@ -11,6 +11,7 @@ import {
   extendLineToBoundary,
   filletLines,
   chamferLines,
+  getDimensionGeometry,
   getDocumentBBox,
   getEntityBBox,
   getEntityGrips,
@@ -96,9 +97,11 @@ import {
   DimStyleModal,
   DwgCompatibilityModal,
   PrintPlotModal,
+  SaveAsModal,
   TemplatesModal,
   WorkspaceSettingsModal,
   type ActiveModalType,
+  type SaveAsFormat,
 } from './components/CadModals';
 import { MobileBottomDock, type MobileSheetMode } from './components/MobileDrawer';
 
@@ -219,7 +222,12 @@ function CadMasterApp() {
     typeof window !== 'undefined' ? window.innerWidth >= 900 : true
   );
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
-  const [textModalPrompt, setTextModalPrompt] = useState<{ title: string; defaultVal: string; onConfirm: (val: string) => void } | null>(null);
+  const [textModalPrompt, setTextModalPrompt] = useState<{
+    title: string;
+    defaultVal: string;
+    hint?: string;
+    onConfirm: (val: string) => void;
+  } | null>(null);
   const [arrayModalOpen, setArrayModalOpen] = useState(false);
 
   const [platformMode, setPlatformMode] = useState<WorkspacePlatformMode>('auto');
@@ -518,6 +526,161 @@ function CadMasterApp() {
     [appendLog, updateDocument]
   );
 
+  const openEditTextForEntity = useCallback(
+    (ent: CadEntity) => {
+      if (isLayerLocked(ent.layerId)) {
+        appendLog('TEXTEDIT: Entity is on a locked layer.', 'error');
+        return;
+      }
+      if (ent.type === 'text' || ent.type === 'mtext') {
+        setTextModalPrompt({
+          title: ent.type === 'mtext' ? 'Edit Multiline Text' : 'Edit Single-Line Text',
+          defaultVal: ent.text,
+          hint: 'Press Enter to save changes, Shift+Enter for a new line.',
+          onConfirm: (txt) => {
+            if (!txt.trim()) return;
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                entities: prev.entities.map((item) =>
+                  item.id === ent.id ? { ...item, text: txt } : item
+                ),
+              }),
+              true
+            );
+            appendLog(`Updated ${ent.type.toUpperCase()} contents.`, 'info');
+          },
+        });
+        return;
+      }
+      if (ent.type === 'leader') {
+        setTextModalPrompt({
+          title: 'Edit Leader Callout Text',
+          defaultVal: ent.text,
+          hint: 'Press Enter to update callout text.',
+          onConfirm: (txt) => {
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                entities: prev.entities.map((item) =>
+                  item.id === ent.id ? { ...item, text: txt } : item
+                ),
+              }),
+              true
+            );
+            appendLog('Updated LEADER callout text.', 'info');
+          },
+        });
+        return;
+      }
+      if (ent.type === 'dimension') {
+        setTextModalPrompt({
+          title: 'Edit Dimension Value / Text',
+          defaultVal: ent.overrideText || '',
+          hint: 'Type a custom value (e.g. 2400 mm), or leave blank / <> to restore automatic measurement.',
+          onConfirm: (txt) => {
+            const clean = txt.trim() === '<>' ? '' : txt.trim();
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                entities: prev.entities.map((item) =>
+                  item.id === ent.id && item.type === 'dimension'
+                    ? { ...item, overrideText: clean }
+                    : item
+                ),
+              }),
+              true
+            );
+            appendLog(
+              clean ? `Dimension text set to "${clean}".` : 'Dimension restored to automatic measurement.',
+              'info'
+            );
+          },
+        });
+      }
+    },
+    [appendLog, isLayerLocked, updateDocument]
+  );
+
+  const saveDocumentAs = useCallback(
+    (format: SaveAsFormat, baseName: string, options?: { background?: 'dark' | 'light' }) => {
+      const currentDoc = docRef.current;
+      const cleanBase = baseName.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'Drawing';
+      const triggerDownload = (blob: Blob, filename: string) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+      };
+
+      if (format === 'pdf') {
+        setActiveModal('print');
+        return;
+      }
+
+      if (format === 'dxf') {
+        const nextFilename = `${cleanBase}.dxf`;
+        const nextDoc: DrawingDocument = {
+          ...currentDoc,
+          metadata: { ...currentDoc.metadata, filename: nextFilename },
+        };
+        const report = exportToDxf(nextDoc);
+        if (report.dxfText) {
+          triggerDownload(new Blob([report.dxfText], { type: 'application/dxf' }), nextFilename);
+          docRef.current = nextDoc;
+          setDoc(nextDoc);
+          saveRecentFile(nextDoc);
+          setIsDirty(false);
+          appendLog(`Saved ${nextFilename} (${report.importedEntities} entities).`, 'info');
+        }
+        return;
+      }
+
+      if (format === 'cadmaster') {
+        const nextFilename = `${cleanBase}.cadmaster`;
+        const nextDoc: DrawingDocument = {
+          ...currentDoc,
+          metadata: { ...currentDoc.metadata, filename: nextFilename },
+        };
+        const json = serializeNativeDocument(nextDoc);
+        triggerDownload(new Blob([json], { type: 'application/json' }), nextFilename);
+        docRef.current = nextDoc;
+        setDoc(nextDoc);
+        saveRecentFile(nextDoc);
+        setIsDirty(false);
+        appendLog(`Saved ${nextFilename}`, 'info');
+        return;
+      }
+
+      if (format === 'svg') {
+        const nextFilename = `${cleanBase}.svg`;
+        const { svgText, exportedEntities } = exportToSvg(currentDoc, {
+          background: options?.background || 'dark',
+        });
+        triggerDownload(new Blob([svgText], { type: 'image/svg+xml' }), nextFilename);
+        appendLog(`Exported ${nextFilename} (${exportedEntities} entities).`, 'info');
+        return;
+      }
+
+      if (format === 'png') {
+        const nextFilename = `${cleanBase}.png`;
+        renderDocumentToPngBlob(currentDoc, {
+          width: 2400,
+          height: 1600,
+          background: options?.background || 'dark',
+        })
+          .then((blob) => {
+            triggerDownload(blob, nextFilename);
+            appendLog(`Exported ${nextFilename} (2400x1600 PNG).`, 'info');
+          })
+          .catch((err) => appendLog(`PNG export failed: ${(err as Error).message}`, 'error'));
+      }
+    },
+    [appendLog]
+  );
+
   const startCommand = useCallback(
     (cmdId: CadCommandId) => {
       setContextMenu(null);
@@ -581,64 +744,66 @@ function CadMasterApp() {
         fileInputRef.current?.click();
         return;
       }
-      if (cmdId === 'SAVE' || cmdId === 'SAVEAS') {
-        const json = serializeNativeDocument(currentDoc);
-        const blob = new Blob([json], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = currentDoc.metadata.filename.endsWith('.cadmaster')
-          ? currentDoc.metadata.filename
-          : `${currentDoc.metadata.filename.replace(/\.[^.]+$/, '')}.cadmaster`;
-        a.click();
-        URL.revokeObjectURL(url);
-        saveRecentFile(currentDoc);
-        setIsDirty(false);
-        appendLog(`Saved ${a.download}`, 'info');
+      if (cmdId === 'SAVE') {
+        const lowerName = currentDoc.metadata.filename.toLowerCase();
+        const base = currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing';
+        if (lowerName.endsWith('.dwg')) {
+          setActiveModal('save_as');
+          return;
+        }
+        if (lowerName.endsWith('.dxf')) {
+          saveDocumentAs('dxf', base);
+          return;
+        }
+        saveDocumentAs('cadmaster', base);
+        return;
+      }
+      if (cmdId === 'SAVEAS') {
+        setActiveModal('save_as');
         return;
       }
       if (cmdId === 'DXFOUT') {
-        const report = exportToDxf(currentDoc);
-        if (report.dxfText) {
-          const blob = new Blob([report.dxfText], { type: 'application/dxf' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `${currentDoc.metadata.filename.replace(/\.[^.]+$/, '')}.dxf`;
-          a.click();
-          URL.revokeObjectURL(url);
-          appendLog(`Exported ${a.download} (${report.importedEntities} entities).`, 'info');
-        }
+        saveDocumentAs('dxf', currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing');
         return;
       }
       if (cmdId === 'SVGOUT') {
-        const { svgText, exportedEntities } = exportToSvg(currentDoc, { background: 'dark' });
-        const blob = new Blob([svgText], { type: 'image/svg+xml' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${currentDoc.metadata.filename.replace(/\.[^.]+$/, '')}.svg`;
-        a.click();
-        URL.revokeObjectURL(url);
-        appendLog(`Exported ${a.download} (${exportedEntities} entities).`, 'info');
+        saveDocumentAs('svg', currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing', {
+          background: 'dark',
+        });
         return;
       }
       if (cmdId === 'PNGOUT') {
-        renderDocumentToPngBlob(currentDoc, { width: 2400, height: 1600, background: 'dark' })
-          .then((blob) => {
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `${currentDoc.metadata.filename.replace(/\.[^.]+$/, '')}.png`;
-            a.click();
-            URL.revokeObjectURL(url);
-            appendLog(`Exported ${a.download} (2400x1600 PNG).`, 'info');
-          })
-          .catch((err) => appendLog(`PNG export failed: ${(err as Error).message}`, 'error'));
+        saveDocumentAs('png', currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing', {
+          background: 'dark',
+        });
         return;
       }
       if (cmdId === 'DWG') {
         setActiveModal('dwg_notice');
+        return;
+      }
+      if (cmdId === 'TEXTEDIT') {
+        setLastCommandId('TEXTEDIT');
+        if (selectedIds.size === 1) {
+          const singleId = Array.from(selectedIds)[0];
+          const ent = currentDoc.entities.find((e) => e.id === singleId);
+          if (ent && (ent.type === 'text' || ent.type === 'mtext' || ent.type === 'leader' || ent.type === 'dimension')) {
+            openEditTextForEntity(ent);
+            return;
+          }
+        }
+        setActiveCommand({
+          id: 'TEXTEDIT',
+          step: 0,
+          points: [],
+          refs: [],
+          selectedIdsAtStart: [],
+          numericParam: 0,
+          numericParam2: 0,
+          textParam: '',
+          targetEntityIds: [],
+        });
+        appendLog('TEXTEDIT: Click any text, multiline text, leader, or dimension to edit.', 'command');
         return;
       }
 
@@ -822,7 +987,9 @@ function CadMasterApp() {
       isLayerLocked,
       lastLinearDim,
       openBlockPromptForSelection,
+      openEditTextForEntity,
       runJoinForIds,
+      saveDocumentAs,
       selectedIds,
       updateDocument,
       zoomByFactor,
@@ -990,6 +1157,8 @@ function CadMasterApp() {
         return { prompt: 'Specify second destination point:' };
       case 'LENGTHEN':
         return { prompt: `Click near line or arc end to lengthen by +${c.numericParam} (type number to change delta):` };
+      case 'TEXTEDIT':
+        return { prompt: 'Click any text, multiline text, leader, or dimension to edit (ESC to exit):' };
       case 'ERASE':
         return { prompt: 'Click objects to erase (Enter/ESC to exit):' };
       case 'DIMLINEAR':
@@ -2066,6 +2235,18 @@ function CadMasterApp() {
           break;
         }
 
+        case 'TEXTEDIT': {
+          const hit = hitTestEntities(pt, visibleEntities, 14 / camera.zoom, doc.blocks);
+          if (hit && (hit.type === 'text' || hit.type === 'mtext' || hit.type === 'leader' || hit.type === 'dimension')) {
+            setSelectedIds(new Set([hit.id]));
+            setActiveCommand(null);
+            openEditTextForEntity(hit);
+          } else {
+            appendLog('TEXTEDIT: Click directly on a text, multiline text, leader, or dimension.', 'error');
+          }
+          break;
+        }
+
         // --- DIMENSION COMMANDS ---
         case 'DIMLINEAR':
         case 'DIMALIGNED': {
@@ -2077,7 +2258,7 @@ function CadMasterApp() {
             const assocRefs: AssociativeRef[] = [];
             if (c.refs[0]) assocRefs.push({ ...c.refs[0], anchorRole: 'p1' });
             if (c.refs[1]) assocRefs.push({ ...c.refs[1], anchorRole: 'p2' });
-            const newDim: DimensionEntity = {
+            const draftDim: DimensionEntity = {
               ...baseProps,
               id: createId('dim'),
               type: 'dimension',
@@ -2087,6 +2268,12 @@ function CadMasterApp() {
               textPos: pt,
               styleId: doc.activeDimStyleId,
               associativeRefs: assocRefs,
+            };
+            const geom = getDimensionGeometry(draftDim);
+            const newDim: DimensionEntity = {
+              ...draftDim,
+              textPos: geom.textCenter,
+              linearAxis: geom.linearAxis,
             };
             updateDocument((prev) => ({ ...prev, entities: [...prev.entities, newDim] }), true);
             setLastLinearDim(newDim);
@@ -2111,7 +2298,7 @@ function CadMasterApp() {
           const isCont = c.id === 'DIMCONTINUE';
           const newP1 = isCont ? baseDim.p2 : baseDim.p1;
           const offsetY = isCont ? 0 : 450;
-          const newDim: DimensionEntity = {
+          const draftDim: DimensionEntity = {
             ...baseProps,
             id: createId('dim'),
             type: 'dimension',
@@ -2121,6 +2308,12 @@ function CadMasterApp() {
             p2: pt,
             textPos: { x: (newP1.x + pt.x) / 2, y: baseDim.textPos.y + offsetY },
             styleId: doc.activeDimStyleId,
+          };
+          const geom = getDimensionGeometry(draftDim);
+          const newDim: DimensionEntity = {
+            ...draftDim,
+            textPos: geom.textCenter,
+            linearAxis: geom.linearAxis,
           };
           updateDocument((prev) => ({ ...prev, entities: [...prev.entities, newDim] }), true);
           setLastLinearDim(newDim);
@@ -2260,6 +2453,7 @@ function CadMasterApp() {
       doc.entities,
       isLayerLocked,
       lastLinearDim,
+      openEditTextForEntity,
       selectedIds,
       updateDocument,
       visibleEntities,
@@ -3122,6 +3316,17 @@ function CadMasterApp() {
     }
   };
 
+  const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (activeCommand) return;
+    const scr = getCanvasPoint(e.clientX, e.clientY);
+    const w = screenToWorld(scr, camera);
+    const hit = hitTestEntities(w, visibleEntities, 16 / camera.zoom, doc.blocks);
+    if (hit && (hit.type === 'text' || hit.type === 'mtext' || hit.type === 'leader' || hit.type === 'dimension')) {
+      setSelectedIds(new Set([hit.id]));
+      openEditTextForEntity(hit);
+    }
+  };
+
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     const scr = getCanvasPoint(e.clientX, e.clientY);
     const factor = e.deltaY < 0 ? 1.14 : 0.87;
@@ -3431,7 +3636,8 @@ function CadMasterApp() {
           if (act === 'new') loadTemplate('blank');
           if (act === 'templates') setActiveModal('templates');
           if (act === 'open') startCommand('OPEN');
-          if (act === 'save' || act === 'saveas') startCommand('SAVE');
+          if (act === 'save') startCommand('SAVE');
+          if (act === 'saveas') startCommand('SAVEAS');
           if (act === 'export_dxf') handleExportDxf();
           if (act === 'export_svg') handleExportSvg();
           if (act === 'export_png') handleExportPng();
@@ -3513,6 +3719,14 @@ function CadMasterApp() {
             className="flex-1 relative overflow-hidden bg-black"
             onContextMenu={(e) => {
               e.preventDefault();
+              if (!activeCommand && canvasRef.current) {
+                const scr = getCanvasPoint(e.clientX, e.clientY);
+                const w = screenToWorld(scr, camera);
+                const hit = hitTestEntities(w, visibleEntities, 14 / camera.zoom, doc.blocks);
+                if (hit && !selectedIds.has(hit.id)) {
+                  setSelectedIds(new Set([hit.id]));
+                }
+              }
               setContextMenu({ x: e.clientX, y: e.clientY });
             }}
           >
@@ -3528,6 +3742,7 @@ function CadMasterApp() {
               onMouseDown={handleMouseDown}
               onMouseMove={handleMouseMove}
               onMouseUp={handleMouseUp}
+              onDoubleClick={handleCanvasDoubleClick}
               onWheel={handleWheel}
               onTouchStart={handleTouchStart}
               onTouchMove={handleTouchMove}
@@ -3634,6 +3849,28 @@ function CadMasterApp() {
                     }}
                   />
                 )}
+                {selectedIds.size === 1 &&
+                  (() => {
+                    const onlyEnt = doc.entities.find((item) => selectedIds.has(item.id));
+                    if (
+                      onlyEnt &&
+                      (onlyEnt.type === 'text' ||
+                        onlyEnt.type === 'mtext' ||
+                        onlyEnt.type === 'leader' ||
+                        onlyEnt.type === 'dimension')
+                    ) {
+                      return (
+                        <CtxItem
+                          label={onlyEnt.type === 'dimension' ? 'Edit Dimension Value' : 'Edit Text Contents'}
+                          onClick={() => {
+                            setContextMenu(null);
+                            openEditTextForEntity(onlyEnt);
+                          }}
+                        />
+                      );
+                    }
+                    return null;
+                  })()}
                 {selectedIds.size > 0 && (
                   <>
                     <div className="my-1 border-t border-[#2f3644]" />
@@ -3861,19 +4098,30 @@ function CadMasterApp() {
           onExportDxf={handleExportDxf}
           onExportSvg={handleExportSvg}
           onExportPng={handleExportPng}
-          onExportNative={() => startCommand('SAVE')}
+          onExportNative={() =>
+            saveDocumentAs('cadmaster', doc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing')
+          }
           onImportFile={() => fileInputRef.current?.click()}
+          onConvertDwgToDxf={() => dwgConvertInputRef.current?.click()}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+      {activeModal === 'save_as' && (
+        <SaveAsModal
+          filename={doc.metadata.filename}
+          onSaveFormat={(format, baseName, options) => saveDocumentAs(format, baseName, options)}
           onConvertDwgToDxf={() => dwgConvertInputRef.current?.click()}
           onClose={() => setActiveModal(null)}
         />
       )}
       {activeModal === 'about' && <AboutModal onClose={() => setActiveModal(null)} />}
 
-      {/* Text / Block Input Modal */}
+      {/* Text / Block / Dimension Edit Input Modal */}
       {textModalPrompt && (
         <InlinePromptModal
           title={textModalPrompt.title}
           defaultValue={textModalPrompt.defaultVal}
+          hint={textModalPrompt.hint}
           onConfirm={(v) => {
             textModalPrompt.onConfirm(v);
             setTextModalPrompt(null);
@@ -3928,26 +4176,39 @@ const CtxItem: React.FC<{ label: string; onClick: () => void; danger?: boolean }
 const InlinePromptModal: React.FC<{
   title: string;
   defaultValue: string;
+  hint?: string;
   onConfirm: (val: string) => void;
   onCancel: () => void;
-}> = ({ title, defaultValue, onConfirm, onCancel }) => {
+}> = ({ title, defaultValue, hint, onConfirm, onCancel }) => {
   const [val, setVal] = useState(defaultValue);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="w-full max-w-sm bg-[#22262f] border border-[#3d4554] rounded-md p-4 space-y-3 text-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onCancel}>
+      <div
+        className="w-full max-w-sm bg-[#22262f] border border-[#3d4554] rounded-md p-4 space-y-3 text-xs shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="font-semibold text-white">{title}</div>
+        {hint && <div className="text-[11px] text-[#94a3b8] leading-snug">{hint}</div>}
         <textarea
           autoFocus
           rows={3}
           value={val}
           onChange={(e) => setVal(e.target.value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              onConfirm(val);
+            }
+          }}
           className="w-full bg-[#13161c] border border-[#343b48] rounded p-2 text-white focus:outline-none focus:border-[#38bdf8]"
         />
         <div className="flex justify-end gap-2">
-          <button onClick={onCancel} className="px-3 py-1.5 rounded bg-[#2c3340] text-[#cbd5e1]">
+          <button type="button" onClick={onCancel} className="px-3 py-1.5 rounded bg-[#2c3340] text-[#cbd5e1]">
             Cancel
           </button>
           <button
+            type="button"
             onClick={() => onConfirm(val)}
             className="px-3 py-1.5 rounded bg-[#38bdf8] text-[#0f172a] font-semibold"
           >
