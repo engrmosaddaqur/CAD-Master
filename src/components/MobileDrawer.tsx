@@ -10,6 +10,7 @@ import {
   Crosshair,
   HelpCircle,
   CheckSquare,
+  BoxSelect,
 } from 'lucide-react';
 import { CadToolIcon } from './CadIcons';
 import { DRAW_TOOLS, MODIFY_TOOLS, DIMENSION_TOOLS } from './VerticalToolbars';
@@ -35,6 +36,8 @@ interface MobileBottomDockProps {
   onZoomExtents: () => void;
   touchCrosshairMode: boolean;
   onToggleTouchCrosshair: () => void;
+  touchBoxSelectMode?: boolean;
+  onToggleTouchBoxSelect?: () => void;
   multiSelectMode?: boolean;
   onToggleMultiSelect?: () => void;
   onSelectSimilar?: () => void;
@@ -67,6 +70,8 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
   onZoomExtents,
   touchCrosshairMode,
   onToggleTouchCrosshair,
+  touchBoxSelectMode = false,
+  onToggleTouchBoxSelect,
   multiSelectMode = false,
   onToggleMultiSelect,
   onSelectSimilar,
@@ -107,15 +112,34 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
         <button
           type="button"
           onClick={onToggleTouchCrosshair}
-          title="Touch Crosshair Precision Mode"
-          className={`w-11 h-11 rounded-full border flex items-center justify-center shadow-lg active:scale-95 ${
+          title='Touch Crosshair Precision Mode (1" offset above finger)'
+          className={`relative w-11 h-11 rounded-full border flex items-center justify-center shadow-lg active:scale-95 ${
             touchCrosshairMode
               ? 'bg-[#38bdf8] border-[#7dd3fc] text-[#0f172a]'
               : 'bg-[#1e232d]/90 border-[#3a4354] text-[#e2e8f0]'
           }`}
         >
           <Crosshair size={18} />
+          {touchCrosshairMode && (
+            <span className="absolute -bottom-1 -right-1 px-1 rounded bg-[#22c55e] text-[#0f172a] text-[9px] font-bold leading-tight">
+              1&quot;
+            </span>
+          )}
         </button>
+        {onToggleTouchBoxSelect && (
+          <button
+            type="button"
+            onClick={onToggleTouchBoxSelect}
+            title="Drag Window / Crossing Box Select"
+            className={`w-11 h-11 rounded-full border flex items-center justify-center shadow-lg active:scale-95 ${
+              touchBoxSelectMode
+                ? 'bg-[#facc15] border-[#fef08a] text-[#0f172a]'
+                : 'bg-[#1e232d]/90 border-[#3a4354] text-[#e2e8f0]'
+            }`}
+          >
+            <BoxSelect size={18} />
+          </button>
+        )}
         {onToggleMultiSelect && (
           <button
             type="button"

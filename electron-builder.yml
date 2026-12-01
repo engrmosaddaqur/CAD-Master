@@ -1,6 +1,8 @@
 appId: com.cadmaster.desktop
 productName: CAD MASTER
 copyright: Copyright © 2026 CAD MASTER
+npmRebuild: false
+buildDependenciesFromSource: false
 directories:
   output: release/windows
   buildResources: assets/icons
@@ -8,7 +10,9 @@ files:
   - dist/**/*
   - electron/**/*
   - package.json
+  - "!node_modules/**/*"
 win:
+  icon: assets/icons/icon.png
   target:
     - target: nsis
       arch:

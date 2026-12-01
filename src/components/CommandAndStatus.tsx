@@ -30,6 +30,8 @@ interface CommandAndStatusProps {
   multiSelectMode?: boolean;
   selectedCount?: number;
   onToggleMultiSelect?: () => void;
+  touchCrosshairMode?: boolean;
+  onToggleTouchCrosshair?: () => void;
   onOpenGuide?: () => void;
 }
 
@@ -53,6 +55,8 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   multiSelectMode = false,
   selectedCount = 0,
   onToggleMultiSelect,
+  touchCrosshairMode = false,
+  onToggleTouchCrosshair,
   onOpenGuide,
 }) => {
   const [input, setInput] = useState('');
@@ -329,7 +333,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                   e.currentTarget.blur();
                   onToggleMultiSelect();
                 }}
-                title="Toggle Multi-Select Mode (click objects to add/remove without holding Shift)"
+                title="Toggle Multi-Select Mode (tap/click objects to add/remove without holding Shift)"
                 className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
                   multiSelectMode
                     ? 'bg-[#38bdf8]/25 text-[#38bdf8] border-[#38bdf8]'
@@ -337,6 +341,24 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                 }`}
               >
                 {selectedCount > 0 ? `MULTI (${selectedCount})` : 'MULTI'}
+              </button>
+            )}
+            {onToggleTouchCrosshair && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleTouchCrosshair();
+                }}
+                title='Toggle 1-inch Offset Touch Cursor (lifts crosshair 1" above finger on touch screens)'
+                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
+                  touchCrosshairMode
+                    ? 'bg-[#22c55e]/20 text-[#4ade80] border-[#22c55e]/70'
+                    : 'bg-[#171a20] text-[#94a3b8] border-[#2e3440] hover:text-[#e2e8f0]'
+                }`}
+              >
+                1&quot; TOUCH
               </button>
             )}
           </div>

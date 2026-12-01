@@ -7,7 +7,7 @@ import { cleanAutoCadText, exportToDxf, importFromDxf } from '../src/engine/dxf'
 import { importDxfViaLibreDwg, isBinaryDxf, mapDwgDatabaseToDocument } from '../src/engine/dwg';
 import { exportToSvg, importFromSvg } from '../src/engine/svgExchange';
 import { resolveCommandInput } from '../src/engine/commands';
-import { distanceToEntity, getDimensionGeometry } from '../src/engine/math';
+import { detectClosedLoopsFromEntities, distanceToEntity, getDimensionGeometry } from '../src/engine/math';
 
 test('DXF enhancements handle $INSUNITS, LWPOLYLINE bulge curves, SOLID, MLINE, and MTEXT formatting', () => {
   assert.equal(cleanAutoCadText('{\\fArial|b1;Room 1\\P120%%d %%c900 %%p5}'), 'Room 1\n120° Ø900 ±5');
@@ -225,10 +225,45 @@ test('Dimension text placement defaults to centered and getDimensionGeometry cen
   assert.ok(rotDist < 5, `Expected rotated text hit distance near 0, got ${rotDist}`);
 });
 
-test('Packaging & GitHub CI artifacts are properly configured for Electron and npm ci', () => {
+test('Packaging & GitHub CI artifacts are properly configured for Electron, Android Capacitor, and npm ci', () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
   assert.equal(pkg.main, 'electron/main.cjs');
   assert.ok(fs.existsSync(path.resolve('package-lock.json')));
   assert.ok(fs.existsSync(path.resolve('.npmrc')));
   assert.ok(fs.existsSync(path.resolve('assets/icons/icon.png')));
+
+  // Android Capacitor 7 requires JSON config when TypeScript 7 is installed (avoids ts.ModuleKind.CommonJS TypeError)
+  assert.ok(fs.existsSync(path.resolve('capacitor.config.json')));
+  assert.equal(fs.existsSync(path.resolve('capacitor.config.ts')), false);
+  const capCfg = JSON.parse(fs.readFileSync(path.resolve('capacitor.config.json'), 'utf8'));
+  assert.equal(capCfg.webDir, 'dist');
+
+  // Windows Electron Builder config excludes dev node_modules native rebuilds
+  const ebYml = fs.readFileSync(path.resolve('electron-builder.yml'), 'utf8');
+  assert.ok(ebYml.includes('npmRebuild: false'));
+  assert.ok(ebYml.includes('assets/icons/icon.png'));
+});
+
+test('Closed-loop detector computes rectangle width, height, and area from 4 separate lines', () => {
+  const mkLine = (id: string, x1: number, y1: number, x2: number, y2: number) => ({
+    id,
+    type: 'line' as const,
+    layerId: '0',
+    color: 'BYLAYER',
+    linetype: 'BYLAYER' as const,
+    lineweight: -1,
+    transparency: 0,
+    p1: { x: x1, y: y1 },
+    p2: { x: x2, y: y2 },
+  });
+  const loops = detectClosedLoopsFromEntities([
+    mkLine('l1', 0, 0, 4000, 0),
+    mkLine('l2', 4000, 0, 4000, 3000),
+    mkLine('l3', 4000, 3000, 0, 3000),
+    mkLine('l4', 0, 3000, 0, 0),
+  ]);
+  assert.equal(loops.length, 1);
+  assert.equal(loops[0].isRectangle, true);
+  assert.equal(loops[0].area, 12000000);
+  assert.equal(loops[0].perimeter, 14000);
 });

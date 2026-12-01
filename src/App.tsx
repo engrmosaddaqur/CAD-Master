@@ -4,6 +4,7 @@ import {
   closestPointOnSegment,
   createId,
   degToRad,
+  detectClosedLoopsFromEntities,
   dist,
   entityInsideBox,
   entityIntersectsBox,
@@ -242,7 +243,12 @@ function CadMasterApp() {
   const [platformMode, setPlatformMode] = useState<WorkspacePlatformMode>('auto');
   const [windowWidth, setWindowWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1440));
   const [mobileSheet, setMobileSheet] = useState<MobileSheetMode>(null);
-  const [touchCrosshairMode, setTouchCrosshairMode] = useState(false);
+  const [touchCrosshairMode, setTouchCrosshairMode] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return navigator.maxTouchPoints > 0 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+  });
+  const [touchAnchorScreen, setTouchAnchorScreen] = useState<Point2D | null>(null);
+  const [touchBoxSelectMode, setTouchBoxSelectMode] = useState(false);
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [showHudGuide, setShowHudGuide] = useState(false);
 
@@ -277,7 +283,23 @@ function CadMasterApp() {
     lastMid: Point2D | null;
     longPressTimer: number | null;
     moved: boolean;
-  }>({ pinchDist: null, lastMid: null, longPressTimer: null, moved: false });
+    wasMultiTouch: boolean;
+    longPressTriggered: boolean;
+    startScr: Point2D | null;
+    lastScr: Point2D | null;
+    boxActive: boolean;
+  }>({
+    pinchDist: null,
+    lastMid: null,
+    longPressTimer: null,
+    moved: false,
+    wasMultiTouch: false,
+    longPressTriggered: false,
+    startScr: null,
+    lastScr: null,
+    boxActive: false,
+  });
+  const lastTouchEndAtRef = useRef<number>(0);
 
   const resolvedPlatform: 'desktop' | 'tablet' | 'phone' = useMemo(() => {
     if (platformMode !== 'auto') return platformMode;
@@ -464,6 +486,13 @@ function CadMasterApp() {
       return !l || (l.visible && !l.frozen);
     });
   }, [doc.entities, doc.layers]);
+
+  const selectionHudSummary = useMemo(() => {
+    if (selectedIds.size === 0) return null;
+    const selectedEnts = doc.entities.filter((e) => selectedIds.has(e.id));
+    if (selectedEnts.length === 0) return null;
+    return getSelectionGeometricSummary(selectedEnts, doc.blocks);
+  }, [doc.blocks, doc.entities, selectedIds]);
 
   const openBlockPromptForSelection = useCallback(
     (ids: string[]) => {
@@ -943,14 +972,14 @@ function CadMasterApp() {
 
       if (cmdId === 'HATCH' && selectedIds.size > 0) {
         const hatches: CadEntity[] = [];
-        for (const ent of currentDoc.entities) {
-          if (!selectedIds.has(ent.id)) continue;
+        const selectedEnts = currentDoc.entities.filter((e) => selectedIds.has(e.id));
+        for (const ent of selectedEnts) {
           let boundary: Point2D[] = [];
           if (ent.type === 'rect') {
             boundary = getRectVertices(ent);
           } else if (ent.type === 'polygon') {
             boundary = getPolygonVertices(ent);
-          } else if ((ent.type === 'polyline' || ent.type === 'mline') && ent.points.length >= 3) {
+          } else if ((ent.type === 'polyline' || ent.type === 'mline') && ent.closed && ent.points.length >= 3) {
             boundary = [...ent.points];
           } else if (ent.type === 'circle') {
             for (let i = 0; i < 36; i++) {
@@ -977,6 +1006,23 @@ function CadMasterApp() {
               scale: 200,
               angle: 45,
             });
+          }
+        }
+        // Also support 3+ separate lines / open polylines forming a closed loop
+        if (hatches.length === 0) {
+          const closedLoops = detectClosedLoopsFromEntities(selectedEnts);
+          for (const loop of closedLoops) {
+            if (loop.vertices.length >= 3) {
+              hatches.push({
+                ...baseEntityProps(),
+                id: createId('hatch'),
+                type: 'hatch',
+                boundary: loop.vertices,
+                pattern: 'ANSI31',
+                scale: 200,
+                angle: 45,
+              });
+            }
           }
         }
         if (hatches.length > 0) {
@@ -1297,10 +1343,11 @@ function CadMasterApp() {
 
   // Advance active command with a resolved world point
   const handleCommandPoint = useCallback(
-    (pt: Point2D, snap: SnapResult | null) => {
+    (pt: Point2D, snap: SnapResult | null, pickPx = 12) => {
       if (!activeCommand) return;
       const c = activeCommand;
       const baseProps = baseEntityProps();
+      const pickTol = pickPx / camera.zoom;
 
       switch (c.id) {
         case 'LINE': {
@@ -1527,7 +1574,7 @@ function CadMasterApp() {
         }
 
         case 'HATCH': {
-          const tol = 14 / camera.zoom;
+          const tol = Math.max(pickTol, 14 / camera.zoom);
           const enclosing = visibleEntities.find((e) => {
             if (e.type === 'rect') {
               return pointInPolygon(pt, getRectVertices(e));
@@ -1544,13 +1591,13 @@ function CadMasterApp() {
             return false;
           }) || hitTestEntities(pt, visibleEntities, tol, doc.blocks);
 
+          let boundary: Point2D[] = [];
           if (enclosing) {
-            let boundary: Point2D[] = [];
             if (enclosing.type === 'rect') {
               boundary = getRectVertices(enclosing);
             } else if (enclosing.type === 'polygon') {
               boundary = getPolygonVertices(enclosing);
-            } else if (enclosing.type === 'polyline' || enclosing.type === 'mline') {
+            } else if ((enclosing.type === 'polyline' || enclosing.type === 'mline') && enclosing.closed) {
               boundary = [...enclosing.points];
             } else if (enclosing.type === 'circle') {
               for (let i = 0; i < 36; i++) {
@@ -1571,31 +1618,39 @@ function CadMasterApp() {
                 );
               }
             }
-            if (boundary.length >= 3) {
-              updateDocument(
-                (prev) => ({
-                  ...prev,
-                  entities: [
-                    ...prev.entities,
-                    {
-                      ...baseProps,
-                      id: createId('hatch'),
-                      type: 'hatch',
-                      boundary,
-                      pattern: 'ANSI31',
-                      scale: 200,
-                      angle: 45,
-                    },
-                  ],
-                }),
-                true
-              );
-              appendLog('HATCH: Pattern hatch created inside boundary.', 'info');
-              setActiveCommand(null);
-              break;
+          }
+          // Check closed loops formed by individual lines/open polylines enclosing pick point
+          if (boundary.length < 3) {
+            const loops = detectClosedLoopsFromEntities(visibleEntities);
+            const matchedLoop = loops.find((lp) => pointInPolygon(pt, lp.vertices));
+            if (matchedLoop) {
+              boundary = matchedLoop.vertices;
             }
           }
-          appendLog('HATCH: No closed boundary found at pick point. Click inside a closed rectangle, polygon, polyline, circle, or ellipse.', 'error');
+          if (boundary.length >= 3) {
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                entities: [
+                  ...prev.entities,
+                  {
+                    ...baseProps,
+                    id: createId('hatch'),
+                    type: 'hatch',
+                    boundary,
+                    pattern: 'ANSI31',
+                    scale: 200,
+                    angle: 45,
+                  },
+                ],
+              }),
+              true
+            );
+            appendLog('HATCH: Pattern hatch created inside closed boundary.', 'info');
+            setActiveCommand(null);
+            break;
+          }
+          appendLog('HATCH: No closed boundary found at pick point. Click inside a closed rectangle, closed line loop, polygon, polyline, circle, or ellipse.', 'error');
           break;
         }
 
@@ -1678,7 +1733,7 @@ function CadMasterApp() {
         case 'MOVE':
         case 'COPY': {
           if (c.step === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
+            const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
               if (nextSel.has(hit.id)) nextSel.delete(hit.id);
@@ -1724,7 +1779,7 @@ function CadMasterApp() {
 
         case 'ROTATE': {
           if (c.step === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
+            const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
               if (nextSel.has(hit.id)) nextSel.delete(hit.id);
@@ -1756,7 +1811,7 @@ function CadMasterApp() {
 
         case 'SCALE': {
           if (c.step === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
+            const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
               if (nextSel.has(hit.id)) nextSel.delete(hit.id);
@@ -1797,7 +1852,7 @@ function CadMasterApp() {
 
         case 'MIRROR': {
           if (c.step === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
+            const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
               if (nextSel.has(hit.id)) nextSel.delete(hit.id);
@@ -1831,7 +1886,7 @@ function CadMasterApp() {
 
         case 'OFFSET': {
           if (c.step === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+            const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
             if (!hit) {
               appendLog('OFFSET: No object found at pick point.', 'error');
             } else if (hit.type === 'text' || hit.type === 'mtext' || hit.type === 'blockref' || hit.type === 'dimension' || hit.type === 'hatch' || hit.type === 'point') {
@@ -1856,7 +1911,7 @@ function CadMasterApp() {
         }
 
         case 'TRIM': {
-          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
             appendLog('TRIM: Click directly on a line, polyline, rectangle, or wall segment to trim.', 'error');
             break;
@@ -1917,7 +1972,7 @@ function CadMasterApp() {
         }
 
         case 'EXTEND': {
-          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
             appendLog('EXTEND: Click near the end of a line or wall segment to extend.', 'error');
             break;
@@ -1978,7 +2033,7 @@ function CadMasterApp() {
 
         case 'FILLET':
         case 'CHAMFER': {
-          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
             appendLog(`${c.id}: Click directly on a line segment.`, 'error');
             break;
@@ -2103,7 +2158,7 @@ function CadMasterApp() {
         }
 
         case 'BREAK': {
-          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
             appendLog('BREAK: Click directly on a line or polyline segment.', 'error');
             break;
@@ -2168,7 +2223,7 @@ function CadMasterApp() {
         }
 
         case 'LENGTHEN': {
-          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
             appendLog('LENGTHEN: Click near the end of a line or arc.', 'error');
             break;
@@ -2217,7 +2272,7 @@ function CadMasterApp() {
         case 'BLOCK':
         case 'JOIN':
         case 'ARRAY': {
-          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
           if (hit) {
             const nextSel = new Set(selectedIds);
             if (nextSel.has(hit.id)) nextSel.delete(hit.id);
@@ -2231,7 +2286,7 @@ function CadMasterApp() {
         }
 
         case 'EXPLODE': {
-          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
             appendLog('EXPLODE: Click a Block, Polyline, Rectangle, Multiline, or Polygon.', 'error');
             break;
@@ -2259,7 +2314,7 @@ function CadMasterApp() {
 
         case 'ALIGN': {
           if (c.step === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
+            const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
               if (nextSel.has(hit.id)) nextSel.delete(hit.id);
@@ -2295,7 +2350,7 @@ function CadMasterApp() {
         }
 
         case 'ERASE': {
-          const hit = hitTestEntities(pt, visibleEntities, 10 / camera.zoom, doc.blocks);
+          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
           if (hit && !isLayerLocked(hit.layerId)) {
             updateDocument(
               (prev) => ({ ...prev, entities: prev.entities.filter((e) => e.id !== hit.id) }),
@@ -2309,7 +2364,7 @@ function CadMasterApp() {
         }
 
         case 'TEXTEDIT': {
-          const hit = hitTestEntities(pt, visibleEntities, 14 / camera.zoom, doc.blocks);
+          const hit = hitTestEntities(pt, visibleEntities, Math.max(pickTol, 14 / camera.zoom), doc.blocks);
           if (hit && (hit.type === 'text' || hit.type === 'mtext' || hit.type === 'leader' || hit.type === 'dimension')) {
             setSelectedIds(new Set([hit.id]));
             setActiveCommand(null);
@@ -2419,7 +2474,7 @@ function CadMasterApp() {
         case 'DIMDIAMETER':
         case 'DIMARC': {
           if (c.points.length === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, 14 / camera.zoom, doc.blocks);
+            const hit = hitTestEntities(pt, visibleEntities, Math.max(pickTol, 14 / camera.zoom), doc.blocks);
             if (hit && (hit.type === 'circle' || hit.type === 'arc')) {
               if (c.id === 'DIMARC' && hit.type === 'arc') {
                 const p1 = polarPoint(hit.center, hit.radius, hit.startAngle);
@@ -2515,7 +2570,7 @@ function CadMasterApp() {
         }
 
         case 'SELECTSIMILAR': {
-          const hit = hitTestEntities(pt, visibleEntities, 12 / camera.zoom, doc.blocks);
+          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
           if (hit) {
             const matched = visibleEntities.filter(
               (e) => e.type === hit.type && e.layerId === hit.layerId
@@ -3135,7 +3190,9 @@ function CadMasterApp() {
           ? activeCommand.points[activeCommand.points.length - 1]
           : null,
       hotGrip,
-      showCrosshair: resolvedPlatform !== 'phone' || touchCrosshairMode,
+      showCrosshair: resolvedPlatform !== 'phone' || touchCrosshairMode || Boolean(touchAnchorScreen),
+      touchAnchorScreen,
+      touchCrosshairMode,
     });
   }, [
     activeCommand,
@@ -3150,6 +3207,7 @@ function CadMasterApp() {
     selectedIds,
     selectionBox,
     snapResult,
+    touchAnchorScreen,
     touchCrosshairMode,
     windowWidth,
   ]);
@@ -3293,7 +3351,22 @@ function CadMasterApp() {
     return { x: clientX - rect.left, y: clientY - rect.top };
   };
 
-  const updatePointerAndSnap = (scr: Point2D) => {
+  const TOUCH_CURSOR_OFFSET_PX = 108; // >= 1 CSS inch (96px+) above fingertip for unobstructed CAD aiming
+
+  const getTouchCursorPoint = (scr: Point2D): Point2D => {
+    if (!touchCrosshairMode) return scr;
+    const h = canvasRef.current?.clientHeight || 640;
+    const w = canvasRef.current?.clientWidth || 400;
+    // Default: lift 108px strictly above fingertip; only flip below if near the very top edge
+    const targetY =
+      scr.y >= TOUCH_CURSOR_OFFSET_PX + 12
+        ? scr.y - TOUCH_CURSOR_OFFSET_PX
+        : Math.min(h - 14, scr.y + TOUCH_CURSOR_OFFSET_PX);
+    const targetX = Math.max(12, Math.min(w - 12, scr.x));
+    return { x: targetX, y: targetY };
+  };
+
+  const updatePointerAndSnap = (scr: Point2D, hitPx = 10) => {
     setCursorScreen(scr);
     const w = screenToWorld(scr, camera);
     setCursorWorld(w);
@@ -3301,11 +3374,11 @@ function CadMasterApp() {
       activeCommand && activeCommand.points.length > 0
         ? activeCommand.points[activeCommand.points.length - 1]
         : null;
-    const snap = resolveSnapPoint(w, visibleEntities, doc.settings, 14 / camera.zoom, lastPt);
+    const snap = resolveSnapPoint(w, visibleEntities, doc.settings, Math.max(14, hitPx + 4) / camera.zoom, lastPt);
     setSnapResult(snap);
 
-    if (!activeCommand) {
-      const hit = hitTestEntities(w, visibleEntities, 9 / camera.zoom, doc.blocks);
+    if (!activeCommand || isSelectionPhase(activeCommand)) {
+      const hit = hitTestEntities(w, visibleEntities, hitPx / camera.zoom, doc.blocks);
       setHoveredId(hit?.id || null);
     } else {
       setHoveredId(null);
@@ -3313,7 +3386,37 @@ function CadMasterApp() {
     return { w, snap };
   };
 
+  const applyBoxSelectionRange = (
+    startScr: Point2D,
+    endScr: Point2D,
+    keepExisting: boolean
+  ) => {
+    const w1 = screenToWorld(startScr, camera);
+    const w2 = screenToWorld(endScr, camera);
+    const box: BBox = {
+      minX: Math.min(w1.x, w2.x),
+      minY: Math.min(w1.y, w2.y),
+      maxX: Math.max(w1.x, w2.x),
+      maxY: Math.max(w1.y, w2.y),
+    };
+    const isCrossing = endScr.x < startScr.x;
+    const matched = visibleEntities.filter((ent) =>
+      isCrossing ? entityIntersectsBox(ent, box, doc.blocks) : entityInsideBox(ent, box, doc.blocks)
+    );
+    const next = new Set(keepExisting ? selectedIds : []);
+    for (const m of matched) next.add(m.id);
+    setSelectedIds(next);
+    if (activeCommand && isSelectionPhase(activeCommand)) {
+      setActiveCommand({ ...activeCommand, selectedIdsAtStart: Array.from(next) });
+    }
+    appendLog(
+      `${isCrossing ? 'Crossing' : 'Window'} Box: selected ${matched.length} object(s) (${next.size} total).`,
+      'info'
+    );
+  };
+
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (Date.now() - lastTouchEndAtRef.current < 500) return;
     setContextMenu(null);
     const scr = getCanvasPoint(e.clientX, e.clientY);
 
@@ -3331,7 +3434,7 @@ function CadMasterApp() {
 
     // If in object-selection phase of a Modify/Block/Join/Array command, support click OR drag selection box
     if (activeCommand && isSelectionPhase(activeCommand)) {
-      const hit = hitTestEntities(w, visibleEntities, 10 / camera.zoom, doc.blocks);
+      const hit = hitTestEntities(w, visibleEntities, 11 / camera.zoom, doc.blocks);
       if (hit) {
         const next = new Set(selectedIds);
         if (next.has(hit.id)) next.delete(hit.id);
@@ -3367,7 +3470,7 @@ function CadMasterApp() {
     }
 
     // Otherwise hit-test entity or start Window / Crossing selection box
-    const hit = hitTestEntities(w, visibleEntities, 9 / camera.zoom, doc.blocks);
+    const hit = hitTestEntities(w, visibleEntities, 10 / camera.zoom, doc.blocks);
     if (hit) {
       const additive = e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode;
       setSelectedIds((prev) => {
@@ -3382,6 +3485,7 @@ function CadMasterApp() {
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (Date.now() - lastTouchEndAtRef.current < 500) return;
     const scr = getCanvasPoint(e.clientX, e.clientY);
 
     if (panStateRef.current.active) {
@@ -3413,6 +3517,7 @@ function CadMasterApp() {
   };
 
   const handleMouseUp = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (Date.now() - lastTouchEndAtRef.current < 500) return;
     if (panStateRef.current.active) {
       panStateRef.current.active = false;
       return;
@@ -3429,8 +3534,6 @@ function CadMasterApp() {
     }
 
     if (selectionBox) {
-      const w1 = screenToWorld(selectionBox.startScreen, camera);
-      const w2 = screenToWorld(selectionBox.currentScreen, camera);
       const movedPx = Math.hypot(
         selectionBox.currentScreen.x - selectionBox.startScreen.x,
         selectionBox.currentScreen.y - selectionBox.startScreen.y
@@ -3440,23 +3543,8 @@ function CadMasterApp() {
           setSelectedIds(new Set());
         }
       } else {
-        const box: BBox = {
-          minX: Math.min(w1.x, w2.x),
-          minY: Math.min(w1.y, w2.y),
-          maxX: Math.max(w1.x, w2.x),
-          maxY: Math.max(w1.y, w2.y),
-        };
-        const isCrossing = selectionBox.currentScreen.x < selectionBox.startScreen.x;
-        const matched = visibleEntities.filter((ent) =>
-          isCrossing ? entityIntersectsBox(ent, box, doc.blocks) : entityInsideBox(ent, box, doc.blocks)
-        );
         const keepExisting = e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode || isSelectionPhase(activeCommand);
-        const next = new Set(keepExisting ? selectedIds : []);
-        for (const m of matched) next.add(m.id);
-        setSelectedIds(next);
-        if (activeCommand && isSelectionPhase(activeCommand)) {
-          setActiveCommand({ ...activeCommand, selectedIdsAtStart: Array.from(next) });
-        }
+        applyBoxSelectionRange(selectionBox.startScreen, selectionBox.currentScreen, keepExisting);
       }
       setSelectionBox(null);
     }
@@ -3479,14 +3567,18 @@ function CadMasterApp() {
     zoomByFactor(factor, scr);
   };
 
-  // Multi-touch support (Pinch-to-Zoom, Two-Finger Pan, Long-Press Context Menu, Touch Crosshair)
+  // Multi-touch support (Pinch-to-Zoom, Two-Finger Pan, 1-inch Offset Touch Aiming, Box Select, Long-Press Menu)
   const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
     setContextMenu(null);
-    if (e.touches.length === 2) {
+    if (e.touches.length >= 2) {
       if (touchStateRef.current.longPressTimer) {
         window.clearTimeout(touchStateRef.current.longPressTimer);
         touchStateRef.current.longPressTimer = null;
       }
+      setSelectionBox(null);
+      setTouchAnchorScreen(null);
+      touchStateRef.current.wasMultiTouch = true;
+      touchStateRef.current.boxActive = false;
       const p1 = getCanvasPoint(e.touches[0].clientX, e.touches[0].clientY);
       const p2 = getCanvasPoint(e.touches[1].clientX, e.touches[1].clientY);
       touchStateRef.current.pinchDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
@@ -3495,26 +3587,49 @@ function CadMasterApp() {
     }
 
     if (e.touches.length === 1) {
-      const scr = getCanvasPoint(e.touches[0].clientX, e.touches[0].clientY);
-      const offsetScr = touchCrosshairMode ? { x: scr.x, y: scr.y - 42 } : scr;
-      updatePointerAndSnap(offsetScr);
-      touchStateRef.current.moved = false;
-      touchStateRef.current.longPressTimer = window.setTimeout(() => {
-        if (!touchStateRef.current.moved) {
-          setContextMenu({ x: e.touches[0].clientX, y: e.touches[0].clientY });
-        }
-      }, 520);
+      const touch = e.touches[0];
+      const scr = getCanvasPoint(touch.clientX, touch.clientY);
+      const targetScr = getTouchCursorPoint(scr);
+      const enableBox = Boolean(touchBoxSelectMode || (!activeCommand && !touchCrosshairMode));
+
+      touchStateRef.current = {
+        pinchDist: null,
+        lastMid: null,
+        longPressTimer: null,
+        moved: false,
+        wasMultiTouch: false,
+        longPressTriggered: false,
+        startScr: scr,
+        lastScr: scr,
+        boxActive: enableBox,
+      };
+
+      setTouchAnchorScreen(touchCrosshairMode ? scr : null);
+      updatePointerAndSnap(targetScr, 22);
+
+      if (!enableBox) {
+        touchStateRef.current.longPressTimer = window.setTimeout(() => {
+          if (!touchStateRef.current.moved && !touchStateRef.current.wasMultiTouch) {
+            touchStateRef.current.longPressTriggered = true;
+            setTouchAnchorScreen(null);
+            setContextMenu({ x: touch.clientX, y: touch.clientY });
+          }
+        }, 560);
+      }
     }
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
-    touchStateRef.current.moved = true;
-    if (touchStateRef.current.longPressTimer) {
-      window.clearTimeout(touchStateRef.current.longPressTimer);
-      touchStateRef.current.longPressTimer = null;
-    }
-
-    if (e.touches.length === 2) {
+    if (e.touches.length >= 2) {
+      touchStateRef.current.wasMultiTouch = true;
+      touchStateRef.current.moved = true;
+      touchStateRef.current.boxActive = false;
+      setSelectionBox(null);
+      setTouchAnchorScreen(null);
+      if (touchStateRef.current.longPressTimer) {
+        window.clearTimeout(touchStateRef.current.longPressTimer);
+        touchStateRef.current.longPressTimer = null;
+      }
       const p1 = getCanvasPoint(e.touches[0].clientX, e.touches[0].clientY);
       const p2 = getCanvasPoint(e.touches[1].clientX, e.touches[1].clientY);
       const newDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
@@ -3538,47 +3653,115 @@ function CadMasterApp() {
       return;
     }
 
-    if (e.touches.length === 1) {
+    if (e.touches.length === 1 && !touchStateRef.current.wasMultiTouch) {
       const scr = getCanvasPoint(e.touches[0].clientX, e.touches[0].clientY);
-      const offsetScr = touchCrosshairMode ? { x: scr.x, y: scr.y - 42 } : scr;
-      updatePointerAndSnap(offsetScr);
+      touchStateRef.current.lastScr = scr;
+      const start = touchStateRef.current.startScr;
+      const dragDist = start ? dist(start, scr) : 0;
+      if (dragDist > 6) {
+        touchStateRef.current.moved = true;
+        if (touchStateRef.current.longPressTimer) {
+          window.clearTimeout(touchStateRef.current.longPressTimer);
+          touchStateRef.current.longPressTimer = null;
+        }
+      }
+
+      const targetScr = getTouchCursorPoint(scr);
+      setTouchAnchorScreen(touchCrosshairMode ? scr : null);
+      updatePointerAndSnap(targetScr, 22);
+
+      if (touchStateRef.current.boxActive && start && dragDist > 8) {
+        const boxStart = touchCrosshairMode ? getTouchCursorPoint(start) : start;
+        setSelectionBox({ startScreen: boxStart, currentScreen: targetScr });
+      }
     }
   };
 
   const handleTouchEnd = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    lastTouchEndAtRef.current = Date.now();
     if (touchStateRef.current.longPressTimer) {
       window.clearTimeout(touchStateRef.current.longPressTimer);
       touchStateRef.current.longPressTimer = null;
     }
-    if (e.touches.length < 2) {
-      touchStateRef.current.pinchDist = null;
-      touchStateRef.current.lastMid = null;
+    if (e.touches.length > 0) {
+      if (e.touches.length < 2) {
+        touchStateRef.current.pinchDist = null;
+        touchStateRef.current.lastMid = null;
+      }
+      return;
     }
-    if (e.changedTouches.length === 1 && !touchStateRef.current.moved) {
-      const scr = getCanvasPoint(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
-      const offsetScr = touchCrosshairMode ? { x: scr.x, y: scr.y - 42 } : scr;
-      const { w, snap } = updatePointerAndSnap(offsetScr);
-      const pt = snap ? snap.point : w;
-      if (activeCommand) {
-        handleCommandPoint(pt, snap);
-      } else {
-        const hit = hitTestEntities(w, visibleEntities, 18 / camera.zoom, doc.blocks);
-        if (hit) {
-          if (multiSelectMode) {
-            setSelectedIds((prev) => {
-              const next = new Set(prev);
-              if (next.has(hit.id)) next.delete(hit.id);
-              else next.add(hit.id);
-              return next;
-            });
-          } else {
-            setSelectedIds(new Set([hit.id]));
-          }
-        } else if (!multiSelectMode) {
-          setSelectedIds(new Set());
+
+    touchStateRef.current.pinchDist = null;
+    touchStateRef.current.lastMid = null;
+    setTouchAnchorScreen(null);
+
+    if (touchStateRef.current.wasMultiTouch || touchStateRef.current.longPressTriggered) {
+      touchStateRef.current.wasMultiTouch = false;
+      touchStateRef.current.longPressTriggered = false;
+      touchStateRef.current.boxActive = false;
+      setSelectionBox(null);
+      return;
+    }
+
+    if (selectionBox) {
+      const movedPx = Math.hypot(
+        selectionBox.currentScreen.x - selectionBox.startScreen.x,
+        selectionBox.currentScreen.y - selectionBox.startScreen.y
+      );
+      if (movedPx >= 8) {
+        const keepExisting = multiSelectMode || isSelectionPhase(activeCommand);
+        applyBoxSelectionRange(selectionBox.startScreen, selectionBox.currentScreen, keepExisting);
+        setSelectionBox(null);
+        setTouchBoxSelectMode(false);
+        touchStateRef.current.boxActive = false;
+        return;
+      }
+      setSelectionBox(null);
+    }
+
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    const scr = getCanvasPoint(touch.clientX, touch.clientY);
+    const canPick = touchCrosshairMode || !touchStateRef.current.moved;
+    if (!canPick) {
+      touchStateRef.current.boxActive = false;
+      return;
+    }
+
+    const targetScr = getTouchCursorPoint(scr);
+    const { w, snap } = updatePointerAndSnap(targetScr, 22);
+    const pt = snap ? snap.point : w;
+
+    if (activeCommand && isSelectionPhase(activeCommand)) {
+      const hit = hitTestEntities(w, visibleEntities, 22 / camera.zoom, doc.blocks);
+      if (hit) {
+        const next = new Set(selectedIds);
+        if (next.has(hit.id)) next.delete(hit.id);
+        else next.add(hit.id);
+        setSelectedIds(next);
+        setActiveCommand({ ...activeCommand, selectedIdsAtStart: Array.from(next) });
+      }
+    } else if (activeCommand) {
+      handleCommandPoint(pt, snap, 22);
+    } else {
+      const hit = hitTestEntities(w, visibleEntities, 22 / camera.zoom, doc.blocks);
+      if (hit) {
+        if (multiSelectMode) {
+          setSelectedIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(hit.id)) next.delete(hit.id);
+            else next.add(hit.id);
+            return next;
+          });
+        } else {
+          setSelectedIds(new Set([hit.id]));
         }
+      } else if (!multiSelectMode) {
+        setSelectedIds(new Set());
       }
     }
+    setTouchBoxSelectMode(false);
+    touchStateRef.current.boxActive = false;
   };
 
   const applyImportedDocument = useCallback(
@@ -3788,7 +3971,12 @@ function CadMasterApp() {
         activeCommand={activeCommand?.id || null}
         platformMode={platformMode}
         resolvedPlatform={resolvedPlatform}
-        onChangePlatformMode={setPlatformMode}
+        onChangePlatformMode={(mode) => {
+          setPlatformMode(mode);
+          if (mode === 'phone' || mode === 'tablet') {
+            setTouchCrosshairMode(true);
+          }
+        }}
         onExecuteCommand={startCommand}
         onFileAction={(act) => {
           if (act === 'new') loadTemplate('blank');
@@ -3913,7 +4101,137 @@ function CadMasterApp() {
               }`}
             />
 
-            {/* Crisp On-Canvas Active Command HUD (Desktop & Tablet) */}
+            {/* Floating Selection Quick Action Strip (Enhanced Single & Multi-Select) */}
+            {!activeCommand && selectedIds.size > 0 && selectionHudSummary && (
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute top-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[95%] flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#161a21]/92 border border-[#38bdf8]/45 shadow-lg text-xs"
+              >
+                <span className="font-mono-cad font-semibold text-[#38bdf8] whitespace-nowrap px-1">
+                  {selectedIds.size} Selected
+                </span>
+                {selectionHudSummary.totalEffectiveArea > 0 && (
+                  <span className="font-mono-cad text-[11px] text-[#4ade80] bg-[#1e293b] px-1.5 py-0.5 rounded whitespace-nowrap">
+                    Area {selectionHudSummary.totalEffectiveArea.toFixed(doc.settings.precision)} {doc.settings.units}²
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setMultiSelectMode((v) => !v)}
+                  className={`min-h-[30px] px-2 rounded text-[11px] font-medium border whitespace-nowrap ${
+                    multiSelectMode
+                      ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc]'
+                      : 'bg-[#252b36] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                  }`}
+                >
+                  Multi
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setTouchBoxSelectMode((v) => !v)}
+                  className={`min-h-[30px] px-2 rounded text-[11px] font-medium border whitespace-nowrap ${
+                    touchBoxSelectMode
+                      ? 'bg-[#facc15] text-[#0f172a] border-[#fef08a]'
+                      : 'bg-[#252b36] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                  }`}
+                >
+                  Box
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setSelectedIds(new Set(visibleEntities.map((ent) => ent.id)))}
+                  className="min-h-[30px] px-2 rounded bg-[#252b36] border border-[#3a4354] text-[#e2e8f0] text-[11px] hover:bg-[#313948] whitespace-nowrap"
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => startCommand('SELECTSIMILAR')}
+                  className="min-h-[30px] px-2 rounded bg-[#252b36] border border-[#3a4354] text-[#e2e8f0] text-[11px] hover:bg-[#313948] whitespace-nowrap"
+                >
+                  Similar
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() =>
+                    setSelectedIds((prev) => {
+                      const next = new Set<string>();
+                      for (const ent of visibleEntities) {
+                        if (!prev.has(ent.id)) next.add(ent.id);
+                      }
+                      return next;
+                    })
+                  }
+                  className="min-h-[30px] px-2 rounded bg-[#252b36] border border-[#3a4354] text-[#e2e8f0] text-[11px] hover:bg-[#313948] whitespace-nowrap"
+                >
+                  Invert
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    if (resolvedPlatform === 'phone') {
+                      setMobileSheet('properties');
+                    } else {
+                      setRightTab('properties');
+                      setShowRightPanels(true);
+                    }
+                  }}
+                  className="min-h-[30px] px-2 rounded bg-[#252b36] border border-[#3a4354] text-[#38bdf8] text-[11px] font-medium hover:bg-[#313948] whitespace-nowrap"
+                >
+                  Props
+                </button>
+                {selectedIds.size >= 2 && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => runJoinForIds(Array.from(selectedIds))}
+                    className="min-h-[30px] px-2 rounded bg-[#252b36] border border-[#3a4354] text-[#fde68a] text-[11px] hover:bg-[#313948] whitespace-nowrap"
+                  >
+                    Join
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => startCommand('MOVE')}
+                  className="min-h-[30px] px-2 rounded bg-[#252b36] border border-[#3a4354] text-[#e2e8f0] text-[11px] hover:bg-[#313948] whitespace-nowrap"
+                >
+                  Move
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => startCommand('COPY')}
+                  className="min-h-[30px] px-2 rounded bg-[#252b36] border border-[#3a4354] text-[#e2e8f0] text-[11px] hover:bg-[#313948] whitespace-nowrap"
+                >
+                  Copy
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => startCommand('ERASE')}
+                  className="min-h-[30px] px-2 rounded bg-[#332025] border border-[#7f1d1d] text-[#fca5a5] text-[11px] hover:bg-[#4c262d] whitespace-nowrap"
+                >
+                  Erase
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setSelectedIds(new Set())}
+                  className="min-h-[30px] px-2 rounded bg-[#1f242d] border border-[#323a48] text-[#94a3b8] text-[11px] hover:text-white whitespace-nowrap"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+
+            {/* Crisp On-Canvas Active Command HUD (Desktop & Tablet, plus Quick Param Controls) */}
             {activeCommand && resolvedPlatform !== 'phone' && (
               <div
                 onMouseDown={(e) => e.stopPropagation()}
@@ -4001,6 +4319,137 @@ function CadMasterApp() {
                     </button>
                   </div>
                 </div>
+
+                {/* Inline Friendly Parameter Bar for Parameterized Commands */}
+                {(['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE'].includes(activeCommand.id) ||
+                  (activeCommand.id === 'ROTATE' && activeCommand.step >= 1 && activeCommand.points.length === 1) ||
+                  (activeCommand.id === 'SCALE' && activeCommand.step >= 1 && activeCommand.points.length >= 1)) && (
+                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#141820]/95 border border-[#3e4758] text-[11px] shadow">
+                    {['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE'].includes(activeCommand.id) && (
+                      <>
+                        <span className="text-[#94a3b8]">
+                          {activeCommand.id === 'POLYGON'
+                            ? 'Sides:'
+                            : activeCommand.id === 'FILLET'
+                              ? 'Radius:'
+                              : activeCommand.id === 'MLINE'
+                                ? 'Width:'
+                                : activeCommand.id === 'LENGTHEN'
+                                  ? 'Delta:'
+                                  : 'Dist:'}
+                        </span>
+                        <input
+                          type="number"
+                          value={activeCommand.numericParam}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (Number.isFinite(val)) {
+                              setActiveCommand((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      numericParam: prev.id === 'POLYGON' ? Math.max(3, Math.round(val)) : val,
+                                      numericParam2: val,
+                                    }
+                                  : prev
+                              );
+                            }
+                          }}
+                          className="w-16 px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-white font-mono-cad text-[11px]"
+                        />
+                        {(activeCommand.id === 'POLYGON'
+                          ? [3, 4, 5, 6, 8, 12]
+                          : activeCommand.id === 'FILLET' || activeCommand.id === 'CHAMFER'
+                            ? [0, 50, 100, 150, 300]
+                            : [100, 200, 500, 1000]
+                        ).map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() =>
+                              setActiveCommand((prev) =>
+                                prev ? { ...prev, numericParam: preset, numericParam2: preset } : prev
+                              )
+                            }
+                            className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-cad ${
+                              activeCommand.numericParam === preset
+                                ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    {activeCommand.id === 'ROTATE' && activeCommand.step >= 1 && activeCommand.points.length === 1 && (
+                      <>
+                        <span className="text-[#94a3b8]">Quick Angle:</span>
+                        {[45, 90, 180, -90].map((deg) => (
+                          <button
+                            key={deg}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              const base = activeCommand.points[0];
+                              const selSet = new Set(activeCommand.selectedIdsAtStart);
+                              updateDocument(
+                                (prev) => ({
+                                  ...prev,
+                                  entities: prev.entities.map((ent) =>
+                                    selSet.has(ent.id) && !isLayerLocked(ent.layerId)
+                                      ? rotateEntity(ent, base, degToRad(deg))
+                                      : ent
+                                  ),
+                                }),
+                                true
+                              );
+                              setActiveCommand(null);
+                              appendLog(`ROTATE: Rotated ${selSet.size} object(s) by ${deg}°.`, 'info');
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-[#252a34] border border-[#3a4354] text-[#e2e8f0] hover:bg-[#38bdf8] hover:text-[#0f172a] font-mono-cad text-[10px]"
+                          >
+                            {deg}°
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    {activeCommand.id === 'SCALE' && activeCommand.step >= 1 && activeCommand.points.length >= 1 && (
+                      <>
+                        <span className="text-[#94a3b8]">Quick Factor:</span>
+                        {[0.5, 1.5, 2, 10].map((fac) => (
+                          <button
+                            key={fac}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              const base = activeCommand.points[0];
+                              const selSet = new Set(activeCommand.selectedIdsAtStart);
+                              updateDocument(
+                                (prev) => ({
+                                  ...prev,
+                                  entities: prev.entities.map((ent) =>
+                                    selSet.has(ent.id) && !isLayerLocked(ent.layerId)
+                                      ? scaleEntity(ent, base, fac)
+                                      : ent
+                                  ),
+                                }),
+                                true
+                              );
+                              setActiveCommand(null);
+                              appendLog(`SCALE: Scaled ${selSet.size} object(s) by ${fac}x.`, 'info');
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-[#252a34] border border-[#3a4354] text-[#e2e8f0] hover:bg-[#38bdf8] hover:text-[#0f172a] font-mono-cad text-[10px]"
+                          >
+                            {fac}×
+                          </button>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
+
                 {showHudGuide &&
                   (() => {
                     const def = getCommandDefinition(activeCommand.id);
@@ -4230,6 +4679,8 @@ function CadMasterApp() {
         multiSelectMode={multiSelectMode}
         selectedCount={selectedIds.size}
         onToggleMultiSelect={() => setMultiSelectMode((v) => !v)}
+        touchCrosshairMode={touchCrosshairMode}
+        onToggleTouchCrosshair={() => setTouchCrosshairMode((v) => !v)}
         onOpenGuide={() => setActiveModal('tool_guide')}
       />
 
@@ -4268,6 +4719,8 @@ function CadMasterApp() {
           onZoomExtents={() => zoomExtents()}
           touchCrosshairMode={touchCrosshairMode}
           onToggleTouchCrosshair={() => setTouchCrosshairMode((v) => !v)}
+          touchBoxSelectMode={touchBoxSelectMode}
+          onToggleTouchBoxSelect={() => setTouchBoxSelectMode((v) => !v)}
           activePrompt={activePromptInfo.prompt}
           canConfirmSelection={isSelectionPhase(activeCommand)}
           canFinishCommand={Boolean(

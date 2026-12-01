@@ -40,6 +40,8 @@ export interface RenderTransientState {
   basePoint?: Point2D | null;
   hotGrip?: { entityId: string; gripIndex: number } | null;
   showCrosshair: boolean;
+  touchAnchorScreen?: Point2D | null;
+  touchCrosshairMode?: boolean;
 }
 
 function getLineDash(lt: LinetypeName): number[] {
@@ -188,6 +190,43 @@ export function renderCadViewport(
     drawSnapGlyph(ctx, transient.snapResult, camera);
   }
 
+  // Touch Finger Contact Ring & 1-inch Precision Offset Tether
+  if (transient.touchCrosshairMode && transient.touchAnchorScreen && transient.cursorScreen) {
+    const anchor = transient.touchAnchorScreen;
+    const tip = transient.cursorScreen;
+    ctx.save();
+    // Subtle fingertip halo
+    ctx.beginPath();
+    ctx.arc(anchor.x, anchor.y, 18, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.65)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(anchor.x, anchor.y, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fill();
+
+    // Dashed tether line connecting fingertip to lifted precision crosshair (>= 1 inch away)
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(anchor.x, anchor.y);
+    ctx.lineTo(tip.x, tip.y);
+    ctx.stroke();
+
+    // Precision target reticle around lifted pick point
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(tip.x, tip.y, 14, 0, Math.PI * 2);
+    ctx.strokeStyle = transient.hoveredId ? '#22c55e' : '#38bdf8';
+    ctx.lineWidth = 1.75;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Crosshair & Dynamic Input HUD
   if (transient.showCrosshair && transient.cursorScreen) {
     drawCrosshair(
@@ -195,7 +234,7 @@ export function renderCadViewport(
       transient.cursorScreen,
       width,
       height,
-      doc.settings.crosshairColor,
+      transient.hoveredId ? '#38bdf8' : doc.settings.crosshairColor,
       doc.settings.crosshairSize
     );
     if (doc.settings.dynInput && transient.cursorWorld) {
@@ -353,10 +392,20 @@ function drawEntity(
 
   ctx.save();
   ctx.globalAlpha = Math.max(0.1, 1 - trans / 100);
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineWidth = lineWidth;
+  if (isHovered && !isSelected) {
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 9;
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.fillStyle = '#7dd3fc';
+    ctx.lineWidth = lineWidth + 1.6;
+  } else {
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lineWidth;
+  }
   if (isSelected) {
+    ctx.shadowColor = doc.settings.selectionColor || '#38bdf8';
+    ctx.shadowBlur = 5;
     ctx.setLineDash([6, 4]);
   } else {
     ctx.setLineDash(getLineDash(lt));
