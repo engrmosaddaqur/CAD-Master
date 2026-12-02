@@ -29,7 +29,7 @@ let libreDwgPromise: Promise<LibreDwgEx> | null = null;
 
 function getCandidateWasmDirs(): string[] {
   if (typeof window === 'undefined') {
-    return ['./node_modules/@mlightcad/libredwg-web/wasm'];
+    return ['./public/wasm', './node_modules/@mlightcad/libredwg-web/wasm'];
   }
   const candidates: string[] = [];
   try {
@@ -66,7 +66,13 @@ export async function getLibreDwg(): Promise<LibreDwgEx> {
       try {
         return await LibreDwg.create(dirs[0]);
       } catch (err) {
-        throw lastErr || err;
+        const finalErr = lastErr || err;
+        if (finalErr instanceof Error && /out of memory|wasm memory/i.test(finalErr.message)) {
+          throw new Error(
+            'Browser memory limit reached while initializing DWG engine. Close unused tabs or convert the .DWG to .DXF.'
+          );
+        }
+        throw finalErr;
       }
     })().catch((err) => {
       libreDwgPromise = null;

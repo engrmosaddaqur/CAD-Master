@@ -263,6 +263,30 @@ test('Packaging & GitHub CI artifacts are properly configured for Electron, Andr
   assert.ok(winWf.includes('CAD-Master-Portable.exe'));
   assert.ok(winWf.includes('dist/wasm/libredwg-web.wasm'));
 
+  // Verify LibreDWG WASM binary requests compact initial memory (<= 32 MB) instead of 1 GB upfront
+  const wasmBuf = fs.readFileSync(path.resolve('public/wasm/libredwg-web.wasm'));
+  assert.ok(WebAssembly.validate(wasmBuf));
+  let wp = 8;
+  const readVar = () => {
+    let r = 0, s = 0;
+    while (true) { const byte = wasmBuf[wp++]; r |= (byte & 0x7f) << s; if (!(byte & 0x80)) break; s += 7; }
+    return r;
+  };
+  let initialPages = 0;
+  while (wp < wasmBuf.length) {
+    const id = wasmBuf[wp++];
+    const len = readVar();
+    const end = wp + len;
+    if (id === 5) {
+      readVar(); // count
+      readVar(); // flags
+      initialPages = readVar();
+      break;
+    }
+    wp = end;
+  }
+  assert.ok(initialPages > 0 && initialPages <= 512, `Expected compact initial WASM pages <= 512 (32MB), got ${initialPages}`);
+
   // Android GitHub workflow avoids deprecated setup-android@v3, accepts SDK 35 licenses, and signs APK
   const androidWf = fs.readFileSync(path.resolve('.github/workflows/android-build.yml'), 'utf8');
   assert.equal(androidWf.includes('android-actions/setup-android@v3'), false);
