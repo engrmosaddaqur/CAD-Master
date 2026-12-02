@@ -79,17 +79,31 @@ export function normalizeLinetype(lt?: string): LinetypeName {
 
 export function cleanAutoCadText(raw: string): string {
   if (!raw) return '';
-  return raw
-    .replace(/\\P/gi, '\n')
+  let s = raw
+    .replace(/\\P/g, '\n')
     .replace(/\\~/g, ' ')
-    .replace(/\{\\f[^;]*;([^}]*)\}/gi, '$1')
-    .replace(/\{\\[^;]*;([^}]*)\}/gi, '$1')
-    .replace(/\\[fHLWACTQ][^;]*;/gi, '')
-    .replace(/\\p[^;]*;/gi, '')
+    // Toggle codes without semicolons (underline, overline, strikethrough)
+    .replace(/\\[LlOoKk]/g, '')
+    // Paragraph & inline property codes with semicolons (may be nested in braces)
+    .replace(/\\(?:px|p|f|F|H|W|A|C|T|Q|c)[^;{}]*;/g, '');
+
+  // Unwrap nested {...} formatting groups before fraction decoding so `1{\H0.7x;\S1/4;}"` -> `1\S1/4;"`
+  for (let pass = 0; pass < 4; pass++) {
+    const next = s.replace(/\{([^{}]*)\}/g, '$1');
+    if (next === s) break;
+    s = next;
+  }
+
+  return s
     .replace(/[{}]/g, '')
+    // Stacked fractions: \Snum^den; or \Snum#den; or \Snum/den;
+    .replace(/([0-9])\\S([^^#/;]+)[#^/]([^;]*);/gi, '$1 $2/$3')
+    .replace(/\\S([^^#/;]+)[#^/]([^;]*);/gi, '$1/$2')
     .replace(/%%d/gi, '°')
     .replace(/%%c/gi, 'Ø')
     .replace(/%%p/gi, '±')
+    .replace(/%%[uok]/gi, '')
+    .replace(/%%%/g, '%')
     .trim();
 }
 

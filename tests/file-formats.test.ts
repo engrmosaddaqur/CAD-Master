@@ -501,3 +501,149 @@ test('DWG mapper fixes black-on-black contrast, layer ACI colors, aligned TEXT/A
   assert.ok(paperOnly.warnings.some((w) => w.includes('Paper Space')));
 });
 
+test('DWG architectural viewing preserves *D dimension blocks, strips \\L/\\S fractions cleanly, and scales zero-height text by units/STYLE', () => {
+  // MTEXT formatting: \L...\l, stacked fractions \S1/4;, nested groups, %%u
+  assert.equal(cleanAutoCadText('{\\LGROUND FLOOR PLAN\\l}'), 'GROUND FLOOR PLAN');
+  assert.equal(cleanAutoCadText('%%uSECTION A-A%%u'), 'SECTION A-A');
+  assert.equal(cleanAutoCadText('20mm%%c @ 8" c/c 1{\\H0.7x;\\S1/4;}"'), '20mmØ @ 8" c/c 1 1/4"');
+  assert.equal(cleanAutoCadText('1\\S1/2;\\" THK'), '1 1/2\\" THK');
+
+  const resInches = mapDwgDatabaseToDocument(
+    {
+      header: { INSUNITS: 1, DIMSCALE: 48, DIMTXT: 0.125, DIMASZ: 0.125 }, // Inches
+      tables: {
+        LAYER: { entries: [] } as never,
+        BLOCK_RECORD: {
+          entries: [
+            {
+              name: '*D5',
+              basePoint: { x: 0, y: 0 },
+              entities: [
+                {
+                  type: 'LINE',
+                  layer: 'DIM',
+                  startPoint: { x: 0, y: 0 },
+                  endPoint: { x: 120, y: 0 },
+                } as never,
+                {
+                  type: 'TEXT',
+                  layer: 'DIM',
+                  startPoint: { x: 60, y: 6 },
+                  text: "10'-0\"",
+                  textHeight: 6,
+                } as never,
+              ],
+            } as never,
+          ],
+        } as never,
+        APPID: { entries: [] } as never,
+        DIMSTYLE: { entries: [] } as never,
+        LTYPE: { entries: [] } as never,
+        STYLE: {
+          entries: [
+            { name: 'TITLE_STYLE', fixedTextHeight: 14, lastHeight: 14 } as never,
+          ],
+        } as never,
+        VPORT: { entries: [] } as never,
+      },
+      objects: {} as never,
+      classes: [],
+      entities: [
+        // DIMENSION referencing populated *D5 block should preserve *D5 blockref over synthetic dim
+        {
+          type: 'DIMENSION',
+          layer: 'DIM',
+          name: '*D5',
+          subDefinitionPoint1: { x: 0, y: 0 },
+          subDefinitionPoint2: { x: 120, y: 0 },
+          textPoint: { x: 60, y: 12 },
+          measurement: 120,
+        } as never,
+        // TEXT with textHeight: 0 + STYLE height
+        {
+          type: 'TEXT',
+          layer: 'NOTES',
+          styleName: 'TITLE_STYLE',
+          startPoint: { x: 10, y: 20 },
+          textHeight: 0,
+          text: 'PLAN TITLE',
+        } as never,
+        // MTEXT with textHeight: 0 and rectWidth: 0 (no forced 1000 wrap width)
+        {
+          type: 'MTEXT',
+          layer: 'NOTES',
+          insertionPoint: { x: 0, y: 0 },
+          textHeight: 0,
+          rectWidth: 0,
+          rotation: Math.PI / 2,
+          text: '{\\L20mm%%c @ 8"\\l}\\P1{\\H0.7x;\\S1/4;}"',
+        } as never,
+        // INSERT with nested attribs
+        {
+          type: 'INSERT',
+          layer: 'DIM',
+          name: '*D5',
+          insertionPoint: { x: 200, y: 200 },
+          attribs: [
+            {
+              type: 'ATTRIB',
+              layer: 'DIM',
+              flags: 0,
+              text: { text: 'TAG-1', startPoint: { x: 205, y: 210 }, textHeight: 8 },
+            },
+          ],
+        } as never,
+        // MULTILEADER with MTEXT content
+        {
+          type: 'MULTILEADER',
+          layer: 'NOTES',
+          content: {
+            mtext: {
+              location: { x: 300, y: 400 },
+              textHeight: 9,
+              text: 'SLAB 5" THK',
+            },
+          },
+          leaderLines: [{ vertices: [{ x: 250, y: 350 }, { x: 300, y: 400 }] }],
+        } as never,
+      ],
+    },
+    'Proposed_Building.dwg'
+  );
+
+  assert.ok(resInches.document);
+  assert.equal(resInches.document.settings.units, 'in');
+  // DimStyle inherits $DIMTXT * $DIMSCALE = 6 instead of 180
+  assert.equal(resInches.document.dimStyles[0].textHeight, 6);
+  assert.equal(resInches.document.dimStyles[0].color, '');
+
+  // *D5 dimension mapped as blockref preserving pre-computed ticks/labels
+  assert.equal(resInches.document.entities[0].type, 'blockref');
+  if (resInches.document.entities[0].type === 'blockref') {
+    assert.equal(resInches.document.entities[0].blockName, '*D5');
+  }
+
+  // Style height applied to TEXT with textHeight: 0
+  const styleTxt = resInches.document.entities[1];
+  assert.equal(styleTxt.type, 'text');
+  if (styleTxt.type === 'text') {
+    assert.equal(styleTxt.height, 14);
+  }
+
+  // Unit fallback (8 in) & rectWidth: 0 preserved on MTEXT, rotated 90 deg bbox extends along Y
+  const mtxt = resInches.document.entities[2];
+  assert.equal(mtxt.type, 'mtext');
+  if (mtxt.type === 'mtext') {
+    assert.equal(mtxt.height, 8);
+    assert.equal(mtxt.width, 0);
+    assert.equal(mtxt.text, '20mmØ @ 8"\n1 1/4"');
+    const mb = getEntityBBox(mtxt);
+    assert.ok(mb.maxY - mb.minY > 40, `Expected rotated MTEXT vertical extent, got ${mb.maxY - mb.minY}`);
+  }
+
+  // INSERT.attribs and MULTILEADER both extracted
+  assert.ok(resInches.document.entities.some((e) => e.type === 'text' && e.text === 'TAG-1'));
+  assert.ok(resInches.document.entities.some((e) => e.type === 'leader' && e.text === 'SLAB 5" THK'));
+});
+
+

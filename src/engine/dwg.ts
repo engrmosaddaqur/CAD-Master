@@ -183,11 +183,32 @@ function isNonZeroPt(pt: { x?: number; y?: number } | null | undefined): boolean
   return (Number(pt.x) || 0) !== 0 || (Number(pt.y) || 0) !== 0;
 }
 
+interface DwgMappingContext {
+  defaultTextHeight: number;
+  styleHeights: Map<string, number>;
+  populatedBlockNames: Set<string>;
+}
+
+function getUnitFallbackTextHeight(units: string): number {
+  switch (units) {
+    case 'm':
+      return 0.25;
+    case 'ft':
+      return 0.75;
+    case 'in':
+      return 8;
+    case 'cm':
+      return 15;
+    default:
+      return 120;
+  }
+}
+
 function mapSingleDwgEntity(
   ent: DwgEntity,
   ensureLayer: (name: string) => Layer,
   skippedTypes: Record<string, number>,
-  availableBlockNames?: Set<string>
+  ctx: DwgMappingContext
 ): CadEntity[] {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const e = ent as any;
@@ -350,7 +371,12 @@ function mapSingleDwgEntity(
       const ep = tObj.endPoint || e.endPoint || e.alignmentPoint;
       const useEndPoint = (halign !== 0 || valign !== 0) && isNonZeroPt(ep);
       const p = (useEndPoint ? ep : sp) || ep || e.position || { x: 0, y: 0 };
-      const textHeight = Number(tObj.textHeight ?? e.textHeight) || 180;
+      const rawH = Number(tObj.textHeight ?? e.textHeight);
+      const styleKey = String(tObj.styleName ?? e.styleName ?? '').toUpperCase();
+      const textHeight =
+        Number.isFinite(rawH) && rawH > 0
+          ? rawH
+          : ctx.styleHeights.get(styleKey) || ctx.defaultTextHeight;
       const rotationRad = Number(tObj.rotation ?? e.rotation) || 0;
       return [
         {
@@ -358,7 +384,7 @@ function mapSingleDwgEntity(
           id: createId('txt'),
           type: 'text',
           position: { x: Number(p.x) || 0, y: Number(p.y) || 0 },
-          height: Math.max(1, textHeight),
+          height: Math.max(0.01, textHeight),
           text: txt,
           rotation: radToDeg(rotationRad),
           align: halign === 1 || halign === 4 ? 'center' : halign === 2 ? 'right' : 'left',
@@ -387,14 +413,21 @@ function mapSingleDwgEntity(
           : att === 3 || att === 6 || att === 9
             ? 'right'
             : 'left';
+      const rawH = Number(e.textHeight);
+      const styleKey = String(e.styleName ?? '').toUpperCase();
+      const textHeight =
+        Number.isFinite(rawH) && rawH > 0
+          ? rawH
+          : ctx.styleHeights.get(styleKey) || ctx.defaultTextHeight;
+      const rectW = Number(e.rectWidth);
       return [
         {
           ...base,
           id: createId('mtxt'),
           type: 'mtext',
           position: { x: Number(p.x) || 0, y: Number(p.y) || 0 },
-          height: Math.max(1, Number(e.textHeight) || 180),
-          width: Math.max(10, Number(e.rectWidth) || 1000),
+          height: Math.max(0.01, textHeight),
+          width: Number.isFinite(rectW) && rectW > 0 ? rectW : 0,
           text: txt,
           rotation: rot,
           align,
@@ -453,10 +486,34 @@ function mapSingleDwgEntity(
           });
         }
       }
+      if (Array.isArray(e.attribs)) {
+        for (const attr of e.attribs) {
+          if (attr) {
+            out.push(...mapSingleDwgEntity(attr, ensureLayer, skippedTypes, ctx));
+          }
+        }
+      }
       return out;
     }
 
     case 'DIMENSION': {
+      // AutoCAD pre-computes an anonymous *D... block per dimension with exact unit formatting,
+      // architectural ticks/arrows, text scale, and placement. Always prefer it when populated.
+      if (e.name && ctx.populatedBlockNames.has(String(e.name))) {
+        return [
+          {
+            ...base,
+            id: createId('dimblk'),
+            type: 'blockref',
+            blockName: String(e.name),
+            position: { x: 0, y: 0 },
+            scaleX: 1,
+            scaleY: 1,
+            rotation: 0,
+          },
+        ];
+      }
+
       const rawFlag = Number(e.dimensionType || 0);
       const dimType = rawFlag & 7;
       const subtype =
@@ -473,29 +530,6 @@ function mapSingleDwgEntity(
                   : 'linear';
       const p1Raw = e.subDefinitionPoint1 || e.centerPoint || e.definitionPoint;
       const p2Raw = e.subDefinitionPoint2 || e.definitionPoint || p1Raw;
-
-      // If LibreDWG already links a *D anonymous block and extension points collapse to a single point,
-      // render the faithful anonymous dimension block directly.
-      const p1MissingOrCollapsed =
-        !p1Raw ||
-        !p2Raw ||
-        (Math.hypot((Number(p2Raw.x) || 0) - (Number(p1Raw.x) || 0), (Number(p2Raw.y) || 0) - (Number(p1Raw.y) || 0)) < 1e-6 &&
-          subtype !== 'ordinate');
-      if (p1MissingOrCollapsed && e.name && availableBlockNames?.has(String(e.name))) {
-        return [
-          {
-            ...base,
-            id: createId('blk'),
-            type: 'blockref',
-            blockName: String(e.name),
-            position: { x: 0, y: 0 },
-            scaleX: 1,
-            scaleY: 1,
-            rotation: 0,
-          },
-        ];
-      }
-
       const safeP1 = p1Raw || { x: 0, y: 0 };
       const safeP2 = p2Raw || safeP1;
       const textRaw = e.textPoint || e.definitionPoint || {
@@ -503,12 +537,20 @@ function mapSingleDwgEntity(
         y: ((Number(safeP1.y) || 0) + (Number(safeP2.y) || 0)) / 2,
       };
       const p3Raw = e.centerPoint || e.arcPoint;
+      const rotAng = Number(e.rotationAngle);
+      const linearAxis =
+        subtype === 'linear' && Number.isFinite(rotAng)
+          ? Math.abs(Math.sin(rotAng)) > 0.7
+            ? 'vertical'
+            : 'horizontal'
+          : undefined;
       return [
         {
           ...base,
           id: createId('dim'),
           type: 'dimension',
           subtype,
+          linearAxis,
           p1: { x: Number(safeP1.x) || 0, y: Number(safeP1.y) || 0 },
           p2: { x: Number(safeP2.x) || 0, y: Number(safeP2.y) || 0 },
           p3:
@@ -633,10 +675,63 @@ function mapSingleDwgEntity(
           type: 'leader',
           points: verts,
           text: '',
-          textHeight: Math.max(10, Number(e.textHeight) || 150),
+          textHeight: Math.max(0.01, Number(e.textHeight) || ctx.defaultTextHeight),
           isMulti: false,
         },
       ];
+    }
+
+    case 'MULTILEADER': {
+      const out: CadEntity[] = [];
+      const rawContentText = e.textContent ?? e.content?.mtext?.text ?? '';
+      const txt = rawContentText ? cleanAutoCadText(String(rawContentText)) : '';
+      const rawTh = Number(e.textHeight ?? e.content?.mtext?.textHeight);
+      const th = Math.max(0.01, Number.isFinite(rawTh) && rawTh > 0 ? rawTh : ctx.defaultTextHeight);
+      const leaderLineObjs: Array<{ points?: Array<{ x?: number; y?: number }>; vertices?: Array<{ x?: number; y?: number }> }> = [];
+      if (Array.isArray(e.leaderSections)) {
+        for (const sec of e.leaderSections) {
+          if (Array.isArray(sec?.leaderLines)) {
+            leaderLineObjs.push(...sec.leaderLines);
+          }
+        }
+      }
+      if (Array.isArray(e.leaderLines)) {
+        leaderLineObjs.push(...e.leaderLines);
+      }
+      for (const ln of leaderLineObjs) {
+        const rawPts = Array.isArray(ln?.points) ? ln.points : Array.isArray(ln?.vertices) ? ln.vertices : [];
+        const pts: Point2D[] = rawPts.map((p: { x?: number; y?: number }) => ({
+          x: Number(p.x) || 0,
+          y: Number(p.y) || 0,
+        }));
+        if (pts.length >= 2) {
+          out.push({
+            ...base,
+            id: createId('mlead'),
+            type: 'leader',
+            points: pts,
+            text: out.length === 0 ? txt : '',
+            textHeight: th,
+            isMulti: true,
+          });
+        }
+      }
+      const anchor = e.textAnchor || e.content?.mtext?.location;
+      if (out.length === 0 && txt && anchor) {
+        out.push({
+          ...base,
+          id: createId('mlead_txt'),
+          type: 'mtext',
+          position: { x: Number(anchor.x) || 0, y: Number(anchor.y) || 0 },
+          height: th,
+          width: Number(e.textWidth) > 0 ? Number(e.textWidth) : 0,
+          text: txt,
+          rotation: radToDeg(Number(e.textRotation) || 0),
+          align: 'left',
+          styleId: 'txt_standard',
+        });
+      }
+      return out;
     }
 
     case 'MLINE': {
@@ -859,22 +954,56 @@ export function mapDwgDatabaseToDocument(
   const skippedTypes: Record<string, number> = {};
   let importedBlocks = 0;
 
+  // Extract header & STYLE text / dimension scale settings so DWG dimensions/annotations scale naturally
+  const styleHeights = new Map<string, number>();
+  for (const st of db.tables?.STYLE?.entries || []) {
+    if (!st?.name) continue;
+    const fh = Number((st as { fixedTextHeight?: number }).fixedTextHeight);
+    const lh = Number((st as { lastHeight?: number }).lastHeight);
+    if (Number.isFinite(fh) && fh > 0) {
+      styleHeights.set(st.name.toUpperCase(), fh);
+    } else if (Number.isFinite(lh) && lh > 0) {
+      styleHeights.set(st.name.toUpperCase(), lh);
+    }
+  }
+
+  const hdrTextSize = Number((db.header as { TEXTSIZE?: number } | undefined)?.TEXTSIZE);
+  const unitFallback = getUnitFallbackTextHeight(doc.settings.units);
+  const defaultTextHeight =
+    Number.isFinite(hdrTextSize) && hdrTextSize > 0 ? hdrTextSize : unitFallback;
+
+  const hdrDimScaleRaw = Number((db.header as { DIMSCALE?: number } | undefined)?.DIMSCALE);
+  const dimScale = Number.isFinite(hdrDimScaleRaw) && hdrDimScaleRaw > 0 ? hdrDimScaleRaw : 1;
+  const hdrDimTxt = Number((db.header as { DIMTXT?: number } | undefined)?.DIMTXT);
+  const hdrDimAsz = Number((db.header as { DIMASZ?: number } | undefined)?.DIMASZ);
+  if (doc.dimStyles[0]) {
+    const dimTxt = Number.isFinite(hdrDimTxt) && hdrDimTxt > 0 ? hdrDimTxt * dimScale : defaultTextHeight;
+    const dimAsz = Number.isFinite(hdrDimAsz) && hdrDimAsz > 0 ? hdrDimAsz * dimScale : dimTxt * 0.7;
+    doc.dimStyles[0].textHeight = Math.max(0.01, dimTxt);
+    doc.dimStyles[0].arrowSize = Math.max(0.01, dimAsz);
+    doc.dimStyles[0].extLineOffset = Math.max(0.01, dimTxt * 0.35);
+    doc.dimStyles[0].extLineExtend = Math.max(0.01, dimTxt * 0.55);
+    doc.dimStyles[0].dimLineGap = Math.max(0.01, dimTxt * 0.35);
+    doc.dimStyles[0].color = '';
+  }
+
   const isSpaceBlockName = (name: string) =>
     /^\*(model_space|paper_space\d*)$/i.test(name.trim());
 
   const blockEntries = db.tables?.BLOCK_RECORD?.entries || [];
-  const availableBlockNames = new Set<string>(
-    blockEntries
-      .map((b) => b?.name)
-      .filter((n): n is string => Boolean(n) && !isSpaceBlockName(n))
-  );
+  const populatedBlockNames = new Set<string>();
+  const ctx: DwgMappingContext = {
+    defaultTextHeight,
+    styleHeights,
+    populatedBlockNames,
+  };
 
   // Preserve named blocks AND anonymous blocks (*U..., *D..., *X..., *T...) except space blocks
   for (const blkRec of blockEntries) {
     if (!blkRec?.name || isSpaceBlockName(blkRec.name)) continue;
     const childEnts: CadEntity[] = [];
     for (const child of blkRec.entities || []) {
-      childEnts.push(...mapSingleDwgEntity(child, ensureLayer, skippedTypes, availableBlockNames));
+      childEnts.push(...mapSingleDwgEntity(child, ensureLayer, skippedTypes, ctx));
     }
     const def: BlockDefinition = {
       name: blkRec.name,
@@ -886,6 +1015,7 @@ export function mapDwgDatabaseToDocument(
       description: blkRec.description,
     };
     doc.blocks[blkRec.name] = def;
+    if (childEnts.length > 0) populatedBlockNames.add(blkRec.name);
     importedBlocks++;
   }
 
@@ -895,12 +1025,12 @@ export function mapDwgDatabaseToDocument(
 
   if (modelEntities.length > 0) {
     for (const ent of modelEntities) {
-      doc.entities.push(...mapSingleDwgEntity(ent, ensureLayer, skippedTypes, availableBlockNames));
+      doc.entities.push(...mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx));
     }
   } else if (paperEntities.length > 0) {
     // Fallback: if Model Space is empty and the DWG stores its drawing in Paper Space, display it cleanly
     for (const ent of paperEntities) {
-      doc.entities.push(...mapSingleDwgEntity(ent, ensureLayer, skippedTypes, availableBlockNames));
+      doc.entities.push(...mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx));
     }
   }
 
@@ -909,11 +1039,17 @@ export function mapDwgDatabaseToDocument(
     for (const blkRec of blockEntries) {
       if (blkRec?.name && /^\*model_space$/i.test(blkRec.name.trim())) {
         for (const ent of blkRec.entities || []) {
-          doc.entities.push(...mapSingleDwgEntity(ent, ensureLayer, skippedTypes, availableBlockNames));
+          doc.entities.push(...mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx));
         }
       }
     }
   }
+
+  // Match grid spacing to imported drawing units/extents cleanly
+  if (doc.settings.units === 'in') doc.settings.gridSpacing = 60;
+  else if (doc.settings.units === 'ft') doc.settings.gridSpacing = 5;
+  else if (doc.settings.units === 'm') doc.settings.gridSpacing = 1;
+  else if (doc.settings.units === 'cm') doc.settings.gridSpacing = 50;
 
   const warnings: string[] = [];
   if (modelEntities.length === 0 && paperEntities.length > 0 && doc.entities.length > 0) {

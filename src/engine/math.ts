@@ -723,20 +723,33 @@ export function getEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDe
       return expandPoints(entity.boundary);
     case 'text': {
       const w = Math.max(entity.text.length, 1) * entity.height * 0.65;
-      return {
-        minX: entity.position.x - (entity.align === 'center' ? w / 2 : entity.align === 'right' ? w : 0),
-        minY: entity.position.y,
-        maxX: entity.position.x + (entity.align === 'left' ? w : entity.align === 'center' ? w / 2 : 0),
-        maxY: entity.position.y + entity.height * 1.2,
-      };
+      const rad = degToRad(entity.rotation || 0);
+      const x0 = entity.align === 'center' ? -w / 2 : entity.align === 'right' ? -w : 0;
+      const x1 = entity.align === 'left' ? w : entity.align === 'center' ? w / 2 : 0;
+      const corners = [
+        rotatePoint({ x: x0, y: 0 }, { x: 0, y: 0 }, rad),
+        rotatePoint({ x: x1, y: 0 }, { x: 0, y: 0 }, rad),
+        rotatePoint({ x: x1, y: entity.height * 1.2 }, { x: 0, y: 0 }, rad),
+        rotatePoint({ x: x0, y: entity.height * 1.2 }, { x: 0, y: 0 }, rad),
+      ].map((c) => add(entity.position, c));
+      return expandPoints(corners);
     }
-    case 'mtext':
-      return {
-        minX: entity.position.x,
-        minY: entity.position.y - entity.height * 2,
-        maxX: entity.position.x + entity.width,
-        maxY: entity.position.y + entity.height,
-      };
+    case 'mtext': {
+      const lines = entity.text.split('\n');
+      const maxChars = Math.max(1, ...lines.map((l) => l.length));
+      const estW = entity.width > 0 ? entity.width : maxChars * entity.height * 0.65;
+      const estH = Math.max(entity.height * 1.3, lines.length * entity.height * 1.28);
+      const rad = degToRad(entity.rotation || 0);
+      const x0 = entity.align === 'center' ? -estW / 2 : entity.align === 'right' ? -estW : 0;
+      const x1 = entity.align === 'left' ? estW : entity.align === 'center' ? estW / 2 : 0;
+      const corners = [
+        rotatePoint({ x: x0, y: -estH }, { x: 0, y: 0 }, rad),
+        rotatePoint({ x: x1, y: -estH }, { x: 0, y: 0 }, rad),
+        rotatePoint({ x: x1, y: entity.height * 0.2 }, { x: 0, y: 0 }, rad),
+        rotatePoint({ x: x0, y: entity.height * 0.2 }, { x: 0, y: 0 }, rad),
+      ].map((c) => add(entity.position, c));
+      return expandPoints(corners);
+    }
     case 'blockref': {
       const def = blocks?.[entity.blockName];
       if (!def || def.entities.length === 0 || depth >= 8) {
@@ -787,6 +800,10 @@ export function getDocumentBBox(entities: CadEntity[], blocks?: Record<string, B
   let found = false;
   for (const ent of entities) {
     if (ent.type === 'xline' || ent.type === 'ray') continue;
+    if (ent.type === 'blockref') {
+      const def = blocks?.[ent.blockName];
+      if (!def || def.entities.length === 0) continue;
+    }
     const b = getEntityBBox(ent, blocks);
     minX = Math.min(minX, b.minX);
     minY = Math.min(minY, b.minY);

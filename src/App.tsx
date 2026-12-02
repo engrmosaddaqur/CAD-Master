@@ -412,13 +412,15 @@ function CadMasterApp() {
       }
       const w = Math.max(0.01, bbox.maxX - bbox.minX);
       const h = Math.max(0.01, bbox.maxY - bbox.minY);
-      const rawZoom = Math.min((rect.width * 0.82) / w, (rect.height * 0.82) / h);
+      const rightHudPad = rect.width < 640 ? 48 : 56;
+      const availW = Math.max(120, rect.width - rightHudPad);
+      const rawZoom = Math.min((availW * 0.84) / w, (rect.height * 0.84) / h);
       const zoom = Number.isFinite(rawZoom) && rawZoom > 0 ? Math.max(0.0001, Math.min(1000, rawZoom)) : 0.25;
       const cx = (bbox.minX + bbox.maxX) / 2;
       const cy = (bbox.minY + bbox.maxY) / 2;
       setCamera({
         zoom,
-        panX: rect.width / 2 - cx * zoom,
+        panX: availW / 2 - cx * zoom,
         panY: rect.height / 2 + cy * zoom,
       });
     },
