@@ -77,10 +77,9 @@ function resolveColor(ent: CadEntity, layer: Layer | undefined, isSelected: bool
 }
 
 function resolveLineWidth(ent: CadEntity, layer: Layer | undefined, showLwt: boolean, isSelected: boolean): number {
-  const base = isSelected ? 1.9 : 1.05;
-  if (!showLwt) return base;
+  if (!showLwt) return isSelected ? 1.85 : 0.95;
   const lw = ent.lineweight > 0 ? ent.lineweight : layer?.lineweight ?? 0.25;
-  return Math.max(0.75, Math.min(5, lw * 3.1 + (isSelected ? 0.8 : 0.15)));
+  return Math.max(0.75, Math.min(2.6, 0.7 + lw * 1.15 + (isSelected ? 0.65 : 0)));
 }
 
 export function renderCadViewport(
@@ -383,8 +382,9 @@ function drawDocumentEntities(
   const allowSelectionGlow = transient.selectedIds.size <= 150;
 
   ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
+  ctx.miterLimit = 3;
 
   for (const ent of doc.entities) {
     const layer = layerMap.get(ent.layerId);
@@ -736,40 +736,31 @@ function drawEntity(
     case 'mtext': {
       const s = worldToScreen(ent.position, camera);
       const px = ent.height * camera.zoom;
-      if (px < 0.85) break;
+      if (px < 0.9) break;
       const rawParagraphs = ent.text.split('\n');
-      if (px < 1.65) {
-        // Fast legible silhouette for extreme overview zoom on huge sheets
-        ctx.save();
-        ctx.translate(s.x, s.y);
-        ctx.rotate(-degToRad(ent.rotation));
-        ctx.lineWidth = Math.max(0.8, px * 0.75);
-        ctx.beginPath();
-        for (let idx = 0; idx < Math.min(rawParagraphs.length, 4); idx++) {
-          const lineLen = Math.max(2, rawParagraphs[idx].length * px * 0.58);
-          const x0 = ent.align === 'center' ? -lineLen / 2 : ent.align === 'right' ? -lineLen : 0;
-          const yOff = idx * px * 1.25;
-          ctx.moveTo(x0, yOff);
-          ctx.lineTo(x0 + lineLen, yOff);
-        }
-        ctx.stroke();
-        ctx.restore();
-        break;
-      }
-
       const style = doc.textStyles.find((ts) => ts.id === ent.styleId) || doc.textStyles[0];
+      const baseFont =
+        !style || style.id === 'txt_standard'
+          ? '"Arial Narrow", "Roboto Condensed", "Plus Jakarta Sans", sans-serif'
+          : style.fontFamily || 'sans-serif';
+
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.rotate(-degToRad(ent.rotation));
-      const wf = ent.type === 'text' && ent.widthFactor ? ent.widthFactor : 1;
+
+      // Apply horizontal width factor (and AutoCAD SHX narrow-width compensation for txt_standard)
+      const rawWf = ent.widthFactor ?? style?.widthFactor ?? 1;
+      const shxFactor = style?.id === 'txt_standard' && (!ent.widthFactor || ent.widthFactor >= 0.95) ? 0.82 : 1;
+      const wf = Math.max(0.25, Math.min(4, rawWf * shxFactor));
       if (Math.abs(wf - 1) > 0.02) ctx.scale(wf, 1);
-      ctx.font = `500 ${px}px ${style?.fontFamily || 'sans-serif'}`;
+
+      ctx.font = `400 ${px}px ${baseFont}`;
       ctx.textAlign = ent.align || 'left';
       const vAlign = ent.verticalAlign || (ent.type === 'mtext' ? 'top' : 'bottom');
       ctx.textBaseline = vAlign === 'top' ? 'top' : vAlign === 'middle' ? 'middle' : 'alphabetic';
 
       const wrappedLines: string[] = [];
-      const wrapWidthPx = ent.type === 'mtext' && ent.width > 0 ? ent.width * camera.zoom : 0;
+      const wrapWidthPx = ent.type === 'mtext' && ent.width > 0 ? (ent.width * camera.zoom) / wf : 0;
       if (wrapWidthPx > px * 1.5) {
         for (const para of rawParagraphs) {
           const words = para.split(/\s+/);
@@ -791,14 +782,37 @@ function drawEntity(
 
       const lineStep = px * 1.25;
       const totalLines = wrappedLines.length;
+      const getYOff = (idx: number) =>
+        vAlign === 'middle'
+          ? (idx - (totalLines - 1) / 2) * lineStep
+          : vAlign === 'bottom'
+            ? -(totalLines - 1 - idx) * lineStep
+            : idx * lineStep;
+
+      if (ent.type === 'mtext' && ent.backgroundMask && totalLines > 0) {
+        let maxW = 0;
+        for (const line of wrappedLines) {
+          const w = ctx.measureText(line).width;
+          if (w > maxW) maxW = w;
+        }
+        const padX = Math.max(2, px * 0.2);
+        const padY = Math.max(1.5, px * 0.15);
+        const alignMode = ent.align || 'left';
+        const boxX = alignMode === 'center' ? -maxW / 2 - padX : alignMode === 'right' ? -maxW - padX : -padX;
+        const firstY = getYOff(0);
+        const lastY = getYOff(totalLines - 1);
+        const topOffset =
+          vAlign === 'top' ? firstY - padY : vAlign === 'middle' ? firstY - px * 0.55 - padY : firstY - px * 0.9 - padY;
+        const bottomOffset =
+          vAlign === 'top' ? lastY + px * 1.05 + padY : vAlign === 'middle' ? lastY + px * 0.55 + padY : lastY + px * 0.25 + padY;
+        const textFill = ctx.fillStyle;
+        ctx.fillStyle = ent.backgroundFillColor || doc.settings.backgroundColor || '#000000';
+        ctx.fillRect(boxX, topOffset, maxW + padX * 2, Math.max(px, bottomOffset - topOffset));
+        ctx.fillStyle = textFill;
+      }
+
       wrappedLines.forEach((line, idx) => {
-        const yOff =
-          vAlign === 'middle'
-            ? (idx - (totalLines - 1) / 2) * lineStep
-            : vAlign === 'bottom'
-              ? -(totalLines - 1 - idx) * lineStep
-              : idx * lineStep;
-        ctx.fillText(line, 0, yOff);
+        ctx.fillText(line, 0, getYOff(idx));
       });
       ctx.restore();
       break;
@@ -869,7 +883,7 @@ function drawEntity(
         const rawPx = ent.textHeight * camera.zoom;
         if (rawPx >= 1.5) {
           const px = Math.min(64, rawPx);
-          ctx.font = `500 ${px}px "Plus Jakarta Sans", sans-serif`;
+          ctx.font = `400 ${px}px "Arial Narrow", "Roboto Condensed", "Plus Jakarta Sans", sans-serif`;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
           ctx.fillText(ent.text, last.x + Math.max(2, px * 0.3), last.y);
@@ -949,7 +963,7 @@ function drawDimensionEntity(
 
     const mid = { x: (sD1.x + sD2.x) / 2, y: (sD1.y + sD2.y) / 2 };
     const lineLen = Math.hypot(sD2.x - sD1.x, sD2.y - sD1.y);
-    ctx.font = `500 ${textPx}px "JetBrains Mono", monospace`;
+    ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
     const tw = drawText ? ctx.measureText(label).width : 0;
     const isCentered = style.textPlacement !== 'above';
     const gapHalf = drawText && isCentered ? Math.min(lineLen * 0.42, tw / 2 + 4) : 0;
@@ -980,7 +994,7 @@ function drawDimensionEntity(
       ctx.save();
       ctx.translate(mid.x, mid.y);
       ctx.rotate(ang);
-      ctx.font = `500 ${textPx}px "JetBrains Mono", monospace`;
+      ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
       const yOff = isCentered ? 0 : -textPx * 0.52;
       if (!isCentered || lineLen <= gapHalf * 2 + 4) {
         ctx.fillStyle = bgColor || '#000000';
@@ -1009,7 +1023,7 @@ function drawDimensionEntity(
     ctx.stroke();
     if (rawArrowPx >= 1.2) drawArrowhead(ctx, sC, sEdge, arrowPx, dimColor);
     if (drawText) {
-      ctx.font = `500 ${textPx}px "JetBrains Mono", monospace`;
+      ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
       ctx.textAlign = sText.x >= sEdge.x ? 'left' : 'right';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, sText.x + (sText.x >= sEdge.x ? 4 : -4), sText.y);
@@ -1034,7 +1048,7 @@ function drawDimensionEntity(
     ctx.arc(sV.x, sV.y, r * camera.zoom, -a1, -a2, arcSweep(a1, a2) < Math.PI);
     ctx.stroke();
     if (drawText) {
-      ctx.font = `500 ${textPx}px "JetBrains Mono", monospace`;
+      ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
       const tw = ctx.measureText(label).width;
       ctx.fillStyle = bgColor || '#000000';
       ctx.fillRect(sT.x - tw / 2 - 3, sT.y - textPx * 0.55, tw + 6, textPx * 1.1);
@@ -1054,7 +1068,7 @@ function drawDimensionEntity(
     ctx.arc(sC.x, sC.y, r * camera.zoom, -a1, -a2, true);
     ctx.stroke();
     if (drawText) {
-      ctx.font = `500 ${textPx}px "JetBrains Mono", monospace`;
+      ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
       const tw = ctx.measureText(label).width;
       ctx.fillStyle = bgColor || '#000000';
       ctx.fillRect(sT.x - tw / 2 - 3, sT.y - textPx * 0.55, tw + 6, textPx * 1.1);
@@ -1071,7 +1085,7 @@ function drawDimensionEntity(
     ctx.lineTo(sT.x, sT.y);
     ctx.stroke();
     if (drawText) {
-      ctx.font = `500 ${textPx}px "JetBrains Mono", monospace`;
+      ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, sT.x + 4, sT.y);

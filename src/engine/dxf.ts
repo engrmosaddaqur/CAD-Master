@@ -461,6 +461,7 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
 
   const doc = createBlankMetricDocument(filename.replace(/\.dxf$/i, '.cadmaster'));
   doc.entities = [];
+  doc.settings.lineweightDisplay = false;
   const layersMap = new Map<string, Layer>();
   for (const l of doc.layers) layersMap.set(l.name.toUpperCase(), l);
 

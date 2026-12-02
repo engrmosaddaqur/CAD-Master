@@ -1875,6 +1875,9 @@ export function getDimensionGeometry(dim: DimensionEntity): DimensionGeometry {
 }
 
 export function formatDimensionText(dim: DimensionEntity, style: DimensionStyle): string {
+  if (dim.overrideText === ' ') {
+    return '';
+  }
   if (dim.overrideText !== undefined && dim.overrideText.trim() !== '') {
     return dim.overrideText;
   }

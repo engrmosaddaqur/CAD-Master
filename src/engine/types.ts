@@ -182,6 +182,9 @@ export interface MTextEntity extends BaseEntity {
   rotation: number; // degrees
   align: 'left' | 'center' | 'right';
   verticalAlign?: 'top' | 'middle' | 'bottom';
+  widthFactor?: number;
+  backgroundMask?: boolean;
+  backgroundFillColor?: string;
   styleId: string;
 }
 

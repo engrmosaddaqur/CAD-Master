@@ -844,5 +844,239 @@ test('AutoCAD 256-ACI palette, BYBLOCK/layer-0 inheritance, Defpoints suppressio
   assert.ok(elapsedMs < 1500, `Expected 25k DWG pipeline < 1500ms, took ${elapsedMs.toFixed(1)}ms`);
 });
 
+test('AutoCAD-grade DWG/DXF fidelity: LWDISPLAY=0 default, 0x200 LWPOLYLINE closed, lineTypeScale, B-spline, ATTDEF/ATTRIB, MTEXT mask, TEXT halign, and suppressed dim text', () => {
+  const mapped = mapDwgDatabaseToDocument(
+    {
+      header: { INSUNITS: 1 },
+      tables: {
+        LAYER: {
+          entries: [
+            { name: 'FROZEN_L', standardFlag: 1, colorIndex: 7, lineType: 'Continuous' } as never,
+            { name: 'LOCKED_L', standardFlag: 4, colorIndex: 7, lineType: 'Continuous' } as never,
+          ],
+        } as never,
+        BLOCK_RECORD: {
+          entries: [
+            {
+              name: 'TAG_BLK',
+              basePoint: { x: 0, y: 0 },
+              entities: [
+                {
+                  type: 'ATTDEF',
+                  layer: '0',
+                  flags: 0, // non-constant ATTDEF template inside block must be skipped
+                  tag: 'DOOR_NO',
+                  defaultValue: 'D-TEMPLATE',
+                  text: { startPoint: { x: 0, y: 0 }, textHeight: 10 },
+                } as never,
+                {
+                  type: 'ATTDEF',
+                  layer: '0',
+                  flags: 2, // constant ATTDEF MUST render
+                  tag: 'CONST_NOTE',
+                  defaultValue: 'FIXED',
+                  text: { startPoint: { x: 0, y: 20 }, textHeight: 8 },
+                } as never,
+              ],
+            } as never,
+          ],
+        } as never,
+        APPID: { entries: [] } as never,
+        DIMSTYLE: {
+          entries: [
+            { name: 'Standard', DIMSCALE: 48, DIMTXT: 0.125, DIMASZ: 0.1 } as never,
+          ],
+        } as never,
+        LTYPE: { entries: [] } as never,
+        STYLE: {
+          entries: [
+            { name: 'NARROW', fixedTextHeight: 12, widthFactor: 0.72 } as never,
+          ],
+        } as never,
+        VPORT: { entries: [] } as never,
+      },
+      objects: {} as never,
+      classes: [],
+      entities: [
+        // LWPOLYLINE closed via binary DWG bit 0x200 + capital T lineTypeScale
+        {
+          type: 'LWPOLYLINE',
+          layer: '0',
+          flag: 0x200,
+          lineTypeScale: 12,
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 100, y: 0 },
+            { x: 100, y: 50 },
+            { x: 0, y: 50 },
+          ],
+        } as never,
+        // XLINE via LibreDWG firstPoint + unitDirection
+        {
+          type: 'XLINE',
+          layer: '0',
+          firstPoint: { x: 50, y: 60 },
+          unitDirection: { x: 0, y: 2 },
+        } as never,
+        // Clamped rational B-spline with degree=2 and explicit knots
+        {
+          type: 'SPLINE',
+          layer: '0',
+          degree: 2,
+          knots: [0, 0, 0, 1, 1, 1],
+          controlPoints: [
+            { x: 0, y: 0 },
+            { x: 50, y: 100 },
+            { x: 100, y: 0 },
+          ],
+        } as never,
+        // TEXT halign=4 (Middle, verticalAlign='middle'), inherits STYLE widthFactor=0.72
+        {
+          type: 'TEXT',
+          layer: '0',
+          styleName: 'NARROW',
+          halign: 4,
+          valign: 0,
+          startPoint: { x: 0, y: 0 },
+          endPoint: { x: 200, y: 100 },
+          textHeight: 0,
+          text: 'LIVING ROOM',
+        } as never,
+        // MTEXT with backgroundFill=1 & STYLE widthFactor
+        {
+          type: 'MTEXT',
+          layer: '0',
+          styleName: 'NARROW',
+          insertionPoint: { x: 300, y: 300 },
+          textHeight: 12,
+          backgroundFill: 1,
+          text: '10" BRICK WALL',
+        } as never,
+        // DIMENSION with single-space overrideText ' ' suppressing dimension text
+        {
+          type: 'DIMENSION',
+          layer: '0',
+          name: '*D_NONE',
+          subDefinitionPoint1: { x: 0, y: 0 },
+          subDefinitionPoint2: { x: 120, y: 0 },
+          textPoint: { x: 60, y: 12 },
+          text: ' ',
+          measurement: 120,
+        } as never,
+        // INSERT with real ATTRIB tag
+        {
+          type: 'INSERT',
+          layer: '0',
+          name: 'TAG_BLK',
+          insertionPoint: { x: 500, y: 500 },
+          attribs: [
+            {
+              type: 'ATTRIB',
+              layer: '0',
+              tag: 'DOOR_NO',
+              text: { text: 'D-01', startPoint: { x: 505, y: 505 }, textHeight: 10 },
+            },
+          ],
+        } as never,
+        // HATCH using LibreDWG edge field names (isCCW, end, lengthOfMinorAxis)
+        {
+          type: 'HATCH',
+          layer: '0',
+          patternName: 'ANSI31',
+          solidFill: 0,
+          boundaryPaths: [
+            {
+              edges: [
+                { type: 2, center: { x: 0, y: 0 }, radius: 50, startAngle: 0, endAngle: Math.PI, isCCW: false },
+                { type: 3, center: { x: 0, y: 0 }, end: { x: 50, y: 0 }, lengthOfMinorAxis: 0.5, startAngle: Math.PI, endAngle: Math.PI * 2, isCCW: true },
+              ],
+            },
+          ],
+        } as never,
+      ],
+    },
+    'ResidentialPlan.dwg'
+  );
+
+  const doc = mapped.document!;
+  assert.equal(doc.settings.lineweightDisplay, false);
+  assert.equal(doc.dimStyles[0].textHeight, 6);
+
+  // Layer standardFlag bits 1 & 4 mapped cleanly
+  const frozenL = doc.layers.find((l) => l.name === 'FROZEN_L');
+  const lockedL = doc.layers.find((l) => l.name === 'LOCKED_L');
+  assert.equal(frozenL?.frozen, true);
+  assert.equal(lockedL?.locked, true);
+
+  // Non-constant ATTDEF skipped, constant ATTDEF retained in TAG_BLK
+  assert.equal(doc.blocks['TAG_BLK'].entities.length, 1);
+  assert.equal(doc.blocks['TAG_BLK'].entities[0].type, 'text');
+  if (doc.blocks['TAG_BLK'].entities[0].type === 'text') {
+    assert.equal(doc.blocks['TAG_BLK'].entities[0].text, 'FIXED');
+  }
+
+  // LWPOLYLINE closed via 0x200 and lineTypeScale=12 preserved
+  const pl = doc.entities[0];
+  assert.equal(pl.type, 'polyline');
+  if (pl.type === 'polyline') {
+    assert.equal(pl.closed, true);
+    assert.equal(pl.linetypeScale, 12);
+  }
+
+  // XLINE firstPoint + normalized unitDirection
+  const xl = doc.entities[1];
+  assert.equal(xl.type, 'xline');
+  if (xl.type === 'xline') {
+    assert.deepEqual(xl.origin, { x: 50, y: 60 });
+    assert.deepEqual(xl.direction, { x: 0, y: 1 });
+  }
+
+  // SPLINE B-spline evaluated to crisp polyline at curve midpoint (50, 50)
+  const sp = doc.entities[2];
+  assert.equal(sp.type, 'polyline');
+  if (sp.type === 'polyline') {
+    const mid = sp.points[Math.floor(sp.points.length / 2)];
+    assert.ok(Math.abs(mid.x - 50) < 1e-3 && Math.abs(mid.y - 50) < 1e-3);
+  }
+
+  // TEXT halign=4 -> align center, verticalAlign middle, widthFactor 0.72, height 12
+  const txt = doc.entities[3];
+  assert.equal(txt.type, 'text');
+  if (txt.type === 'text') {
+    assert.equal(txt.align, 'center');
+    assert.equal(txt.verticalAlign, 'middle');
+    assert.equal(txt.widthFactor, 0.72);
+    assert.equal(txt.height, 12);
+    assert.deepEqual(txt.position, { x: 200, y: 100 });
+  }
+
+  // MTEXT backgroundMask + widthFactor
+  const mtxt = doc.entities[4];
+  assert.equal(mtxt.type, 'mtext');
+  if (mtxt.type === 'mtext') {
+    assert.equal(mtxt.backgroundMask, true);
+    assert.equal(mtxt.widthFactor, 0.72);
+  }
+
+  // DIMENSION suppressed text ' ' stays suppressed
+  const dim = doc.entities[5];
+  assert.equal(dim.type, 'dimension');
+  if (dim.type === 'dimension') {
+    assert.equal(dim.overrideText, ' ');
+    const style = doc.dimStyles[0];
+    assert.equal(style.textPlacement, 'centered');
+  }
+
+  // INSERT ATTRIB emitted & HATCH arc/ellipse edges tessellated cleanly
+  assert.ok(doc.entities.some((e) => e.type === 'text' && e.text === 'D-01'));
+  const hatchEnt = doc.entities.find((e) => e.type === 'hatch');
+  assert.ok(hatchEnt && hatchEnt.type === 'hatch' && hatchEnt.boundary.length >= 16);
+
+  // DXF import also defaults LWDISPLAY=0
+  const dxfRes = importFromDxf('0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n10\n21\n0\n0\nENDSEC\n0\nEOF\n', 'Check.dxf');
+  assert.equal(dxfRes.document?.settings.lineweightDisplay, false);
+});
+
+
 
 
