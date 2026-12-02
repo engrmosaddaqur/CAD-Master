@@ -4,7 +4,9 @@ import {
   degToRad,
   dist,
   formatDimensionText,
+  getCachedEntityBBox,
   getDimensionGeometry,
+  getDocumentBBox,
   getEntityGrips,
   getMLineEdges,
   getPolygonVertices,
@@ -18,6 +20,7 @@ import {
 } from './math';
 import { PAPER_DIMENSIONS_MM } from './pdfPrint';
 import type {
+  BBox,
   CadEntity,
   DimensionEntity,
   DimensionStyle,
@@ -45,18 +48,19 @@ export interface RenderTransientState {
   touchCrosshairMode?: boolean;
 }
 
-function getLineDash(lt: LinetypeName): number[] {
+function getLineDash(lt: LinetypeName, scale = 1): number[] {
+  const s = Math.max(0.35, Math.min(4, scale));
   switch (lt) {
     case 'Dashed':
-      return [10, 6];
+      return [9 * s, 5 * s];
     case 'Hidden':
-      return [5, 4];
+      return [4.5 * s, 3.5 * s];
     case 'Center':
-      return [16, 4, 4, 4];
+      return [14 * s, 3.5 * s, 3.5 * s, 3.5 * s];
     case 'DashDot':
-      return [12, 4, 2, 4];
+      return [11 * s, 3.5 * s, 2 * s, 3.5 * s];
     case 'Phantom':
-      return [18, 4, 3, 4, 3, 4];
+      return [16 * s, 3.5 * s, 3 * s, 3.5 * s, 3 * s, 3.5 * s];
     default:
       return [];
   }
@@ -64,16 +68,19 @@ function getLineDash(lt: LinetypeName): number[] {
 
 function resolveColor(ent: CadEntity, layer: Layer | undefined, isSelected: boolean, selColor: string): string {
   if (isSelected) return selColor;
-  const raw = ent.color && ent.color !== 'BYLAYER' ? ent.color : layer?.color || '#ffffff';
+  const raw =
+    ent.color && ent.color !== 'BYLAYER' && ent.color !== 'BYBLOCK'
+      ? ent.color
+      : layer?.color || '#ffffff';
   if (raw.toLowerCase() === '#000000') return '#ffffff';
   return raw;
 }
 
 function resolveLineWidth(ent: CadEntity, layer: Layer | undefined, showLwt: boolean, isSelected: boolean): number {
-  const base = isSelected ? 2 : 1.15;
+  const base = isSelected ? 1.9 : 1.05;
   if (!showLwt) return base;
   const lw = ent.lineweight > 0 ? ent.lineweight : layer?.lineweight ?? 0.25;
-  return Math.max(1, lw * 3.8 + (isSelected ? 0.8 : 0));
+  return Math.max(0.75, Math.min(5, lw * 3.1 + (isSelected ? 0.8 : 0.15)));
 }
 
 export function renderCadViewport(
@@ -364,14 +371,67 @@ function drawDocumentEntities(
 ) {
   const layerMap = new Map(doc.layers.map((l) => [l.id, l]));
   const dimMap = new Map(doc.dimStyles.map((s) => [s.id, s]));
+  const padWorld = 24 / Math.max(1e-6, camera.zoom);
+  const wTopLeft = screenToWorld({ x: 0, y: 0 }, camera);
+  const wBotRight = screenToWorld({ x: width, y: height }, camera);
+  const viewBBox: BBox = {
+    minX: Math.min(wTopLeft.x, wBotRight.x) - padWorld,
+    minY: Math.min(wTopLeft.y, wBotRight.y) - padWorld,
+    maxX: Math.max(wTopLeft.x, wBotRight.x) + padWorld,
+    maxY: Math.max(wTopLeft.y, wBotRight.y) + padWorld,
+  };
+  const allowSelectionGlow = transient.selectedIds.size <= 150;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
 
   for (const ent of doc.entities) {
     const layer = layerMap.get(ent.layerId);
     if (layer && (!layer.visible || layer.frozen)) continue;
     const isSelected = transient.selectedIds.has(ent.id);
     const isHovered = transient.hoveredId === ent.id;
-    drawEntity(ctx, ent, doc, layerMap, dimMap, camera, isSelected, isHovered, width, height);
+
+    if (ent.type === 'point' && ent.isDefpoint && !isSelected && !isHovered) {
+      continue;
+    }
+
+    if (ent.type !== 'xline' && ent.type !== 'ray') {
+      const eb = getCachedEntityBBox(ent, doc.blocks);
+      if (
+        eb.maxX < viewBBox.minX ||
+        eb.minX > viewBBox.maxX ||
+        eb.maxY < viewBBox.minY ||
+        eb.minY > viewBBox.maxY
+      ) {
+        continue;
+      }
+      if (!isSelected && !isHovered && ent.type !== 'point') {
+        const wPx = (eb.maxX - eb.minX) * camera.zoom;
+        const hPx = (eb.maxY - eb.minY) * camera.zoom;
+        if (wPx < 0.25 && hPx < 0.25) {
+          continue;
+        }
+      }
+    }
+
+    drawEntity(
+      ctx,
+      ent,
+      doc,
+      layerMap,
+      dimMap,
+      camera,
+      isSelected,
+      isHovered,
+      width,
+      height,
+      0,
+      viewBBox,
+      allowSelectionGlow
+    );
   }
+  ctx.restore();
 }
 
 function drawEntity(
@@ -385,33 +445,47 @@ function drawEntity(
   isHovered: boolean,
   viewW: number,
   viewH: number,
-  depth = 0
+  depth = 0,
+  viewBBox?: BBox,
+  allowSelectionGlow = true
 ) {
+  if (ent.type === 'point' && ent.isDefpoint && !isSelected && !isHovered) {
+    return;
+  }
+
   const layer = layerMap.get(ent.layerId);
   const color = resolveColor(ent, layer, isSelected, doc.settings.selectionColor);
   const lineWidth = resolveLineWidth(ent, layer, doc.settings.lineweightDisplay, isSelected || isHovered);
-  const lt = ent.linetype === 'BYLAYER' ? layer?.linetype || 'Continuous' : ent.linetype;
+  const rawLt =
+    ent.linetype === 'BYLAYER' || ent.linetype === 'BYBLOCK'
+      ? layer?.linetype || 'Continuous'
+      : ent.linetype;
+  const lt: LinetypeName = rawLt === 'Continuous' || rawLt === 'Dashed' || rawLt === 'Hidden' || rawLt === 'Center' || rawLt === 'DashDot' || rawLt === 'Phantom' ? rawLt : 'Continuous';
   const trans = ent.transparency > 0 ? ent.transparency : layer?.transparency ?? 0;
 
   ctx.save();
   ctx.globalAlpha = Math.max(0.1, 1 - trans / 100);
   if (isHovered && !isSelected) {
-    ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = 9;
+    if (allowSelectionGlow) {
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 7;
+    }
     ctx.strokeStyle = '#7dd3fc';
     ctx.fillStyle = '#7dd3fc';
-    ctx.lineWidth = lineWidth + 1.6;
+    ctx.lineWidth = lineWidth + 1.5;
   } else {
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
     ctx.lineWidth = lineWidth;
   }
   if (isSelected) {
-    ctx.shadowColor = doc.settings.selectionColor || '#38bdf8';
-    ctx.shadowBlur = 5;
+    if (allowSelectionGlow) {
+      ctx.shadowColor = doc.settings.selectionColor || '#38bdf8';
+      ctx.shadowBlur = 4;
+    }
     ctx.setLineDash([6, 4]);
   } else {
-    ctx.setLineDash(getLineDash(lt));
+    ctx.setLineDash(getLineDash(lt, (doc.settings.ltscale || 1) * (ent.linetypeScale || 1)));
   }
 
   switch (ent.type) {
@@ -434,6 +508,9 @@ function drawEntity(
         ctx.lineTo(pt.x, pt.y);
       }
       if (ent.closed) ctx.closePath();
+      if (ent.filled && ent.closed) {
+        ctx.fill();
+      }
       ctx.stroke();
       break;
     }
@@ -504,11 +581,18 @@ function drawEntity(
     }
     case 'ellipse': {
       const c = worldToScreen(ent.center, camera);
+      const rxPx = ent.rx * camera.zoom;
+      const ryPx = ent.ry * camera.zoom;
+      if (rxPx < 0.25 && ryPx < 0.25) break;
       ctx.save();
       ctx.translate(c.x, c.y);
       ctx.rotate(-ent.rotation);
       ctx.beginPath();
-      ctx.ellipse(0, 0, Math.max(0.5, ent.rx * camera.zoom), Math.max(0.5, ent.ry * camera.zoom), 0, 0, Math.PI * 2);
+      if (ent.startAngle !== undefined && ent.endAngle !== undefined) {
+        ctx.ellipse(0, 0, Math.max(0.4, rxPx), Math.max(0.4, ryPx), 0, -ent.startAngle, -ent.endAngle, true);
+      } else {
+        ctx.ellipse(0, 0, Math.max(0.4, rxPx), Math.max(0.4, ryPx), 0, 0, Math.PI * 2);
+      }
       ctx.stroke();
       ctx.restore();
       break;
@@ -543,51 +627,72 @@ function drawEntity(
     }
     case 'point': {
       const s = worldToScreen(ent.position, camera);
-      ctx.beginPath();
-      ctx.moveTo(s.x - 5, s.y);
-      ctx.lineTo(s.x + 5, s.y);
-      ctx.moveTo(s.x, s.y - 5);
-      ctx.lineTo(s.x, s.y + 5);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2);
-      ctx.stroke();
+      const pdMode = doc.settings.pdmode ?? 0;
+      if (!isSelected && !isHovered && pdMode === 0) {
+        ctx.fillRect(s.x - 1, s.y - 1, 2, 2);
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(s.x - 4, s.y);
+        ctx.lineTo(s.x + 4, s.y);
+        ctx.moveTo(s.x, s.y - 4);
+        ctx.lineTo(s.x, s.y + 4);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 2.2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       break;
     }
     case 'hatch': {
       if (ent.boundary.length < 3) break;
       const screenPts = ent.boundary.map((p) => worldToScreen(p, camera));
+      let minX = Infinity,
+        minY = Infinity,
+        maxX = -Infinity,
+        maxY = -Infinity;
+      for (const sp of screenPts) {
+        if (sp.x < minX) minX = sp.x;
+        if (sp.y < minY) minY = sp.y;
+        if (sp.x > maxX) maxX = sp.x;
+        if (sp.y > maxY) maxY = sp.y;
+      }
+      const boxW = maxX - minX;
+      const boxH = maxY - minY;
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(screenPts[0].x, screenPts[0].y);
       for (let i = 1; i < screenPts.length; i++) ctx.lineTo(screenPts[i].x, screenPts[i].y);
       ctx.closePath();
+      if (ent.holes && ent.holes.length > 0) {
+        for (const hole of ent.holes) {
+          if (hole.length < 3) continue;
+          const hs = hole.map((p) => worldToScreen(p, camera));
+          ctx.moveTo(hs[0].x, hs[0].y);
+          for (let i = 1; i < hs.length; i++) ctx.lineTo(hs[i].x, hs[i].y);
+          ctx.closePath();
+        }
+      }
       if (ent.pattern === 'SOLID') {
         ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.35);
-        ctx.fill();
+        ctx.fill('evenodd');
+      } else if (boxW < 4 && boxH < 4) {
+        ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.35);
+        ctx.stroke();
       } else {
         ctx.stroke();
-        ctx.clip();
-        let minX = Infinity,
-          minY = Infinity,
-          maxX = -Infinity,
-          maxY = -Infinity;
-        for (const sp of screenPts) {
-          minX = Math.min(minX, sp.x);
-          minY = Math.min(minY, sp.y);
-          maxX = Math.max(maxX, sp.x);
-          maxY = Math.max(maxY, sp.y);
-        }
-        const stepPx = Math.max(6, Math.min(36, (ent.scale || 150) * camera.zoom * 0.6));
+        ctx.clip('evenodd');
+        const diag = Math.hypot(boxW, boxH);
+        const rawStep = Math.max(5.5, Math.min(36, (ent.scale || 100) * camera.zoom * 0.6));
+        const stepPx = Math.max(rawStep, (2 * diag) / 90);
         const cx = (minX + maxX) / 2;
         const cy = (minY + maxY) / 2;
-        const diag = Math.hypot(maxX - minX, maxY - minY);
-        ctx.lineWidth = 0.85;
+        ctx.lineWidth = 0.75;
         ctx.beginPath();
         if (ent.pattern === 'DOTS') {
-          for (let x = minX; x <= maxX; x += stepPx) {
-            for (let y = minY; y <= maxY; y += stepPx) {
-              ctx.rect(x, y, 1.6, 1.6);
+          const dotStep = Math.max(stepPx, Math.max(boxW, boxH) / 40);
+          for (let x = minX; x <= maxX; x += dotStep) {
+            for (let y = minY; y <= maxY; y += dotStep) {
+              ctx.rect(x, y, 1.4, 1.4);
             }
           }
           ctx.fill();
@@ -631,16 +736,38 @@ function drawEntity(
     case 'mtext': {
       const s = worldToScreen(ent.position, camera);
       const px = ent.height * camera.zoom;
-      if (px < 2.2) break;
+      if (px < 0.85) break;
+      const rawParagraphs = ent.text.split('\n');
+      if (px < 1.65) {
+        // Fast legible silhouette for extreme overview zoom on huge sheets
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.rotate(-degToRad(ent.rotation));
+        ctx.lineWidth = Math.max(0.8, px * 0.75);
+        ctx.beginPath();
+        for (let idx = 0; idx < Math.min(rawParagraphs.length, 4); idx++) {
+          const lineLen = Math.max(2, rawParagraphs[idx].length * px * 0.58);
+          const x0 = ent.align === 'center' ? -lineLen / 2 : ent.align === 'right' ? -lineLen : 0;
+          const yOff = idx * px * 1.25;
+          ctx.moveTo(x0, yOff);
+          ctx.lineTo(x0 + lineLen, yOff);
+        }
+        ctx.stroke();
+        ctx.restore();
+        break;
+      }
+
       const style = doc.textStyles.find((ts) => ts.id === ent.styleId) || doc.textStyles[0];
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.rotate(-degToRad(ent.rotation));
+      const wf = ent.type === 'text' && ent.widthFactor ? ent.widthFactor : 1;
+      if (Math.abs(wf - 1) > 0.02) ctx.scale(wf, 1);
       ctx.font = `500 ${px}px ${style?.fontFamily || 'sans-serif'}`;
       ctx.textAlign = ent.align || 'left';
-      ctx.textBaseline = ent.type === 'mtext' ? 'top' : 'alphabetic';
+      const vAlign = ent.verticalAlign || (ent.type === 'mtext' ? 'top' : 'bottom');
+      ctx.textBaseline = vAlign === 'top' ? 'top' : vAlign === 'middle' ? 'middle' : 'alphabetic';
 
-      const rawParagraphs = ent.text.split('\n');
       const wrappedLines: string[] = [];
       const wrapWidthPx = ent.type === 'mtext' && ent.width > 0 ? ent.width * camera.zoom : 0;
       if (wrapWidthPx > px * 1.5) {
@@ -662,8 +789,16 @@ function drawEntity(
         wrappedLines.push(...rawParagraphs);
       }
 
+      const lineStep = px * 1.25;
+      const totalLines = wrappedLines.length;
       wrappedLines.forEach((line, idx) => {
-        ctx.fillText(line, 0, idx * px * 1.28);
+        const yOff =
+          vAlign === 'middle'
+            ? (idx - (totalLines - 1) / 2) * lineStep
+            : vAlign === 'bottom'
+              ? -(totalLines - 1 - idx) * lineStep
+              : idx * lineStep;
+        ctx.fillText(line, 0, yOff);
       });
       ctx.restore();
       break;
@@ -684,6 +819,17 @@ function drawEntity(
           continue;
         }
         const transformed = transformEntityForBlock(child, ent, def.basePoint);
+        if (viewBBox && transformed.type !== 'xline' && transformed.type !== 'ray') {
+          const cb = getCachedEntityBBox(transformed, doc.blocks);
+          if (
+            cb.maxX < viewBBox.minX ||
+            cb.minX > viewBBox.maxX ||
+            cb.maxY < viewBBox.minY ||
+            cb.minY > viewBBox.maxY
+          ) {
+            continue;
+          }
+        }
         drawEntity(
           ctx,
           transformed,
@@ -695,7 +841,9 @@ function drawEntity(
           isHovered,
           viewW,
           viewH,
-          depth + 1
+          depth + 1,
+          viewBBox,
+          allowSelectionGlow
         );
       }
       break;
@@ -712,14 +860,20 @@ function drawEntity(
       ctx.moveTo(scrPts[0].x, scrPts[0].y);
       for (let i = 1; i < scrPts.length; i++) ctx.lineTo(scrPts[i].x, scrPts[i].y);
       ctx.stroke();
-      drawArrowhead(ctx, scrPts[1], scrPts[0], 8, color);
+      const arrowPx = Math.max(1.5, Math.min(10, ent.textHeight * camera.zoom * 0.75));
+      if (arrowPx >= 1.8) {
+        drawArrowhead(ctx, scrPts[1], scrPts[0], arrowPx, color);
+      }
       if (ent.text) {
         const last = scrPts[scrPts.length - 1];
-        const px = Math.max(9, ent.textHeight * camera.zoom);
-        ctx.font = `500 ${px}px "Plus Jakarta Sans", sans-serif`;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(ent.text, last.x + 6, last.y);
+        const rawPx = ent.textHeight * camera.zoom;
+        if (rawPx >= 1.5) {
+          const px = Math.min(64, rawPx);
+          ctx.font = `500 ${px}px "Plus Jakarta Sans", sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(ent.text, last.x + Math.max(2, px * 0.3), last.y);
+        }
       }
       break;
     }
@@ -962,6 +1116,49 @@ function drawPaperSpaceLayout(
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 1.5;
   ctx.strokeRect(originX + margin, originY + margin, sheetW * scale - 2 * margin, sheetH * scale - 2 * margin);
+
+  // Imported DWG Paper Space geometry (title blocks, frames, notes)
+  if (layout.paperEntities && layout.paperEntities.length > 0) {
+    const psBBox = getDocumentBBox(layout.paperEntities, doc.blocks);
+    if (psBBox) {
+      const pw = Math.max(0.01, psBBox.maxX - psBBox.minX);
+      const ph = Math.max(0.01, psBBox.maxY - psBBox.minY);
+      const innerW = sheetW * scale - 2 * margin;
+      const innerH = sheetH * scale - 2 * margin;
+      const psZoom = Math.min((innerW * 0.94) / pw, (innerH * 0.94) / ph);
+      const psCx = (psBBox.minX + psBBox.maxX) / 2;
+      const psCy = (psBBox.minY + psBBox.maxY) / 2;
+      const psCam: ViewportCamera = {
+        zoom: psZoom,
+        panX: originX + (sheetW * scale) / 2 - psCx * psZoom,
+        panY: originY + (sheetH * scale) / 2 + psCy * psZoom,
+      };
+      const darkPaperLayers = doc.layers.map((l) =>
+        l.color.toLowerCase() === '#ffffff' ? { ...l, color: '#0f172a' } : l
+      );
+      const darkPaperEnts = layout.paperEntities.map((pe) =>
+        pe.color.toLowerCase() === '#ffffff' ? { ...pe, color: '#0f172a' } : pe
+      );
+      const paperDoc: DrawingDocument = {
+        ...doc,
+        layers: darkPaperLayers,
+        entities: darkPaperEnts,
+        settings: { ...doc.settings, backgroundColor: '#ffffff' },
+      };
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(originX + margin, originY + margin, innerW, innerH);
+      ctx.clip();
+      drawDocumentEntities(ctx, width, height, paperDoc, psCam, {
+        ...transient,
+        selectedIds: new Set(),
+        hoveredId: null,
+      });
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
+  }
 
   // Embedded Model Space Viewports
   for (const vp of layout.viewports) {

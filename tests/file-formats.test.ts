@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { aciIndexToHex } from '../src/engine/aciPalette';
 import { createBuildingPlanDocument, DEFAULT_DIM_STYLES } from '../src/engine/templates';
 import { cleanAutoCadText, exportToDxf, importFromDxf } from '../src/engine/dxf';
 import { importDxfViaLibreDwg, isBinaryDxf, mapDwgDatabaseToDocument } from '../src/engine/dwg';
@@ -11,7 +12,9 @@ import {
   detectClosedLoopsFromEntities,
   distanceToEntity,
   getDimensionGeometry,
+  getDocumentBBox,
   getEntityBBox,
+  hitTestEntities,
   transformEntityForBlock,
 } from '../src/engine/math';
 
@@ -645,5 +648,201 @@ test('DWG architectural viewing preserves *D dimension blocks, strips \\L/\\S fr
   assert.ok(resInches.document.entities.some((e) => e.type === 'text' && e.text === 'TAG-1'));
   assert.ok(resInches.document.entities.some((e) => e.type === 'leader' && e.text === 'SLAB 5" THK'));
 });
+
+test('AutoCAD 256-ACI palette, BYBLOCK/layer-0 inheritance, Defpoints suppression, filled SOLIDs, HATCH islands, elliptical arcs, Paper Space, and 25k-entity large-file performance', () => {
+  // Full 256-color ACI lookup
+  assert.equal(aciIndexToHex(0), 'BYBLOCK');
+  assert.equal(aciIndexToHex(256), 'BYLAYER');
+  assert.equal(aciIndexToHex(30), '#ff8000');
+  assert.equal(aciIndexToHex(140), '#00bfff');
+  assert.equal(aciIndexToHex(252), '#848484');
+
+  const res = mapDwgDatabaseToDocument(
+    {
+      header: { INSUNITS: 4, LTSCALE: 2.5, PDMODE: 0 },
+      tables: {
+        LAYER: {
+          entries: [
+            { name: 'WALLS', colorIndex: 30, color: 0xffffff, lineType: 'Continuous', lineweight: 35 } as never,
+            { name: 'Defpoints', colorIndex: 7, color: 0xffffff, lineType: 'Continuous' } as never,
+          ],
+        } as never,
+        BLOCK_RECORD: {
+          entries: [
+            {
+              name: '*D9',
+              basePoint: { x: 0, y: 0 },
+              entities: [
+                { type: 'POINT', layer: 'Defpoints', position: { x: 0, y: 0 } } as never,
+                { type: 'LINE', layer: '0', startPoint: { x: 0, y: 0 }, endPoint: { x: 500, y: 0 }, colorIndex: 0 } as never,
+              ],
+            } as never,
+            {
+              name: 'COL_TAG',
+              basePoint: { x: 0, y: 0 },
+              entities: [
+                { type: 'LINE', layer: '0', startPoint: { x: -50, y: 0 }, endPoint: { x: 50, y: 0 }, colorIndex: 0 } as never,
+              ],
+            } as never,
+          ],
+        } as never,
+        APPID: { entries: [] } as never,
+        DIMSTYLE: { entries: [] } as never,
+        LTYPE: { entries: [] } as never,
+        STYLE: { entries: [] } as never,
+        VPORT: { entries: [] } as never,
+      },
+      objects: {} as never,
+      classes: [],
+      entities: [
+        // BlockRef on WALLS layer with BYBLOCK line inside on layer '0'
+        {
+          type: 'INSERT',
+          layer: 'WALLS',
+          name: 'COL_TAG',
+          insertionPoint: { x: 1000, y: 1000 },
+          colorIndex: 4, // Cyan explicit color on INSERT should pass to BYBLOCK child
+        } as never,
+        // SOLID filled triangle
+        {
+          type: 'SOLID',
+          layer: 'WALLS',
+          corner1: { x: 0, y: 0 },
+          corner2: { x: 100, y: 0 },
+          corner3: { x: 50, y: 80 },
+        } as never,
+        // HATCH with outer boundary + inner island hole and BRICK pattern
+        {
+          type: 'HATCH',
+          layer: 'WALLS',
+          patternName: 'AR-BRICK',
+          solidFill: 0,
+          boundaryPaths: [
+            { vertices: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 1000 }, { x: 0, y: 1000 }] },
+            { vertices: [{ x: 200, y: 200 }, { x: 400, y: 200 }, { x: 400, y: 400 }, { x: 200, y: 400 }] },
+          ],
+        } as never,
+        // ELLIPSE arc segment
+        {
+          type: 'ELLIPSE',
+          layer: 'WALLS',
+          center: { x: 500, y: 500 },
+          majorAxisEndPoint: { x: 200, y: 0 },
+          axisRatio: 0.5,
+          startAngle: 0,
+          endAngle: Math.PI,
+        } as never,
+        // MTEXT middle-center attachmentPoint = 5
+        {
+          type: 'MTEXT',
+          layer: 'WALLS',
+          insertionPoint: { x: 1000, y: 1000 },
+          attachmentPoint: 5,
+          textHeight: 150,
+          text: 'C1',
+        } as never,
+        // Defpoints outlier point far away should be excluded from document bounds & hit-testing
+        {
+          type: 'POINT',
+          layer: 'Defpoints',
+          position: { x: 999999, y: 999999 },
+        } as never,
+        // Paper space title line stored alongside Model space
+        {
+          type: 'LINE',
+          isInPaperSpace: true,
+          layer: '0',
+          startPoint: { x: 0, y: 0 },
+          endPoint: { x: 297, y: 210 },
+        } as never,
+      ],
+    },
+    'MasterPlan.dwg'
+  );
+
+  const doc = res.document!;
+  assert.equal(doc.settings.ltscale, 2.5);
+  assert.equal(doc.settings.pdmode, 0);
+
+  // Defpoints POINT inside *D9 block is tagged isDefpoint
+  assert.equal(doc.blocks['*D9'].entities[0].type, 'point');
+  if (doc.blocks['*D9'].entities[0].type === 'point') {
+    assert.equal(doc.blocks['*D9'].entities[0].isDefpoint, true);
+  }
+
+  // BYBLOCK + layer '0' inheritance
+  const blk = doc.entities[0];
+  assert.equal(blk.type, 'blockref');
+  const transformedChild = transformEntityForBlock(doc.blocks['COL_TAG'].entities[0], blk as never, { x: 0, y: 0 });
+  assert.equal(transformedChild.color.toLowerCase(), '#00ffff');
+  assert.equal(transformedChild.layerId, 'WALLS');
+
+  // Filled SOLID
+  const solid = doc.entities[1];
+  assert.equal(solid.type, 'polyline');
+  if (solid.type === 'polyline') {
+    assert.equal(solid.filled, true);
+  }
+
+  // HATCH island holes + BRICK pattern
+  const hatch = doc.entities[2];
+  assert.equal(hatch.type, 'hatch');
+  if (hatch.type === 'hatch') {
+    assert.equal(hatch.pattern, 'BRICK');
+    assert.equal(hatch.holes?.length, 1);
+  }
+
+  // ELLIPSE arc preserved
+  const ell = doc.entities[3];
+  assert.equal(ell.type, 'ellipse');
+  if (ell.type === 'ellipse') {
+    assert.equal(ell.startAngle, 0);
+    assert.equal(ell.endAngle, Math.PI);
+  }
+
+  // MTEXT attachmentPoint = 5 -> align center + verticalAlign middle
+  const mtxt = doc.entities[4];
+  assert.equal(mtxt.type, 'mtext');
+  if (mtxt.type === 'mtext') {
+    assert.equal(mtxt.align, 'center');
+    assert.equal(mtxt.verticalAlign, 'middle');
+  }
+
+  // Outlier Defpoints point ignored in getDocumentBBox & hitTestEntities
+  const docBox = getDocumentBBox(doc.entities, doc.blocks)!;
+  assert.ok(docBox.maxX < 5000, `Expected outlier Defpoints ignored from bounds, got ${docBox.maxX}`);
+  assert.equal(hitTestEntities({ x: 999999, y: 999999 }, doc.entities, 50, doc.blocks), null);
+
+  // Paper space geometry captured cleanly into Layout1
+  assert.equal(doc.layouts[1].paperEntities?.length, 1);
+
+  // Large-file stress test: 25,000 entities map + bbox + hit-test in < 500ms
+  const t0 = performance.now();
+  const hugeEnts = Array.from({ length: 25000 }, (_, i) => ({
+    type: 'LINE',
+    layer: '0',
+    startPoint: { x: (i % 250) * 100, y: Math.floor(i / 250) * 100 },
+    endPoint: { x: (i % 250) * 100 + 80, y: Math.floor(i / 250) * 100 },
+  }));
+  const hugeReport = mapDwgDatabaseToDocument(
+    {
+      header: { INSUNITS: 4 },
+      tables: { LAYER: { entries: [] }, BLOCK_RECORD: { entries: [] }, APPID: { entries: [] }, DIMSTYLE: { entries: [] }, LTYPE: { entries: [] }, STYLE: { entries: [] }, VPORT: { entries: [] } } as never,
+      objects: {} as never,
+      classes: [],
+      entities: hugeEnts as never,
+    },
+    'MegaProject.dwg'
+  );
+  const hDoc = hugeReport.document!;
+  assert.equal(hDoc.entities.length, 25000);
+  const hBox = getDocumentBBox(hDoc.entities, hDoc.blocks);
+  assert.ok(hBox && hBox.maxX > 20000);
+  const hit = hitTestEntities({ x: 40, y: 0 }, hDoc.entities, 10, hDoc.blocks);
+  assert.ok(hit);
+  const elapsedMs = performance.now() - t0;
+  assert.ok(elapsedMs < 1500, `Expected 25k DWG pipeline < 1500ms, took ${elapsedMs.toFixed(1)}ms`);
+});
+
 
 

@@ -248,6 +248,7 @@ function CadMasterApp() {
     return navigator.maxTouchPoints > 0 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
   });
   const [touchAnchorScreen, setTouchAnchorScreen] = useState<Point2D | null>(null);
+  const [importingLabel, setImportingLabel] = useState<string | null>(null);
   const [touchBoxSelectMode, setTouchBoxSelectMode] = useState(false);
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [showHudGuide, setShowHudGuide] = useState(false);
@@ -415,7 +416,7 @@ function CadMasterApp() {
       const rightHudPad = rect.width < 640 ? 48 : 56;
       const availW = Math.max(120, rect.width - rightHudPad);
       const rawZoom = Math.min((availW * 0.84) / w, (rect.height * 0.84) / h);
-      const zoom = Number.isFinite(rawZoom) && rawZoom > 0 ? Math.max(0.0001, Math.min(1000, rawZoom)) : 0.25;
+      const zoom = Number.isFinite(rawZoom) && rawZoom > 0 ? Math.max(1e-7, Math.min(10000, rawZoom)) : 0.25;
       const cx = (bbox.minX + bbox.maxX) / 2;
       const cy = (bbox.minY + bbox.maxY) / 2;
       setCamera({
@@ -440,7 +441,7 @@ function CadMasterApp() {
     const rect = container.getBoundingClientRect();
     const anchor = anchorScreen || { x: rect.width / 2, y: rect.height / 2 };
     setCamera((cam) => {
-      const newZoom = Math.max(0.0001, Math.min(1000, cam.zoom * factor));
+      const newZoom = Math.max(1e-7, Math.min(10000, cam.zoom * factor));
       const ratio = newZoom / cam.zoom;
       return {
         zoom: newZoom,
@@ -3162,42 +3163,45 @@ function CadMasterApp() {
     return [];
   }, [activeCommand, baseEntityProps, cursorWorld, doc.activeDimStyleId, doc.blocks, doc.entities, snapResult]);
 
-  // Render Loop (re-renders smoothly whenever state changes)
+  // Render Loop (RAF-coalesced so panning/zooming massive DWG files stays silky 60fps)
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
-    const rect = container.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
 
-    const dpr = window.devicePixelRatio || 1;
-    const targetW = Math.round(rect.width * dpr);
-    const targetH = Math.round(rect.height * dpr);
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
-    }
+      const dpr = window.devicePixelRatio || 1;
+      const targetW = Math.round(rect.width * dpr);
+      const targetH = Math.round(rect.height * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
 
-    renderCadViewport(ctx, rect.width, rect.height, dpr, doc, camera, {
-      selectedIds,
-      hoveredId,
-      cursorWorld,
-      cursorScreen,
-      snapResult,
-      selectionBox,
-      previewEntities,
-      basePoint:
-        activeCommand && activeCommand.points.length > 0
-          ? activeCommand.points[activeCommand.points.length - 1]
-          : null,
-      hotGrip,
-      showCrosshair: resolvedPlatform !== 'phone' || touchCrosshairMode || Boolean(touchAnchorScreen),
-      touchAnchorScreen,
-      touchCrosshairMode,
+      renderCadViewport(ctx, rect.width, rect.height, dpr, doc, camera, {
+        selectedIds,
+        hoveredId,
+        cursorWorld,
+        cursorScreen,
+        snapResult,
+        selectionBox,
+        previewEntities,
+        basePoint:
+          activeCommand && activeCommand.points.length > 0
+            ? activeCommand.points[activeCommand.points.length - 1]
+            : null,
+        hotGrip,
+        showCrosshair: resolvedPlatform !== 'phone' || touchCrosshairMode || Boolean(touchAnchorScreen),
+        touchAnchorScreen,
+        touchCrosshairMode,
+      });
     });
+    return () => window.cancelAnimationFrame(rafId);
   }, [
     activeCommand,
     camera,
@@ -3378,7 +3382,15 @@ function CadMasterApp() {
       activeCommand && activeCommand.points.length > 0
         ? activeCommand.points[activeCommand.points.length - 1]
         : null;
-    const snap = resolveSnapPoint(w, visibleEntities, doc.settings, Math.max(14, hitPx + 4) / camera.zoom, lastPt);
+    const snap = resolveSnapPoint(
+      w,
+      visibleEntities,
+      doc.settings,
+      Math.max(14, hitPx + 4) / camera.zoom,
+      lastPt,
+      [],
+      doc.blocks
+    );
     setSnapResult(snap);
 
     if (!activeCommand || isSelectionPhase(activeCommand)) {
@@ -3643,7 +3655,7 @@ function CadMasterApp() {
         const dy = mid.y - touchStateRef.current.lastMid.y;
         const factor = newDist / Math.max(10, touchStateRef.current.pinchDist);
         setCamera((cam) => {
-          const newZoom = Math.max(0.0001, Math.min(1000, cam.zoom * factor));
+          const newZoom = Math.max(1e-7, Math.min(10000, cam.zoom * factor));
           const ratio = newZoom / cam.zoom;
           return {
             zoom: newZoom,
@@ -3787,6 +3799,9 @@ function CadMasterApp() {
   const importFileObject = useCallback(
     async (file: File) => {
       const lower = file.name.toLowerCase();
+      setImportingLabel(`Loading "${file.name}"...`);
+      // Yield a paint frame so the loading banner displays smoothly before heavy WASM/DXF parsing
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
       try {
         const buf = await file.arrayBuffer();
         const headerBytes = new Uint8Array(buf, 0, Math.min(6, buf.byteLength));
@@ -3868,6 +3883,8 @@ function CadMasterApp() {
         appendLog(`Opened "${file.name}" (${loaded.entities.length} entities).`, 'info');
       } catch (err) {
         appendLog(`Failed to open "${file.name}": ${(err as Error).message}`, 'error');
+      } finally {
+        setImportingLabel(null);
       }
     },
     [appendLog, applyImportedDocument]
@@ -4096,6 +4113,14 @@ function CadMasterApp() {
               setContextMenu({ x: e.clientX, y: e.clientY });
             }}
           >
+            {importingLabel && (
+              <div className="pointer-events-none absolute inset-0 z-30 bg-black/65 flex items-center justify-center">
+                <div className="px-4 py-2.5 rounded-md bg-[#161a21] border border-[#38bdf8]/60 shadow-xl flex items-center gap-2.5 text-xs font-medium text-[#e2e8f0]">
+                  <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-[#38bdf8] border-t-transparent animate-spin" />
+                  <span>{importingLabel}</span>
+                </div>
+              </div>
+            )}
             {isDragOverFile && (
               <div className="pointer-events-none absolute inset-3 z-30 rounded-md border-2 border-dashed border-[#38bdf8] bg-[#0f172a]/70 flex items-center justify-center">
                 <div className="px-4 py-2 rounded bg-[#161a21] border border-[#38bdf8] text-xs font-semibold text-[#38bdf8]">

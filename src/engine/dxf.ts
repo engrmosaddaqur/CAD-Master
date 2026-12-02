@@ -1,3 +1,4 @@
+import { aciIndexToHex, hexToNearestAci } from './aciPalette';
 import { createId, degToRad, getDocumentBBox, getEntitySegments, radToDeg } from './math';
 import { createBlankMetricDocument } from './templates';
 import type {
@@ -19,51 +20,12 @@ export interface DxfConversionReport {
   skippedTypes: Record<string, number>;
 }
 
-const ACI_TO_HEX: Record<number, string> = {
-  1: '#ef4444',
-  2: '#facc15',
-  3: '#4ade80',
-  4: '#22d3ee',
-  5: '#3b82f6',
-  6: '#e879f9',
-  7: '#ffffff',
-  8: '#64748b',
-  9: '#94a3b8',
-  30: '#fb923c',
-  140: '#38bdf8',
-  200: '#a78bfa',
-};
-
 function hexToAci(hex: string): number {
-  if (!hex || hex === 'BYLAYER') return 256;
-  const norm = hex.toLowerCase();
-  for (const [code, h] of Object.entries(ACI_TO_HEX)) {
-    if (h.toLowerCase() === norm) return Number(code);
-  }
-  // Nearest RGB match
-  const m = /^#?([0-9a-f]{6})$/i.exec(norm);
-  if (!m) return 7;
-  const r = parseInt(m[1].slice(0, 2), 16);
-  const g = parseInt(m[1].slice(2, 4), 16);
-  const b = parseInt(m[1].slice(4, 6), 16);
-  let best = 7;
-  let bestDist = Infinity;
-  for (const [code, h] of Object.entries(ACI_TO_HEX)) {
-    const hr = parseInt(h.slice(1, 3), 16);
-    const hg = parseInt(h.slice(3, 5), 16);
-    const hb = parseInt(h.slice(5, 7), 16);
-    const d = (r - hr) ** 2 + (g - hg) ** 2 + (b - hb) ** 2;
-    if (d < bestDist) {
-      bestDist = d;
-      best = Number(code);
-    }
-  }
-  return best;
+  return hexToNearestAci(hex);
 }
 
 export function aciToHex(aci: number): string {
-  const abs = Math.abs(aci);
-  return ACI_TO_HEX[abs] || '#ffffff';
+  return aciIndexToHex(aci);
 }
 
 export function normalizeLinetype(lt?: string): LinetypeName {
@@ -550,7 +512,13 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
     const aci = first(62);
     const color = aci ? aciToHex(parseInt(aci, 10)) : 'BYLAYER';
     const lt = first(6);
-    const linetype: LinetypeName | 'BYLAYER' = lt ? normalizeLinetype(lt) : 'BYLAYER';
+    const ltUpper = lt ? lt.toUpperCase() : '';
+    const linetype: LinetypeName | 'BYLAYER' | 'BYBLOCK' =
+      ltUpper === 'BYBLOCK'
+        ? 'BYBLOCK'
+        : lt && ltUpper !== 'BYLAYER'
+          ? normalizeLinetype(lt)
+          : 'BYLAYER';
     const base = {
       layerId: layer.id,
       color,
@@ -665,6 +633,7 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
             type: 'polyline',
             points: pts,
             closed: true,
+            filled: entityType === 'SOLID',
           },
           nextIdx: j,
         };
@@ -694,6 +663,7 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
             id: createId('pt'),
             type: 'point',
             position: { x: num(10), y: num(20) },
+            isDefpoint: layer.name.toUpperCase() === 'DEFPOINTS',
           },
           nextIdx: j,
         };

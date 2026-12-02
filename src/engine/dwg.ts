@@ -122,22 +122,38 @@ function resolveDwgColor(ent: { color?: number; colorIndex?: number }): string {
     ? Math.trunc(ent.colorIndex)
     : undefined;
 
-  // Explicit true-color (non-zero when ACI is absent or non-BYLAYER)
-  if (typeof ent.color === 'number' && Number.isFinite(ent.color) && ent.color > 0) {
-    if (idx === undefined || idx === 256 || ent.color !== 0xffffff) {
+  if (idx === 0) return 'BYBLOCK';
+  if (idx === 256) {
+    // Only honor explicit true-color when RGB differs from LibreDWG default black/white
+    if (typeof ent.color === 'number' && Number.isFinite(ent.color) && ent.color > 0 && ent.color !== 0xffffff) {
       const hex = rgb24ToHex(ent.color);
       if (hex) return ensureDarkCanvasContrast(hex);
     }
+    return 'BYLAYER';
+  }
+
+  // Explicit true-color (non-zero when ACI is absent or non-BYLAYER)
+  if (typeof ent.color === 'number' && Number.isFinite(ent.color) && ent.color > 0 && ent.color !== 0xffffff) {
+    const hex = rgb24ToHex(ent.color);
+    if (hex) return ensureDarkCanvasContrast(hex);
   }
 
   if (idx !== undefined) {
-    if (idx === 256) return 'BYLAYER';
-    if (idx === 0) return '#ffffff';
     return ensureDarkCanvasContrast(aciToHex(Math.abs(idx)));
   }
 
-  if (ent.color === 0) return '#ffffff';
+  if (ent.color === 0) return 'BYLAYER';
   return 'BYLAYER';
+}
+
+function mapDwgLineweight(rawLw: unknown): number {
+  const lw = Number(rawLw);
+  if (!Number.isFinite(lw)) return -1;
+  if (lw === -1) return -1; // BYLAYER
+  if (lw === -2) return -2; // BYBLOCK
+  if (lw === -3 || lw === 0) return 0.25; // DEFAULT
+  // LibreDWG/DXF lineweights are often stored in hundredths of mm (e.g. 25 = 0.25mm)
+  return lw > 3 ? Math.max(0.05, lw / 100) : Math.max(0.05, lw);
 }
 
 function resolveLayerColor(layer: { color?: number; colorIndex?: number }): string {
@@ -187,6 +203,7 @@ interface DwgMappingContext {
   defaultTextHeight: number;
   styleHeights: Map<string, number>;
   populatedBlockNames: Set<string>;
+  insideDimensionBlock?: boolean;
 }
 
 function getUnitFallbackTextHeight(units: string): number {
@@ -216,16 +233,21 @@ function mapSingleDwgEntity(
 
   const layer = ensureLayer(ent.layer || '0');
   const color = resolveDwgColor(ent);
-  const linetype: LinetypeName | 'BYLAYER' =
-    ent.lineType && ent.lineType.toUpperCase() !== 'BYLAYER'
-      ? normalizeLinetype(ent.lineType)
-      : 'BYLAYER';
+  const ltUpper = ent.lineType ? ent.lineType.toUpperCase() : '';
+  const linetype: LinetypeName | 'BYLAYER' | 'BYBLOCK' =
+    ltUpper === 'BYBLOCK'
+      ? 'BYBLOCK'
+      : ent.lineType && ltUpper !== 'BYLAYER'
+        ? normalizeLinetype(ent.lineType)
+        : 'BYLAYER';
+  const rawLtScale = Number(e.linetypeScale);
 
   const base = {
     layerId: layer.id,
     color,
     linetype,
-    lineweight: -1,
+    ...(Number.isFinite(rawLtScale) && rawLtScale > 0 && rawLtScale !== 1 ? { linetypeScale: rawLtScale } : {}),
+    lineweight: mapDwgLineweight(e.lineweight ?? e.lineWeight),
     transparency: 0,
   };
 
@@ -277,6 +299,13 @@ function mapSingleDwgEntity(
       const my = Number(e.majorAxisEndPoint.y) || 0;
       const rx = Math.max(0.01, Math.hypot(mx, my));
       const ratio = Math.max(0.01, Number(e.axisRatio) || 0.5);
+      const sa = Number(e.startAngle);
+      const ea = Number(e.endAngle);
+      const hasArcRange =
+        Number.isFinite(sa) &&
+        Number.isFinite(ea) &&
+        Math.abs(Math.abs(ea - sa) - Math.PI * 2) > 1e-3 &&
+        Math.abs(ea - sa) > 1e-4;
       return [
         {
           ...base,
@@ -286,6 +315,7 @@ function mapSingleDwgEntity(
           rx,
           ry: Math.max(0.01, rx * ratio),
           rotation: Math.atan2(my, mx),
+          ...(hasArcRange ? { startAngle: sa, endAngle: ea } : {}),
         },
       ];
     }
@@ -337,12 +367,14 @@ function mapSingleDwgEntity(
 
     case 'POINT': {
       const p = e.position || e.center || { x: 0, y: 0 };
+      const isDefpoint = Boolean(ctx.insideDimensionBlock) || layer.name.toUpperCase() === 'DEFPOINTS';
       return [
         {
           ...base,
           id: createId('pt'),
           type: 'point',
           position: { x: Number(p.x) || 0, y: Number(p.y) || 0 },
+          ...(isDefpoint ? { isDefpoint: true } : {}),
         },
       ];
     }
@@ -378,6 +410,9 @@ function mapSingleDwgEntity(
           ? rawH
           : ctx.styleHeights.get(styleKey) || ctx.defaultTextHeight;
       const rotationRad = Number(tObj.rotation ?? e.rotation) || 0;
+      const wf = Number(tObj.xScale ?? e.xScale ?? tObj.widthFactor);
+      const verticalAlign: 'top' | 'middle' | 'bottom' =
+        valign === 3 ? 'top' : valign === 2 ? 'middle' : 'bottom';
       return [
         {
           ...base,
@@ -388,6 +423,8 @@ function mapSingleDwgEntity(
           text: txt,
           rotation: radToDeg(rotationRad),
           align: halign === 1 || halign === 4 ? 'center' : halign === 2 ? 'right' : 'left',
+          verticalAlign,
+          ...(Number.isFinite(wf) && wf > 0.1 && Math.abs(wf - 1) > 0.02 ? { widthFactor: wf } : {}),
           styleId: 'txt_standard',
         },
       ];
@@ -413,6 +450,8 @@ function mapSingleDwgEntity(
           : att === 3 || att === 6 || att === 9
             ? 'right'
             : 'left';
+      const verticalAlign: 'top' | 'middle' | 'bottom' =
+        att >= 7 && att <= 9 ? 'bottom' : att >= 4 && att <= 6 ? 'middle' : 'top';
       const rawH = Number(e.textHeight);
       const styleKey = String(e.styleName ?? '').toUpperCase();
       const textHeight =
@@ -431,6 +470,7 @@ function mapSingleDwgEntity(
           text: txt,
           rotation: rot,
           align,
+          verticalAlign,
           styleId: 'txt_standard',
         },
       ];
@@ -567,7 +607,7 @@ function mapSingleDwgEntity(
 
     case 'HATCH': {
       const paths = Array.isArray(e.boundaryPaths) ? e.boundaryPaths : [];
-      const created: CadEntity[] = [];
+      const loops: Point2D[][] = [];
       for (const path of paths) {
         let pts: Point2D[] = [];
         if (Array.isArray(path.vertices) && path.vertices.length >= 3) {
@@ -627,19 +667,36 @@ function mapSingleDwgEntity(
             }
           }
         }
-        if (pts.length >= 3) {
-          created.push({
-            ...base,
-            id: createId('hatch'),
-            type: 'hatch',
-            boundary: pts,
-            pattern: e.solidFill === 1 || String(e.patternName).toUpperCase() === 'SOLID' ? 'SOLID' : 'ANSI31',
-            scale: Math.max(1, Number(e.patternScale) || 100),
-            angle: Number(e.patternAngle) || 45,
-          });
-        }
+        if (pts.length >= 3) loops.push(pts);
       }
-      return created;
+      if (loops.length === 0) return [];
+      const patName = String(e.patternName || '').toUpperCase();
+      const pattern =
+        e.solidFill === 1 || patName === 'SOLID'
+          ? ('SOLID' as const)
+          : patName.includes('BRICK') || patName.includes('B816') || patName.includes('STD')
+            ? ('BRICK' as const)
+            : patName.includes('DOT') || patName.includes('CONC') || patName.includes('SAND')
+              ? ('DOTS' as const)
+              : patName.includes('NET') || patName.includes('GRID') || patName.includes('SQU')
+                ? ('GRID' as const)
+                : patName.includes('CROSS') || patName.includes('37')
+                  ? ('CROSS' as const)
+                  : patName.includes('32')
+                    ? ('ANSI32' as const)
+                    : ('ANSI31' as const);
+      return [
+        {
+          ...base,
+          id: createId('hatch'),
+          type: 'hatch',
+          boundary: loops[0],
+          ...(loops.length > 1 ? { holes: loops.slice(1) } : {}),
+          pattern,
+          scale: Math.max(0.05, Number(e.patternScale) || 100),
+          angle: Number(e.patternAngle) || 45,
+        },
+      ];
     }
 
     case 'XLINE':
@@ -780,6 +837,7 @@ function mapSingleDwgEntity(
           type: 'polyline',
           points: pts,
           closed: true,
+          filled: ent.type === 'SOLID' || ent.type === 'TRACE',
         },
       ];
     }
@@ -948,13 +1006,24 @@ export function mapDwgDatabaseToDocument(
     target.frozen = Boolean(l.frozen);
     target.locked = Boolean(l.locked);
     target.linetype = normalizeLinetype(l.lineType);
+    const mappedLw = mapDwgLineweight((l as { lineweight?: number; lineWeight?: number }).lineweight ?? (l as { lineWeight?: number }).lineWeight);
+    target.lineweight = mappedLw > 0 ? mappedLw : 0.25;
     importedLayers++;
   }
 
   const skippedTypes: Record<string, number> = {};
   let importedBlocks = 0;
 
-  // Extract header & STYLE text / dimension scale settings so DWG dimensions/annotations scale naturally
+  // Extract header LTSCALE, PDMODE & STYLE text / dimension scale settings
+  const hdrLtScale = Number((db.header as { LTSCALE?: number } | undefined)?.LTSCALE);
+  if (Number.isFinite(hdrLtScale) && hdrLtScale > 0) {
+    doc.settings.ltscale = hdrLtScale;
+  }
+  const hdrPdMode = Number((db.header as { PDMODE?: number } | undefined)?.PDMODE);
+  if (Number.isFinite(hdrPdMode)) {
+    doc.settings.pdmode = hdrPdMode;
+  }
+
   const styleHeights = new Map<string, number>();
   for (const st of db.tables?.STYLE?.entries || []) {
     if (!st?.name) continue;
@@ -1001,9 +1070,14 @@ export function mapDwgDatabaseToDocument(
   // Preserve named blocks AND anonymous blocks (*U..., *D..., *X..., *T...) except space blocks
   for (const blkRec of blockEntries) {
     if (!blkRec?.name || isSpaceBlockName(blkRec.name)) continue;
+    const isDimBlock = /^\*D\d+/i.test(blkRec.name);
+    const blockCtx: DwgMappingContext = isDimBlock
+      ? { ...ctx, insideDimensionBlock: true }
+      : ctx;
     const childEnts: CadEntity[] = [];
     for (const child of blkRec.entities || []) {
-      childEnts.push(...mapSingleDwgEntity(child, ensureLayer, skippedTypes, ctx));
+      const mapped = mapSingleDwgEntity(child, ensureLayer, skippedTypes, blockCtx);
+      for (let k = 0; k < mapped.length; k++) childEnts.push(mapped[k]);
     }
     const def: BlockDefinition = {
       name: blkRec.name,
@@ -1025,12 +1099,22 @@ export function mapDwgDatabaseToDocument(
 
   if (modelEntities.length > 0) {
     for (const ent of modelEntities) {
-      doc.entities.push(...mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx));
+      const mapped = mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx);
+      for (let k = 0; k < mapped.length; k++) doc.entities.push(mapped[k]);
+    }
+    if (paperEntities.length > 0 && doc.layouts[1]) {
+      const psEnts: CadEntity[] = [];
+      for (const ent of paperEntities) {
+        const mapped = mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx);
+        for (let k = 0; k < mapped.length; k++) psEnts.push(mapped[k]);
+      }
+      doc.layouts[1].paperEntities = psEnts;
     }
   } else if (paperEntities.length > 0) {
     // Fallback: if Model Space is empty and the DWG stores its drawing in Paper Space, display it cleanly
     for (const ent of paperEntities) {
-      doc.entities.push(...mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx));
+      const mapped = mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx);
+      for (let k = 0; k < mapped.length; k++) doc.entities.push(mapped[k]);
     }
   }
 
@@ -1039,7 +1123,8 @@ export function mapDwgDatabaseToDocument(
     for (const blkRec of blockEntries) {
       if (blkRec?.name && /^\*model_space$/i.test(blkRec.name.trim())) {
         for (const ent of blkRec.entities || []) {
-          doc.entities.push(...mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx));
+          const mapped = mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx);
+          for (let k = 0; k < mapped.length; k++) doc.entities.push(mapped[k]);
         }
       }
     }

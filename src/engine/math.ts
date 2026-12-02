@@ -20,8 +20,12 @@ import type {
 
 export const EPSILON = 1e-7;
 
+let _idCounter = 0;
+const _sessionTag = Math.random().toString(36).slice(2, 6);
+
 export function createId(prefix = 'ent'): string {
-  return `${prefix}_${Math.random().toString(36).slice(2, 9)}_${Date.now().toString(36).slice(-4)}`;
+  _idCounter = (_idCounter + 1) | 0;
+  return `${prefix}_${_idCounter.toString(36)}_${_sessionTag}`;
 }
 
 export function degToRad(deg: number): number {
@@ -492,15 +496,35 @@ export function transformEntityForBlock(
   };
 
   const inheritedColor =
-    child.color && child.color !== 'BYLAYER'
-      ? child.color
-      : parent.color && parent.color !== 'BYLAYER'
-        ? parent.color
-        : child.color;
+    child.color === 'BYBLOCK'
+      ? parent.color
+      : child.color && child.color !== 'BYLAYER'
+        ? child.color
+        : child.layerId === '0' && parent.color && parent.color !== 'BYLAYER' && parent.color !== 'BYBLOCK'
+          ? parent.color
+          : 'BYLAYER';
   const inheritedLayer = child.layerId === '0' && parent.layerId ? parent.layerId : child.layerId;
+  const inheritedLinetype =
+    child.linetype === 'BYBLOCK'
+      ? parent.linetype
+      : child.linetype && child.linetype !== 'BYLAYER'
+        ? child.linetype
+        : child.layerId === '0' && parent.linetype && parent.linetype !== 'BYLAYER' && parent.linetype !== 'BYBLOCK'
+          ? parent.linetype
+          : 'BYLAYER';
+  const inheritedLineweight =
+    child.lineweight === -2
+      ? parent.lineweight
+      : child.lineweight > 0
+        ? child.lineweight
+        : child.layerId === '0' && parent.lineweight > 0
+          ? parent.lineweight
+          : child.lineweight;
   const shared = {
     color: inheritedColor,
     layerId: inheritedLayer,
+    linetype: inheritedLinetype,
+    lineweight: inheritedLineweight,
   };
 
   switch (child.type) {
@@ -518,8 +542,6 @@ export function transformEntityForBlock(
     case 'rect':
       return {
         id: child.id,
-        linetype: child.linetype,
-        lineweight: child.lineweight,
         transparency: child.transparency,
         ...shared,
         type: 'polyline',
@@ -529,8 +551,6 @@ export function transformEntityForBlock(
     case 'polygon':
       return {
         id: child.id,
-        linetype: child.linetype,
-        lineweight: child.lineweight,
         transparency: child.transparency,
         ...shared,
         type: 'polyline',
@@ -541,8 +561,6 @@ export function transformEntityForBlock(
       if (Math.abs(Math.abs(sx) - Math.abs(sy)) > 1e-4) {
         return {
           id: child.id,
-          linetype: child.linetype,
-          lineweight: child.lineweight,
           transparency: child.transparency,
           ...shared,
           type: 'ellipse',
@@ -589,7 +607,8 @@ export function transformEntityForBlock(
         ...child,
         ...shared,
         boundary: child.boundary.map(mapPt),
-        scale: Math.max(1, child.scale * ((Math.abs(sx) + Math.abs(sy)) / 2)),
+        ...(child.holes ? { holes: child.holes.map((h) => h.map(mapPt)) } : {}),
+        scale: Math.max(0.05, child.scale * ((Math.abs(sx) + Math.abs(sy)) / 2)),
         angle: child.angle + rotDeg,
       };
     case 'text':
@@ -597,7 +616,7 @@ export function transformEntityForBlock(
         ...child,
         ...shared,
         position: mapPt(child.position),
-        height: Math.max(0.5, child.height * Math.abs(sy)),
+        height: Math.max(0.01, child.height * Math.abs(sy)),
         rotation: child.rotation + rotDeg,
       };
     case 'mtext':
@@ -605,8 +624,8 @@ export function transformEntityForBlock(
         ...child,
         ...shared,
         position: mapPt(child.position),
-        height: Math.max(0.5, child.height * Math.abs(sy)),
-        width: Math.max(1, child.width * Math.abs(sx)),
+        height: Math.max(0.01, child.height * Math.abs(sy)),
+        width: child.width > 0 ? Math.max(0.01, child.width * Math.abs(sx)) : 0,
         rotation: child.rotation + rotDeg,
       };
     case 'leader':
@@ -614,7 +633,7 @@ export function transformEntityForBlock(
         ...child,
         ...shared,
         points: child.points.map(mapPt),
-        textHeight: Math.max(0.5, child.textHeight * Math.abs(sy)),
+        textHeight: Math.max(0.01, child.textHeight * Math.abs(sy)),
       };
     case 'dimension':
       return {
@@ -792,6 +811,23 @@ export function getEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDe
   }
 }
 
+const EMPTY_BLOCKS_REF: Record<string, BlockDefinition> = {};
+const bboxCache = new WeakMap<object, WeakMap<CadEntity, BBox>>();
+
+export function getCachedEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDefinition>): BBox {
+  const blkKey = blocks || EMPTY_BLOCKS_REF;
+  let inner = bboxCache.get(blkKey);
+  if (!inner) {
+    inner = new WeakMap<CadEntity, BBox>();
+    bboxCache.set(blkKey, inner);
+  }
+  const hit = inner.get(entity);
+  if (hit) return hit;
+  const computed = getEntityBBox(entity, blocks);
+  inner.set(entity, computed);
+  return computed;
+}
+
 export function getDocumentBBox(entities: CadEntity[], blocks?: Record<string, BlockDefinition>): BBox | null {
   let minX = Infinity,
     minY = Infinity,
@@ -800,11 +836,12 @@ export function getDocumentBBox(entities: CadEntity[], blocks?: Record<string, B
   let found = false;
   for (const ent of entities) {
     if (ent.type === 'xline' || ent.type === 'ray') continue;
+    if (ent.type === 'point' && ent.isDefpoint) continue;
     if (ent.type === 'blockref') {
       const def = blocks?.[ent.blockName];
       if (!def || def.entities.length === 0) continue;
     }
-    const b = getEntityBBox(ent, blocks);
+    const b = getCachedEntityBBox(ent, blocks);
     minX = Math.min(minX, b.minX);
     minY = Math.min(minY, b.minY);
     maxX = Math.max(maxX, b.maxX);
@@ -919,10 +956,23 @@ export function hitTestEntities(
   let best: CadEntity | null = null;
   let bestDist = toleranceWorld;
   for (let i = entities.length - 1; i >= 0; i--) {
-    const d = distanceToEntity(p, entities[i], blocks);
+    const ent = entities[i];
+    if (ent.type === 'point' && ent.isDefpoint) continue;
+    if (ent.type !== 'xline' && ent.type !== 'ray') {
+      const b = getCachedEntityBBox(ent, blocks);
+      if (
+        b.maxX < p.x - bestDist ||
+        b.minX > p.x + bestDist ||
+        b.maxY < p.y - bestDist ||
+        b.minY > p.y + bestDist
+      ) {
+        continue;
+      }
+    }
+    const d = distanceToEntity(p, ent, blocks);
     if (d <= bestDist) {
       bestDist = d;
-      best = entities[i];
+      best = ent;
     }
   }
   return best;

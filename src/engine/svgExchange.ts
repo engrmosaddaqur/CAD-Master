@@ -91,7 +91,10 @@ export function exportToSvg(
   const renderEntitySvg = (ent: CadEntity, parentLayer?: Layer): string[] => {
     const layer = layerMap.get(ent.layerId) || parentLayer;
     const stroke = resolveSvgStroke(ent.color, layer, bg);
-    const lt: LinetypeName = ent.linetype !== 'BYLAYER' ? ent.linetype : layer?.linetype || 'Continuous';
+    const lt: LinetypeName =
+      ent.linetype !== 'BYLAYER' && ent.linetype !== 'BYBLOCK'
+        ? ent.linetype
+        : layer?.linetype || 'Continuous';
     const dash = dashArrayForLinetype(lt, strokeBase * 1.4);
     const lwRatio = ent.lineweight > 0 ? ent.lineweight : layer?.lineweight || 0.25;
     const sw = Math.max(strokeBase * 0.6, strokeBase * (lwRatio / 0.25)).toFixed(3);

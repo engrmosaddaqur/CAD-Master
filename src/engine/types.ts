@@ -61,9 +61,10 @@ export interface BaseEntity {
   id: string;
   type: EntityType;
   layerId: string;
-  color: string; // 'BYLAYER' or hex string
-  linetype: LinetypeName | 'BYLAYER';
-  lineweight: number; // -1 for BYLAYER, or mm thickness (0.13..1.00)
+  color: string; // 'BYLAYER', 'BYBLOCK', or hex string
+  linetype: LinetypeName | 'BYLAYER' | 'BYBLOCK';
+  linetypeScale?: number; // entity-level LTSCALE multiplier
+  lineweight: number; // -1 for BYLAYER, -2 for BYBLOCK, or mm thickness (0.05..2.11)
   transparency: number; // 0..90
 }
 
@@ -77,6 +78,7 @@ export interface PolylineEntity extends BaseEntity {
   type: 'polyline';
   points: Point2D[];
   closed: boolean;
+  filled?: boolean;
 }
 
 export interface XLineEntity extends BaseEntity {
@@ -118,6 +120,8 @@ export interface EllipseEntity extends BaseEntity {
   rx: number;
   ry: number;
   rotation: number; // radians
+  startAngle?: number; // parameter radians (default 0)
+  endAngle?: number; // parameter radians (default 2*PI)
 }
 
 export interface RectEntity extends BaseEntity {
@@ -145,11 +149,13 @@ export interface SplineEntity extends BaseEntity {
 export interface PointEntity extends BaseEntity {
   type: 'point';
   position: Point2D;
+  isDefpoint?: boolean;
 }
 
 export interface HatchEntity extends BaseEntity {
   type: 'hatch';
   boundary: Point2D[];
+  holes?: Point2D[][];
   pattern: HatchPatternName;
   scale: number;
   angle: number; // degrees
@@ -162,6 +168,8 @@ export interface TextEntity extends BaseEntity {
   height: number;
   rotation: number; // degrees
   align: 'left' | 'center' | 'right';
+  verticalAlign?: 'top' | 'middle' | 'bottom';
+  widthFactor?: number;
   styleId: string;
 }
 
@@ -173,6 +181,7 @@ export interface MTextEntity extends BaseEntity {
   width: number;
   rotation: number; // degrees
   align: 'left' | 'center' | 'right';
+  verticalAlign?: 'top' | 'middle' | 'bottom';
   styleId: string;
 }
 
@@ -325,6 +334,7 @@ export interface LayoutTab {
   orientation: 'landscape' | 'portrait';
   titleBlock: TitleBlockInfo;
   viewports: PaperViewport[];
+  paperEntities?: CadEntity[];
 }
 
 export interface DraftingSettings {
@@ -339,6 +349,8 @@ export interface DraftingSettings {
   lineweightDisplay: boolean;
   gridSpacing: number;
   snapSpacing: number;
+  ltscale?: number;
+  pdmode?: number;
   osnapModes: Record<OSnapMode, boolean>;
   backgroundColor: string;
   crosshairColor: string;

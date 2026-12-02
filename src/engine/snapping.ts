@@ -5,7 +5,7 @@ import {
   closestPointOnSegment,
   degToRad,
   dist,
-  getEntityBBox,
+  getCachedEntityBBox,
   getEntitySegments,
   isAngleInArc,
   lineCircleIntersections,
@@ -17,7 +17,7 @@ import {
   sub,
   tangentPointsToCircle,
 } from './math';
-import type { CadEntity, DraftingSettings, OSnapMode, Point2D, SnapResult } from './types';
+import type { BlockDefinition, CadEntity, DraftingSettings, OSnapMode, Point2D, SnapResult } from './types';
 
 interface SnapCandidate {
   point: Point2D;
@@ -34,7 +34,8 @@ export function resolveSnapPoint(
   settings: DraftingSettings,
   apertureWorld: number,
   lastPoint?: Point2D | null,
-  trackingPoints: Point2D[] = []
+  trackingPoints: Point2D[] = [],
+  blocks?: Record<string, BlockDefinition>
 ): SnapResult | null {
   const candidates: SnapCandidate[] = [];
 
@@ -42,14 +43,15 @@ export function resolveSnapPoint(
     const modes = settings.osnapModes;
     const margin = apertureWorld * 1.5;
 
-    // Filter nearby entities via bounding box for large-drawing performance
+    // Filter nearby entities via cached bounding box for massive-drawing performance
     const nearby: CadEntity[] = [];
     for (const ent of entities) {
+      if (ent.type === 'point' && ent.isDefpoint) continue;
       if (ent.type === 'xline' || ent.type === 'ray') {
         nearby.push(ent);
         continue;
       }
-      const b = getEntityBBox(ent);
+      const b = getCachedEntityBBox(ent, blocks);
       if (
         cursorWorld.x >= b.minX - margin &&
         cursorWorld.x <= b.maxX + margin &&
