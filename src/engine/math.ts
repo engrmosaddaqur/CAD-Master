@@ -1,6 +1,7 @@
 import type {
   ArcEntity,
   BlockDefinition,
+  BlockRefEntity,
   BBox,
   CadEntity,
   CircleEntity,
@@ -463,7 +464,193 @@ export function getEntitySegments(entity: CadEntity): Array<[Point2D, Point2D]> 
   }
 }
 
-export function getEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDefinition>): BBox {
+export function transformEntityForBlock(
+  child: CadEntity,
+  parent: BlockRefEntity,
+  basePoint: Point2D
+): CadEntity {
+  const sx = parent.scaleX || 1;
+  const sy = parent.scaleY || 1;
+  const rotDeg = parent.rotation || 0;
+  const rotRad = degToRad(rotDeg);
+  const cos = Math.cos(rotRad);
+  const sin = Math.sin(rotRad);
+  const mapPt = (p: Point2D): Point2D => {
+    const lx = (p.x - basePoint.x) * sx;
+    const ly = (p.y - basePoint.y) * sy;
+    return {
+      x: parent.position.x + lx * cos - ly * sin,
+      y: parent.position.y + lx * sin + ly * cos,
+    };
+  };
+  const transformAngle = (ang: number): number => {
+    const vx = sx * Math.cos(ang);
+    const vy = sy * Math.sin(ang);
+    const rx = vx * cos - vy * sin;
+    const ry = vx * sin + vy * cos;
+    return Math.atan2(ry, rx);
+  };
+
+  const inheritedColor =
+    child.color && child.color !== 'BYLAYER'
+      ? child.color
+      : parent.color && parent.color !== 'BYLAYER'
+        ? parent.color
+        : child.color;
+  const inheritedLayer = child.layerId === '0' && parent.layerId ? parent.layerId : child.layerId;
+  const shared = {
+    color: inheritedColor,
+    layerId: inheritedLayer,
+  };
+
+  switch (child.type) {
+    case 'line':
+      return { ...child, ...shared, p1: mapPt(child.p1), p2: mapPt(child.p2) };
+    case 'polyline':
+      return { ...child, ...shared, points: child.points.map(mapPt) };
+    case 'mline':
+      return {
+        ...child,
+        ...shared,
+        points: child.points.map(mapPt),
+        offset: child.offset * ((Math.abs(sx) + Math.abs(sy)) / 2),
+      };
+    case 'rect':
+      return {
+        id: child.id,
+        linetype: child.linetype,
+        lineweight: child.lineweight,
+        transparency: child.transparency,
+        ...shared,
+        type: 'polyline',
+        points: getRectVertices(child).map(mapPt),
+        closed: true,
+      };
+    case 'polygon':
+      return {
+        id: child.id,
+        linetype: child.linetype,
+        lineweight: child.lineweight,
+        transparency: child.transparency,
+        ...shared,
+        type: 'polyline',
+        points: getPolygonVertices(child).map(mapPt),
+        closed: true,
+      };
+    case 'circle':
+      if (Math.abs(Math.abs(sx) - Math.abs(sy)) > 1e-4) {
+        return {
+          id: child.id,
+          linetype: child.linetype,
+          lineweight: child.lineweight,
+          transparency: child.transparency,
+          ...shared,
+          type: 'ellipse',
+          center: mapPt(child.center),
+          rx: Math.max(0.01, child.radius * Math.abs(sx)),
+          ry: Math.max(0.01, child.radius * Math.abs(sy)),
+          rotation: rotRad,
+        };
+      }
+      return {
+        ...child,
+        ...shared,
+        center: mapPt(child.center),
+        radius: Math.max(0.01, child.radius * Math.abs(sx)),
+      };
+    case 'arc': {
+      const a1 = transformAngle(child.startAngle);
+      const a2 = transformAngle(child.endAngle);
+      const mirrored = sx * sy < 0;
+      return {
+        ...child,
+        ...shared,
+        center: mapPt(child.center),
+        radius: Math.max(0.01, child.radius * ((Math.abs(sx) + Math.abs(sy)) / 2)),
+        startAngle: mirrored ? a2 : a1,
+        endAngle: mirrored ? a1 : a2,
+      };
+    }
+    case 'ellipse':
+      return {
+        ...child,
+        ...shared,
+        center: mapPt(child.center),
+        rx: Math.max(0.01, child.rx * Math.abs(sx)),
+        ry: Math.max(0.01, child.ry * Math.abs(sy)),
+        rotation: child.rotation + rotRad,
+      };
+    case 'spline':
+      return { ...child, ...shared, controlPoints: child.controlPoints.map(mapPt) };
+    case 'point':
+      return { ...child, ...shared, position: mapPt(child.position) };
+    case 'hatch':
+      return {
+        ...child,
+        ...shared,
+        boundary: child.boundary.map(mapPt),
+        scale: Math.max(1, child.scale * ((Math.abs(sx) + Math.abs(sy)) / 2)),
+        angle: child.angle + rotDeg,
+      };
+    case 'text':
+      return {
+        ...child,
+        ...shared,
+        position: mapPt(child.position),
+        height: Math.max(0.5, child.height * Math.abs(sy)),
+        rotation: child.rotation + rotDeg,
+      };
+    case 'mtext':
+      return {
+        ...child,
+        ...shared,
+        position: mapPt(child.position),
+        height: Math.max(0.5, child.height * Math.abs(sy)),
+        width: Math.max(1, child.width * Math.abs(sx)),
+        rotation: child.rotation + rotDeg,
+      };
+    case 'leader':
+      return {
+        ...child,
+        ...shared,
+        points: child.points.map(mapPt),
+        textHeight: Math.max(0.5, child.textHeight * Math.abs(sy)),
+      };
+    case 'dimension':
+      return {
+        ...child,
+        ...shared,
+        p1: mapPt(child.p1),
+        p2: mapPt(child.p2),
+        p3: child.p3 ? mapPt(child.p3) : undefined,
+        textPos: mapPt(child.textPos),
+      };
+    case 'blockref':
+      return {
+        ...child,
+        ...shared,
+        position: mapPt(child.position),
+        scaleX: child.scaleX * sx,
+        scaleY: child.scaleY * sy,
+        rotation: child.rotation + rotDeg,
+      };
+    case 'xline':
+    case 'ray': {
+      const origin = mapPt(child.origin);
+      const tip = mapPt(add(child.origin, child.direction));
+      const d = sub(tip, origin);
+      const len = Math.hypot(d.x, d.y) || 1;
+      return {
+        ...child,
+        ...shared,
+        origin,
+        direction: { x: d.x / len, y: d.y / len },
+      };
+    }
+  }
+}
+
+export function getEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDefinition>, depth = 0): BBox {
   const expandPoints = (pts: Point2D[]): BBox => {
     if (pts.length === 0) return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
     let minX = Infinity,
@@ -552,30 +739,38 @@ export function getEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDe
       };
     case 'blockref': {
       const def = blocks?.[entity.blockName];
-      if (!def || def.entities.length === 0) {
+      if (!def || def.entities.length === 0 || depth >= 8) {
         return {
-          minX: entity.position.x - 10,
-          minY: entity.position.y - 10,
-          maxX: entity.position.x + 10,
-          maxY: entity.position.y + 10,
+          minX: entity.position.x,
+          minY: entity.position.y,
+          maxX: entity.position.x,
+          maxY: entity.position.y,
         };
       }
-      const pts: Point2D[] = [];
+      let minX = Infinity,
+        minY = Infinity,
+        maxX = -Infinity,
+        maxY = -Infinity;
+      let hasChild = false;
       for (const child of def.entities) {
-        const b = getEntityBBox(child, blocks);
-        for (const corner of [
-          { x: b.minX, y: b.minY },
-          { x: b.maxX, y: b.minY },
-          { x: b.maxX, y: b.maxY },
-          { x: b.minX, y: b.maxY },
-        ]) {
-          const rel = sub(corner, def.basePoint);
-          const scaled = { x: rel.x * entity.scaleX, y: rel.y * entity.scaleY };
-          const rot = rotatePoint(scaled, { x: 0, y: 0 }, degToRad(entity.rotation));
-          pts.push(add(entity.position, rot));
-        }
+        if (child.type === 'xline' || child.type === 'ray') continue;
+        const transformed = transformEntityForBlock(child, entity, def.basePoint);
+        const b = getEntityBBox(transformed, blocks, depth + 1);
+        minX = Math.min(minX, b.minX);
+        minY = Math.min(minY, b.minY);
+        maxX = Math.max(maxX, b.maxX);
+        maxY = Math.max(maxY, b.maxY);
+        hasChild = true;
       }
-      return expandPoints(pts);
+      if (!hasChild || !isFinite(minX)) {
+        return {
+          minX: entity.position.x,
+          minY: entity.position.y,
+          maxX: entity.position.x,
+          maxY: entity.position.y,
+        };
+      }
+      return { minX, minY, maxX, maxY };
     }
     case 'dimension':
       return expandPoints([entity.p1, entity.p2, entity.textPos, ...(entity.p3 ? [entity.p3] : [])]);
@@ -603,7 +798,7 @@ export function getDocumentBBox(entities: CadEntity[], blocks?: Record<string, B
   return { minX, minY, maxX, maxY };
 }
 
-export function distanceToEntity(p: Point2D, entity: CadEntity, blocks?: Record<string, BlockDefinition>): number {
+export function distanceToEntity(p: Point2D, entity: CadEntity, blocks?: Record<string, BlockDefinition>, depth = 0): number {
   const segs = getEntitySegments(entity);
   if (segs.length > 0) {
     let minD = Infinity;
@@ -677,15 +872,11 @@ export function distanceToEntity(p: Point2D, entity: CadEntity, blocks?: Record<
     }
     case 'blockref': {
       const def = blocks?.[entity.blockName];
-      if (!def || def.entities.length === 0) return dist(p, entity.position);
-      const local = rotatePoint(sub(p, entity.position), { x: 0, y: 0 }, -degToRad(entity.rotation));
-      const unscaled = add(
-        { x: local.x / (entity.scaleX || 1), y: local.y / (entity.scaleY || 1) },
-        def.basePoint
-      );
+      if (!def || def.entities.length === 0 || depth >= 8) return dist(p, entity.position);
       let minD = Infinity;
       for (const child of def.entities) {
-        minD = Math.min(minD, distanceToEntity(unscaled, child, blocks) * Math.abs(entity.scaleX || 1));
+        const transformed = transformEntityForBlock(child, entity, def.basePoint);
+        minD = Math.min(minD, distanceToEntity(p, transformed, blocks, depth + 1));
       }
       return minD;
     }
@@ -726,11 +917,18 @@ export function entityInsideBox(entity: CadEntity, box: BBox, blocks?: Record<st
   return b.minX >= box.minX && b.maxX <= box.maxX && b.minY >= box.minY && b.maxY <= box.maxY;
 }
 
-export function entityIntersectsBox(entity: CadEntity, box: BBox, blocks?: Record<string, BlockDefinition>): boolean {
+export function entityIntersectsBox(entity: CadEntity, box: BBox, blocks?: Record<string, BlockDefinition>, depth = 0): boolean {
   if (entityInsideBox(entity, box, blocks)) return true;
-  const b = getEntityBBox(entity, blocks);
+  const b = getEntityBBox(entity, blocks, depth);
   if (b.maxX < box.minX || b.minX > box.maxX || b.maxY < box.minY || b.minY > box.maxY) {
     return false;
+  }
+  if (entity.type === 'blockref') {
+    const def = blocks?.[entity.blockName];
+    if (!def || depth >= 8) return false;
+    return def.entities.some((child) =>
+      entityIntersectsBox(transformEntityForBlock(child, entity, def.basePoint), box, blocks, depth + 1)
+    );
   }
   const boxEdges: Array<[Point2D, Point2D]> = [
     [{ x: box.minX, y: box.minY }, { x: box.maxX, y: box.minY }],

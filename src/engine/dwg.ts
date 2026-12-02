@@ -8,6 +8,7 @@ import {
 import {
   aciToHex,
   cleanAutoCadText,
+  importFromDxf,
   insunitsToUnitName,
   normalizeLinetype,
   tessellateBulgePolyline,
@@ -26,15 +27,48 @@ import type {
 
 let libreDwgPromise: Promise<LibreDwgEx> | null = null;
 
+function getCandidateWasmDirs(): string[] {
+  if (typeof window === 'undefined') {
+    return ['./node_modules/@mlightcad/libredwg-web/wasm'];
+  }
+  const candidates: string[] = [];
+  try {
+    const resolved = new URL('wasm', window.location.href).href.replace(/\/$/, '');
+    candidates.push(resolved);
+  } catch {
+    // Ignore malformed base URL
+  }
+  if (window.location.protocol === 'file:') {
+    candidates.push('./wasm', 'wasm');
+  } else {
+    candidates.push('/wasm', './wasm');
+  }
+  return Array.from(new Set(candidates));
+}
+
 export async function getLibreDwg(): Promise<LibreDwgEx> {
   if (!libreDwgPromise) {
-    const wasmDir =
-      typeof window !== 'undefined'
-        ? window.location.protocol === 'file:'
-          ? './wasm'
-          : '/wasm'
-        : './node_modules/@mlightcad/libredwg-web/wasm';
-    libreDwgPromise = LibreDwg.create(wasmDir).catch((err) => {
+    libreDwgPromise = (async () => {
+      const dirs = getCandidateWasmDirs();
+      let lastErr: unknown = null;
+      for (const dir of dirs) {
+        try {
+          if (typeof window !== 'undefined' && window.location.protocol !== 'file:') {
+            const probe = await fetch(`${dir}/libredwg-web.wasm`, { method: 'HEAD' }).catch(() => null);
+            if (probe && !probe.ok) continue;
+          }
+          return await LibreDwg.create(dir);
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      // Final fallback letting LibreDwg attempt its default path
+      try {
+        return await LibreDwg.create(dirs[0]);
+      } catch (err) {
+        throw lastErr || err;
+      }
+    })().catch((err) => {
       libreDwgPromise = null;
       throw err;
     });
@@ -58,17 +92,70 @@ function rgb24ToHex(rgb?: number): string | null {
   return `#${val.toString(16).padStart(6, '0')}`;
 }
 
+/**
+ * AutoCAD treats ACI 7 and pure #000000 as contrasting foreground color
+ * (black on paper, white on dark model-space viewport). Flip near-black
+ * colors to #ffffff so DWG lines never become invisible on #000000 canvas.
+ */
+export function ensureDarkCanvasContrast(hex: string): string {
+  if (!hex || hex === 'BYLAYER') return hex || 'BYLAYER';
+  const clean = hex.trim().toLowerCase();
+  const m = clean.match(/^#([0-9a-f]{6})$/);
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (luma < 14) return '#ffffff';
+  return `#${m[1]}`;
+}
+
 function resolveDwgColor(ent: { color?: number; colorIndex?: number }): string {
-  const rgbHex = rgb24ToHex(ent.color);
-  if (rgbHex && ent.colorIndex !== 256) {
-    return rgbHex;
+  const idx = typeof ent.colorIndex === 'number' && Number.isFinite(ent.colorIndex)
+    ? Math.trunc(ent.colorIndex)
+    : undefined;
+
+  // Explicit true-color (non-zero when ACI is absent or non-BYLAYER)
+  if (typeof ent.color === 'number' && Number.isFinite(ent.color) && ent.color > 0) {
+    if (idx === undefined || idx === 256 || ent.color !== 0xffffff) {
+      const hex = rgb24ToHex(ent.color);
+      if (hex) return ensureDarkCanvasContrast(hex);
+    }
   }
-  if (typeof ent.colorIndex === 'number') {
-    if (ent.colorIndex === 256) return 'BYLAYER';
-    if (ent.colorIndex === 0) return '#ffffff';
-    return aciToHex(ent.colorIndex);
+
+  if (idx !== undefined) {
+    if (idx === 256) return 'BYLAYER';
+    if (idx === 0) return '#ffffff';
+    return ensureDarkCanvasContrast(aciToHex(Math.abs(idx)));
   }
+
+  if (ent.color === 0) return '#ffffff';
   return 'BYLAYER';
+}
+
+function resolveLayerColor(layer: { color?: number; colorIndex?: number }): string {
+  const idx =
+    typeof layer.colorIndex === 'number' && Number.isFinite(layer.colorIndex)
+      ? Math.abs(Math.trunc(layer.colorIndex))
+      : undefined;
+
+  // Note: LibreDWG initializes layer.color to 0xffffff (16777215) by default even when an ACI colorIndex is set
+  const hasExplicitTrueColor =
+    typeof layer.color === 'number' &&
+    Number.isFinite(layer.color) &&
+    layer.color !== 16777215 &&
+    layer.color !== 0;
+
+  if (hasExplicitTrueColor) {
+    const hex = rgb24ToHex(layer.color);
+    if (hex) return ensureDarkCanvasContrast(hex);
+  }
+  if (idx !== undefined && idx >= 1 && idx <= 255) {
+    return ensureDarkCanvasContrast(aciToHex(idx));
+  }
+  const fallbackHex = rgb24ToHex(layer.color);
+  return ensureDarkCanvasContrast(fallbackHex || '#ffffff');
 }
 
 function toArrayBuffer(input: ArrayBuffer | Uint8Array): ArrayBuffer {
@@ -85,11 +172,21 @@ function toArrayBuffer(input: ArrayBuffer | Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
+function isNonZeroPt(pt: { x?: number; y?: number } | null | undefined): boolean {
+  if (!pt) return false;
+  return (Number(pt.x) || 0) !== 0 || (Number(pt.y) || 0) !== 0;
+}
+
 function mapSingleDwgEntity(
   ent: DwgEntity,
   ensureLayer: (name: string) => Layer,
-  skippedTypes: Record<string, number>
+  skippedTypes: Record<string, number>,
+  availableBlockNames?: Set<string>
 ): CadEntity[] {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const e = ent as any;
+  if (e.isVisible === false) return [];
+
   const layer = ensureLayer(ent.layer || '0');
   const color = resolveDwgColor(ent);
   const linetype: LinetypeName | 'BYLAYER' =
@@ -104,9 +201,6 @@ function mapSingleDwgEntity(
     lineweight: -1,
     transparency: 0,
   };
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const e = ent as any;
 
   switch (ent.type) {
     case 'LINE': {
@@ -177,7 +271,7 @@ function mapSingleDwgEntity(
             bulge: Number(v.bulge) || 0,
           }))
         : [];
-      const closed = (Number(e.flag || 0) & 1) === 1;
+      const closed = Boolean(e.closed) || (Number(e.flag || 0) & 1) === 1;
       const pts = tessellateBulgePolyline(verts, closed);
       if (pts.length < 2) return [];
       return [
@@ -200,7 +294,7 @@ function mapSingleDwgEntity(
             bulge: Number(v.bulge) || 0,
           }))
         : [];
-      const closed = (Number(e.flag || 0) & 1) === 1;
+      const closed = Boolean(e.closed) || (Number(e.flag || 0) & 1) === 1;
       const pts = tessellateBulgePolyline(verts, closed);
       if (pts.length < 2) return [];
       return [
@@ -229,19 +323,39 @@ function mapSingleDwgEntity(
     case 'TEXT':
     case 'ATTRIB':
     case 'ATTDEF': {
-      const p = e.startPoint || e.endPoint || e.position || { x: 0, y: 0 };
-      const txt = cleanAutoCadText(String(e.text ?? e.defaultValue ?? ''));
+      // Skip invisible block attributes (flag bit 1)
+      if ((ent.type === 'ATTRIB' || ent.type === 'ATTDEF') && (Number(e.flags || 0) & 1) === 1) {
+        return [];
+      }
+      // LibreDWG nests convertTextBase under e.text for ATTRIB/ATTDEF
+      const tObj = e.text && typeof e.text === 'object' ? e.text : e;
+      const rawText =
+        typeof e.text === 'string'
+          ? e.text
+          : typeof tObj.text === 'string'
+            ? tObj.text
+            : e.defaultValue ?? '';
+      const txt = cleanAutoCadText(String(rawText));
       if (!txt) return [];
+
+      const halign = Number(tObj.halign ?? e.halign ?? 0) || 0;
+      const valign = Number(tObj.valign ?? e.valign ?? 0) || 0;
+      const sp = tObj.startPoint || e.startPoint;
+      const ep = tObj.endPoint || e.endPoint || e.alignmentPoint;
+      const useEndPoint = (halign !== 0 || valign !== 0) && isNonZeroPt(ep);
+      const p = (useEndPoint ? ep : sp) || ep || e.position || { x: 0, y: 0 };
+      const textHeight = Number(tObj.textHeight ?? e.textHeight) || 180;
+      const rotationRad = Number(tObj.rotation ?? e.rotation) || 0;
       return [
         {
           ...base,
           id: createId('txt'),
           type: 'text',
           position: { x: Number(p.x) || 0, y: Number(p.y) || 0 },
-          height: Math.max(1, Number(e.textHeight) || 180),
+          height: Math.max(1, textHeight),
           text: txt,
-          rotation: radToDeg(Number(e.rotation) || 0),
-          align: e.halign === 1 || e.halign === 4 ? 'center' : e.halign === 2 ? 'right' : 'left',
+          rotation: radToDeg(rotationRad),
+          align: halign === 1 || halign === 4 ? 'center' : halign === 2 ? 'right' : 'left',
           styleId: 'txt_standard',
         },
       ];
@@ -251,12 +365,22 @@ function mapSingleDwgEntity(
       const p = e.insertionPoint || { x: 0, y: 0 };
       const txt = cleanAutoCadText(String(e.text ?? ''));
       if (!txt) return [];
+      const dx = Number(e.direction?.x);
+      const dy = Number(e.direction?.y);
+      const hasDir = e.direction && (Number.isFinite(dx) || Number.isFinite(dy));
       const rot =
         typeof e.rotation === 'number' && Number.isFinite(e.rotation) && e.rotation !== 0
           ? radToDeg(e.rotation)
-          : e.direction
-            ? radToDeg(Math.atan2(Number(e.direction.y) || 0, Number(e.direction.x) || 1))
+          : hasDir
+            ? radToDeg(Math.atan2(Number.isFinite(dy) ? dy : 0, Number.isFinite(dx) ? dx : 0))
             : 0;
+      const att = Number(e.attachmentPoint || 1);
+      const align =
+        att === 2 || att === 5 || att === 8
+          ? 'center'
+          : att === 3 || att === 6 || att === 9
+            ? 'right'
+            : 'left';
       return [
         {
           ...base,
@@ -267,7 +391,7 @@ function mapSingleDwgEntity(
           width: Math.max(10, Number(e.rectWidth) || 1000),
           text: txt,
           rotation: rot,
-          align: 'left',
+          align,
           styleId: 'txt_standard',
         },
       ];
@@ -341,9 +465,37 @@ function mapSingleDwgEntity(
                 : dimType === 6
                   ? 'ordinate'
                   : 'linear';
-      const p1Raw = e.subDefinitionPoint1 || e.centerPoint || e.definitionPoint || { x: 0, y: 0 };
+      const p1Raw = e.subDefinitionPoint1 || e.centerPoint || e.definitionPoint;
       const p2Raw = e.subDefinitionPoint2 || e.definitionPoint || p1Raw;
-      const textRaw = e.textPoint || e.definitionPoint || p2Raw;
+
+      // If LibreDWG already links a *D anonymous block and extension points collapse to a single point,
+      // render the faithful anonymous dimension block directly.
+      const p1MissingOrCollapsed =
+        !p1Raw ||
+        !p2Raw ||
+        (Math.hypot((Number(p2Raw.x) || 0) - (Number(p1Raw.x) || 0), (Number(p2Raw.y) || 0) - (Number(p1Raw.y) || 0)) < 1e-6 &&
+          subtype !== 'ordinate');
+      if (p1MissingOrCollapsed && e.name && availableBlockNames?.has(String(e.name))) {
+        return [
+          {
+            ...base,
+            id: createId('blk'),
+            type: 'blockref',
+            blockName: String(e.name),
+            position: { x: 0, y: 0 },
+            scaleX: 1,
+            scaleY: 1,
+            rotation: 0,
+          },
+        ];
+      }
+
+      const safeP1 = p1Raw || { x: 0, y: 0 };
+      const safeP2 = p2Raw || safeP1;
+      const textRaw = e.textPoint || e.definitionPoint || {
+        x: ((Number(safeP1.x) || 0) + (Number(safeP2.x) || 0)) / 2,
+        y: ((Number(safeP1.y) || 0) + (Number(safeP2.y) || 0)) / 2,
+      };
       const p3Raw = e.centerPoint || e.arcPoint;
       return [
         {
@@ -351,15 +503,15 @@ function mapSingleDwgEntity(
           id: createId('dim'),
           type: 'dimension',
           subtype,
-          p1: { x: Number(p1Raw.x) || 0, y: Number(p1Raw.y) || 0 },
-          p2: { x: Number(p2Raw.x) || 0, y: Number(p2Raw.y) || 0 },
+          p1: { x: Number(safeP1.x) || 0, y: Number(safeP1.y) || 0 },
+          p2: { x: Number(safeP2.x) || 0, y: Number(safeP2.y) || 0 },
           p3:
             subtype === 'angular' && p3Raw
               ? { x: Number(p3Raw.x) || 0, y: Number(p3Raw.y) || 0 }
               : undefined,
           ordinateAxis: dimType === 6 ? ((rawFlag & 64) === 64 ? 'X' : 'Y') : undefined,
           textPos: { x: Number(textRaw.x) || 0, y: Number(textRaw.y) || 0 },
-          overrideText: typeof e.text === 'string' && e.text !== '<>' ? e.text : undefined,
+          overrideText: typeof e.text === 'string' && e.text !== '<>' && e.text.trim() !== '' ? cleanAutoCadText(e.text) : undefined,
           styleId: 'dim_iso25',
         },
       ];
@@ -381,18 +533,48 @@ function mapSingleDwgEntity(
           );
         } else if (Array.isArray(path.edges) && path.edges.length > 0) {
           for (const edge of path.edges) {
-            if (edge.start) {
+            if (edge.start && edge.end) {
+              if (pts.length === 0) {
+                pts.push({ x: Number(edge.start.x) || 0, y: Number(edge.start.y) || 0 });
+              }
+              pts.push({ x: Number(edge.end.x) || 0, y: Number(edge.end.y) || 0 });
+            } else if (edge.start) {
               pts.push({ x: Number(edge.start.x) || 0, y: Number(edge.start.y) || 0 });
             } else if (edge.center && typeof edge.radius === 'number') {
               const sa = Number(edge.startAngle) || 0;
-              const ea = Number(edge.endAngle) || Math.PI * 2;
-              const steps = 12;
+              let ea = Number(edge.endAngle) || Math.PI * 2;
+              if (edge.isCounterClockwise === false && ea > sa) {
+                ea -= Math.PI * 2;
+              }
+              const steps = 16;
               for (let i = 0; i <= steps; i++) {
                 const a = sa + ((ea - sa) * i) / steps;
                 pts.push({
                   x: (Number(edge.center.x) || 0) + edge.radius * Math.cos(a),
                   y: (Number(edge.center.y) || 0) + edge.radius * Math.sin(a),
                 });
+              }
+            } else if (edge.center && edge.majorAxisEndPoint) {
+              const mx = Number(edge.majorAxisEndPoint.x) || 1;
+              const my = Number(edge.majorAxisEndPoint.y) || 0;
+              const rx = Math.hypot(mx, my);
+              const ry = rx * (Number(edge.minorToMajorRatio) || 0.5);
+              const rot = Math.atan2(my, mx);
+              const sa = Number(edge.startAngle) || 0;
+              const ea = Number(edge.endAngle) || Math.PI * 2;
+              const steps = 16;
+              for (let i = 0; i <= steps; i++) {
+                const t = sa + ((ea - sa) * i) / steps;
+                const lx = rx * Math.cos(t);
+                const ly = ry * Math.sin(t);
+                pts.push({
+                  x: (Number(edge.center.x) || 0) + lx * Math.cos(rot) - ly * Math.sin(rot),
+                  y: (Number(edge.center.y) || 0) + lx * Math.sin(rot) + ly * Math.cos(rot),
+                });
+              }
+            } else if (Array.isArray(edge.controlPoints) && edge.controlPoints.length >= 2) {
+              for (const cp of edge.controlPoints) {
+                pts.push({ x: Number(cp.x) || 0, y: Number(cp.y) || 0 });
               }
             }
           }
@@ -416,14 +598,16 @@ function mapSingleDwgEntity(
     case 'RAY': {
       const origin = e.basePoint || e.startPoint || { x: 0, y: 0 };
       const dir = e.unitDirectionVector || e.direction || { x: 1, y: 0 };
-      const len = Math.hypot(Number(dir.x) || 0, Number(dir.y) || 0) || 1;
+      const vx = Number.isFinite(Number(dir.x)) ? Number(dir.x) : 0;
+      const vy = Number.isFinite(Number(dir.y)) ? Number(dir.y) : 0;
+      const len = Math.hypot(vx, vy) || 1;
       return [
         {
           ...base,
           id: createId(ent.type === 'XLINE' ? 'xline' : 'ray'),
           type: ent.type === 'XLINE' ? 'xline' : 'ray',
           origin: { x: Number(origin.x) || 0, y: Number(origin.y) || 0 },
-          direction: { x: (Number(dir.x) || 1) / len, y: (Number(dir.y) || 0) / len },
+          direction: len > 1e-9 ? { x: vx / len, y: vy / len } : { x: 1, y: 0 },
         },
       ];
     }
@@ -470,6 +654,7 @@ function mapSingleDwgEntity(
     }
 
     case 'SOLID':
+    case 'TRACE':
     case '3DFACE': {
       const c1 = e.corner1;
       const c2 = e.corner2;
@@ -482,7 +667,7 @@ function mapSingleDwgEntity(
       const has4 = Boolean(c4 && (Number(c4.x) !== p3.x || Number(c4.y) !== p3.y));
       const p4 = c4 ? { x: Number(c4.x) || 0, y: Number(c4.y) || 0 } : p3;
       const pts =
-        ent.type === 'SOLID' && has4
+        (ent.type === 'SOLID' || ent.type === 'TRACE') && has4
           ? [p1, p2, p4, p3]
           : has4
             ? [p1, p2, p3, p4]
@@ -493,6 +678,116 @@ function mapSingleDwgEntity(
           id: createId('solid'),
           type: 'polyline',
           points: pts,
+          closed: true,
+        },
+      ];
+    }
+
+    case 'ACAD_TABLE':
+    case 'TABLE': {
+      const origin = e.startPoint || { x: 0, y: 0 };
+      const ox = Number(origin.x) || 0;
+      const oy = Number(origin.y) || 0;
+      const rows = Math.max(1, Number(e.rowCount) || 0);
+      const cols = Math.max(1, Number(e.columnCount) || 0);
+      const rowHeights: number[] = Array.isArray(e.rowHeightArr) && e.rowHeightArr.length > 0
+        ? e.rowHeightArr.map((h: number) => Math.max(1, Number(h) || 100))
+        : Array.from({ length: rows }, () => 100);
+      const colWidths: number[] = Array.isArray(e.columnWidthArr) && e.columnWidthArr.length > 0
+        ? e.columnWidthArr.map((w: number) => Math.max(1, Number(w) || 300))
+        : Array.from({ length: cols }, () => 300);
+
+      const dir = e.directionVector || { x: 1, y: 0 };
+      const tdx = Number.isFinite(Number(dir.x)) ? Number(dir.x) : 1;
+      const tdy = Number.isFinite(Number(dir.y)) ? Number(dir.y) : 0;
+      const ang = tdx === 0 && tdy === 0 ? 0 : Math.atan2(tdy, tdx);
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const toWorld = (lx: number, ly: number): Point2D => ({
+        x: ox + lx * cos - ly * sin,
+        y: oy + lx * sin + ly * cos,
+      });
+
+      const out: CadEntity[] = [];
+      const totalW = colWidths.slice(0, cols).reduce((s, w) => s + w, 0);
+      const totalH = rowHeights.slice(0, rows).reduce((s, h) => s + h, 0);
+
+      let yAcc = 0;
+      for (let r = 0; r <= rows; r++) {
+        out.push({
+          ...base,
+          id: createId('tbl_h'),
+          type: 'line',
+          p1: toWorld(0, -yAcc),
+          p2: toWorld(totalW, -yAcc),
+        });
+        if (r < rows) yAcc += rowHeights[r] ?? 100;
+      }
+
+      let xAcc = 0;
+      for (let c = 0; c <= cols; c++) {
+        out.push({
+          ...base,
+          id: createId('tbl_v'),
+          type: 'line',
+          p1: toWorld(xAcc, 0),
+          p2: toWorld(xAcc, -totalH),
+        });
+        if (c < cols) xAcc += colWidths[c] ?? 300;
+      }
+
+      if (Array.isArray(e.cells)) {
+        let cellIdx = 0;
+        let cy = 0;
+        for (let r = 0; r < rows; r++) {
+          const rh = rowHeights[r] ?? 100;
+          let cx = 0;
+          for (let c = 0; c < cols; c++) {
+            const cw = colWidths[c] ?? 300;
+            const cell = e.cells[cellIdx++];
+            const textStr = cell?.text ? cleanAutoCadText(String(cell.text)) : '';
+            if (textStr) {
+              const th = Math.max(1, Number(cell.textHeight) || rh * 0.45);
+              out.push({
+                ...base,
+                id: createId('tbl_t'),
+                type: 'text',
+                position: toWorld(cx + cw * 0.1, -(cy + rh * 0.65)),
+                height: th,
+                text: textStr,
+                rotation: radToDeg(ang),
+                align: 'left',
+                styleId: 'txt_standard',
+              });
+            }
+            cx += cw;
+          }
+          cy += rh;
+        }
+      }
+      return out;
+    }
+
+    case 'IMAGE':
+    case 'WIPEOUT': {
+      const pos = e.position;
+      const u = e.uPixel;
+      const v = e.vPixel;
+      const sz = e.imageSize;
+      if (!pos || !u || !v || !sz) return [];
+      const w = Number(sz.x) || 0;
+      const h = Number(sz.y) || 0;
+      if (w <= 0 || h <= 0) return [];
+      const p1 = { x: Number(pos.x) || 0, y: Number(pos.y) || 0 };
+      const p2 = { x: p1.x + (Number(u.x) || 0) * w, y: p1.y + (Number(u.y) || 0) * w };
+      const p3 = { x: p2.x + (Number(v.x) || 0) * h, y: p2.y + (Number(v.y) || 0) * h };
+      const p4 = { x: p1.x + (Number(v.x) || 0) * h, y: p1.y + (Number(v.y) || 0) * h };
+      return [
+        {
+          ...base,
+          id: createId('frame'),
+          type: 'polyline',
+          points: [p1, p2, p3, p4],
           closed: true,
         },
       ];
@@ -547,8 +842,7 @@ export function mapDwgDatabaseToDocument(
   for (const l of db.tables?.LAYER?.entries || []) {
     if (!l?.name) continue;
     const target = ensureLayer(l.name);
-    const rgbHex = rgb24ToHex(l.color);
-    target.color = rgbHex || aciToHex(l.colorIndex ?? 7);
+    target.color = resolveLayerColor(l);
     target.visible = !l.off && (l.colorIndex ?? 7) >= 0;
     target.frozen = Boolean(l.frozen);
     target.locked = Boolean(l.locked);
@@ -559,11 +853,22 @@ export function mapDwgDatabaseToDocument(
   const skippedTypes: Record<string, number> = {};
   let importedBlocks = 0;
 
-  for (const blkRec of db.tables?.BLOCK_RECORD?.entries || []) {
-    if (!blkRec?.name || blkRec.name.startsWith('*')) continue;
+  const isSpaceBlockName = (name: string) =>
+    /^\*(model_space|paper_space\d*)$/i.test(name.trim());
+
+  const blockEntries = db.tables?.BLOCK_RECORD?.entries || [];
+  const availableBlockNames = new Set<string>(
+    blockEntries
+      .map((b) => b?.name)
+      .filter((n): n is string => Boolean(n) && !isSpaceBlockName(n))
+  );
+
+  // Preserve named blocks AND anonymous blocks (*U..., *D..., *X..., *T...) except space blocks
+  for (const blkRec of blockEntries) {
+    if (!blkRec?.name || isSpaceBlockName(blkRec.name)) continue;
     const childEnts: CadEntity[] = [];
     for (const child of blkRec.entities || []) {
-      childEnts.push(...mapSingleDwgEntity(child, ensureLayer, skippedTypes));
+      childEnts.push(...mapSingleDwgEntity(child, ensureLayer, skippedTypes, availableBlockNames));
     }
     const def: BlockDefinition = {
       name: blkRec.name,
@@ -578,12 +883,36 @@ export function mapDwgDatabaseToDocument(
     importedBlocks++;
   }
 
-  for (const ent of db.entities || []) {
-    if (ent.isInPaperSpace) continue;
-    doc.entities.push(...mapSingleDwgEntity(ent, ensureLayer, skippedTypes));
+  const allDbEntities = db.entities || [];
+  const modelEntities = allDbEntities.filter((ent) => !ent.isInPaperSpace);
+  const paperEntities = allDbEntities.filter((ent) => Boolean(ent.isInPaperSpace));
+
+  if (modelEntities.length > 0) {
+    for (const ent of modelEntities) {
+      doc.entities.push(...mapSingleDwgEntity(ent, ensureLayer, skippedTypes, availableBlockNames));
+    }
+  } else if (paperEntities.length > 0) {
+    // Fallback: if Model Space is empty and the DWG stores its drawing in Paper Space, display it cleanly
+    for (const ent of paperEntities) {
+      doc.entities.push(...mapSingleDwgEntity(ent, ensureLayer, skippedTypes, availableBlockNames));
+    }
+  }
+
+  // Last-resort check: if *MODEL_SPACE block record holds entities not echoed in db.entities
+  if (doc.entities.length === 0) {
+    for (const blkRec of blockEntries) {
+      if (blkRec?.name && /^\*model_space$/i.test(blkRec.name.trim())) {
+        for (const ent of blkRec.entities || []) {
+          doc.entities.push(...mapSingleDwgEntity(ent, ensureLayer, skippedTypes, availableBlockNames));
+        }
+      }
+    }
   }
 
   const warnings: string[] = [];
+  if (modelEntities.length === 0 && paperEntities.length > 0 && doc.entities.length > 0) {
+    warnings.push('Model Space was empty; loaded drawing geometry from Paper Space layout.');
+  }
   if (Object.keys(skippedTypes).length > 0) {
     warnings.push(
       `Skipped unsupported CAD entities: ${Object.entries(skippedTypes)
@@ -610,22 +939,65 @@ export async function importFromDwg(
   const libredwg = await getLibreDwg();
   const buf = toArrayBuffer(bytes);
   const dwgPtr = libredwg.dwg_read_data(buf, Dwg_File_Type.DWG);
-  if (!dwgPtr) {
-    throw new Error(
-      'Unable to parse binary .DWG file (corrupted or unsupported DWG revision).'
-    );
-  }
-  try {
-    const version = libredwg.dwg_get_version_type(dwgPtr);
-    const { database, stats } = libredwg.convertEx(dwgPtr);
-    const report = mapDwgDatabaseToDocument(database, filename, String(version));
-    if (stats.unknownEntityCount > 0) {
-      report.warnings.push(`${stats.unknownEntityCount} unknown DWG entity object(s) omitted.`);
+
+  if (dwgPtr) {
+    try {
+      const version = libredwg.dwg_get_version_type(dwgPtr);
+      const { database, stats } = libredwg.convertEx(dwgPtr);
+      const report = mapDwgDatabaseToDocument(database, filename, String(version));
+      if (stats.unknownEntityCount > 0) {
+        report.warnings.push(`${stats.unknownEntityCount} unknown DWG entity object(s) omitted.`);
+      }
+      if (report.importedEntities > 0) {
+        return report;
+      }
+      // If direct convertEx yielded 0 entities, attempt DWG->DXF recovery before returning empty
+      try {
+        const dxfBytes = libredwg.dwg_write_dxf(buf);
+        if (dxfBytes && dxfBytes.length > 0) {
+          const dxfText = new TextDecoder('utf-8').decode(dxfBytes);
+          const dxfReport = importFromDxf(dxfText, filename);
+          if (dxfReport.importedEntities > 0) {
+            return {
+              ...dxfReport,
+              dwgVersion: report.dwgVersion,
+              warnings: [
+                ...dxfReport.warnings,
+                'Parsed DWG via DXF conversion fallback.',
+              ],
+            };
+          }
+        }
+      } catch {
+        // Return original report cleanly
+      }
+      return report;
+    } finally {
+      libredwg.dwg_free(dwgPtr);
     }
-    return report;
-  } finally {
-    libredwg.dwg_free(dwgPtr);
   }
+
+  // Fallback: attempt direct DWG->DXF translation if dwg_read_data pointer returned null
+  try {
+    const dxfBytes = libredwg.dwg_write_dxf(buf);
+    if (dxfBytes && dxfBytes.length > 0) {
+      const dxfText = new TextDecoder('utf-8').decode(dxfBytes);
+      const dxfReport = importFromDxf(dxfText, filename);
+      if (dxfReport.importedEntities > 0) {
+        return {
+          ...dxfReport,
+          dwgVersion: 'DWG',
+          warnings: [...dxfReport.warnings, 'Recovered DWG via DXF fallback.'],
+        };
+      }
+    }
+  } catch {
+    // Fall through to explicit error
+  }
+
+  throw new Error(
+    'Unable to parse binary .DWG file (corrupted or unsupported DWG revision).'
+  );
 }
 
 export async function importDxfViaLibreDwg(

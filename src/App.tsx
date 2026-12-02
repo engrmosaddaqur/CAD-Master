@@ -404,14 +404,16 @@ function CadMasterApp() {
       if (!container) return;
       const d = targetDoc || doc;
       const rect = container.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
       const bbox = getDocumentBBox(d.entities, d.blocks);
       if (!bbox) {
         setCamera({ panX: rect.width / 2, panY: rect.height / 2, zoom: 0.25 });
         return;
       }
-      const w = Math.max(10, bbox.maxX - bbox.minX);
-      const h = Math.max(10, bbox.maxY - bbox.minY);
-      const zoom = Math.min((rect.width * 0.82) / w, (rect.height * 0.82) / h);
+      const w = Math.max(0.01, bbox.maxX - bbox.minX);
+      const h = Math.max(0.01, bbox.maxY - bbox.minY);
+      const rawZoom = Math.min((rect.width * 0.82) / w, (rect.height * 0.82) / h);
+      const zoom = Number.isFinite(rawZoom) && rawZoom > 0 ? Math.max(0.0001, Math.min(1000, rawZoom)) : 0.25;
       const cx = (bbox.minX + bbox.maxX) / 2;
       const cy = (bbox.minY + bbox.maxY) / 2;
       setCamera({
@@ -436,7 +438,7 @@ function CadMasterApp() {
     const rect = container.getBoundingClientRect();
     const anchor = anchorScreen || { x: rect.width / 2, y: rect.height / 2 };
     setCamera((cam) => {
-      const newZoom = Math.max(0.002, Math.min(200, cam.zoom * factor));
+      const newZoom = Math.max(0.0001, Math.min(1000, cam.zoom * factor));
       const ratio = newZoom / cam.zoom;
       return {
         zoom: newZoom,
@@ -3639,7 +3641,7 @@ function CadMasterApp() {
         const dy = mid.y - touchStateRef.current.lastMid.y;
         const factor = newDist / Math.max(10, touchStateRef.current.pinchDist);
         setCamera((cam) => {
-          const newZoom = Math.max(0.002, Math.min(200, cam.zoom * factor));
+          const newZoom = Math.max(0.0001, Math.min(1000, cam.zoom * factor));
           const ratio = newZoom / cam.zoom;
           return {
             zoom: newZoom,
@@ -3784,9 +3786,17 @@ function CadMasterApp() {
     async (file: File) => {
       const lower = file.name.toLowerCase();
       try {
-        if (lower.endsWith('.dwg')) {
+        const buf = await file.arrayBuffer();
+        const headerBytes = new Uint8Array(buf, 0, Math.min(6, buf.byteLength));
+        const hasDwgMagic =
+          headerBytes.length >= 4 &&
+          headerBytes[0] === 0x41 && // 'A'
+          headerBytes[1] === 0x43 && // 'C'
+          headerBytes[2] === 0x31 && // '1'
+          headerBytes[3] === 0x30;   // '0'
+
+        if (lower.endsWith('.dwg') || hasDwgMagic) {
           appendLog(`Parsing AutoCAD binary "${file.name}" via LibreDWG WASM...`, 'command');
-          const buf = await file.arrayBuffer();
           const report = await importFromDwg(buf, file.name);
           if (report.document) {
             applyImportedDocument(report.document);
@@ -3794,6 +3804,12 @@ function CadMasterApp() {
               `Imported DWG "${file.name}" (${report.dwgVersion || 'DWG'}): ${report.importedEntities} entities, ${report.importedLayers} layers, ${report.importedBlocks} blocks.`,
               'info'
             );
+            if (report.importedEntities === 0) {
+              appendLog(
+                `Warning: "${file.name}" contains 0 renderable 2D entities in Model/Paper Space (may contain unsupported 3D solids or external XREFs).`,
+                'error'
+              );
+            }
             if (report.warnings.length > 0) {
               appendLog(report.warnings.join(' '), 'error');
             }
@@ -3802,7 +3818,6 @@ function CadMasterApp() {
         }
 
         if (lower.endsWith('.dxf')) {
-          const buf = await file.arrayBuffer();
           let report: DxfConversionReport & { dwgVersion?: string };
           if (isBinaryDxf(buf)) {
             appendLog(`Parsing Binary DXF "${file.name}" via LibreDWG WASM...`, 'command');
@@ -3922,14 +3937,14 @@ function CadMasterApp() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".cadmaster,.json,.dxf,.dwg,.svg"
+        accept=".cadmaster,.json,.dxf,.dwg,.svg,*/*"
         onChange={handleFileSelected}
         className="hidden"
       />
       <input
         ref={dwgConvertInputRef}
         type="file"
-        accept=".dwg"
+        accept=".dwg,*/*"
         onChange={handleConvertDwgSelected}
         className="hidden"
       />

@@ -7,7 +7,13 @@ import { cleanAutoCadText, exportToDxf, importFromDxf } from '../src/engine/dxf'
 import { importDxfViaLibreDwg, isBinaryDxf, mapDwgDatabaseToDocument } from '../src/engine/dwg';
 import { exportToSvg, importFromSvg } from '../src/engine/svgExchange';
 import { resolveCommandInput } from '../src/engine/commands';
-import { detectClosedLoopsFromEntities, distanceToEntity, getDimensionGeometry } from '../src/engine/math';
+import {
+  detectClosedLoopsFromEntities,
+  distanceToEntity,
+  getDimensionGeometry,
+  getEntityBBox,
+  transformEntityForBlock,
+} from '../src/engine/math';
 
 test('DXF enhancements handle $INSUNITS, LWPOLYLINE bulge curves, SOLID, MLINE, and MTEXT formatting', () => {
   assert.equal(cleanAutoCadText('{\\fArial|b1;Room 1\\P120%%d %%c900 %%p5}'), 'Room 1\n120° Ø900 ±5');
@@ -238,10 +244,24 @@ test('Packaging & GitHub CI artifacts are properly configured for Electron, Andr
   const capCfg = JSON.parse(fs.readFileSync(path.resolve('capacitor.config.json'), 'utf8'));
   assert.equal(capCfg.webDir, 'dist');
 
-  // Windows Electron Builder config excludes dev node_modules native rebuilds
+  // Windows multi-resolution icon & Electron Builder config avoid winCodeSign symlink failures and ASAR WASM issues
+  assert.ok(fs.existsSync(path.resolve('assets/icons/icon.ico')));
+  const icoBuf = fs.readFileSync(path.resolve('assets/icons/icon.ico'));
+  assert.equal(icoBuf.readUInt16LE(0), 0);
+  assert.equal(icoBuf.readUInt16LE(2), 1);
+  assert.ok(icoBuf.readUInt16LE(4) >= 1);
+
   const ebYml = fs.readFileSync(path.resolve('electron-builder.yml'), 'utf8');
   assert.ok(ebYml.includes('npmRebuild: false'));
-  assert.ok(ebYml.includes('assets/icons/icon.png'));
+  assert.ok(ebYml.includes('asar: false'));
+  assert.ok(ebYml.includes('signAndEditExecutable: false'));
+  assert.ok(ebYml.includes('assets/icons/icon.ico'));
+
+  const winWf = fs.readFileSync(path.resolve('.github/workflows/windows-build.yml'), 'utf8');
+  assert.ok(winWf.includes('electron@35.7.5'));
+  assert.ok(winWf.includes('CAD-Master-Setup.exe'));
+  assert.ok(winWf.includes('CAD-Master-Portable.exe'));
+  assert.ok(winWf.includes('dist/wasm/libredwg-web.wasm'));
 
   // Android GitHub workflow avoids deprecated setup-android@v3, accepts SDK 35 licenses, and signs APK
   const androidWf = fs.readFileSync(path.resolve('.github/workflows/android-build.yml'), 'utf8');
@@ -280,3 +300,180 @@ test('Closed-loop detector computes rectangle width, height, and area from 4 sep
   assert.equal(loops[0].area, 12000000);
   assert.equal(loops[0].perimeter, 14000);
 });
+
+test('DWG mapper fixes black-on-black contrast, layer ACI colors, aligned TEXT/ATTRIB, MTEXT direction, ACAD_TABLE, anonymous *U blocks, and PaperSpace fallback', () => {
+  const report = mapDwgDatabaseToDocument(
+    {
+      header: { INSUNITS: 4, ACADVER: 'AC1027' },
+      tables: {
+        LAYER: {
+          entries: [
+            {
+              name: 'WALLS',
+              colorIndex: 1, // Red ACI
+              color: 0xffffff, // LibreDWG default rgb=16777215 should NOT override ACI 1
+              off: false,
+              frozen: false,
+              locked: false,
+              lineType: 'Continuous',
+            } as never,
+            {
+              name: 'DARK',
+              colorIndex: 256,
+              color: 0, // Pure black should flip to #ffffff on black canvas
+              off: false,
+              frozen: false,
+              locked: false,
+              lineType: 'Continuous',
+            } as never,
+          ],
+        } as never,
+        BLOCK_RECORD: {
+          entries: [
+            { name: '*Model_Space', entities: [] } as never,
+            {
+              name: '*U12',
+              basePoint: { x: 0, y: 0 },
+              entities: [
+                {
+                  type: 'LINE',
+                  layer: 'WALLS',
+                  startPoint: { x: 0, y: 0 },
+                  endPoint: { x: 100, y: 0 },
+                  color: 0,
+                  colorIndex: 256,
+                } as never,
+                {
+                  type: 'MTEXT',
+                  layer: 'WALLS',
+                  insertionPoint: { x: 20, y: 30 },
+                  direction: { x: 0, y: 1 },
+                  rotation: 0,
+                  textHeight: 50,
+                  rectWidth: 200,
+                  text: 'DOOR-01',
+                } as never,
+              ],
+            } as never,
+          ],
+        } as never,
+        APPID: { entries: [] } as never,
+        DIMSTYLE: { entries: [] } as never,
+        LTYPE: { entries: [] } as never,
+        STYLE: { entries: [] } as never,
+        VPORT: { entries: [] } as never,
+      },
+      objects: {} as never,
+      classes: [],
+      entities: [
+        {
+          type: 'TEXT',
+          layer: 'WALLS',
+          halign: 1,
+          valign: 0,
+          startPoint: { x: 0, y: 0 },
+          endPoint: { x: 500, y: 300 },
+          text: 'ROOM-A',
+          textHeight: 200,
+          rotation: 0,
+          color: 0,
+          colorIndex: 7,
+        } as never,
+        {
+          type: 'ATTRIB',
+          layer: 'WALLS',
+          flags: 0,
+          text: {
+            text: 'W-02',
+            startPoint: { x: 120, y: 220 },
+            textHeight: 150,
+            rotation: 0,
+            halign: 0,
+            valign: 0,
+          },
+          colorIndex: 256,
+        } as never,
+        {
+          type: 'INSERT',
+          layer: 'WALLS',
+          name: '*U12',
+          insertionPoint: { x: 1000, y: 2000 },
+          xScale: 2,
+          yScale: 2,
+          rotation: Math.PI / 2,
+          colorIndex: 256,
+        } as never,
+        {
+          type: 'ACAD_TABLE',
+          layer: 'WALLS',
+          startPoint: { x: 0, y: 1000 },
+          rowCount: 1,
+          columnCount: 2,
+          rowHeightArr: [100],
+          columnWidthArr: [200, 200],
+          cells: [{ text: 'C1', textHeight: 40 }, { text: 'C2', textHeight: 40 }],
+          colorIndex: 256,
+        } as never,
+      ],
+    },
+    'Plan.dwg',
+    'R2013'
+  );
+
+  assert.ok(report.document);
+  const walls = report.document.layers.find((l) => l.name === 'WALLS');
+  const dark = report.document.layers.find((l) => l.name === 'DARK');
+  assert.ok(walls && walls.color.toLowerCase() !== '#ffffff', `Expected ACI 1 color on WALLS, got ${walls?.color}`);
+  assert.equal(dark?.color, '#ffffff');
+  assert.ok(report.document.blocks['*U12'], 'Anonymous *U12 block must be preserved');
+
+  const alignedText = report.document.entities[0];
+  assert.equal(alignedText.type, 'text');
+  if (alignedText.type === 'text') {
+    assert.deepEqual(alignedText.position, { x: 500, y: 300 });
+    assert.equal(alignedText.color, '#ffffff');
+  }
+
+  const attribText = report.document.entities[1];
+  assert.equal(attribText.type, 'text');
+  if (attribText.type === 'text') {
+    assert.equal(attribText.text, 'W-02');
+    assert.deepEqual(attribText.position, { x: 120, y: 220 });
+  }
+
+  const blk = report.document.entities[2];
+  assert.equal(blk.type, 'blockref');
+  const bbox = getEntityBBox(blk, report.document.blocks);
+  assert.ok(bbox.maxX > bbox.minX && bbox.maxY > bbox.minY);
+  const childTransformed = transformEntityForBlock(report.document.blocks['*U12'].entities[1], blk as never, { x: 0, y: 0 });
+  assert.equal(childTransformed.type, 'mtext');
+  if (childTransformed.type === 'mtext') {
+    assert.ok(Math.abs(childTransformed.rotation - 180) < 1e-4);
+  }
+
+  // Table produced grid lines + 2 cell texts
+  assert.ok(report.document.entities.some((e) => e.type === 'text' && e.text === 'C1'));
+
+  // Paper Space fallback when Model Space has 0 entities
+  const paperOnly = mapDwgDatabaseToDocument(
+    {
+      header: {},
+      tables: { LAYER: { entries: [] }, BLOCK_RECORD: { entries: [] }, APPID: { entries: [] }, DIMSTYLE: { entries: [] }, LTYPE: { entries: [] }, STYLE: { entries: [] }, VPORT: { entries: [] } } as never,
+      objects: {} as never,
+      classes: [],
+      entities: [
+        {
+          type: 'LINE',
+          isInPaperSpace: true,
+          layer: '0',
+          startPoint: { x: 0, y: 0 },
+          endPoint: { x: 297, y: 210 },
+        } as never,
+      ],
+    },
+    'LayoutOnly.dwg'
+  );
+  assert.equal(paperOnly.importedEntities, 1);
+  assert.ok(paperOnly.warnings.some((w) => w.includes('Paper Space')));
+});
+

@@ -13,6 +13,7 @@ import {
   polarPoint,
   radToDeg,
   screenToWorld,
+  transformEntityForBlock,
   worldToScreen,
 } from './math';
 import { PAPER_DIMENSIONS_MM } from './pdfPrint';
@@ -63,8 +64,9 @@ function getLineDash(lt: LinetypeName): number[] {
 
 function resolveColor(ent: CadEntity, layer: Layer | undefined, isSelected: boolean, selColor: string): string {
   if (isSelected) return selColor;
-  if (ent.color && ent.color !== 'BYLAYER') return ent.color;
-  return layer?.color || '#ffffff';
+  const raw = ent.color && ent.color !== 'BYLAYER' ? ent.color : layer?.color || '#ffffff';
+  if (raw.toLowerCase() === '#000000') return '#ffffff';
+  return raw;
 }
 
 function resolveLineWidth(ent: CadEntity, layer: Layer | undefined, showLwt: boolean, isSelected: boolean): number {
@@ -382,7 +384,8 @@ function drawEntity(
   isSelected: boolean,
   isHovered: boolean,
   viewW: number,
-  viewH: number
+  viewH: number,
+  depth = 0
 ) {
   const layer = layerMap.get(ent.layerId);
   const color = resolveColor(ent, layer, isSelected, doc.settings.selectionColor);
@@ -647,68 +650,29 @@ function drawEntity(
       const def = doc.blocks[ent.blockName];
       if (!def) {
         const s = worldToScreen(ent.position, camera);
-        ctx.strokeRect(s.x - 6, s.y - 6, 12, 12);
+        ctx.strokeRect(s.x - 5, s.y - 5, 10, 10);
         break;
       }
-      const rad = degToRad(ent.rotation);
-      const cos = Math.cos(rad);
-      const sin = Math.sin(rad);
-      const mapPt = (p: Point2D): Point2D => {
-        const lx = (p.x - def.basePoint.x) * ent.scaleX;
-        const ly = (p.y - def.basePoint.y) * ent.scaleY;
-        return {
-          x: ent.position.x + lx * cos - ly * sin,
-          y: ent.position.y + lx * sin + ly * cos,
-        };
-      };
+      if (depth >= 8) break;
       for (const child of def.entities) {
-        const childColor = isSelected
-          ? doc.settings.selectionColor
-          : child.color !== 'BYLAYER'
-            ? child.color
-            : ent.color !== 'BYLAYER'
-              ? ent.color
-              : layer?.color || '#ffffff';
-        ctx.strokeStyle = childColor;
-        ctx.fillStyle = childColor;
-        if (child.type === 'line') {
-          const a = worldToScreen(mapPt(child.p1), camera);
-          const b = worldToScreen(mapPt(child.p2), camera);
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.stroke();
-        } else if (child.type === 'rect' || child.type === 'polyline') {
-          const pts = child.type === 'rect' ? getRectVertices(child) : child.points;
-          if (pts.length >= 2) {
-            ctx.beginPath();
-            const s0 = worldToScreen(mapPt(pts[0]), camera);
-            ctx.moveTo(s0.x, s0.y);
-            for (let i = 1; i < pts.length; i++) {
-              const sp = worldToScreen(mapPt(pts[i]), camera);
-              ctx.lineTo(sp.x, sp.y);
-            }
-            if (child.type === 'rect' || child.closed) ctx.closePath();
-            ctx.stroke();
-          }
-        } else if (child.type === 'circle') {
-          const c = worldToScreen(mapPt(child.center), camera);
-          ctx.beginPath();
-          ctx.arc(c.x, c.y, child.radius * Math.abs(ent.scaleX) * camera.zoom, 0, Math.PI * 2);
-          ctx.stroke();
-        } else if (child.type === 'arc') {
-          const c = worldToScreen(mapPt(child.center), camera);
-          ctx.beginPath();
-          ctx.arc(
-            c.x,
-            c.y,
-            child.radius * Math.abs(ent.scaleX) * camera.zoom,
-            -(child.startAngle + rad),
-            -(child.endAngle + rad),
-            true
-          );
-          ctx.stroke();
+        const childLayer = layerMap.get(child.layerId);
+        if (childLayer && (!childLayer.visible || childLayer.frozen) && child.layerId !== '0') {
+          continue;
         }
+        const transformed = transformEntityForBlock(child, ent, def.basePoint);
+        drawEntity(
+          ctx,
+          transformed,
+          doc,
+          layerMap,
+          dimMap,
+          camera,
+          isSelected,
+          isHovered,
+          viewW,
+          viewH,
+          depth + 1
+        );
       }
       break;
     }

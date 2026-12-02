@@ -1,7 +1,10 @@
 appId: com.cadmaster.desktop
 productName: CAD MASTER
 copyright: Copyright © 2026 CAD MASTER
+electronVersion: "35.7.5"
+asar: false
 npmRebuild: false
+nodeGypRebuild: false
 buildDependenciesFromSource: false
 directories:
   output: release/windows
@@ -12,7 +15,8 @@ files:
   - package.json
   - "!node_modules/**/*"
 win:
-  icon: assets/icons/icon.png
+  icon: assets/icons/icon.ico
+  signAndEditExecutable: false
   target:
     - target: nsis
       arch:
@@ -27,6 +31,8 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
+  installerIcon: assets/icons/icon.ico
+  uninstallerIcon: assets/icons/icon.ico
   artifactName: CAD-Master-Setup.exe
 portable:
   artifactName: CAD-Master-Portable.exe

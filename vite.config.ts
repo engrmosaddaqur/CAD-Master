@@ -29,6 +29,9 @@ export default defineConfig(() => {
         },
       },
     ],
+    optimizeDeps: {
+      exclude: ['@mlightcad/libredwg-web'],
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
