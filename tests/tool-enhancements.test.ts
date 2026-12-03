@@ -27,7 +27,7 @@ import {
   trimXLineOrRayAtPick,
   updateEntityGrip,
 } from '../src/engine/math';
-import { parseCoordinateInput } from '../src/engine/commands';
+import { getCommandCursorSpec, parseCoordinateInput } from '../src/engine/commands';
 import { resolveSnapPoint } from '../src/engine/snapping';
 import { DEFAULT_SETTINGS } from '../src/engine/templates';
 import type {
@@ -515,4 +515,33 @@ test('updateEntityGrip, stretchEntity, entityIntersectsBox, and ORTHO parseCoord
   assert.ok(nextPt);
   assert.ok(Math.abs(nextPt.x - 100) < 1e-4 && Math.abs(nextPt.y - 350) < 1e-4);
 });
+
+test('getCommandCursorSpec returns AutoCAD-style cursor modes and badges per command and step', () => {
+  // Idle -> default crosshair + pickbox
+  assert.deepEqual(getCommandCursorSpec(null), { mode: 'default', badge: null });
+
+  // Draw / measure commands -> precision crosshair + badge
+  assert.deepEqual(getCommandCursorSpec('LINE', 0, 0), { mode: 'crosshair', badge: 'LINE' });
+  assert.deepEqual(getCommandCursorSpec('CIRCLE', 0, 1), { mode: 'crosshair', badge: 'CIRCLE' });
+  assert.deepEqual(getCommandCursorSpec('DIST', 0, 0), { mode: 'crosshair', badge: 'DIST' });
+
+  // Selection-phase modify commands shift from pickbox (step 0) -> crosshair (step 1)
+  assert.deepEqual(getCommandCursorSpec('MOVE', 0, 0), { mode: 'pickbox', badge: 'MOVE' });
+  assert.deepEqual(getCommandCursorSpec('MOVE', 1, 0), { mode: 'crosshair', badge: 'MOVE' });
+  assert.deepEqual(getCommandCursorSpec('OFFSET', 0, 0), { mode: 'pickbox', badge: 'OFFSET' });
+  assert.deepEqual(getCommandCursorSpec('OFFSET', 1, 0), { mode: 'crosshair', badge: 'OFFSET' });
+
+  // Direct pick modify & radial dim commands
+  assert.deepEqual(getCommandCursorSpec('ERASE', 0, 0), { mode: 'pickbox', badge: 'ERASE' });
+  assert.deepEqual(getCommandCursorSpec('TRIM', 0, 0), { mode: 'pickbox', badge: 'TRIM' });
+  assert.deepEqual(getCommandCursorSpec('DIMRADIUS', 0, 0), { mode: 'pickbox', badge: 'DRA' });
+  assert.deepEqual(getCommandCursorSpec('DIMRADIUS', 0, 2), { mode: 'crosshair', badge: 'DRA' });
+
+  // Specialized cursors
+  assert.deepEqual(getCommandCursorSpec('TEXT', 0, 0), { mode: 'text', badge: 'TEXT' });
+  assert.deepEqual(getCommandCursorSpec('TEXTEDIT', 0, 0), { mode: 'text', badge: 'EDIT' });
+  assert.deepEqual(getCommandCursorSpec('ZOOM_WINDOW', 0, 0), { mode: 'zoom', badge: 'ZOOM' });
+  assert.deepEqual(getCommandCursorSpec('PAN', 0, 0), { mode: 'pan', badge: 'PAN' });
+});
+
 

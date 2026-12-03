@@ -19,6 +19,7 @@ import {
   worldToScreen,
 } from './math';
 import { PAPER_DIMENSIONS_MM } from './pdfPrint';
+import type { CadCursorMode } from './commands';
 import type {
   BBox,
   CadEntity,
@@ -48,6 +49,9 @@ export interface RenderTransientState {
   touchAnchorScreen?: Point2D | null;
   touchCrosshairMode?: boolean;
   searchHighlightWorld?: Point2D | null;
+  cursorMode?: CadCursorMode;
+  activeCommandId?: string | null;
+  cursorBadge?: string | null;
 }
 
 function isLightHexColor(hex?: string): boolean {
@@ -291,7 +295,12 @@ export function renderCadViewport(
       width,
       height,
       chColor,
-      doc.settings.crosshairSize
+      doc.settings.crosshairSize,
+      transient.cursorMode || 'default',
+      transient.activeCommandId || null,
+      transient.cursorBadge || null,
+      Boolean(transient.hoveredId),
+      lightBg
     );
     if (doc.settings.dynInput && transient.cursorWorld) {
       drawDynamicHud(
@@ -1388,24 +1397,341 @@ function drawCrosshair(
   width: number,
   height: number,
   color: string,
-  sizePct: number
+  sizePct: number,
+  cursorMode: CadCursorMode = 'default',
+  activeCommandId: string | null = null,
+  badge: string | null = null,
+  hovered = false,
+  lightBg = false
 ) {
   const half = sizePct >= 95 ? Math.max(width, height) : Math.max(20, sizePct * 1.4);
   ctx.save();
-  ctx.strokeStyle = color || '#ffffff';
-  ctx.lineWidth = 1;
+
+  const isErase = activeCommandId === 'ERASE';
+  const strokeCol = isErase
+    ? '#ef4444'
+    : hovered
+      ? '#22c55e'
+      : activeCommandId && cursorMode === 'pickbox'
+        ? (lightBg ? '#0369a1' : '#38bdf8')
+        : color || '#ffffff';
+
+  if (cursorMode === 'pickbox' || (cursorMode === 'text' && activeCommandId === 'TEXTEDIT')) {
+    // AutoCAD Selection / Modify Pickbox Aperture ONLY (no full crosshair lines)
+    const r = 6.5;
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = hovered || isErase ? 1.8 : 1.35;
+    ctx.strokeRect(cursor.x - r, cursor.y - r, r * 2, r * 2);
+
+    // Subtle corner brackets + center target dot
+    ctx.fillStyle = strokeCol;
+    ctx.fillRect(cursor.x - 1, cursor.y - 1, 2, 2);
+
+    if (activeCommandId === 'TEXTEDIT') {
+      // Tiny I-beam inside pickbox for TEXTEDIT
+      ctx.beginPath();
+      ctx.moveTo(cursor.x + r + 3, cursor.y - 5);
+      ctx.lineTo(cursor.x + r + 7, cursor.y - 5);
+      ctx.moveTo(cursor.x + r + 5, cursor.y - 5);
+      ctx.lineTo(cursor.x + r + 5, cursor.y + 5);
+      ctx.moveTo(cursor.x + r + 3, cursor.y + 5);
+      ctx.lineTo(cursor.x + r + 7, cursor.y + 5);
+      ctx.stroke();
+    }
+  } else if (cursorMode === 'pan') {
+    // Clean 4-way pan arrows (for touch crosshair / fallback)
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 1.4;
+    const arm = 10;
+    ctx.beginPath();
+    ctx.moveTo(cursor.x - arm, cursor.y);
+    ctx.lineTo(cursor.x + arm, cursor.y);
+    ctx.moveTo(cursor.x, cursor.y - arm);
+    ctx.lineTo(cursor.x, cursor.y + arm);
+    ctx.stroke();
+  } else if (cursorMode === 'default') {
+    // AutoCAD Idle Cursor: Crosshair + Center Pickbox Aperture
+    const gap = 4.5;
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cursor.x - half, cursor.y);
+    ctx.lineTo(cursor.x - gap, cursor.y);
+    ctx.moveTo(cursor.x + gap, cursor.y);
+    ctx.lineTo(cursor.x + half, cursor.y);
+    ctx.moveTo(cursor.x, cursor.y - half);
+    ctx.lineTo(cursor.x, cursor.y - gap);
+    ctx.moveTo(cursor.x, cursor.y + gap);
+    ctx.lineTo(cursor.x, cursor.y + half);
+    ctx.stroke();
+    ctx.lineWidth = hovered ? 1.6 : 1.1;
+    ctx.strokeRect(cursor.x - gap, cursor.y - gap, gap * 2, gap * 2);
+  } else {
+    // AutoCAD Point-Entry / Draw / Dimension / Zoom / Text Crosshair (NO pickbox square)
+    const gap = 2.5;
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cursor.x - half, cursor.y);
+    ctx.lineTo(cursor.x - gap, cursor.y);
+    ctx.moveTo(cursor.x + gap, cursor.y);
+    ctx.lineTo(cursor.x + half, cursor.y);
+    ctx.moveTo(cursor.x, cursor.y - half);
+    ctx.lineTo(cursor.x, cursor.y - gap);
+    ctx.moveTo(cursor.x, cursor.y + gap);
+    ctx.lineTo(cursor.x, cursor.y + half);
+    ctx.stroke();
+
+    // Precision center point dot
+    ctx.fillStyle = strokeCol;
+    ctx.fillRect(cursor.x - 1, cursor.y - 1, 2, 2);
+
+    if (cursorMode === 'zoom') {
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([2, 2]);
+      ctx.strokeRect(cursor.x + 5, cursor.y + 5, 9, 7);
+      ctx.setLineDash([]);
+    } else if (cursorMode === 'text') {
+      ctx.strokeStyle = lightBg ? '#0369a1' : '#38bdf8';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cursor.x + 5, cursor.y - 6);
+      ctx.lineTo(cursor.x + 9, cursor.y - 6);
+      ctx.moveTo(cursor.x + 7, cursor.y - 6);
+      ctx.lineTo(cursor.x + 7, cursor.y + 4);
+      ctx.moveTo(cursor.x + 5, cursor.y + 4);
+      ctx.lineTo(cursor.x + 9, cursor.y + 4);
+      ctx.stroke();
+    }
+  }
+
+  // Contextual AutoCAD Tool Icon Badge beside cursor whenever a command is active
+  if (activeCommandId && badge) {
+    drawCursorCommandBadge(ctx, cursor, width, height, activeCommandId, badge, lightBg);
+  }
+
+  ctx.restore();
+}
+
+function drawCursorCommandBadge(
+  ctx: CanvasRenderingContext2D,
+  cursor: Point2D,
+  viewW: number,
+  viewH: number,
+  cmdId: string,
+  label: string,
+  lightBg: boolean
+) {
+  ctx.save();
+  ctx.font = '600 9.5px "JetBrains Mono", monospace';
+  const tw = ctx.measureText(label).width;
+  const iconBox = 14;
+  const padX = 5;
+  const gap = 4;
+  const boxW = padX + iconBox + gap + tw + padX;
+  const boxH = 19;
+
+  // Top-left quadrant avoids OSNAP tooltips (top-right) and Dynamic Input HUD (bottom-right)
+  let bx = cursor.x - boxW - 11;
+  let by = cursor.y - boxH - 11;
+  if (bx < 6) bx = Math.min(viewW - boxW - 6, cursor.x + 12);
+  if (by < 6) by = Math.min(viewH - boxH - 6, cursor.y + 14);
+
+  const isDanger = cmdId === 'ERASE';
+  const accent = isDanger ? '#ef4444' : cmdId === 'ZOOM_WINDOW' ? '#facc15' : '#38bdf8';
+  ctx.fillStyle = lightBg ? 'rgba(248, 250, 252, 0.94)' : 'rgba(15, 20, 28, 0.92)';
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 1.1;
   ctx.beginPath();
-  ctx.moveTo(cursor.x - half, cursor.y);
-  ctx.lineTo(cursor.x - 5, cursor.y);
-  ctx.moveTo(cursor.x + 5, cursor.y);
-  ctx.lineTo(cursor.x + half, cursor.y);
-  ctx.moveTo(cursor.x, cursor.y - half);
-  ctx.lineTo(cursor.x, cursor.y - 5);
-  ctx.moveTo(cursor.x, cursor.y + 5);
-  ctx.lineTo(cursor.x, cursor.y + half);
+  ctx.roundRect(bx, by, boxW, boxH, 3);
+  ctx.fill();
   ctx.stroke();
-  // Pickbox aperture at center
-  ctx.strokeRect(cursor.x - 4, cursor.y - 4, 8, 8);
+
+  // Crisp vector glyph inside left iconBox
+  const ix = bx + padX;
+  const iy = by + 2.5;
+  const cx = ix + iconBox / 2;
+  const cy = iy + iconBox / 2;
+  ctx.strokeStyle = accent;
+  ctx.fillStyle = accent;
+  ctx.lineWidth = 1.35;
+  ctx.beginPath();
+
+  switch (cmdId) {
+    case 'LINE':
+    case 'XLINE':
+    case 'RAY':
+      ctx.moveTo(ix + 2, iy + 11);
+      ctx.lineTo(ix + 12, iy + 3);
+      ctx.stroke();
+      ctx.fillRect(ix + 1, iy + 10, 2.5, 2.5);
+      ctx.fillRect(ix + 10.5, iy + 1.5, 2.5, 2.5);
+      break;
+    case 'PLINE':
+    case 'SPLINE':
+    case 'MLINE':
+      ctx.moveTo(ix + 1.5, iy + 11);
+      ctx.lineTo(ix + 5.5, iy + 3);
+      ctx.lineTo(ix + 9.5, iy + 10);
+      ctx.lineTo(ix + 12.5, iy + 4);
+      ctx.stroke();
+      break;
+    case 'CIRCLE':
+      ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillRect(cx - 1, cy - 1, 2, 2);
+      break;
+    case 'ARC':
+      ctx.arc(cx, cy + 2, 5.5, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.stroke();
+      break;
+    case 'ELLIPSE':
+      ctx.ellipse(cx, cy, 5.5, 3.3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    case 'RECTANG':
+    case 'BOUNDARY':
+      ctx.strokeRect(ix + 2, iy + 3, 10, 8);
+      break;
+    case 'POLYGON':
+      for (let k = 0; k <= 6; k++) {
+        const a = (k * Math.PI) / 3;
+        const px = cx + Math.cos(a) * 5.2;
+        const py = cy + Math.sin(a) * 5.2;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      break;
+    case 'HATCH':
+      ctx.strokeRect(ix + 2, iy + 2.5, 10, 9);
+      ctx.moveTo(ix + 2, iy + 7);
+      ctx.lineTo(ix + 6.5, iy + 2.5);
+      ctx.moveTo(ix + 2, iy + 11.5);
+      ctx.lineTo(ix + 11, iy + 2.5);
+      ctx.moveTo(ix + 6.5, iy + 11.5);
+      ctx.lineTo(ix + 12, iy + 6);
+      ctx.stroke();
+      break;
+    case 'ERASE':
+      ctx.moveTo(ix + 3, iy + 3);
+      ctx.lineTo(ix + 11, iy + 11);
+      ctx.moveTo(ix + 11, iy + 3);
+      ctx.lineTo(ix + 3, iy + 11);
+      ctx.stroke();
+      break;
+    case 'TRIM':
+      ctx.moveTo(ix + 2, iy + 11);
+      ctx.lineTo(ix + 12, iy + 3);
+      ctx.moveTo(ix + 4, iy + 3);
+      ctx.lineTo(ix + 10, iy + 11);
+      ctx.stroke();
+      break;
+    case 'EXTEND':
+      ctx.moveTo(ix + 11.5, iy + 2.5);
+      ctx.lineTo(ix + 11.5, iy + 11.5);
+      ctx.moveTo(ix + 2, iy + 7);
+      ctx.lineTo(ix + 10, iy + 7);
+      ctx.lineTo(ix + 7.5, iy + 4.5);
+      ctx.moveTo(ix + 10, iy + 7);
+      ctx.lineTo(ix + 7.5, iy + 9.5);
+      ctx.stroke();
+      break;
+    case 'FILLET':
+      ctx.moveTo(ix + 2.5, iy + 11.5);
+      ctx.lineTo(ix + 2.5, iy + 7);
+      ctx.arcTo(ix + 2.5, iy + 2.5, ix + 7, iy + 2.5, 4.5);
+      ctx.lineTo(ix + 11.5, iy + 2.5);
+      ctx.stroke();
+      break;
+    case 'CHAMFER':
+      ctx.moveTo(ix + 2.5, iy + 11.5);
+      ctx.lineTo(ix + 2.5, iy + 6.5);
+      ctx.lineTo(ix + 6.5, iy + 2.5);
+      ctx.lineTo(ix + 11.5, iy + 2.5);
+      ctx.stroke();
+      break;
+    case 'BREAK':
+      ctx.moveTo(ix + 1.5, iy + 7);
+      ctx.lineTo(ix + 5, iy + 7);
+      ctx.moveTo(ix + 9, iy + 7);
+      ctx.lineTo(ix + 12.5, iy + 7);
+      ctx.stroke();
+      break;
+    case 'OFFSET':
+      ctx.moveTo(ix + 2, iy + 10);
+      ctx.lineTo(ix + 10, iy + 2);
+      ctx.moveTo(ix + 4.5, iy + 12);
+      ctx.lineTo(ix + 12.5, iy + 4);
+      ctx.stroke();
+      break;
+    case 'MOVE':
+      ctx.moveTo(cx - 5, cy);
+      ctx.lineTo(cx + 5, cy);
+      ctx.moveTo(cx, cy - 5);
+      ctx.lineTo(cx, cy + 5);
+      ctx.stroke();
+      break;
+    case 'COPY':
+      ctx.strokeRect(ix + 2, iy + 5, 6.5, 6.5);
+      ctx.strokeRect(ix + 5.5, iy + 2.5, 6.5, 6.5);
+      break;
+    case 'ROTATE':
+      ctx.arc(cx, cy, 4.5, 0.3, Math.PI * 1.75);
+      ctx.stroke();
+      break;
+    case 'SCALE':
+      ctx.strokeRect(ix + 2, iy + 6, 5.5, 5.5);
+      ctx.strokeRect(ix + 2, iy + 2.5, 10, 9);
+      break;
+    case 'MIRROR':
+      ctx.moveTo(cx, iy + 2);
+      ctx.lineTo(cx, iy + 12);
+      ctx.stroke();
+      ctx.strokeRect(ix + 2, iy + 4.5, 3, 5);
+      ctx.strokeRect(ix + 9, iy + 4.5, 3, 5);
+      break;
+    case 'ZOOM_WINDOW':
+      ctx.arc(cx - 1.5, cy - 1.5, 4, 0, Math.PI * 2);
+      ctx.moveTo(cx + 1.5, cy + 1.5);
+      ctx.lineTo(ix + 12, iy + 12);
+      ctx.stroke();
+      break;
+    case 'TEXT':
+    case 'MTEXT':
+    case 'TEXTEDIT':
+      ctx.moveTo(ix + 3, iy + 3);
+      ctx.lineTo(ix + 11, iy + 3);
+      ctx.moveTo(cx, iy + 3);
+      ctx.lineTo(cx, iy + 11.5);
+      ctx.stroke();
+      break;
+    case 'DIST':
+    case 'AREA':
+    case 'ID':
+    case 'LENGTHEN':
+      ctx.moveTo(ix + 2, cy);
+      ctx.lineTo(ix + 12, cy);
+      ctx.moveTo(ix + 2, cy - 3);
+      ctx.lineTo(ix + 2, cy + 3);
+      ctx.moveTo(ix + 12, cy - 3);
+      ctx.lineTo(ix + 12, cy + 3);
+      ctx.stroke();
+      break;
+    default:
+      // Generic crisp CAD reticle icon (dimensions, blocks, stretch, align, join, explode, point)
+      ctx.moveTo(cx - 4.5, cy);
+      ctx.lineTo(cx + 4.5, cy);
+      ctx.moveTo(cx, cy - 4.5);
+      ctx.lineTo(cx, cy + 4.5);
+      ctx.stroke();
+      ctx.strokeRect(cx - 2.5, cy - 2.5, 5, 5);
+      break;
+  }
+
+  ctx.fillStyle = lightBg ? '#0f172a' : '#f1f5f9';
+  ctx.fillText(label, ix + iconBox + gap, by + 12.5);
   ctx.restore();
 }
 

@@ -106,7 +106,7 @@ import {
   saveAutoRecoverySnapshot,
   saveRecentFile,
 } from './engine/storage';
-import { getCommandDefinition, parseCoordinateInput, resolveCommandInput } from './engine/commands';
+import { getCommandCursorSpec, getCommandDefinition, parseCoordinateInput, resolveCommandInput } from './engine/commands';
 import type { CadCommandId } from './engine/commands';
 import type {
   AssociativeRef,
@@ -335,6 +335,7 @@ function CadMasterApp() {
   const [touchBoxSelectMode, setTouchBoxSelectMode] = useState(false);
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [showHudGuide, setShowHudGuide] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
   const [measureResult, setMeasureResult] = useState<{
     title: string;
     metrics: Array<{ label: string; value: string }>;
@@ -4217,6 +4218,16 @@ function CadMasterApp() {
     return empty;
   }, [activeCommand, baseEntityProps, camera.zoom, cursorWorld, doc.activeDimStyleId, doc.blocks, doc.entities, isLayerLocked, snapResult, visibleEntities]);
 
+  const cursorSpec = useMemo(
+    () =>
+      getCommandCursorSpec(
+        activeCommand?.id ?? null,
+        activeCommand?.step ?? 0,
+        activeCommand?.points.length ?? 0
+      ),
+    [activeCommand]
+  );
+
   // Render Loop (RAF-coalesced so panning/zooming massive DWG files stays silky 60fps)
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -4251,10 +4262,16 @@ function CadMasterApp() {
             ? activeCommand.points[activeCommand.points.length - 1]
             : null,
         hotGrip,
-        showCrosshair: resolvedPlatform !== 'phone' || touchCrosshairMode || Boolean(touchAnchorScreen),
+        showCrosshair:
+          cursorSpec.mode === 'pan' && resolvedPlatform !== 'phone' && !touchCrosshairMode
+            ? false
+            : resolvedPlatform !== 'phone' || touchCrosshairMode || Boolean(touchAnchorScreen),
         touchAnchorScreen,
         touchCrosshairMode,
         searchHighlightWorld,
+        cursorMode: cursorSpec.mode,
+        activeCommandId: activeCommand?.id ?? null,
+        cursorBadge: cursorSpec.badge,
       });
     });
     return () => window.cancelAnimationFrame(rafId);
@@ -4262,6 +4279,7 @@ function CadMasterApp() {
     activeCommand,
     camera,
     cursorScreen,
+    cursorSpec,
     cursorWorld,
     doc,
     hotGrip,
@@ -4517,6 +4535,7 @@ function CadMasterApp() {
     if (e.button === 1 || (e.button === 0 && activeCommand?.id === 'PAN')) {
       e.preventDefault();
       panStateRef.current = { active: true, lastX: scr.x, lastY: scr.y };
+      setIsPanning(true);
       return;
     }
 
@@ -4613,6 +4632,7 @@ function CadMasterApp() {
     if (Date.now() - lastTouchEndAtRef.current < 500) return;
     if (panStateRef.current.active) {
       panStateRef.current.active = false;
+      setIsPanning(false);
       return;
     }
 
@@ -5380,13 +5400,34 @@ function CadMasterApp() {
               onMouseDown={handleMouseDown}
               onMouseMove={handleMouseMove}
               onMouseUp={handleMouseUp}
+              onMouseLeave={() => {
+                setCursorScreen(null);
+                setHoveredId(null);
+                setSnapResult(null);
+                if (panStateRef.current.active) {
+                  panStateRef.current.active = false;
+                  setIsPanning(false);
+                }
+              }}
               onDoubleClick={handleCanvasDoubleClick}
               onWheel={handleWheel}
               onTouchStart={handleTouchStart}
               onTouchMove={handleTouchMove}
               onTouchEnd={handleTouchEnd}
               className={`w-full h-full block cad-canvas-surface ${
-                activeCommand?.id === 'PAN' ? 'cursor-grab' : 'cursor-crosshair'
+                isPanning
+                  ? 'cursor-grabbing'
+                  : cursorSpec.mode === 'pan'
+                    ? 'cursor-grab'
+                    : resolvedPlatform !== 'phone' && cursorScreen !== null
+                      ? 'cursor-none'
+                      : cursorSpec.mode === 'zoom'
+                        ? 'cursor-zoom-in'
+                        : cursorSpec.mode === 'text'
+                          ? 'cursor-text'
+                          : cursorSpec.mode === 'pickbox'
+                            ? 'cursor-cell'
+                            : 'cursor-crosshair'
               }`}
             />
 

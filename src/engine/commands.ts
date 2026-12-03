@@ -968,3 +968,132 @@ export function parseCoordinateInput(
 
   return null;
 }
+
+export type CadCursorMode = 'default' | 'crosshair' | 'pickbox' | 'text' | 'zoom' | 'pan';
+
+export interface CommandCursorSpec {
+  mode: CadCursorMode;
+  badge: string | null;
+}
+
+const SELECTION_COMMANDS: ReadonlySet<CadCommandId> = new Set([
+  'MOVE',
+  'COPY',
+  'ROTATE',
+  'SCALE',
+  'MIRROR',
+  'ALIGN',
+  'BLOCK',
+  'JOIN',
+  'ARRAY',
+]);
+
+const ALWAYS_PICKBOX_COMMANDS: ReadonlySet<CadCommandId> = new Set([
+  'ERASE',
+  'TRIM',
+  'EXTEND',
+  'FILLET',
+  'CHAMFER',
+  'BREAK',
+  'LENGTHEN',
+  'EXPLODE',
+  'SELECTSIMILAR',
+]);
+
+const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
+  LINE: 'LINE',
+  PLINE: 'PLINE',
+  XLINE: 'XLINE',
+  RAY: 'RAY',
+  MLINE: 'MLINE',
+  CIRCLE: 'CIRCLE',
+  ARC: 'ARC',
+  ELLIPSE: 'ELLIPSE',
+  RECTANG: 'RECT',
+  POLYGON: 'POLY',
+  SPLINE: 'SPLINE',
+  POINT: 'POINT',
+  HATCH: 'HATCH',
+  BOUNDARY: 'BND',
+  TEXT: 'TEXT',
+  MTEXT: 'MTEXT',
+  TEXTEDIT: 'EDIT',
+  BLOCK: 'BLOCK',
+  INSERT: 'INSERT',
+  MOVE: 'MOVE',
+  COPY: 'COPY',
+  ROTATE: 'ROTATE',
+  SCALE: 'SCALE',
+  MIRROR: 'MIRROR',
+  OFFSET: 'OFFSET',
+  TRIM: 'TRIM',
+  EXTEND: 'EXTEND',
+  FILLET: 'FILLET',
+  CHAMFER: 'CHAMFER',
+  STRETCH: 'STRETCH',
+  BREAK: 'BREAK',
+  JOIN: 'JOIN',
+  EXPLODE: 'EXPLODE',
+  ARRAY: 'ARRAY',
+  ALIGN: 'ALIGN',
+  LENGTHEN: 'LENGTH',
+  ERASE: 'ERASE',
+  DIMLINEAR: 'DLI',
+  DIMALIGNED: 'DAL',
+  DIMANGULAR: 'DAN',
+  DIMRADIUS: 'DRA',
+  DIMDIAMETER: 'DDI',
+  DIMARC: 'DAR',
+  DIMCONTINUE: 'DCO',
+  DIMBASELINE: 'DBA',
+  DIMORDINATE: 'DOR',
+  LEADER: 'LEADER',
+  MLEADER: 'MLEADER',
+  PAN: 'PAN',
+  ZOOM_WINDOW: 'ZOOM',
+  SELECTSIMILAR: 'SIMILAR',
+  DIST: 'DIST',
+  AREA: 'AREA',
+  ID: 'ID',
+};
+
+/**
+ * Returns the AutoCAD-authentic canvas cursor shape & icon badge for the active command and step.
+ */
+export function getCommandCursorSpec(
+  commandId: CadCommandId | null,
+  step = 0,
+  pointCount = 0
+): CommandCursorSpec {
+  if (!commandId) {
+    return { mode: 'default', badge: null };
+  }
+  const badge = CURSOR_BADGE_MAP[commandId] ?? commandId;
+
+  if (commandId === 'PAN') {
+    return { mode: 'pan', badge };
+  }
+  if (commandId === 'ZOOM_WINDOW') {
+    return { mode: 'zoom', badge };
+  }
+  if (commandId === 'TEXT' || commandId === 'MTEXT' || commandId === 'TEXTEDIT') {
+    return { mode: 'text', badge };
+  }
+  if (SELECTION_COMMANDS.has(commandId) && step === 0) {
+    return { mode: 'pickbox', badge };
+  }
+  if (ALWAYS_PICKBOX_COMMANDS.has(commandId)) {
+    return { mode: 'pickbox', badge };
+  }
+  if (commandId === 'OFFSET' && step === 0) {
+    return { mode: 'pickbox', badge };
+  }
+  if (
+    (commandId === 'DIMRADIUS' || commandId === 'DIMDIAMETER' || commandId === 'DIMARC') &&
+    pointCount === 0
+  ) {
+    return { mode: 'pickbox', badge };
+  }
+  return { mode: 'crosshair', badge };
+}
+
