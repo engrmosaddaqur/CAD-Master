@@ -35,6 +35,7 @@ import type {
 export interface RenderTransientState {
   selectedIds: Set<string>;
   hoveredId: string | null;
+  highlightIds?: Set<string>;
   cursorWorld: Point2D | null;
   cursorScreen: Point2D | null;
   snapResult: SnapResult | null;
@@ -221,7 +222,7 @@ export function renderCadViewport(
 
   // OSNAP marker glyph
   if (transient.snapResult && transient.snapResult.mode !== 'grid') {
-    drawSnapGlyph(ctx, transient.snapResult, camera);
+    drawSnapGlyph(ctx, transient.snapResult, camera, width, height);
   }
 
   // Touch Finger Contact Ring & 1-inch Precision Offset Tether
@@ -299,6 +300,8 @@ export function renderCadViewport(
         transient.snapResult ? transient.snapResult.point : transient.cursorWorld,
         transient.basePoint,
         doc.settings.precision,
+        width,
+        height,
         transient.snapResult?.label
       );
     }
@@ -442,7 +445,7 @@ function drawDocumentEntities(
     const layer = layerMap.get(ent.layerId);
     if (layer && (!layer.visible || layer.frozen)) continue;
     const isSelected = transient.selectedIds.has(ent.id);
-    const isHovered = transient.hoveredId === ent.id;
+    const isHovered = transient.hoveredId === ent.id || Boolean(transient.highlightIds?.has(ent.id));
 
     if (ent.type === 'point' && ent.isDefpoint && !isSelected && !isHovered) {
       continue;
@@ -1292,7 +1295,13 @@ function drawPaperSpaceLayout(
   ctx.restore();
 }
 
-function drawSnapGlyph(ctx: CanvasRenderingContext2D, snap: SnapResult, camera: ViewportCamera) {
+function drawSnapGlyph(
+  ctx: CanvasRenderingContext2D,
+  snap: SnapResult,
+  camera: ViewportCamera,
+  viewW: number,
+  viewH: number
+) {
   const s = worldToScreen(snap.point, camera);
   const r = 6;
   ctx.save();
@@ -1356,16 +1365,20 @@ function drawSnapGlyph(ctx: CanvasRenderingContext2D, snap: SnapResult, camera: 
       break;
   }
 
-  // Crisp Snap Tooltip Label
+  // Crisp Snap Tooltip Label (clamped inside canvas viewport)
   ctx.font = '500 10px "Plus Jakarta Sans", sans-serif';
   const tw = ctx.measureText(snap.label).width;
+  const boxW = tw + 10;
+  const boxH = 16;
+  const lx = Math.max(4, Math.min(viewW - boxW - 4, s.x + 10));
+  const ly = Math.max(4, Math.min(viewH - boxH - 4, s.y - 22));
   ctx.fillStyle = 'rgba(24, 28, 36, 0.92)';
-  ctx.fillRect(s.x + 10, s.y - 22, tw + 10, 16);
+  ctx.fillRect(lx, ly, boxW, boxH);
   ctx.strokeStyle = '#475569';
   ctx.lineWidth = 1;
-  ctx.strokeRect(s.x + 10, s.y - 22, tw + 10, 16);
+  ctx.strokeRect(lx, ly, boxW, boxH);
   ctx.fillStyle = '#fde68a';
-  ctx.fillText(snap.label, s.x + 15, s.y - 10);
+  ctx.fillText(snap.label, lx + 5, ly + 11.5);
   ctx.restore();
 }
 
@@ -1402,6 +1415,8 @@ function drawDynamicHud(
   worldPt: Point2D,
   basePoint: Point2D | null | undefined,
   precision: number,
+  viewW: number,
+  viewH: number,
   snapLabel?: string
 ) {
   const p = Math.min(4, Math.max(0, precision));
@@ -1417,13 +1432,15 @@ function drawDynamicHud(
   ctx.save();
   ctx.font = '500 10.5px "JetBrains Mono", monospace';
   const tw = ctx.measureText(text).width;
-  const bx = cursorScreen.x + 14;
-  const by = cursorScreen.y + 14;
+  const boxW = tw + 12;
+  const boxH = 18;
+  const bx = Math.max(4, Math.min(viewW - boxW - 4, cursorScreen.x + 14));
+  const by = Math.max(4, Math.min(viewH - boxH - 4, cursorScreen.y + 14));
   ctx.fillStyle = 'rgba(20, 24, 32, 0.9)';
-  ctx.fillRect(bx, by, tw + 12, 18);
+  ctx.fillRect(bx, by, boxW, boxH);
   ctx.strokeStyle = '#334155';
   ctx.lineWidth = 1;
-  ctx.strokeRect(bx, by, tw + 12, 18);
+  ctx.strokeRect(bx, by, boxW, boxH);
   ctx.fillStyle = '#e2e8f0';
   ctx.fillText(text, bx + 6, by + 12.5);
   ctx.restore();

@@ -7,12 +7,14 @@ import {
   computeDimensionMeasurement,
   degToRad,
   dist,
+  entityIntersectsBox,
   explodeEntity,
   extendArcToBoundary,
   extendLineToBoundary,
   filletLines,
   findSmallestEnclosingBoundary,
   getDimensionGeometry,
+  getEntityGrips,
   joinEntitiesWithReport,
   lengthenEntityByDelta,
   mirrorEntity,
@@ -21,8 +23,11 @@ import {
   trimArcAtPick,
   trimCircleAtPick,
   trimLineAtPick,
+  trimPolylineAtPick,
   trimXLineOrRayAtPick,
+  updateEntityGrip,
 } from '../src/engine/math';
+import { parseCoordinateInput } from '../src/engine/commands';
 import { resolveSnapPoint } from '../src/engine/snapping';
 import { DEFAULT_SETTINGS } from '../src/engine/templates';
 import type {
@@ -34,6 +39,7 @@ import type {
   EllipseEntity,
   HatchEntity,
   LineEntity,
+  PolygonEntity,
   PolylineEntity,
   RayEntity,
   RectEntity,
@@ -420,3 +426,93 @@ test('OSNAP snaps to block children, extension lines without lastPoint, and reje
   assert.equal(ghostBottomSnap, null);
   void degToRad;
 });
+
+test('trimPolylineAtPick keeps connected polylines intact for closed and open chains', () => {
+  // Open polyline trimmed at end branch remains 1 polyline
+  const openPoly: PolylineEntity = {
+    ...base,
+    id: 'tp_open',
+    type: 'polyline',
+    points: [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+    ],
+    closed: false,
+  };
+  const cutter: LineEntity = {
+    ...base,
+    id: 'tp_cut',
+    type: 'line',
+    p1: { x: 50, y: -50 },
+    p2: { x: 50, y: 50 },
+  };
+  const trimmedOpen = trimPolylineAtPick(openPoly, { x: 20, y: 0 }, [cutter]);
+  assert.ok(trimmedOpen && trimmedOpen.length === 1);
+  assert.equal(trimmedOpen[0].type, 'polyline');
+  assert.equal(trimmedOpen[0].closed, false);
+  assert.equal(trimmedOpen[0].points.length, 3);
+  assert.ok(Math.abs(trimmedOpen[0].points[0].x - 50) < 1e-4);
+
+  // Closed polyline trimmed between two cutters opens cleanly into 1 open polyline
+  const closedPoly: PolylineEntity = {
+    ...base,
+    id: 'tp_closed',
+    type: 'polyline',
+    points: [
+      { x: 0, y: 0 },
+      { x: 200, y: 0 },
+      { x: 200, y: 200 },
+      { x: 0, y: 200 },
+    ],
+    closed: true,
+  };
+  const c1: LineEntity = { ...base, id: 'c_left', type: 'line', p1: { x: 60, y: -20 }, p2: { x: 60, y: 50 } };
+  const c2: LineEntity = { ...base, id: 'c_right', type: 'line', p1: { x: 140, y: -20 }, p2: { x: 140, y: 50 } };
+  const trimmedClosed = trimPolylineAtPick(closedPoly, { x: 100, y: 0 }, [c1, c2]);
+  assert.ok(trimmedClosed && trimmedClosed.length === 1);
+  assert.equal(trimmedClosed[0].closed, false);
+  assert.ok(Math.abs(trimmedClosed[0].points[0].x - 140) < 1e-4);
+  assert.ok(Math.abs(trimmedClosed[0].points[trimmedClosed[0].points.length - 1].x - 60) < 1e-4);
+});
+
+test('updateEntityGrip, stretchEntity, entityIntersectsBox, and ORTHO parseCoordinateInput handle all entity types', () => {
+  // Grips for Ellipse, Polygon, XLine, Ray, Hatch
+  const ell: EllipseEntity = { ...base, id: 'eg', type: 'ellipse', center: { x: 0, y: 0 }, rx: 100, ry: 50, rotation: 0 };
+  const ellMoved = updateEntityGrip(ell, 1, { x: 160, y: 0 }) as EllipseEntity;
+  assert.ok(Math.abs(ellMoved.rx - 160) < 1e-4);
+
+  const poly: PolygonEntity = { ...base, id: 'pg', type: 'polygon', center: { x: 0, y: 0 }, radius: 50, sides: 6, rotation: 0, inscribed: true };
+  const polyDragged = updateEntityGrip(poly, 1, { x: 0, y: 120 }) as PolygonEntity;
+  assert.ok(Math.abs(polyDragged.radius - 120) < 1e-4);
+
+  const ray: RayEntity = { ...base, id: 'rg', type: 'ray', origin: { x: 0, y: 0 }, direction: { x: 1, y: 0 } };
+  assert.equal(getEntityGrips(ray).length, 2);
+  const rayAimed = updateEntityGrip(ray, 1, { x: 0, y: 200 }) as RayEntity;
+  assert.ok(Math.abs(rayAimed.direction.y - 1) < 1e-4);
+
+  const hatchHole: HatchEntity = {
+    ...base,
+    id: 'hh',
+    type: 'hatch',
+    boundary: [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }, { x: 0, y: 500 }],
+    holes: [[{ x: 100, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 200 }]],
+    pattern: 'ANSI31',
+    scale: 100,
+    angle: 45,
+  };
+  const hatchStretched = stretchEntity(hatchHole, { minX: 150, minY: 150, maxX: 600, maxY: 600 }, { x: 50, y: 50 }) as HatchEntity;
+  assert.equal(hatchStretched.boundary[2].x, 550);
+  assert.equal(hatchStretched.holes![0][2].x, 250);
+
+  // Arc accurate box crossing (hollow interior chord should NOT falsely intersect)
+  const arc: ArcEntity = { ...base, id: 'ab', type: 'arc', center: { x: 0, y: 0 }, radius: 100, startAngle: 0, endAngle: Math.PI };
+  assert.equal(entityIntersectsBox(arc, { minX: -20, minY: 20, maxX: 20, maxY: 60 }), false);
+  assert.equal(entityIntersectsBox(arc, { minX: -20, minY: 90, maxX: 20, maxY: 110 }), true);
+
+  // Direct distance entry with ORTHO-aligned cursor target
+  const nextPt = parseCoordinateInput('250', { x: 100, y: 100 }, { x: 100, y: 420 });
+  assert.ok(nextPt);
+  assert.ok(Math.abs(nextPt.x - 100) < 1e-4 && Math.abs(nextPt.y - 350) < 1e-4);
+});
+

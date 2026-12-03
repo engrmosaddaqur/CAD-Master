@@ -159,22 +159,23 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     aliases: ['C'],
     category: 'draw',
     label: 'Circle',
-    description: 'Creates a circle by center point and radius',
+    description: 'Creates a circle by Center-Radius or Center-Diameter',
     steps: [
-      'Click center point (or type X,Y).',
-      'Click radius point on canvas or type exact radius + Enter.',
+      'Click center point (or type X,Y). Toggle Radius/Diameter anytime with D.',
+      'Click radius/diameter point on canvas or type exact value + Enter.',
     ],
+    tip: 'Type D + Enter (or click the HUD toggle) to enter Diameter directly.',
   },
   {
     id: 'ARC',
     aliases: ['A'],
     category: 'draw',
     label: 'Arc',
-    description: 'Creates a circular arc using center, start point, and end angle',
+    description: 'Creates a circular arc via Center-Start-End or 3-Point Arc',
     steps: [
-      'Click arc center point.',
-      'Click arc start point (sets radius and start angle).',
-      'Click end angle point to sweep the arc counter-clockwise.',
+      'Choose Center-Start-End (default) or switch to 3-Point Arc (type 3P).',
+      'Pick center & start point (or 1st & 2nd arc points in 3P mode).',
+      'Click end point—or type sweep angle in degrees (e.g. 90) in Center-Start-End mode.',
     ],
   },
   {
@@ -185,8 +186,8 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     description: 'Creates an ellipse using center, major axis endpoint, and minor radius',
     steps: [
       'Click center point of the ellipse.',
-      'Click major axis endpoint (sets length & rotation).',
-      'Click to set minor axis radius.',
+      'Click major axis endpoint (or type radius along cursor direction).',
+      'Click or type minor axis radius + Enter.',
     ],
   },
   {
@@ -241,11 +242,12 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     aliases: ['H', 'BH'],
     category: 'draw',
     label: 'Hatch',
-    description: 'Fills a closed boundary (rectangle, circle, polygon, polyline) with a pattern',
+    description: 'Fills any closed shape or enclosed line loop with an engineering pattern',
     steps: [
-      'Select closed shape(s) first OR start Hatch and click inside a closed boundary.',
-      'Customize Pattern (ANSI31, GRID, BRICK, SOLID), Scale, and Angle in Properties.',
+      'Pick Pattern (ANSI31, GRID, BRICK, DOTS, SOLID) and Scale from the top HUD.',
+      'Click inside any closed rectangle, circle, polygon, or 4-line room loop (or pre-select boundaries).',
     ],
+    tip: 'Hover inside a closed region to preview the hatch boundary before clicking.',
   },
   {
     id: 'BOUNDARY',
@@ -394,21 +396,22 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     aliases: ['TR'],
     category: 'modify',
     label: 'Trim',
-    description: 'Cuts away line or wall segments back to the nearest crossing edge',
+    description: 'Cuts away line, arc, circle, ray, xline, or polyline segments at crossing edges',
     steps: [
-      'Click directly on the portion of a line, polyline, or wall you want removed.',
-      'Press Space/Enter or ESC when finished trimming.',
+      'Hover over any segment to see the red cut & green keep preview.',
+      'Click the portion to remove; press Space/Enter or ESC when finished.',
     ],
+    tip: 'Works across lines, arcs, circles, rays, xlines, polylines, rectangles, and blocks.',
   },
   {
     id: 'EXTEND',
     aliases: ['EX'],
     category: 'modify',
     label: 'Extend',
-    description: 'Lengthens a line or wall end cleanly until it meets the nearest boundary edge',
+    description: 'Lengthens a line, arc, or open polyline cleanly until it meets the nearest boundary',
     steps: [
-      'Click near the end of the line/wall you want to extend.',
-      'Press Space/Enter or ESC when done.',
+      'Hover near the end of a line, arc, or open polyline to preview the green extension.',
+      'Click to extend; press Space/Enter or ESC when done.',
     ],
   },
   {
@@ -416,11 +419,10 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     aliases: ['F'],
     category: 'modify',
     label: 'Fillet',
-    description: 'Connects two non-parallel lines with a smooth tangent arc corner',
+    description: 'Connects two edges with a tangent arc corner (or 180° U-turn for parallel lines)',
     steps: [
-      'Optionally type fillet radius (default 150; 0 for sharp corner) + Enter.',
-      'Click the first line.',
-      'Click the second line to round the corner.',
+      'Set fillet radius in the HUD or type a number (0 for sharp corner) + Enter.',
+      'Click the first edge (turns yellow), then hover/click the second edge to preview & apply.',
     ],
   },
   {
@@ -428,11 +430,10 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     aliases: ['CHA'],
     category: 'modify',
     label: 'Chamfer',
-    description: 'Bevels the corner where two lines meet with an angled segment',
+    description: 'Bevels the corner where two edges meet using distances D1 and D2',
     steps: [
-      'Optionally type chamfer distance (default 150) + Enter.',
-      'Click the first line.',
-      'Click the second line to create the bevel.',
+      'Set D1 and D2 in the HUD or type "D1,D2" (or single equal distance) + Enter.',
+      'Click the first edge, then hover/click the second edge to preview & apply the bevel.',
     ],
   },
   {
@@ -442,9 +443,8 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     label: 'Stretch',
     description: 'Stretches vertices enclosed inside a selection window while keeping outside ends fixed',
     steps: [
-      'Click first corner and opposite corner of the stretch window.',
-      'Click base point.',
-      'Click destination point to stretch enclosed vertices.',
+      'Click two opposite corners to define the green stretch window.',
+      'Click base point, then destination point (or type distance / @dx,dy).',
     ],
   },
   {
@@ -452,9 +452,10 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     aliases: ['BR'],
     category: 'modify',
     label: 'Break',
-    description: 'Splits a line or polyline segment into two separate segments at a point',
+    description: 'Splits a line, arc, circle, rect, or polyline cleanly at a chosen point',
     steps: [
-      'Click directly on the line or wall at the exact point where you want to split it.',
+      'Hover on an object to see the yellow split marker (OSNAP snaps work!).',
+      'Click to split into separate editable pieces.',
     ],
   },
   {
@@ -495,11 +496,11 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     aliases: ['AL'],
     category: 'modify',
     label: 'Align',
-    description: 'Moves and rotates objects to align two source points with two target points',
+    description: 'Moves, rotates, and optionally scales objects using 1 or 2 point pairs',
     steps: [
       'Select object(s) and confirm selection.',
-      'Click 1st source point -> 1st destination point.',
-      'Click 2nd source point -> 2nd destination point.',
+      'Click 1st source -> 1st destination (or press Enter after 2nd source for Move-Only).',
+      'Toggle Move+Rotate vs Move+Rotate+Scale in HUD, then click 2nd destination.',
     ],
   },
   {
@@ -507,10 +508,10 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     aliases: ['LEN'],
     category: 'modify',
     label: 'Lengthen',
-    description: 'Extends or shortens a line or arc end by a specified delta length',
+    description: 'Extends or shortens a line, arc, or open polyline end by an exact delta length',
     steps: [
-      'Optionally type delta value (positive or negative, default 500) + Enter.',
-      'Click near the end of the line or arc you want to adjust.',
+      'Type positive or negative delta (or pick a preset in HUD, e.g. -200, +500).',
+      'Hover near the end to preview, then click to adjust length.',
     ],
   },
   {

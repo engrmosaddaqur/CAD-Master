@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Settings, ChevronUp, ChevronDown, HelpCircle } from 'lucide-react';
-import { getCommandSuggestions } from '../engine/commands';
+import { getCommandSuggestions, resolveCommandInput } from '../engine/commands';
 import type { CadCommandId, CommandDefinition } from '../engine/commands';
 import type { DraftingSettings, Point2D } from '../engine/types';
 
@@ -62,16 +62,25 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   const [input, setInput] = useState('');
   const [historyIdx, setHistoryIdx] = useState(-1);
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
+  const [selectedSuggestionIdx, setSelectedSuggestionIdx] = useState(0);
+  const [suggestionNavigated, setSuggestionNavigated] = useState(false);
   const [expandedLog, setExpandedLog] = useState(false);
   const logEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const suggestions: CommandDefinition[] =
     !activeCommand && input.trim().length > 0 ? getCommandSuggestions(input) : [];
+  const activeSuggestionIdx =
+    suggestions.length > 0 ? Math.max(0, Math.min(selectedSuggestionIdx, suggestions.length - 1)) : 0;
 
   useEffect(() => {
     logEndRef.current?.scrollIntoView({ behavior: 'auto' });
   }, [logs, expandedLog]);
+
+  useEffect(() => {
+    setSelectedSuggestionIdx(0);
+    setSuggestionNavigated(false);
+  }, [input]);
 
   useEffect(() => {
     if (!directTypeEnabled || compact) return;
@@ -105,10 +114,19 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       }
       return;
     }
-    setCmdHistory((prev) => [trimmed, ...prev.slice(0, 49)]);
+    let commandToSend = trimmed;
+    if (!activeCommand && suggestions.length > 0) {
+      const picked = suggestions[activeSuggestionIdx];
+      if (picked && (suggestionNavigated || !resolveCommandInput(trimmed))) {
+        commandToSend = picked.id;
+      }
+    }
+    setCmdHistory((prev) => [commandToSend, ...prev.slice(0, 49)]);
     setHistoryIdx(-1);
+    setSelectedSuggestionIdx(0);
+    setSuggestionNavigated(false);
     setInput('');
-    onSubmitInput(trimmed);
+    onSubmitInput(commandToSend);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -121,26 +139,38 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       e.preventDefault();
       e.stopPropagation();
       setInput('');
+      setSuggestionNavigated(false);
       onCancelCommand();
     } else if (e.key === 'Tab' && suggestions.length > 0) {
       e.preventDefault();
-      setInput(suggestions[0].id);
+      setInput(suggestions[activeSuggestionIdx].id);
+      setSuggestionNavigated(false);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      const nextIdx = Math.min(cmdHistory.length - 1, historyIdx + 1);
-      if (cmdHistory[nextIdx] !== undefined) {
-        setHistoryIdx(nextIdx);
-        setInput(cmdHistory[nextIdx]);
+      if (suggestions.length > 0) {
+        setSelectedSuggestionIdx((prev) => (prev - 1 + suggestions.length) % suggestions.length);
+        setSuggestionNavigated(true);
+      } else {
+        const nextIdx = Math.min(cmdHistory.length - 1, historyIdx + 1);
+        if (cmdHistory[nextIdx] !== undefined) {
+          setHistoryIdx(nextIdx);
+          setInput(cmdHistory[nextIdx]);
+        }
       }
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      const nextIdx = historyIdx - 1;
-      if (nextIdx < 0) {
-        setHistoryIdx(-1);
-        setInput('');
-      } else if (cmdHistory[nextIdx] !== undefined) {
-        setHistoryIdx(nextIdx);
-        setInput(cmdHistory[nextIdx]);
+      if (suggestions.length > 0) {
+        setSelectedSuggestionIdx((prev) => (prev + 1) % suggestions.length);
+        setSuggestionNavigated(true);
+      } else {
+        const nextIdx = historyIdx - 1;
+        if (nextIdx < 0) {
+          setHistoryIdx(-1);
+          setInput('');
+        } else if (cmdHistory[nextIdx] !== undefined) {
+          setHistoryIdx(nextIdx);
+          setInput(cmdHistory[nextIdx]);
+        }
       }
     }
   };
@@ -181,27 +211,39 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       {/* Autocomplete Popup */}
       {suggestions.length > 0 && (
         <div className="absolute bottom-full left-2 mb-1 z-40 w-72 bg-[#1e232d] border border-[#3d4657] rounded shadow-xl overflow-hidden">
-          {suggestions.map((cmd) => (
-            <button
-              key={cmd.id}
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setInput('');
-                onSubmitInput(cmd.id);
-                inputRef.current?.focus();
-              }}
-              className="w-full px-2.5 py-1.5 text-left text-xs hover:bg-[#2c3442] flex items-center justify-between border-b border-[#2a303c] last:border-0"
-            >
-              <div>
-                <span className="font-semibold text-[#38bdf8]">{cmd.id}</span>
-                <span className="text-[#94a3b8] ml-2">{cmd.label}</span>
-              </div>
-              <span className="text-[10px] font-mono-cad text-[#64748b]">
-                {cmd.aliases[0]}
-              </span>
-            </button>
-          ))}
+          {suggestions.map((cmd, idx) => {
+            const isActiveRow = idx === activeSuggestionIdx;
+            return (
+              <button
+                key={cmd.id}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => {
+                  setSelectedSuggestionIdx(idx);
+                  setSuggestionNavigated(true);
+                }}
+                onClick={() => {
+                  setInput('');
+                  setSuggestionNavigated(false);
+                  onSubmitInput(cmd.id);
+                  inputRef.current?.focus();
+                }}
+                className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between border-b border-[#2a303c] last:border-0 transition-colors ${
+                  isActiveRow
+                    ? 'bg-[#2c3442] border-l-2 border-l-[#38bdf8]'
+                    : 'hover:bg-[#252c38]'
+                }`}
+              >
+                <div>
+                  <span className="font-semibold text-[#38bdf8]">{cmd.id}</span>
+                  <span className="text-[#94a3b8] ml-2">{cmd.label}</span>
+                </div>
+                <span className="text-[10px] font-mono-cad text-[#64748b]">
+                  {cmd.aliases[0]}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
 

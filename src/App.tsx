@@ -47,6 +47,7 @@ import {
   trimArcAtPick,
   trimCircleAtPick,
   trimLineAtPick,
+  trimPolylineAtPick,
   trimXLineOrRayAtPick,
   updateEntityGrip,
   worldToScreen,
@@ -68,6 +69,8 @@ import {
   Layers,
   ChevronUp,
   ChevronDown,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { resolveSnapPoint } from './engine/snapping';
 import { renderCadViewport } from './engine/renderer';
@@ -177,6 +180,23 @@ const SELECTION_STEP_COMMANDS: ReadonlySet<CadCommandId> = new Set([
   'BLOCK',
   'JOIN',
   'ARRAY',
+]);
+
+const PICK_TARGET_COMMANDS: ReadonlySet<CadCommandId> = new Set([
+  'TRIM',
+  'EXTEND',
+  'FILLET',
+  'CHAMFER',
+  'BREAK',
+  'LENGTHEN',
+  'OFFSET',
+  'ERASE',
+  'EXPLODE',
+  'TEXTEDIT',
+  'SELECTSIMILAR',
+  'DIMRADIUS',
+  'DIMDIAMETER',
+  'DIMARC',
 ]);
 
 function isSelectionPhase(cmd: ActiveCommandSession | null): boolean {
@@ -315,6 +335,12 @@ function CadMasterApp() {
   const [touchBoxSelectMode, setTouchBoxSelectMode] = useState(false);
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [showHudGuide, setShowHudGuide] = useState(false);
+  const [measureResult, setMeasureResult] = useState<{
+    title: string;
+    metrics: Array<{ label: string; value: string }>;
+    copyText: string;
+  } | null>(null);
+  const [measureCopied, setMeasureCopied] = useState(false);
 
   const [recoveryDoc, setRecoveryDoc] = useState<DrawingDocument | null>(null);
   const [isDragOverFile, setIsDragOverFile] = useState(false);
@@ -2289,7 +2315,28 @@ function CadMasterApp() {
             } else {
               appendLog(`TRIM: No intersecting cutting edge found on this ${hit.type}.`, 'error');
             }
-          } else if (hit.type === 'polyline' || hit.type === 'rect' || hit.type === 'polygon' || hit.type === 'mline') {
+          } else if (hit.type === 'polyline') {
+            const trimmed = trimPolylineAtPick(hit, pickWorld, visibleEntities, doc.blocks);
+            if (trimmed) {
+              updateDocument(
+                (prev) => ({
+                  ...prev,
+                  entities: [...prev.entities.filter((e) => e.id !== hit.id), ...trimmed],
+                }),
+                true
+              );
+              appendLog(
+                trimmed.length === 0
+                  ? 'TRIM: Polyline segment removed.'
+                  : hit.closed
+                    ? 'TRIM: Closed polyline opened cleanly at cutting edges.'
+                    : 'TRIM: Polyline trimmed cleanly at intersection.',
+                'info'
+              );
+            } else {
+              appendLog('TRIM: No intersecting cutting edge found on this polyline segment.', 'error');
+            }
+          } else if (hit.type === 'rect' || hit.type === 'polygon' || hit.type === 'mline') {
             const explodedLines = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
             let bestSeg: LineEntity | null = null;
             let bestD = Infinity;
@@ -3057,10 +3104,20 @@ function CadMasterApp() {
             const dy = pt.y - p0.y;
             const ang = radToDeg(Math.atan2(dy, dx));
             const pr = doc.settings.precision;
-            appendLog(
-              `DIST: Distance = ${d.toFixed(pr)} ${doc.settings.units} | ΔX = ${dx.toFixed(pr)} | ΔY = ${dy.toFixed(pr)} | Angle = ${ang.toFixed(1)}°`,
-              'info'
-            );
+            const u = doc.settings.units;
+            const summaryText = `Distance = ${d.toFixed(pr)} ${u} | ΔX = ${dx.toFixed(pr)} | ΔY = ${dy.toFixed(pr)} | Angle = ${ang.toFixed(1)}°`;
+            appendLog(`DIST: ${summaryText}`, 'info');
+            setMeasureCopied(false);
+            setMeasureResult({
+              title: 'Measure Distance',
+              metrics: [
+                { label: 'Distance', value: `${d.toFixed(pr)} ${u}` },
+                { label: 'ΔX', value: `${dx.toFixed(pr)} ${u}` },
+                { label: 'ΔY', value: `${dy.toFixed(pr)} ${u}` },
+                { label: 'Angle', value: `${ang.toFixed(1)}°` },
+              ],
+              copyText: summaryText,
+            });
             setActiveCommand(null);
           }
           break;
@@ -3073,11 +3130,20 @@ function CadMasterApp() {
 
         case 'ID': {
           const pr = doc.settings.precision;
+          const u = doc.settings.units;
           setSearchHighlightWorld(pt);
-          appendLog(
-            `ID: X = ${pt.x.toFixed(pr)}, Y = ${pt.y.toFixed(pr)}, Z = ${(0).toFixed(pr)} (${doc.settings.units})`,
-            'info'
-          );
+          const idSummary = `X = ${pt.x.toFixed(pr)}, Y = ${pt.y.toFixed(pr)}, Z = ${(0).toFixed(pr)} (${u})`;
+          appendLog(`ID: ${idSummary}`, 'info');
+          setMeasureCopied(false);
+          setMeasureResult({
+            title: 'Identify Coordinate (ID)',
+            metrics: [
+              { label: 'X', value: `${pt.x.toFixed(pr)} ${u}` },
+              { label: 'Y', value: `${pt.y.toFixed(pr)} ${u}` },
+              { label: 'Z', value: `${(0).toFixed(pr)} ${u}` },
+            ],
+            copyText: idSummary,
+          });
           setActiveCommand(null);
           break;
         }
@@ -3279,10 +3345,20 @@ function CadMasterApp() {
         for (let i = 0; i < c.points.length; i++) {
           perim += dist(c.points[i], c.points[(i + 1) % c.points.length]);
         }
-        appendLog(
-          `AREA: Enclosed Area = ${area.toFixed(doc.settings.precision)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(doc.settings.precision)} ${doc.settings.units}.`,
-          'info'
-        );
+        const pr = doc.settings.precision;
+        const u = doc.settings.units;
+        const areaSummary = `Area = ${area.toFixed(pr)} ${u}² | Perimeter = ${perim.toFixed(pr)} ${u} | Vertices = ${c.points.length}`;
+        appendLog(`AREA: ${areaSummary}`, 'info');
+        setMeasureCopied(false);
+        setMeasureResult({
+          title: 'Measure Area & Perimeter',
+          metrics: [
+            { label: 'Area', value: `${area.toFixed(pr)} ${u}²` },
+            { label: 'Perimeter', value: `${perim.toFixed(pr)} ${u}` },
+            { label: 'Vertices', value: String(c.points.length) },
+          ],
+          copyText: areaSummary,
+        });
       } else {
         appendLog(`${c.id}: Finished.`, 'info');
       }
@@ -3344,12 +3420,76 @@ function CadMasterApp() {
         return;
       }
 
+      // Chamfer asymmetric D1,D2 pair input (e.g. "100,200")
+      if (c.id === 'CHAMFER') {
+        const pairMatch = trimmed.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+        if (pairMatch) {
+          const d1 = parseFloat(pairMatch[1]);
+          const d2 = parseFloat(pairMatch[2]);
+          if (Number.isFinite(d1) && Number.isFinite(d2) && d1 >= 0 && d2 >= 0) {
+            setActiveCommand({ ...c, numericParam: d1, numericParam2: d2 });
+            appendLog(`CHAMFER distances set to D1=${d1}, D2=${d2}.`, 'info');
+          } else {
+            appendLog('CHAMFER: Chamfer distances must be non-negative.', 'error');
+          }
+          return;
+        }
+      }
+
       // Numeric parameter overrides for active commands
       const numVal = parseFloat(trimmed);
       if (/^-?\d+(?:\.\d+)?$/.test(trimmed) && Number.isFinite(numVal)) {
         if (c.id === 'CIRCLE' && c.points.length === 1) {
-          const effectiveDist = c.textParam === 'D' ? numVal : numVal;
-          handleCommandPoint({ x: c.points[0].x + effectiveDist, y: c.points[0].y }, null);
+          if (numVal <= 0) {
+            appendLog('CIRCLE: Radius/diameter must be greater than zero.', 'error');
+            return;
+          }
+          handleCommandPoint({ x: c.points[0].x + numVal, y: c.points[0].y }, null);
+          return;
+        }
+        if (c.id === 'ELLIPSE' && c.points.length === 2) {
+          if (numVal <= 0) {
+            appendLog('ELLIPSE: Minor axis radius must be greater than zero.', 'error');
+            return;
+          }
+          const center = c.points[0];
+          const maj = c.points[1];
+          const majDir = dist(center, maj) > 1e-6 ? normalize(sub(maj, center)) : { x: 1, y: 0 };
+          const minorPt = add(center, scaleVec(perp(majDir), numVal));
+          handleCommandPoint(minorPt, null);
+          return;
+        }
+        if (c.id === 'ARC' && c.textParam !== '3P' && c.points.length === 2) {
+          if (Math.abs(numVal) < 1e-4) {
+            appendLog('ARC: Sweep angle in degrees cannot be zero.', 'error');
+            return;
+          }
+          const center = c.points[0];
+          const start = c.points[1];
+          const r = Math.max(0.5, dist(center, start));
+          const startAngle = Math.atan2(start.y - center.y, start.x - center.x);
+          const sweepRad = degToRad(numVal);
+          const rawEnd = startAngle + sweepRad;
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              entities: [
+                ...prev.entities,
+                {
+                  ...baseEntityProps(),
+                  id: createId('arc'),
+                  type: 'arc',
+                  center,
+                  radius: r,
+                  startAngle: sweepRad >= 0 ? startAngle : rawEnd,
+                  endAngle: sweepRad >= 0 ? rawEnd : startAngle,
+                },
+              ],
+            }),
+            true
+          );
+          appendLog(`ARC: Created ${numVal}° arc.`, 'info');
+          setActiveCommand(null);
           return;
         }
         if (c.id === 'ROTATE' && c.points.length === 1) {
@@ -3368,6 +3508,10 @@ function CadMasterApp() {
           return;
         }
         if (c.id === 'SCALE' && (c.points.length === 1 || c.points.length === 2)) {
+          if (numVal <= 0) {
+            appendLog('SCALE: Factor/target length must be greater than zero.', 'error');
+            return;
+          }
           const base = c.points[0];
           const factor =
             c.points.length === 1
@@ -3392,7 +3536,22 @@ function CadMasterApp() {
           appendLog(`POLYGON sides set to ${Math.max(3, Math.round(numVal))}.`, 'info');
           return;
         }
-        if ((c.id === 'OFFSET' && c.step === 0) || c.id === 'FILLET' || c.id === 'CHAMFER' || c.id === 'LENGTHEN' || c.id === 'HATCH' || (c.id === 'MLINE' && c.points.length === 0)) {
+        if (
+          c.id === 'OFFSET' ||
+          c.id === 'FILLET' ||
+          c.id === 'CHAMFER' ||
+          c.id === 'LENGTHEN' ||
+          c.id === 'HATCH' ||
+          (c.id === 'MLINE' && c.points.length === 0)
+        ) {
+          if ((c.id === 'OFFSET' || c.id === 'HATCH' || c.id === 'MLINE') && numVal <= 0) {
+            appendLog(`${c.id}: Value must be positive.`, 'error');
+            return;
+          }
+          if ((c.id === 'FILLET' || c.id === 'CHAMFER') && numVal < 0) {
+            appendLog(`${c.id}: Value cannot be negative.`, 'error');
+            return;
+          }
           setActiveCommand({ ...c, numericParam: numVal, numericParam2: numVal });
           appendLog(`${c.id} parameter set to ${numVal}.`, 'info');
           return;
@@ -3403,7 +3562,8 @@ function CadMasterApp() {
         activeCommand.points.length > 0
           ? activeCommand.points[activeCommand.points.length - 1]
           : null;
-      const parsedPt = parseCoordinateInput(trimmed, lastPt, cursorWorld);
+      const effectiveCursor = snapResult ? snapResult.point : cursorWorld;
+      const parsedPt = parseCoordinateInput(trimmed, lastPt, effectiveCursor);
       if (parsedPt) {
         handleCommandPoint(parsedPt, null);
       } else {
@@ -3413,20 +3573,26 @@ function CadMasterApp() {
     [
       activeCommand,
       appendLog,
+      baseEntityProps,
       confirmSelectionStep,
       cursorWorld,
       finishMultiPointCommand,
       handleCommandPoint,
       isLayerLocked,
       lastCommandId,
+      snapResult,
       startCommand,
       updateDocument,
     ]
   );
 
-  // Build transient preview entities for smooth rubber-banding
-  const previewEntities = useMemo<CadEntity[]>(() => {
-    if (!activeCommand) return [];
+  // Build transient preview entities & highlight IDs for crisp rubber-banding & hover feedback
+  const { previewEntities, previewHighlightIds } = useMemo<{
+    previewEntities: CadEntity[];
+    previewHighlightIds: Set<string>;
+  }>(() => {
+    const empty = { previewEntities: [] as CadEntity[], previewHighlightIds: new Set<string>() };
+    if (!activeCommand) return empty;
     const targetPt = snapResult ? snapResult.point : cursorWorld;
     const c = activeCommand;
     const base = {
@@ -3435,237 +3601,551 @@ function CadMasterApp() {
       linetype: 'Dashed' as const,
       id: '__preview__',
     };
+    const highlights = new Set<string>();
+    const pickTol = 13 / Math.max(1e-5, camera.zoom);
 
     if (c.id === 'LINE' && c.points.length >= 1) {
-      return [{ ...base, type: 'line', p1: c.points[c.points.length - 1], p2: targetPt }];
+      return { previewEntities: [{ ...base, type: 'line', p1: c.points[c.points.length - 1], p2: targetPt }], previewHighlightIds: highlights };
     }
     if ((c.id === 'PLINE' || c.id === 'SPLINE' || c.id === 'LEADER' || c.id === 'MLEADER') && c.points.length >= 1) {
-      return [{ ...base, type: 'polyline', points: [...c.points, targetPt], closed: false }];
+      return { previewEntities: [{ ...base, type: 'polyline', points: [...c.points, targetPt], closed: false }], previewHighlightIds: highlights };
     }
-    if (c.id === 'BOUNDARY' && c.points.length >= 1) {
-      return [{ ...base, type: 'polyline', points: [...c.points, targetPt], closed: c.points.length >= 2 }];
+    if (c.id === 'BOUNDARY') {
+      if (c.points.length === 0) {
+        const matched = findSmallestEnclosingBoundary(cursorWorld, visibleEntities);
+        if (matched && matched.boundary.length >= 3) {
+          if (matched.sourceEntity) highlights.add(matched.sourceEntity.id);
+          return {
+            previewEntities: [{ ...base, color: '#38bdf8', type: 'polyline', points: matched.boundary, closed: true }],
+            previewHighlightIds: highlights,
+          };
+        }
+        return empty;
+      }
+      return { previewEntities: [{ ...base, type: 'polyline', points: [...c.points, targetPt], closed: c.points.length >= 2 }], previewHighlightIds: highlights };
+    }
+    if (c.id === 'HATCH') {
+      const matched = findSmallestEnclosingBoundary(cursorWorld, visibleEntities);
+      let boundary: Point2D[] = matched ? matched.boundary : [];
+      if (matched?.sourceEntity) highlights.add(matched.sourceEntity.id);
+      if (boundary.length < 3) {
+        const hit = hitTestEntities(cursorWorld, visibleEntities, Math.max(pickTol, 14 / camera.zoom), doc.blocks);
+        if (hit && !isLayerLocked(hit.layerId)) {
+          if (hit.type === 'rect') boundary = getRectVertices(hit);
+          else if (hit.type === 'polygon') boundary = getPolygonVertices(hit);
+          else if ((hit.type === 'polyline' || hit.type === 'mline') && hit.closed) boundary = [...hit.points];
+          else if (hit.type === 'circle') {
+            for (let i = 0; i < 48; i++) boundary.push(polarPoint(hit.center, hit.radius, (i * Math.PI * 2) / 48));
+          }
+          if (boundary.length >= 3) highlights.add(hit.id);
+        }
+      }
+      if (boundary.length >= 3) {
+        const pat = (c.textParam as HatchPatternName) || 'ANSI31';
+        const hatchScale = Math.max(10, c.numericParam || 200);
+        return {
+          previewEntities: [
+            { ...createDefaultHatch(boundary, { ...baseEntityProps(), color: '#38bdf8' }, pat, hatchScale, 45), id: '__preview_hatch__' },
+            { ...base, id: '__preview_hatch_bnd__', color: '#38bdf8', type: 'polyline', points: boundary, closed: true },
+          ],
+          previewHighlightIds: highlights,
+        };
+      }
+      return empty;
     }
     if (c.id === 'MLINE' && c.points.length >= 1) {
-      return [{ ...base, type: 'mline', points: [...c.points, targetPt], offset: c.numericParam || 200, closed: false }];
+      return { previewEntities: [{ ...base, type: 'mline', points: [...c.points, targetPt], offset: c.numericParam || 200, closed: false }], previewHighlightIds: highlights };
     }
     if (c.id === 'XLINE' && c.points.length === 1) {
-      return [{ ...base, type: 'xline', origin: c.points[0], direction: normalize(sub(targetPt, c.points[0])) }];
+      return { previewEntities: [{ ...base, type: 'xline', origin: c.points[0], direction: normalize(sub(targetPt, c.points[0])) }], previewHighlightIds: highlights };
     }
     if (c.id === 'RAY' && c.points.length === 1) {
-      return [{ ...base, type: 'ray', origin: c.points[0], direction: normalize(sub(targetPt, c.points[0])) }];
+      return { previewEntities: [{ ...base, type: 'ray', origin: c.points[0], direction: normalize(sub(targetPt, c.points[0])) }], previewHighlightIds: highlights };
     }
     if (c.id === 'CIRCLE' && c.points.length === 1) {
       const r = Math.max(0.5, c.textParam === 'D' ? dist(c.points[0], targetPt) / 2 : dist(c.points[0], targetPt));
-      return [{ ...base, type: 'circle', center: c.points[0], radius: r }];
+      return { previewEntities: [{ ...base, type: 'circle', center: c.points[0], radius: r }], previewHighlightIds: highlights };
     }
     if (c.id === 'ELLIPSE') {
       if (c.points.length === 1) {
-        return [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }];
+        return { previewEntities: [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }], previewHighlightIds: highlights };
       }
       if (c.points.length === 2) {
         const center = c.points[0];
         const maj = c.points[1];
-        return [
-          {
-            ...base,
-            type: 'ellipse',
-            center,
-            rx: Math.max(1, dist(center, maj)),
-            ry: Math.max(1, dist(center, targetPt)),
-            rotation: Math.atan2(maj.y - center.y, maj.x - center.x),
-          },
-        ];
+        return {
+          previewEntities: [
+            {
+              ...base,
+              type: 'ellipse',
+              center,
+              rx: Math.max(1, dist(center, maj)),
+              ry: Math.max(1, dist(center, targetPt)),
+              rotation: Math.atan2(maj.y - center.y, maj.x - center.x),
+            },
+          ],
+          previewHighlightIds: highlights,
+        };
       }
     }
     if (c.id === 'RECTANG' && c.points.length === 1) {
-      return [{ ...base, type: 'rect', p1: c.points[0], p2: targetPt }];
+      return { previewEntities: [{ ...base, type: 'rect', p1: c.points[0], p2: targetPt }], previewHighlightIds: highlights };
     }
     if (c.id === 'ZOOM_WINDOW' && c.points.length === 1) {
-      return [{ ...base, color: '#facc15', type: 'rect', p1: c.points[0], p2: targetPt }];
+      return { previewEntities: [{ ...base, color: '#facc15', type: 'rect', p1: c.points[0], p2: targetPt }], previewHighlightIds: highlights };
     }
     if (c.id === 'POLYGON' && c.points.length === 1) {
-      return [
-        {
-          ...base,
-          type: 'polygon',
-          center: c.points[0],
-          radius: Math.max(1, dist(c.points[0], targetPt)),
-          sides: c.numericParam || 6,
-          rotation: Math.atan2(targetPt.y - c.points[0].y, targetPt.x - c.points[0].x),
-          inscribed: true,
-        },
-      ];
+      return {
+        previewEntities: [
+          {
+            ...base,
+            type: 'polygon',
+            center: c.points[0],
+            radius: Math.max(1, dist(c.points[0], targetPt)),
+            sides: c.numericParam || 6,
+            rotation: Math.atan2(targetPt.y - c.points[0].y, targetPt.x - c.points[0].x),
+            inscribed: true,
+          },
+        ],
+        previewHighlightIds: highlights,
+      };
     }
     if (c.id === 'ARC') {
       if (c.textParam === '3P') {
         if (c.points.length === 1) {
-          return [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }];
+          return { previewEntities: [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }], previewHighlightIds: highlights };
         }
         if (c.points.length === 2) {
           const arcSpec = arcAnglesFrom3Points(c.points[0], c.points[1], targetPt);
           if (arcSpec) {
-            return [
-              {
-                ...base,
-                type: 'arc',
-                center: arcSpec.center,
-                radius: arcSpec.radius,
-                startAngle: arcSpec.startAngle,
-                endAngle: arcSpec.endAngle,
-              },
-            ];
+            return {
+              previewEntities: [
+                {
+                  ...base,
+                  type: 'arc',
+                  center: arcSpec.center,
+                  radius: arcSpec.radius,
+                  startAngle: arcSpec.startAngle,
+                  endAngle: arcSpec.endAngle,
+                },
+              ],
+              previewHighlightIds: highlights,
+            };
           }
-          return [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }];
+          return { previewEntities: [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }], previewHighlightIds: highlights };
         }
       } else {
         if (c.points.length === 1) {
-          return [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }];
+          return { previewEntities: [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }], previewHighlightIds: highlights };
         }
         if (c.points.length === 2) {
           const center = c.points[0];
           const start = c.points[1];
-          return [
-            {
-              ...base,
-              type: 'arc',
-              center,
-              radius: Math.max(0.5, dist(center, start)),
-              startAngle: Math.atan2(start.y - center.y, start.x - center.x),
-              endAngle: Math.atan2(targetPt.y - center.y, targetPt.x - center.x),
-            },
-          ];
+          return {
+            previewEntities: [
+              {
+                ...base,
+                type: 'arc',
+                center,
+                radius: Math.max(0.5, dist(center, start)),
+                startAngle: Math.atan2(start.y - center.y, start.x - center.x),
+                endAngle: Math.atan2(targetPt.y - center.y, targetPt.x - center.x),
+              },
+            ],
+            previewHighlightIds: highlights,
+          };
         }
       }
     }
     if (c.id === 'OFFSET' && c.step === 1 && c.targetEntityIds[0]) {
+      highlights.add(c.targetEntityIds[0]);
       const src = doc.entities.find((e) => e.id === c.targetEntityIds[0]);
       if (src) {
         const previewOff = offsetEntity(src, c.numericParam || 200, cursorWorld);
         if (previewOff) {
-          return [{ ...previewOff, id: '__preview_offset__', color: '#38bdf8', linetype: 'Dashed' }];
+          return {
+            previewEntities: [{ ...previewOff, id: '__preview_offset__', color: '#38bdf8', linetype: 'Dashed' }],
+            previewHighlightIds: highlights,
+          };
         }
       }
+      return { previewEntities: [], previewHighlightIds: highlights };
+    }
+    if (c.id === 'TRIM') {
+      const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
+      if (hit && !isLayerLocked(hit.layerId)) {
+        if (hit.type === 'line') {
+          const trimmed = trimLineAtPick(hit, cursorWorld, visibleEntities, doc.blocks);
+          if (trimmed) {
+            highlights.add(hit.id);
+            return {
+              previewEntities: trimmed.map((seg, i) => ({ ...seg, id: `__prev_tr_${i}`, color: '#22c55e', linetype: 'Dashed' })),
+              previewHighlightIds: highlights,
+            };
+          }
+        } else if (hit.type === 'arc') {
+          const trimmed = trimArcAtPick(hit, cursorWorld, visibleEntities, doc.blocks);
+          if (trimmed) {
+            highlights.add(hit.id);
+            return {
+              previewEntities: trimmed.map((seg, i) => ({ ...seg, id: `__prev_tr_${i}`, color: '#22c55e', linetype: 'Dashed' })),
+              previewHighlightIds: highlights,
+            };
+          }
+        } else if (hit.type === 'circle') {
+          const trimmed = trimCircleAtPick(hit, cursorWorld, visibleEntities, doc.blocks);
+          if (trimmed) {
+            highlights.add(hit.id);
+            return {
+              previewEntities: trimmed.map((seg, i) => ({ ...seg, id: `__prev_tr_${i}`, color: '#22c55e', linetype: 'Dashed' })),
+              previewHighlightIds: highlights,
+            };
+          }
+        } else if (hit.type === 'xline' || hit.type === 'ray') {
+          const trimmed = trimXLineOrRayAtPick(hit, cursorWorld, visibleEntities, doc.blocks);
+          if (trimmed) {
+            highlights.add(hit.id);
+            return {
+              previewEntities: trimmed.map((seg, i) => ({ ...seg, id: `__prev_tr_${i}`, color: '#22c55e', linetype: 'Dashed' })),
+              previewHighlightIds: highlights,
+            };
+          }
+        } else if (hit.type === 'polyline') {
+          const trimmed = trimPolylineAtPick(hit, cursorWorld, visibleEntities, doc.blocks);
+          if (trimmed) {
+            highlights.add(hit.id);
+            return {
+              previewEntities: trimmed.map((seg, i) => ({ ...seg, id: `__prev_tr_${i}`, color: '#22c55e', linetype: 'Dashed' })),
+              previewHighlightIds: highlights,
+            };
+          }
+        } else if (hit.type === 'rect' || hit.type === 'polygon' || hit.type === 'mline') {
+          const explodedLines = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
+          let bestSeg: LineEntity | null = null;
+          let bestD = Infinity;
+          for (const seg of explodedLines) {
+            const d = closestPointOnSegment(cursorWorld, seg.p1, seg.p2).distance;
+            if (d < bestD) {
+              bestD = d;
+              bestSeg = seg;
+            }
+          }
+          if (bestSeg) {
+            const others = [
+              ...visibleEntities.filter((e) => e.id !== hit.id),
+              ...explodedLines.filter((s) => s.id !== bestSeg!.id),
+            ];
+            const trimmed = trimLineAtPick(bestSeg, cursorWorld, others, doc.blocks);
+            if (trimmed) {
+              highlights.add(hit.id);
+              return {
+                previewEntities: trimmed.map((seg, i) => ({ ...seg, id: `__prev_tr_${i}`, color: '#22c55e', linetype: 'Dashed' })),
+                previewHighlightIds: highlights,
+              };
+            }
+          }
+        }
+      }
+      return empty;
+    }
+    if (c.id === 'EXTEND') {
+      const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
+      if (hit && !isLayerLocked(hit.layerId)) {
+        if (hit.type === 'line') {
+          const extended = extendLineToBoundary(hit, cursorWorld, visibleEntities, doc.blocks);
+          if (extended) {
+            highlights.add(hit.id);
+            return {
+              previewEntities: [{ ...extended, id: '__prev_ext__', color: '#22c55e', linetype: 'Dashed' }],
+              previewHighlightIds: highlights,
+            };
+          }
+        } else if (hit.type === 'arc') {
+          const extended = extendArcToBoundary(hit, cursorWorld, visibleEntities, doc.blocks);
+          if (extended) {
+            highlights.add(hit.id);
+            return {
+              previewEntities: [{ ...extended, id: '__prev_ext__', color: '#22c55e', linetype: 'Dashed' }],
+              previewHighlightIds: highlights,
+            };
+          }
+        } else if (hit.type === 'polyline' && !hit.closed && hit.points.length >= 2) {
+          const dStart = dist(cursorWorld, hit.points[0]);
+          const lastIdx = hit.points.length - 1;
+          const dEnd = dist(cursorWorld, hit.points[lastIdx]);
+          const extendEndSide = dEnd <= dStart;
+          const seg: LineEntity = {
+            ...base,
+            id: '__poly_end_seg__',
+            type: 'line',
+            p1: extendEndSide ? hit.points[lastIdx - 1] : hit.points[1],
+            p2: extendEndSide ? hit.points[lastIdx] : hit.points[0],
+          };
+          const others = visibleEntities.filter((e) => e.id !== hit.id);
+          const extended = extendLineToBoundary(seg, seg.p2, others, doc.blocks);
+          if (extended) {
+            highlights.add(hit.id);
+            return {
+              previewEntities: [{ ...extended, id: '__prev_ext__', color: '#22c55e', linetype: 'Dashed' }],
+              previewHighlightIds: highlights,
+            };
+          }
+        }
+      }
+      return empty;
+    }
+    if (c.id === 'LENGTHEN' && Math.abs(c.numericParam) >= 1e-4) {
+      const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
+      if (hit && !isLayerLocked(hit.layerId)) {
+        const lengthened = lengthenEntityByDelta(hit, cursorWorld, c.numericParam);
+        if (lengthened) {
+          highlights.add(hit.id);
+          return {
+            previewEntities: [
+              {
+                ...lengthened,
+                id: '__prev_len__',
+                color: c.numericParam >= 0 ? '#22c55e' : '#ef4444',
+                linetype: 'Dashed',
+              },
+            ],
+            previewHighlightIds: highlights,
+          };
+        }
+      }
+      return empty;
+    }
+    if (c.id === 'BREAK') {
+      const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
+      if (hit && !isLayerLocked(hit.layerId)) {
+        const bp =
+          snapResult && dist(cursorWorld, snapResult.point) <= pickTol * 1.6
+            ? snapResult.point
+            : cursorWorld;
+        const canBreak = Boolean(breakEntityAtPoint(hit, bp, doc.blocks)?.length);
+        const arm = 10 / Math.max(1e-5, camera.zoom);
+        const markerColor = canBreak ? '#facc15' : '#ef4444';
+        if (canBreak) highlights.add(hit.id);
+        return {
+          previewEntities: [
+            { ...base, id: '__brk_a__', color: markerColor, linetype: 'Continuous', type: 'line', p1: { x: bp.x - arm, y: bp.y - arm }, p2: { x: bp.x + arm, y: bp.y + arm } },
+            { ...base, id: '__brk_b__', color: markerColor, linetype: 'Continuous', type: 'line', p1: { x: bp.x - arm, y: bp.y + arm }, p2: { x: bp.x + arm, y: bp.y - arm } },
+          ],
+          previewHighlightIds: highlights,
+        };
+      }
+      return empty;
+    }
+    if (c.id === 'FILLET' || c.id === 'CHAMFER') {
+      if (c.targetEntityIds[0]) highlights.add(c.targetEntityIds[0]);
+      if (c.targetEntityIds.length === 1) {
+        const ent1 = doc.entities.find((e) => e.id === c.targetEntityIds[0]);
+        const segIdx1 = c.compoundSegIndices?.[0] ?? -1;
+        const pick1 = c.pickPoints?.[0];
+        const hit2 = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
+        if (ent1 && hit2 && !isLayerLocked(hit2.layerId)) {
+          const pickEdge = (ent: CadEntity, p: Point2D): { segIdx: number; line: LineEntity | null } => {
+            if (ent.type === 'line') return { segIdx: -1, line: ent };
+            if (ent.type === 'rect' || ent.type === 'polyline' || ent.type === 'polygon' || ent.type === 'mline') {
+              const parts = explodeEntity(ent, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
+              let bestIdx = -1;
+              let bestD = Infinity;
+              parts.forEach((seg, idx) => {
+                const d = closestPointOnSegment(p, seg.p1, seg.p2).distance;
+                if (d < bestD) {
+                  bestD = d;
+                  bestIdx = idx;
+                }
+              });
+              return { segIdx: bestIdx, line: bestIdx >= 0 ? parts[bestIdx] : null };
+            }
+            return { segIdx: -1, line: null };
+          };
+          const parts1 = ent1.type === 'line' ? [ent1] : explodeEntity(ent1, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
+          const line1 = ent1.type === 'line' ? ent1 : parts1[segIdx1];
+          const picked2 = pickEdge(hit2, cursorWorld);
+          if (line1 && picked2.line && !(ent1.id === hit2.id && segIdx1 === picked2.segIdx)) {
+            highlights.add(hit2.id);
+            if (c.id === 'FILLET') {
+              const res = filletLines(line1, picked2.line, Math.max(0, c.numericParam), pick1, cursorWorld);
+              if (res) {
+                const previewList: CadEntity[] = [
+                  { ...res.line1, id: '__fil_1__', color: '#22c55e', linetype: 'Dashed' },
+                  { ...res.line2, id: '__fil_2__', color: '#22c55e', linetype: 'Dashed' },
+                ];
+                if (res.arc) previewList.push({ ...res.arc, id: '__fil_arc__', color: '#22c55e', linetype: 'Dashed' });
+                return { previewEntities: previewList, previewHighlightIds: highlights };
+              }
+            } else {
+              const res = chamferLines(line1, picked2.line, Math.max(0, c.numericParam), Math.max(0, c.numericParam2), pick1, cursorWorld);
+              if (res) {
+                const previewList: CadEntity[] = [
+                  { ...res.line1, id: '__cha_1__', color: '#22c55e', linetype: 'Dashed' },
+                  { ...res.line2, id: '__cha_2__', color: '#22c55e', linetype: 'Dashed' },
+                ];
+                if (res.chamferLine) previewList.push({ ...res.chamferLine, id: '__cha_l__', color: '#22c55e', linetype: 'Dashed' });
+                return { previewEntities: previewList, previewHighlightIds: highlights };
+              }
+            }
+            return {
+              previewEntities: [{ ...picked2.line, id: '__fc_err__', color: '#ef4444', linetype: 'Dashed' }],
+              previewHighlightIds: highlights,
+            };
+          }
+        }
+      }
+      return { previewEntities: [], previewHighlightIds: highlights };
     }
     if (c.id === 'INSERT' && c.textParam && doc.blocks[c.textParam]) {
-      return [
-        {
-          ...base,
-          type: 'blockref',
-          blockName: c.textParam,
-          position: targetPt,
-          scaleX: c.numericParam || 1,
-          scaleY: c.numericParam || 1,
-          rotation: c.numericParam2 || 0,
-        },
-      ];
+      return {
+        previewEntities: [
+          {
+            ...base,
+            type: 'blockref',
+            blockName: c.textParam,
+            position: targetPt,
+            scaleX: c.numericParam || 1,
+            scaleY: c.numericParam || 1,
+            rotation: c.numericParam2 || 0,
+          },
+        ],
+        previewHighlightIds: highlights,
+      };
     }
     if ((c.id === 'DIMLINEAR' || c.id === 'DIMALIGNED') && c.points.length === 2) {
-      return [
-        {
-          ...base,
-          type: 'dimension',
-          subtype: c.id === 'DIMLINEAR' ? 'linear' : 'aligned',
-          p1: c.points[0],
-          p2: c.points[1],
-          textPos: targetPt,
-          styleId: doc.activeDimStyleId,
-        },
-      ];
-    }
-    if (c.id === 'DIMANGULAR') {
-      if (c.points.length === 1) {
-        return [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }];
-      }
-      if (c.points.length === 2) {
-        return [
-          { ...base, id: '__preview_a__', type: 'line', p1: c.points[0], p2: c.points[1] },
-          { ...base, id: '__preview_b__', type: 'line', p1: c.points[0], p2: targetPt },
-        ];
-      }
-      if (c.points.length === 3) {
-        return [
+      return {
+        previewEntities: [
           {
             ...base,
             type: 'dimension',
-            subtype: 'angular',
-            p1: c.points[1],
-            p2: c.points[2],
-            p3: c.points[0],
+            subtype: c.id === 'DIMLINEAR' ? 'linear' : 'aligned',
+            p1: c.points[0],
+            p2: c.points[1],
             textPos: targetPt,
             styleId: doc.activeDimStyleId,
           },
-        ];
+        ],
+        previewHighlightIds: highlights,
+      };
+    }
+    if (c.id === 'DIMANGULAR') {
+      if (c.points.length === 1) {
+        return { previewEntities: [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }], previewHighlightIds: highlights };
+      }
+      if (c.points.length === 2) {
+        return {
+          previewEntities: [
+            { ...base, id: '__preview_a__', type: 'line', p1: c.points[0], p2: c.points[1] },
+            { ...base, id: '__preview_b__', type: 'line', p1: c.points[0], p2: targetPt },
+          ],
+          previewHighlightIds: highlights,
+        };
+      }
+      if (c.points.length === 3) {
+        return {
+          previewEntities: [
+            {
+              ...base,
+              type: 'dimension',
+              subtype: 'angular',
+              p1: c.points[1],
+              p2: c.points[2],
+              p3: c.points[0],
+              textPos: targetPt,
+              styleId: doc.activeDimStyleId,
+            },
+          ],
+          previewHighlightIds: highlights,
+        };
       }
     }
     if ((c.id === 'DIMRADIUS' || c.id === 'DIMDIAMETER' || c.id === 'DIMARC') && c.points.length >= 2) {
-      return [
-        {
-          ...base,
-          type: 'dimension',
-          subtype: c.id === 'DIMRADIUS' ? 'radius' : c.id === 'DIMDIAMETER' ? 'diameter' : 'arcLength',
-          p1: c.points[0],
-          p2: c.points[1],
-          p3: c.points[2],
-          textPos: targetPt,
-          styleId: doc.activeDimStyleId,
-        },
-      ];
+      return {
+        previewEntities: [
+          {
+            ...base,
+            type: 'dimension',
+            subtype: c.id === 'DIMRADIUS' ? 'radius' : c.id === 'DIMDIAMETER' ? 'diameter' : 'arcLength',
+            p1: c.points[0],
+            p2: c.points[1],
+            p3: c.points[2],
+            textPos: targetPt,
+            styleId: doc.activeDimStyleId,
+          },
+        ],
+        previewHighlightIds: highlights,
+      };
     }
     if (c.id === 'DIMORDINATE' && c.points.length === 1) {
       const p1 = c.points[0];
       const axis: 'X' | 'Y' = Math.abs(targetPt.x - p1.x) >= Math.abs(targetPt.y - p1.y) ? 'Y' : 'X';
-      return [
-        {
-          ...base,
-          type: 'dimension',
-          subtype: 'ordinate',
-          p1,
-          p2: targetPt,
-          textPos: targetPt,
-          ordinateAxis: axis,
-          styleId: doc.activeDimStyleId,
-        },
-      ];
+      return {
+        previewEntities: [
+          {
+            ...base,
+            type: 'dimension',
+            subtype: 'ordinate',
+            p1,
+            p2: targetPt,
+            textPos: targetPt,
+            ordinateAxis: axis,
+            styleId: doc.activeDimStyleId,
+          },
+        ],
+        previewHighlightIds: highlights,
+      };
     }
     if ((c.id === 'MOVE' || c.id === 'COPY') && c.points.length === 1) {
       const delta = sub(targetPt, c.points[0]);
       const selSet = new Set(c.selectedIdsAtStart);
-      return doc.entities
-        .filter((e) => selSet.has(e.id))
-        .map((e) => ({ ...translateEntity(e, delta), id: `prev_${e.id}`, color: '#38bdf8' }));
+      return {
+        previewEntities: doc.entities
+          .filter((e) => selSet.has(e.id))
+          .map((e) => ({ ...translateEntity(e, delta), id: `prev_${e.id}`, color: '#38bdf8' })),
+        previewHighlightIds: highlights,
+      };
     }
     if (c.id === 'ROTATE' && c.points.length === 1) {
       const ang = Math.atan2(targetPt.y - c.points[0].y, targetPt.x - c.points[0].x);
       const selSet = new Set(c.selectedIdsAtStart);
-      return doc.entities
-        .filter((e) => selSet.has(e.id))
-        .map((e) => ({ ...rotateEntity(e, c.points[0], ang), id: `prev_${e.id}`, color: '#38bdf8' }));
+      return {
+        previewEntities: doc.entities
+          .filter((e) => selSet.has(e.id))
+          .map((e) => ({ ...rotateEntity(e, c.points[0], ang), id: `prev_${e.id}`, color: '#38bdf8' })),
+        previewHighlightIds: highlights,
+      };
     }
     if (c.id === 'SCALE' && c.points.length === 2) {
       const basePt = c.points[0];
       const refLen = Math.max(1e-6, dist(basePt, c.points[1]));
       const factor = Math.max(0.01, dist(basePt, targetPt) / refLen);
       const selSet = new Set(c.selectedIdsAtStart);
-      return doc.entities
-        .filter((e) => selSet.has(e.id))
-        .map((e) => ({ ...scaleEntity(e, basePt, factor), id: `prev_${e.id}`, color: '#38bdf8' }));
+      return {
+        previewEntities: doc.entities
+          .filter((e) => selSet.has(e.id))
+          .map((e) => ({ ...scaleEntity(e, basePt, factor), id: `prev_${e.id}`, color: '#38bdf8' })),
+        previewHighlightIds: highlights,
+      };
     }
     if (c.id === 'MIRROR' && c.points.length === 1) {
       const m1 = c.points[0];
       const selSet = new Set(c.selectedIdsAtStart);
-      return [
-        { ...base, color: '#facc15', type: 'line', p1: m1, p2: targetPt },
-        ...doc.entities
-          .filter((e) => selSet.has(e.id))
-          .map((e) => ({ ...mirrorEntity(e, m1, targetPt), id: `prev_${e.id}`, color: '#38bdf8' })),
-      ];
+      return {
+        previewEntities: [
+          { ...base, color: '#facc15', type: 'line', p1: m1, p2: targetPt },
+          ...doc.entities
+            .filter((e) => selSet.has(e.id))
+            .map((e) => ({ ...mirrorEntity(e, m1, targetPt), id: `prev_${e.id}`, color: '#38bdf8' })),
+        ],
+        previewHighlightIds: highlights,
+      };
     }
     if (c.id === 'ALIGN' && c.step >= 1) {
       if (c.points.length === 1) {
-        return [{ ...base, color: '#facc15', type: 'line', p1: c.points[0], p2: targetPt }];
+        return { previewEntities: [{ ...base, color: '#facc15', type: 'line', p1: c.points[0], p2: targetPt }], previewHighlightIds: highlights };
       }
       if (c.points.length === 2) {
-        return [{ ...base, color: '#facc15', type: 'line', p1: c.points[0], p2: c.points[1] }];
+        return { previewEntities: [{ ...base, color: '#facc15', type: 'line', p1: c.points[0], p2: c.points[1] }], previewHighlightIds: highlights };
       }
       if (c.points.length === 3) {
         const [s1, d1, s2] = c.points;
@@ -3678,25 +4158,28 @@ function CadMasterApp() {
         const scaleFac = c.textParam === 'SCALE' && srcLen > 1e-4 && dstLen > 1e-4 ? dstLen / srcLen : 1;
         const shift = sub(d1, s1);
         const selSet = new Set(c.selectedIdsAtStart);
-        return [
-          { ...base, id: '__align_p1__', color: '#facc15', type: 'line', p1: s1, p2: d1 },
-          { ...base, id: '__align_p2__', color: '#facc15', type: 'line', p1: s2, p2: d2 },
-          ...doc.entities
-            .filter((e) => selSet.has(e.id))
-            .map((e) => {
-              let t = rotateEntity(e, s1, rotAng);
-              if (Math.abs(scaleFac - 1) > 1e-6) t = scaleEntity(t, s1, scaleFac);
-              return { ...translateEntity(t, shift), id: `prev_${e.id}`, color: '#38bdf8' };
-            }),
-        ];
+        return {
+          previewEntities: [
+            { ...base, id: '__align_p1__', color: '#facc15', type: 'line', p1: s1, p2: d1 },
+            { ...base, id: '__align_p2__', color: '#facc15', type: 'line', p1: s2, p2: d2 },
+            ...doc.entities
+              .filter((e) => selSet.has(e.id))
+              .map((e) => {
+                let t = rotateEntity(e, s1, rotAng);
+                if (Math.abs(scaleFac - 1) > 1e-6) t = scaleEntity(t, s1, scaleFac);
+                return { ...translateEntity(t, shift), id: `prev_${e.id}`, color: '#38bdf8' };
+              }),
+          ],
+          previewHighlightIds: highlights,
+        };
       }
     }
     if (c.id === 'STRETCH') {
       if (c.points.length === 1) {
-        return [{ ...base, color: '#22c55e', type: 'rect', p1: c.points[0], p2: targetPt }];
+        return { previewEntities: [{ ...base, color: '#22c55e', type: 'rect', p1: c.points[0], p2: targetPt }], previewHighlightIds: highlights };
       }
       if (c.points.length === 2) {
-        return [{ ...base, color: '#22c55e', type: 'rect', p1: c.points[0], p2: c.points[1] }];
+        return { previewEntities: [{ ...base, color: '#22c55e', type: 'rect', p1: c.points[0], p2: c.points[1] }], previewHighlightIds: highlights };
       }
       if (c.points.length === 3) {
         const box: BBox = {
@@ -3706,27 +4189,33 @@ function CadMasterApp() {
           maxY: Math.max(c.points[0].y, c.points[1].y),
         };
         const delta = sub(targetPt, c.points[2]);
-        return doc.entities
-          .filter((e) => entityIntersectsBox(e, box, doc.blocks))
-          .map((e) => ({ ...stretchEntity(e, box, delta), id: `prev_${e.id}`, color: '#38bdf8' }));
+        return {
+          previewEntities: doc.entities
+            .filter((e) => entityIntersectsBox(e, box, doc.blocks))
+            .map((e) => ({ ...stretchEntity(e, box, delta), id: `prev_${e.id}`, color: '#38bdf8' })),
+          previewHighlightIds: highlights,
+        };
       }
     }
     if (c.id === 'DIST' && c.points.length === 1) {
-      return [{ ...base, color: '#22c55e', type: 'line', p1: c.points[0], p2: targetPt }];
+      return { previewEntities: [{ ...base, color: '#22c55e', type: 'line', p1: c.points[0], p2: targetPt }], previewHighlightIds: highlights };
     }
     if (c.id === 'AREA' && c.points.length >= 1) {
-      return [
-        {
-          ...base,
-          color: '#22c55e',
-          type: 'polyline',
-          points: [...c.points, targetPt],
-          closed: c.points.length >= 2,
-        },
-      ];
+      return {
+        previewEntities: [
+          {
+            ...base,
+            color: '#22c55e',
+            type: 'polyline',
+            points: [...c.points, targetPt],
+            closed: c.points.length >= 2,
+          },
+        ],
+        previewHighlightIds: highlights,
+      };
     }
-    return [];
-  }, [activeCommand, baseEntityProps, cursorWorld, doc.activeDimStyleId, doc.blocks, doc.entities, snapResult]);
+    return empty;
+  }, [activeCommand, baseEntityProps, camera.zoom, cursorWorld, doc.activeDimStyleId, doc.blocks, doc.entities, isLayerLocked, snapResult, visibleEntities]);
 
   // Render Loop (RAF-coalesced so panning/zooming massive DWG files stays silky 60fps)
   useEffect(() => {
@@ -3751,6 +4240,7 @@ function CadMasterApp() {
       renderCadViewport(ctx, rect.width, rect.height, dpr, doc, camera, {
         selectedIds,
         hoveredId,
+        highlightIds: previewHighlightIds,
         cursorWorld,
         cursorScreen,
         snapResult,
@@ -3777,6 +4267,7 @@ function CadMasterApp() {
     hotGrip,
     hoveredId,
     previewEntities,
+    previewHighlightIds,
     resolvedPlatform,
     searchHighlightWorld,
     selectedIds,
@@ -3816,6 +4307,7 @@ function CadMasterApp() {
           setActiveCommand(null);
           appendLog('Command cancelled (*Cancel*).', 'info');
         } else {
+          setMeasureResult(null);
           setSelectedIds(new Set());
         }
         return;
@@ -3978,7 +4470,7 @@ function CadMasterApp() {
     );
     setSnapResult(snap);
 
-    if (!activeCommand || isSelectionPhase(activeCommand)) {
+    if (!activeCommand || isSelectionPhase(activeCommand) || PICK_TARGET_COMMANDS.has(activeCommand.id)) {
       const hit = hitTestEntities(w, visibleEntities, hitPx / camera.zoom, doc.blocks);
       setHoveredId(hit?.id || null);
     } else {
@@ -4902,7 +5394,12 @@ function CadMasterApp() {
             {!activeCommand && selectedIds.size > 0 && selectionHudSummary && (
               <div
                 onMouseDown={(e) => e.stopPropagation()}
-                className="absolute top-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[95%] flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#161a21]/92 border border-[#38bdf8]/45 shadow-lg text-xs"
+                onTouchStart={(e) => e.stopPropagation()}
+                className={`absolute top-2.5 z-20 flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#161a21]/92 border border-[#38bdf8]/45 shadow-lg text-xs ${
+                  resolvedPlatform === 'phone'
+                    ? 'left-2.5 right-14 justify-start'
+                    : 'left-1/2 -translate-x-1/2 max-w-[95%] justify-center'
+                }`}
               >
                 <span className="font-mono-cad font-semibold text-[#38bdf8] whitespace-nowrap px-1">
                   {selectedIds.size} Selected
@@ -5025,6 +5522,55 @@ function CadMasterApp() {
                 >
                   Clear
                 </button>
+              </div>
+            )}
+
+            {/* Dismissible On-Canvas Measure Result Card (DIST / AREA / ID) */}
+            {measureResult && (
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                className="absolute bottom-2.5 left-2.5 z-20 max-w-[300px] rounded-md bg-[#161a21]/95 border border-[#22c55e]/60 shadow-xl p-2.5 text-xs space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-[#2a313f] pb-1">
+                  <div className="flex items-center gap-1.5 font-semibold text-[#4ade80]">
+                    <Ruler size={13} />
+                    <span>{measureResult.title}</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(measureResult.copyText);
+                        setMeasureCopied(true);
+                        window.setTimeout(() => setMeasureCopied(false), 1600);
+                      }}
+                      title="Copy measurement"
+                      className="px-1.5 py-0.5 rounded bg-[#232934] border border-[#3a4354] text-[#cbd5e1] hover:text-white flex items-center gap-1 text-[10px]"
+                    >
+                      {measureCopied ? <Check size={11} className="text-[#4ade80]" /> : <Copy size={11} />}
+                      {measureCopied ? 'Copied' : 'Copy'}
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setMeasureResult(null)}
+                      title="Dismiss"
+                      className="p-0.5 rounded text-[#94a3b8] hover:text-white hover:bg-[#2a313f]"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono-cad text-[11px]">
+                  {measureResult.metrics.map((m) => (
+                    <div key={m.label} className="flex items-center justify-between gap-1.5">
+                      <span className="text-[#94a3b8]">{m.label}:</span>
+                      <span className="text-white font-semibold tabular-nums">{m.value}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 

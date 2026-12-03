@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Eye,
   EyeOff,
@@ -1244,18 +1244,51 @@ const NumInput: React.FC<{
   value: number;
   precision?: number;
   onCommit: (val: number) => void;
-}> = ({ value, precision = 2, onCommit }) => (
-  <input
-    type="number"
-    step="any"
-    value={Number(value.toFixed(precision))}
-    onChange={(e) => {
-      const v = parseFloat(e.target.value);
-      if (Number.isFinite(v)) onCommit(v);
-    }}
-    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums font-mono-cad"
-  />
-);
+}> = ({ value, precision = 2, onCommit }) => {
+  const formatted = Number(value.toFixed(precision)).toString();
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState(formatted);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(formatted);
+    }
+  }, [formatted, focused]);
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      value={focused ? draft : formatted}
+      onFocus={(e) => {
+        setFocused(true);
+        setDraft(formatted);
+        e.currentTarget.select();
+      }}
+      onChange={(e) => {
+        const next = e.target.value;
+        setDraft(next);
+        const v = parseFloat(next);
+        if (Number.isFinite(v) && !next.endsWith('.') && next !== '-' && next !== '+') {
+          onCommit(v);
+        }
+      }}
+      onBlur={() => {
+        const v = parseFloat(draft);
+        if (Number.isFinite(v)) {
+          onCommit(v);
+        }
+        setFocused(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        }
+      }}
+      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums font-mono-cad"
+    />
+  );
+};
 
 const GeometryInspector: React.FC<{
   entity: CadEntity;

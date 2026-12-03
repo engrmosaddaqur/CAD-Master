@@ -18,11 +18,23 @@ import {
   LocateFixed,
 } from 'lucide-react';
 import { CadToolIcon } from './CadIcons';
-import { DRAW_TOOLS, MODIFY_TOOLS, DIMENSION_TOOLS } from './VerticalToolbars';
+import { DRAW_TOOLS, MODIFY_TOOLS, DIMENSION_TOOLS, type ToolButtonSpec } from './VerticalToolbars';
 import { RightPanels } from './RightPanels';
 import { getCommandDefinition } from '../engine/commands';
 import type { CadCommandId } from '../engine/commands';
 import type { CadEntity, DrawingDocument } from '../engine/types';
+
+const MOBILE_EXTRA_MODIFY_TOOLS: ToolButtonSpec[] = [
+  { id: 'TEXTEDIT', label: 'Edit Text', alias: 'ED' },
+  { id: 'SELECTSIMILAR', label: 'Sel Similar', alias: 'SS' },
+];
+
+const MOBILE_EXTRA_DIM_TOOLS: ToolButtonSpec[] = [
+  { id: 'DIST', label: 'Distance', alias: 'DI' },
+  { id: 'AREA', label: 'Area', alias: 'AA' },
+  { id: 'ID', label: 'ID Point', alias: 'ID' },
+  { id: 'ZOOM_WINDOW', label: 'Zoom Box', alias: 'ZW' },
+];
 
 export type MobileSheetMode = null | 'draw' | 'modify' | 'dim' | 'layers' | 'properties';
 
@@ -267,7 +279,11 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                 onClick={onFinishCommand}
                 className="min-h-[38px] px-2.5 rounded bg-[#38bdf8] text-[#0f172a] text-[11px] font-semibold active:scale-95"
               >
-                Finish
+                {activeCommand === 'AREA'
+                  ? 'Compute'
+                  : activeCommand === 'ALIGN'
+                    ? 'Move (2pt)'
+                    : 'Finish'}
               </button>
             )}
             {onCancelCommand && (
@@ -330,8 +346,8 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                 {(activeSheet === 'draw'
                   ? DRAW_TOOLS
                   : activeSheet === 'modify'
-                    ? MODIFY_TOOLS
-                    : DIMENSION_TOOLS
+                    ? [...MODIFY_TOOLS, ...MOBILE_EXTRA_MODIFY_TOOLS]
+                    : [...DIMENSION_TOOLS, ...MOBILE_EXTRA_DIM_TOOLS]
                 ).map((tool) => {
                   const active = activeCommand === tool.id;
                   return (
@@ -358,8 +374,8 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                 {(activeSheet === 'draw'
                   ? DRAW_TOOLS
                   : activeSheet === 'modify'
-                    ? MODIFY_TOOLS
-                    : DIMENSION_TOOLS
+                    ? [...MODIFY_TOOLS, ...MOBILE_EXTRA_MODIFY_TOOLS]
+                    : [...DIMENSION_TOOLS, ...MOBILE_EXTRA_DIM_TOOLS]
                 ).map((tool) => {
                   const def = getCommandDefinition(tool.id);
                   return (
