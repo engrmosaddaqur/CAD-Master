@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   add,
+  arcAnglesFrom3Points,
+  breakEntityAtPoint,
   closestPointOnSegment,
+  createDefaultHatch,
   createId,
   degToRad,
   detectClosedLoopsFromEntities,
@@ -9,8 +12,11 @@ import {
   entityInsideBox,
   entityIntersectsBox,
   explodeEntity,
+  extendArcToBoundary,
   extendLineToBoundary,
   filletLines,
+  findSmallestEnclosingBoundary,
+  flattenBlockPrimitives,
   chamferLines,
   formatDimensionText,
   getDimensionGeometry,
@@ -21,26 +27,32 @@ import {
   getRectVertices,
   getSelectionGeometricSummary,
   hitTestEntities,
-  joinEntities,
+  joinEntitiesWithReport,
+  lengthenEntityByDelta,
   midpoint,
   mirrorEntity,
   offsetEntity,
-  pointInPolygon,
   polarPoint,
   polygonShoelaceArea,
   radToDeg,
   rotateEntity,
   rotatePoint,
   scaleEntity,
+  scaleVec,
   screenToWorld,
   stretchEntity,
   sub,
   syncAssociativeDimensions,
   translateEntity,
+  trimArcAtPick,
+  trimCircleAtPick,
   trimLineAtPick,
+  trimXLineOrRayAtPick,
   updateEntityGrip,
   worldToScreen,
   normalize,
+  perp,
+  dot,
   transformEntityForBlock,
 } from './engine/math';
 import {
@@ -99,6 +111,7 @@ import type {
   CadEntity,
   DimensionEntity,
   DrawingDocument,
+  HatchPatternName,
   LineEntity,
   Point2D,
   SnapResult,
@@ -137,6 +150,8 @@ interface ActiveCommandSession {
   numericParam2: number;
   textParam: string;
   targetEntityIds: string[];
+  pickPoints?: Point2D[];
+  compoundSegIndices?: number[];
 }
 
 interface DrawingTab {
@@ -761,29 +776,58 @@ function CadMasterApp() {
   const runJoinForIds = useCallback(
     (ids: string[]) => {
       const selSet = new Set(ids);
-      const rawSel = docRef.current.entities.filter((e) => selSet.has(e.id));
+      const rawSel = docRef.current.entities.filter((e) => selSet.has(e.id) && !isLayerLocked(e.layerId));
       const expanded: CadEntity[] = [];
+      const expandedByOrigin = new Map<string, CadEntity[]>();
       for (const ent of rawSel) {
         if (ent.type === 'rect' || ent.type === 'polygon' || ent.type === 'mline') {
-          expanded.push(...explodeEntity(ent, docRef.current.blocks));
+          const parts = explodeEntity(ent, docRef.current.blocks);
+          expanded.push(...parts);
+          expandedByOrigin.set(ent.id, parts);
         } else {
           expanded.push(ent);
+          expandedByOrigin.set(ent.id, [ent]);
         }
       }
-      const joined = joinEntities(expanded);
-      if (joined) {
-        updateDocument((prev) => ({
-          ...prev,
-          entities: [...prev.entities.filter((e) => !selSet.has(e.id)), joined],
-        }));
-        setSelectedIds(new Set([joined.id]));
-        appendLog(`JOIN: Combined ${rawSel.length} object(s) into polyline.`, 'command');
+      const report = joinEntitiesWithReport(expanded, 0.25);
+      if (report.created.length > 0) {
+        const consumedSet = new Set(report.consumedIds);
+        updateDocument((prev) => {
+          const nextEntities: CadEntity[] = [];
+          for (const e of prev.entities) {
+            if (!selSet.has(e.id) || isLayerLocked(e.layerId)) {
+              nextEntities.push(e);
+              continue;
+            }
+            const originParts = expandedByOrigin.get(e.id);
+            if (!originParts) {
+              nextEntities.push(e);
+              continue;
+            }
+            const anyConsumed = originParts.some((p) => consumedSet.has(p.id));
+            if (!anyConsumed) {
+              nextEntities.push(e);
+            } else if (e.type === 'rect' || e.type === 'polygon' || e.type === 'mline') {
+              // Preserve untouched edges of a partially-joined compound entity
+              for (const p of originParts) {
+                if (!consumedSet.has(p.id)) nextEntities.push(p);
+              }
+            }
+          }
+          nextEntities.push(...report.created);
+          return { ...prev, entities: nextEntities };
+        });
+        setSelectedIds(new Set(report.created.map((e) => e.id)));
+        appendLog(
+          `JOIN: Combined ${report.consumedIds.length} segment(s) into ${report.created.length} object(s).`,
+          'command'
+        );
         return true;
       }
-      appendLog('JOIN: Selected lines/polylines must share connected endpoints.', 'error');
+      appendLog('JOIN: Selected lines, polylines, or arcs must share connected endpoints.', 'error');
       return false;
     },
-    [appendLog, updateDocument]
+    [appendLog, isLayerLocked, updateDocument]
   );
 
   const openEditTextForEntity = useCallback(
@@ -1304,19 +1348,25 @@ function CadMasterApp() {
       setLastCommandId(cmdId);
       const selArr = Array.from(selectedIds);
       const defaultParam =
-        cmdId === 'OFFSET'
+        cmdId === 'OFFSET' || cmdId === 'HATCH' || cmdId === 'MLINE'
           ? 200
-          : cmdId === 'FILLET'
+          : cmdId === 'FILLET' || cmdId === 'CHAMFER'
             ? 150
-            : cmdId === 'CHAMFER'
-              ? 150
-              : cmdId === 'POLYGON'
-                ? 6
-                : cmdId === 'MLINE'
-                  ? 200
-                  : cmdId === 'LENGTHEN'
-                    ? 500
-                    : 0;
+            : cmdId === 'POLYGON'
+              ? 6
+              : cmdId === 'LENGTHEN'
+                ? 500
+                : 0;
+      const defaultTextParam =
+        cmdId === 'HATCH'
+          ? 'ANSI31'
+          : cmdId === 'CIRCLE'
+            ? 'R'
+            : cmdId === 'ARC'
+              ? 'CSE'
+              : cmdId === 'ALIGN'
+                ? 'NOSCALE'
+                : '';
 
       const isTransformNeedingSelection = ['MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'ALIGN'].includes(cmdId);
       const initialStep = isTransformNeedingSelection && selArr.length > 0 ? 1 : 0;
@@ -1329,7 +1379,7 @@ function CadMasterApp() {
         selectedIdsAtStart: selArr,
         numericParam: defaultParam,
         numericParam2: defaultParam,
-        textParam: '',
+        textParam: defaultTextParam,
         targetEntityIds: [],
       });
       appendLog(`Command: ${cmdId}`, 'command');
@@ -1392,10 +1442,34 @@ function CadMasterApp() {
         return c.points.length === 0 ? { prompt: 'Specify origin point:' } : { prompt: 'Specify through point (direction):' };
       case 'CIRCLE':
         return c.points.length === 0
-          ? { prompt: 'Specify center point:' }
-          : { prompt: 'Specify radius (click or type value):' };
+          ? {
+              prompt: `Specify center point (${c.textParam === 'D' ? 'Diameter' : 'Radius'} mode):`,
+              options: [{ label: c.textParam === 'D' ? 'Switch to Radius' : 'Switch to Diameter', value: 'D' }],
+            }
+          : {
+              prompt:
+                c.textParam === 'D'
+                  ? 'Specify diameter point (or type diameter):'
+                  : 'Specify radius (click or type value, or type D for Diameter):',
+              options: [{ label: c.textParam === 'D' ? 'Use Radius' : 'Use Diameter', value: 'D' }],
+            };
       case 'ARC':
-        if (c.points.length === 0) return { prompt: 'Specify center point of arc:' };
+        if (c.textParam === '3P') {
+          if (c.points.length === 0) {
+            return {
+              prompt: 'Specify start point of 3-point arc:',
+              options: [{ label: 'Center-Start-End Mode', value: 'CE' }],
+            };
+          }
+          if (c.points.length === 1) return { prompt: 'Specify second point on arc:' };
+          return { prompt: 'Specify end point of arc:' };
+        }
+        if (c.points.length === 0) {
+          return {
+            prompt: 'Specify center point of arc (or switch to 3-Point):',
+            options: [{ label: '3-Point Mode', value: '3P' }],
+          };
+        }
         if (c.points.length === 1) return { prompt: 'Specify start point of arc:' };
         return { prompt: 'Specify end angle point:' };
       case 'ELLIPSE':
@@ -1471,33 +1545,33 @@ function CadMasterApp() {
         return { prompt: 'Specify second point of mirror line:' };
       case 'OFFSET':
         if (c.step === 0) return { prompt: `Specify offset distance <${c.numericParam}> or click object to offset:` };
-        return { prompt: 'Specify point on side to offset:' };
+        return { prompt: 'Specify point on side to offset (ESC to exit):' };
       case 'TRIM':
-        return { prompt: 'Click line/wall segment to trim at nearest intersection (Enter/ESC to exit):' };
+        return { prompt: 'Click line, arc, circle, ray, xline, or wall segment to trim (Enter/ESC to exit):' };
       case 'EXTEND':
-        return { prompt: 'Click near line/wall end to extend to nearest boundary (Enter/ESC to exit):' };
+        return { prompt: 'Click near line, arc, or open polyline end to extend to boundary (Enter/ESC to exit):' };
       case 'FILLET':
         return c.targetEntityIds.length === 0
-          ? { prompt: `Select first line (Radius=${c.numericParam}, type number to change):` }
-          : { prompt: 'Select second line to fillet:' };
+          ? { prompt: `Select first edge (Radius=${c.numericParam}, type number to change):` }
+          : { prompt: 'Select second edge to fillet:' };
       case 'CHAMFER':
         return c.targetEntityIds.length === 0
-          ? { prompt: `Select first line (Dist=${c.numericParam}, type number to change):` }
-          : { prompt: 'Select second line to chamfer:' };
+          ? { prompt: `Select first edge (D1=${c.numericParam}, D2=${c.numericParam2}):` }
+          : { prompt: 'Select second edge to chamfer:' };
       case 'STRETCH':
         if (c.points.length === 0) return { prompt: 'Specify first corner of stretch window:' };
         if (c.points.length === 1) return { prompt: 'Specify opposite corner of stretch window:' };
         if (c.points.length === 2) return { prompt: 'Specify base point:' };
         return { prompt: 'Specify second point of displacement:' };
       case 'BREAK':
-        return { prompt: 'Click line/wall at exact break point:' };
+        return { prompt: 'Click line, arc, circle, rect, or polyline at break point:' };
       case 'JOIN':
         return {
-          prompt: `Select 2+ connected lines/polylines (${c.selectedIdsAtStart.length} selected), then click Done:`,
+          prompt: `Select 2+ connected lines/polylines/arcs (${c.selectedIdsAtStart.length} selected), then click Done:`,
           options: [{ label: `Done (${c.selectedIdsAtStart.length})`, value: 'DONE' }],
         };
       case 'EXPLODE':
-        return { prompt: 'Click compound object (Block, Polyline, Rect, Multiline, Polygon) to explode:' };
+        return { prompt: 'Click compound object (Block, Polyline, Rect, Hatch, Dim, Polygon) to explode:' };
       case 'ARRAY':
         return {
           prompt: `Select objects for Rectangular Array (${c.selectedIdsAtStart.length} selected), then click Done:`,
@@ -1511,10 +1585,14 @@ function CadMasterApp() {
           };
         if (c.points.length === 0) return { prompt: 'Specify first source point:' };
         if (c.points.length === 1) return { prompt: 'Specify first destination point:' };
-        if (c.points.length === 2) return { prompt: 'Specify second source point:' };
-        return { prompt: 'Specify second destination point:' };
+        if (c.points.length === 2)
+          return {
+            prompt: 'Specify second source point (or press Enter to Move using 1 pair):',
+            options: [{ label: 'Move Only (Done)', value: '' }],
+          };
+        return { prompt: `Specify second destination point (${c.textParam === 'SCALE' ? 'Scale ON' : 'No Scale'}):` };
       case 'LENGTHEN':
-        return { prompt: `Click near line or arc end to lengthen by +${c.numericParam} (type number to change delta):` };
+        return { prompt: `Click near line, arc, or open polyline end to adjust by ${c.numericParam >= 0 ? '+' : ''}${c.numericParam}:` };
       case 'TEXTEDIT':
         return { prompt: 'Click any text, multiline text, leader, or dimension to edit (ESC to exit):' };
       case 'ERASE':
@@ -1599,12 +1677,14 @@ function CadMasterApp() {
   );
 
   // Advance active command with a resolved world point
+  // rawPt preserves exact cursor/touch hit coordinates for entity selection & pick-side decisions without OSNAP hijacking
   const handleCommandPoint = useCallback(
-    (pt: Point2D, snap: SnapResult | null, pickPx = 12) => {
+    (pt: Point2D, snap: SnapResult | null, pickPx = 12, rawPt?: Point2D) => {
       if (!activeCommand) return;
       const c = activeCommand;
       const baseProps = baseEntityProps();
       const pickTol = pickPx / camera.zoom;
+      const pickWorld = rawPt ?? pt;
 
       switch (c.id) {
         case 'LINE': {
@@ -1636,6 +1716,10 @@ function CadMasterApp() {
             setActiveCommand({ ...c, points: [pt] });
           } else {
             const origin = c.points[0];
+            if (dist(origin, pt) < 1e-4) {
+              appendLog(`${c.id}: Direction point must differ from origin.`, 'error');
+              break;
+            }
             const dir = normalize(sub(pt, origin));
             updateDocument(
               (prev) => ({
@@ -1662,7 +1746,8 @@ function CadMasterApp() {
           if (c.points.length === 0) {
             setActiveCommand({ ...c, points: [pt] });
           } else {
-            const r = Math.max(0.5, dist(c.points[0], pt));
+            const rawDist = dist(c.points[0], pt);
+            const r = Math.max(0.5, c.textParam === 'D' ? rawDist / 2 : rawDist);
             updateDocument(
               (prev) => ({
                 ...prev,
@@ -1681,6 +1766,31 @@ function CadMasterApp() {
         case 'ARC': {
           if (c.points.length < 2) {
             setActiveCommand({ ...c, points: [...c.points, pt] });
+          } else if (c.textParam === '3P') {
+            const arcSpec = arcAnglesFrom3Points(c.points[0], c.points[1], pt);
+            if (!arcSpec) {
+              appendLog('ARC: Three points are collinear; pick a non-collinear third point.', 'error');
+              break;
+            }
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                entities: [
+                  ...prev.entities,
+                  {
+                    ...baseProps,
+                    id: createId('arc'),
+                    type: 'arc',
+                    center: arcSpec.center,
+                    radius: arcSpec.radius,
+                    startAngle: arcSpec.startAngle,
+                    endAngle: arcSpec.endAngle,
+                  },
+                ],
+              }),
+              true
+            );
+            setActiveCommand(null);
           } else {
             const center = c.points[0];
             const start = c.points[1];
@@ -1788,103 +1898,8 @@ function CadMasterApp() {
         }
 
         case 'BOUNDARY': {
-          // Find enclosing rect/polygon/polyline/mline/circle or build from clicked loop
-          const enclosing = visibleEntities.find((e) => {
-            if (e.type === 'rect') return pointInPolygon(pt, getRectVertices(e));
-            if (e.type === 'polygon') return pointInPolygon(pt, getPolygonVertices(e));
-            if (e.type === 'polyline' && e.closed) return pointInPolygon(pt, e.points);
-            if (e.type === 'mline' && e.closed) return pointInPolygon(pt, e.points);
-            if (e.type === 'circle') return dist(pt, e.center) <= e.radius;
-            return false;
-          });
-          if (enclosing) {
-            let pts: Point2D[] = [];
-            if (enclosing.type === 'rect') {
-              pts = getRectVertices(enclosing);
-            } else if (enclosing.type === 'polygon') {
-              pts = getPolygonVertices(enclosing);
-            } else if (enclosing.type === 'circle') {
-              for (let i = 0; i < 36; i++) {
-                pts.push(polarPoint(enclosing.center, enclosing.radius, (i * Math.PI * 2) / 36));
-              }
-            } else if (enclosing.type === 'polyline' || enclosing.type === 'mline') {
-              pts = [...enclosing.points];
-            }
-            if (pts.length >= 3) {
-              updateDocument(
-                (prev) => ({
-                  ...prev,
-                  entities: [
-                    ...prev.entities,
-                    { ...baseProps, id: createId('bnd'), type: 'polyline', points: pts, closed: true },
-                  ],
-                }),
-                true
-              );
-              appendLog('BOUNDARY: Closed polyline boundary generated.', 'info');
-              setActiveCommand(null);
-            }
-          } else {
-            setActiveCommand({ ...c, points: [...c.points, pt] });
-          }
-          break;
-        }
-
-        case 'HATCH': {
-          const tol = Math.max(pickTol, 14 / camera.zoom);
-          const enclosing = visibleEntities.find((e) => {
-            if (e.type === 'rect') {
-              return pointInPolygon(pt, getRectVertices(e));
-            }
-            if (e.type === 'polygon') {
-              return pointInPolygon(pt, getPolygonVertices(e));
-            }
-            if (e.type === 'polyline' && e.closed) return pointInPolygon(pt, e.points);
-            if (e.type === 'circle') return dist(pt, e.center) <= e.radius;
-            if (e.type === 'ellipse') {
-              const local = rotatePoint(sub(pt, e.center), { x: 0, y: 0 }, -e.rotation);
-              return (local.x / Math.max(1e-6, e.rx)) ** 2 + (local.y / Math.max(1e-6, e.ry)) ** 2 <= 1;
-            }
-            return false;
-          }) || hitTestEntities(pt, visibleEntities, tol, doc.blocks);
-
-          let boundary: Point2D[] = [];
-          if (enclosing) {
-            if (enclosing.type === 'rect') {
-              boundary = getRectVertices(enclosing);
-            } else if (enclosing.type === 'polygon') {
-              boundary = getPolygonVertices(enclosing);
-            } else if ((enclosing.type === 'polyline' || enclosing.type === 'mline') && enclosing.closed) {
-              boundary = [...enclosing.points];
-            } else if (enclosing.type === 'circle') {
-              for (let i = 0; i < 36; i++) {
-                boundary.push(polarPoint(enclosing.center, enclosing.radius, (i * Math.PI * 2) / 36));
-              }
-            } else if (enclosing.type === 'ellipse') {
-              for (let i = 0; i < 36; i++) {
-                const a = (i * Math.PI * 2) / 36;
-                boundary.push(
-                  add(
-                    enclosing.center,
-                    rotatePoint(
-                      { x: enclosing.rx * Math.cos(a), y: enclosing.ry * Math.sin(a) },
-                      { x: 0, y: 0 },
-                      enclosing.rotation
-                    )
-                  )
-                );
-              }
-            }
-          }
-          // Check closed loops formed by individual lines/open polylines enclosing pick point
-          if (boundary.length < 3) {
-            const loops = detectClosedLoopsFromEntities(visibleEntities);
-            const matchedLoop = loops.find((lp) => pointInPolygon(pt, lp.vertices));
-            if (matchedLoop) {
-              boundary = matchedLoop.vertices;
-            }
-          }
-          if (boundary.length >= 3) {
+          const matched = findSmallestEnclosingBoundary(pickWorld, visibleEntities);
+          if (matched && matched.boundary.length >= 3) {
             updateDocument(
               (prev) => ({
                 ...prev,
@@ -1892,22 +1907,51 @@ function CadMasterApp() {
                   ...prev.entities,
                   {
                     ...baseProps,
-                    id: createId('hatch'),
-                    type: 'hatch',
-                    boundary,
-                    pattern: 'ANSI31',
-                    scale: 200,
-                    angle: 45,
+                    id: createId('bnd'),
+                    type: 'polyline',
+                    points: matched.boundary,
+                    closed: true,
                   },
                 ],
               }),
               true
             );
-            appendLog('HATCH: Pattern hatch created inside closed boundary.', 'info');
+            appendLog('BOUNDARY: Closed polyline boundary generated.', 'info');
+            setActiveCommand(null);
+          } else {
+            setActiveCommand({ ...c, points: [...c.points, pt] });
+          }
+          break;
+        }
+
+        case 'HATCH': {
+          const matched = findSmallestEnclosingBoundary(pickWorld, visibleEntities);
+          let boundary: Point2D[] = matched ? matched.boundary : [];
+          if (boundary.length < 3) {
+            const tol = Math.max(pickTol, 14 / camera.zoom);
+            const hit = hitTestEntities(pickWorld, visibleEntities, tol, doc.blocks);
+            if (hit?.type === 'rect') boundary = getRectVertices(hit);
+            else if (hit?.type === 'polygon') boundary = getPolygonVertices(hit);
+            else if ((hit?.type === 'polyline' || hit?.type === 'mline') && hit.closed) boundary = [...hit.points];
+            else if (hit?.type === 'circle') {
+              for (let i = 0; i < 48; i++) boundary.push(polarPoint(hit.center, hit.radius, (i * Math.PI * 2) / 48));
+            }
+          }
+          if (boundary.length >= 3) {
+            const pat = (c.textParam as HatchPatternName) || 'ANSI31';
+            const hatchScale = Math.max(10, c.numericParam || 200);
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                entities: [...prev.entities, createDefaultHatch(boundary, baseProps, pat, hatchScale, 45)],
+              }),
+              true
+            );
+            appendLog(`HATCH: "${pat}" hatch created inside closed boundary.`, 'info');
             setActiveCommand(null);
             break;
           }
-          appendLog('HATCH: No closed boundary found at pick point. Click inside a closed rectangle, closed line loop, polygon, polyline, circle, or ellipse.', 'error');
+          appendLog('HATCH: No closed boundary found at pick point. Click inside a closed shape or line loop.', 'error');
           break;
         }
 
@@ -1990,7 +2034,7 @@ function CadMasterApp() {
         case 'MOVE':
         case 'COPY': {
           if (c.step === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+            const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
               if (nextSel.has(hit.id)) nextSel.delete(hit.id);
@@ -2036,7 +2080,7 @@ function CadMasterApp() {
 
         case 'ROTATE': {
           if (c.step === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+            const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
               if (nextSel.has(hit.id)) nextSel.delete(hit.id);
@@ -2068,7 +2112,7 @@ function CadMasterApp() {
 
         case 'SCALE': {
           if (c.step === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+            const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
               if (nextSel.has(hit.id)) nextSel.delete(hit.id);
@@ -2109,7 +2153,7 @@ function CadMasterApp() {
 
         case 'MIRROR': {
           if (c.step === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+            const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
               if (nextSel.has(hit.id)) nextSel.delete(hit.id);
@@ -2123,6 +2167,10 @@ function CadMasterApp() {
             setActiveCommand({ ...c, points: [pt] });
           } else {
             const m1 = c.points[0];
+            if (dist(m1, pt) < 1e-4) {
+              appendLog('MIRROR: Second point must differ from first point.', 'error');
+              break;
+            }
             const selSet = new Set(c.selectedIdsAtStart);
             updateDocument(
               (prev) => ({
@@ -2143,18 +2191,26 @@ function CadMasterApp() {
 
         case 'OFFSET': {
           if (c.step === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+            const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
             if (!hit) {
               appendLog('OFFSET: No object found at pick point.', 'error');
-            } else if (hit.type === 'text' || hit.type === 'mtext' || hit.type === 'blockref' || hit.type === 'dimension' || hit.type === 'hatch' || hit.type === 'point') {
-              appendLog(`OFFSET: Cannot offset entity of type "${hit.type}". Pick a Line, Circle, Arc, Rectangle, Polyline, or Polygon.`, 'error');
+            } else if (
+              hit.type === 'text' ||
+              hit.type === 'mtext' ||
+              hit.type === 'blockref' ||
+              hit.type === 'dimension' ||
+              hit.type === 'hatch' ||
+              hit.type === 'point' ||
+              hit.type === 'leader'
+            ) {
+              appendLog(`OFFSET: Cannot offset entity of type "${hit.type}". Pick a Line, XLine, Ray, Circle, Arc, Ellipse, Rectangle, Polyline, MLine, Spline, or Polygon.`, 'error');
             } else {
               setActiveCommand({ ...c, step: 1, targetEntityIds: [hit.id] });
             }
           } else {
             const src = doc.entities.find((e) => e.id === c.targetEntityIds[0]);
             if (src) {
-              const off = offsetEntity(src, c.numericParam || 200, pt);
+              const off = offsetEntity(src, c.numericParam || 200, pickWorld);
               if (off) {
                 updateDocument((prev) => ({ ...prev, entities: [...prev.entities, off] }), true);
                 appendLog(`OFFSET: Created parallel entity at distance ${c.numericParam}.`, 'info');
@@ -2168,9 +2224,9 @@ function CadMasterApp() {
         }
 
         case 'TRIM': {
-          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
-            appendLog('TRIM: Click directly on a line, polyline, rectangle, or wall segment to trim.', 'error');
+            appendLog('TRIM: Click directly on a line, arc, circle, ray, polyline, or rectangle edge to trim.', 'error');
             break;
           }
           if (isLayerLocked(hit.layerId)) {
@@ -2178,7 +2234,7 @@ function CadMasterApp() {
             break;
           }
           if (hit.type === 'line') {
-            const trimmed = trimLineAtPick(hit, pt, visibleEntities);
+            const trimmed = trimLineAtPick(hit, pickWorld, visibleEntities, doc.blocks);
             if (trimmed) {
               updateDocument(
                 (prev) => ({
@@ -2191,20 +2247,65 @@ function CadMasterApp() {
             } else {
               appendLog('TRIM: No intersecting cutting edge found on this line.', 'error');
             }
+          } else if (hit.type === 'arc') {
+            const trimmed = trimArcAtPick(hit, pickWorld, visibleEntities, doc.blocks);
+            if (trimmed) {
+              updateDocument(
+                (prev) => ({
+                  ...prev,
+                  entities: [...prev.entities.filter((e) => e.id !== hit.id), ...trimmed],
+                }),
+                true
+              );
+              appendLog('TRIM: Arc trimmed at intersection.', 'info');
+            } else {
+              appendLog('TRIM: No intersecting cutting edge found on this arc.', 'error');
+            }
+          } else if (hit.type === 'circle') {
+            const trimmed = trimCircleAtPick(hit, pickWorld, visibleEntities, doc.blocks);
+            if (trimmed) {
+              updateDocument(
+                (prev) => ({
+                  ...prev,
+                  entities: [...prev.entities.filter((e) => e.id !== hit.id), ...trimmed],
+                }),
+                true
+              );
+              appendLog('TRIM: Circle trimmed at intersection.', 'info');
+            } else {
+              appendLog('TRIM: Need at least 2 intersection points on circle to trim.', 'error');
+            }
+          } else if (hit.type === 'xline' || hit.type === 'ray') {
+            const trimmed = trimXLineOrRayAtPick(hit, pickWorld, visibleEntities, doc.blocks);
+            if (trimmed) {
+              updateDocument(
+                (prev) => ({
+                  ...prev,
+                  entities: [...prev.entities.filter((e) => e.id !== hit.id), ...trimmed],
+                }),
+                true
+              );
+              appendLog(`TRIM: ${hit.type.toUpperCase()} trimmed at intersection.`, 'info');
+            } else {
+              appendLog(`TRIM: No intersecting cutting edge found on this ${hit.type}.`, 'error');
+            }
           } else if (hit.type === 'polyline' || hit.type === 'rect' || hit.type === 'polygon' || hit.type === 'mline') {
             const explodedLines = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
             let bestSeg: LineEntity | null = null;
             let bestD = Infinity;
             for (const seg of explodedLines) {
-              const d = closestPointOnSegment(pt, seg.p1, seg.p2).distance;
+              const d = closestPointOnSegment(pickWorld, seg.p1, seg.p2).distance;
               if (d < bestD) {
                 bestD = d;
                 bestSeg = seg;
               }
             }
             if (bestSeg) {
-              const others = [...visibleEntities.filter((e) => e.id !== hit.id), ...explodedLines.filter((s) => s.id !== bestSeg!.id)];
-              const trimmed = trimLineAtPick(bestSeg, pt, others);
+              const others = [
+                ...visibleEntities.filter((e) => e.id !== hit.id),
+                ...explodedLines.filter((s) => s.id !== bestSeg!.id),
+              ];
+              const trimmed = trimLineAtPick(bestSeg, pickWorld, others, doc.blocks);
               if (trimmed) {
                 updateDocument(
                   (prev) => ({
@@ -2229,9 +2330,9 @@ function CadMasterApp() {
         }
 
         case 'EXTEND': {
-          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
-            appendLog('EXTEND: Click near the end of a line or wall segment to extend.', 'error');
+            appendLog('EXTEND: Click near the end of a line, arc, or open polyline to extend.', 'error');
             break;
           }
           if (isLayerLocked(hit.layerId)) {
@@ -2239,7 +2340,7 @@ function CadMasterApp() {
             break;
           }
           if (hit.type === 'line') {
-            const extended = extendLineToBoundary(hit, pt, visibleEntities);
+            const extended = extendLineToBoundary(hit, pickWorld, visibleEntities, doc.blocks);
             if (extended) {
               updateDocument(
                 (prev) => ({
@@ -2252,20 +2353,67 @@ function CadMasterApp() {
             } else {
               appendLog('EXTEND: No boundary edge found in extension direction.', 'error');
             }
+          } else if (hit.type === 'arc') {
+            const extended = extendArcToBoundary(hit, pickWorld, visibleEntities, doc.blocks);
+            if (extended) {
+              updateDocument(
+                (prev) => ({
+                  ...prev,
+                  entities: prev.entities.map((e) => (e.id === hit.id ? extended : e)),
+                }),
+                true
+              );
+              appendLog('EXTEND: Arc extended to boundary.', 'info');
+            } else {
+              appendLog('EXTEND: No boundary edge found along arc path.', 'error');
+            }
+          } else if (hit.type === 'polyline' && !hit.closed && hit.points.length >= 2) {
+            const dStart = dist(pickWorld, hit.points[0]);
+            const lastIdx = hit.points.length - 1;
+            const dEnd = dist(pickWorld, hit.points[lastIdx]);
+            const extendEndSide = dEnd <= dStart;
+            const seg: LineEntity = {
+              ...baseProps,
+              id: '__poly_end_seg__',
+              type: 'line',
+              p1: extendEndSide ? hit.points[lastIdx - 1] : hit.points[1],
+              p2: extendEndSide ? hit.points[lastIdx] : hit.points[0],
+            };
+            const others = visibleEntities.filter((e) => e.id !== hit.id);
+            const extended = extendLineToBoundary(seg, seg.p2, others, doc.blocks);
+            if (extended) {
+              const newTip = dist(extended.p2, seg.p2) > 1e-4 ? extended.p2 : extended.p1;
+              const nextPts = [...hit.points];
+              if (extendEndSide) nextPts[lastIdx] = newTip;
+              else nextPts[0] = newTip;
+              updateDocument(
+                (prev) => ({
+                  ...prev,
+                  entities: prev.entities.map((e) => (e.id === hit.id ? { ...hit, points: nextPts } : e)),
+                }),
+                true
+              );
+              appendLog('EXTEND: Open polyline extended to boundary.', 'info');
+            } else {
+              appendLog('EXTEND: No boundary edge found in extension direction.', 'error');
+            }
           } else if (hit.type === 'polyline' || hit.type === 'mline') {
             const explodedLines = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
             let bestSeg: LineEntity | null = null;
             let bestD = Infinity;
             for (const seg of explodedLines) {
-              const d = closestPointOnSegment(pt, seg.p1, seg.p2).distance;
+              const d = closestPointOnSegment(pickWorld, seg.p1, seg.p2).distance;
               if (d < bestD) {
                 bestD = d;
                 bestSeg = seg;
               }
             }
             if (bestSeg) {
-              const others = [...visibleEntities.filter((e) => e.id !== hit.id), ...explodedLines.filter((s) => s.id !== bestSeg!.id)];
-              const extended = extendLineToBoundary(bestSeg, pt, others);
+              const others = [
+                ...visibleEntities.filter((e) => e.id !== hit.id),
+                ...explodedLines.filter((s) => s.id !== bestSeg!.id),
+              ];
+              const extended = extendLineToBoundary(bestSeg, pickWorld, others, doc.blocks);
               if (extended) {
                 updateDocument(
                   (prev) => ({
@@ -2283,14 +2431,14 @@ function CadMasterApp() {
               }
             }
           } else {
-            appendLog(`EXTEND: Select a Line, Polyline, or Multiline to extend.`, 'error');
+            appendLog('EXTEND: Select a Line, Arc, Polyline, or Multiline to extend.', 'error');
           }
           break;
         }
 
         case 'FILLET':
         case 'CHAMFER': {
-          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
             appendLog(`${c.id}: Click directly on a line segment.`, 'error');
             break;
@@ -2299,88 +2447,133 @@ function CadMasterApp() {
             appendLog(`${c.id}: Entity is on a locked layer.`, 'error');
             break;
           }
-          let pickedLine: LineEntity | null = hit.type === 'line' ? hit : null;
-          let explodedReplacement: { origId: string; parts: LineEntity[] } | null = null;
-          if (!pickedLine && (hit.type === 'rect' || hit.type === 'polyline' || hit.type === 'polygon' || hit.type === 'mline')) {
-            const parts = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
-            let bestSeg: LineEntity | null = null;
-            let bestD = Infinity;
-            for (const seg of parts) {
-              const d = closestPointOnSegment(pt, seg.p1, seg.p2).distance;
-              if (d < bestD) {
-                bestD = d;
-                bestSeg = seg;
-              }
+          const pickEdgeIndex = (ent: CadEntity, p: Point2D): { segIdx: number; line: LineEntity | null } => {
+            if (ent.type === 'line') return { segIdx: -1, line: ent };
+            if (ent.type === 'rect' || ent.type === 'polyline' || ent.type === 'polygon' || ent.type === 'mline') {
+              const parts = explodeEntity(ent, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
+              let bestIdx = -1;
+              let bestD = Infinity;
+              parts.forEach((seg, idx) => {
+                const d = closestPointOnSegment(p, seg.p1, seg.p2).distance;
+                if (d < bestD) {
+                  bestD = d;
+                  bestIdx = idx;
+                }
+              });
+              return { segIdx: bestIdx, line: bestIdx >= 0 ? parts[bestIdx] : null };
             }
-            if (bestSeg) {
-              pickedLine = bestSeg;
-              explodedReplacement = { origId: hit.id, parts };
-            }
-          }
-          if (!pickedLine) {
+            return { segIdx: -1, line: null };
+          };
+
+          const pickedInfo = pickEdgeIndex(hit, pickWorld);
+          if (!pickedInfo.line) {
             appendLog(`${c.id}: Select a Line, Polyline, Rectangle, or Polygon edge.`, 'error');
             break;
           }
 
-          if (explodedReplacement) {
-            updateDocument(
-              (prev) => ({
-                ...prev,
-                entities: [
-                  ...prev.entities.filter((e) => e.id !== explodedReplacement!.origId),
-                  ...explodedReplacement!.parts,
-                ],
-              }),
-              true
-            );
-          }
-
           if (c.targetEntityIds.length === 0) {
-            setActiveCommand({ ...c, targetEntityIds: [pickedLine.id] });
+            setActiveCommand({
+              ...c,
+              targetEntityIds: [hit.id],
+              pickPoints: [pickWorld],
+              compoundSegIndices: [pickedInfo.segIdx],
+            });
           } else {
-            const l1 = docRef.current.entities.find((e) => e.id === c.targetEntityIds[0]);
-            if (l1 && l1.type === 'line' && l1.id !== pickedLine.id) {
-              if (c.id === 'FILLET') {
-                const res = filletLines(l1, pickedLine, c.numericParam);
-                if (res) {
-                  updateDocument(
-                    (prev) => ({
-                      ...prev,
-                      entities: [
-                        ...prev.entities.map((e) =>
-                          e.id === l1.id ? res.line1 : e.id === pickedLine!.id ? res.line2 : e
-                        ),
-                        ...(res.arc ? [res.arc] : []),
-                      ],
-                    }),
-                    true
-                  );
-                  appendLog(`FILLET: Created fillet corner (R=${c.numericParam}).`, 'info');
-                } else {
-                  appendLog('FILLET: Lines are parallel or radius is incompatible with corner.', 'error');
-                }
+            const ent1 = doc.entities.find((e) => e.id === c.targetEntityIds[0]);
+            const segIdx1 = c.compoundSegIndices?.[0] ?? -1;
+            const pick1 = c.pickPoints?.[0];
+            if (!ent1) {
+              setActiveCommand(null);
+              break;
+            }
+            const sameEntitySameEdge = ent1.id === hit.id && segIdx1 === pickedInfo.segIdx;
+            if (sameEntitySameEdge) {
+              appendLog(`${c.id}: Second edge must be distinct from the first edge.`, 'error');
+              setActiveCommand(null);
+              break;
+            }
+
+            const parts1 = ent1.type === 'line' ? [ent1] : explodeEntity(ent1, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
+            const parts2 = hit.id === ent1.id
+              ? parts1
+              : hit.type === 'line'
+                ? [hit]
+                : explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
+
+            const line1 = ent1.type === 'line' ? ent1 : parts1[segIdx1];
+            const line2 = hit.type === 'line' ? hit : parts2[pickedInfo.segIdx];
+            if (!line1 || !line2) {
+              setActiveCommand(null);
+              break;
+            }
+
+            if (c.id === 'FILLET') {
+              const res = filletLines(line1, line2, Math.max(0, c.numericParam), pick1, pickWorld);
+              if (res) {
+                updateDocument((prev) => {
+                  const replacedIds = new Set([ent1.id, hit.id]);
+                  const nextEnts = prev.entities.filter((e) => !replacedIds.has(e.id));
+                  if (ent1.id === hit.id) {
+                    const updatedParts = parts1.map((seg, i) =>
+                      i === segIdx1 ? res.line1 : i === pickedInfo.segIdx ? res.line2 : seg
+                    );
+                    nextEnts.push(...updatedParts);
+                  } else {
+                    if (ent1.type === 'line') {
+                      nextEnts.push(res.line1);
+                    } else {
+                      nextEnts.push(...parts1.map((seg, i) => (i === segIdx1 ? res.line1 : seg)));
+                    }
+                    if (hit.type === 'line') {
+                      nextEnts.push(res.line2);
+                    } else {
+                      nextEnts.push(...parts2.map((seg, i) => (i === pickedInfo.segIdx ? res.line2 : seg)));
+                    }
+                  }
+                  if (res.arc) nextEnts.push(res.arc);
+                  return { ...prev, entities: nextEnts };
+                }, true);
+                appendLog(`FILLET: Created fillet corner (R=${c.numericParam}).`, 'info');
               } else {
-                const res = chamferLines(l1, pickedLine, c.numericParam, c.numericParam2);
-                if (res) {
-                  updateDocument(
-                    (prev) => ({
-                      ...prev,
-                      entities: [
-                        ...prev.entities.map((e) =>
-                          e.id === l1.id ? res.line1 : e.id === pickedLine!.id ? res.line2 : e
-                        ),
-                        ...(res.chamferLine ? [res.chamferLine] : []),
-                      ],
-                    }),
-                    true
-                  );
-                  appendLog(`CHAMFER: Created chamfer bevel (D=${c.numericParam}).`, 'info');
-                } else {
-                  appendLog('CHAMFER: Lines are parallel and cannot be chamfered.', 'error');
-                }
+                appendLog('FILLET: Edges are collinear or radius is too large for segment lengths.', 'error');
               }
             } else {
-              appendLog(`${c.id}: Second line must be distinct from the first line.`, 'error');
+              const res = chamferLines(
+                line1,
+                line2,
+                Math.max(0, c.numericParam),
+                Math.max(0, c.numericParam2),
+                pick1,
+                pickWorld
+              );
+              if (res) {
+                updateDocument((prev) => {
+                  const replacedIds = new Set([ent1.id, hit.id]);
+                  const nextEnts = prev.entities.filter((e) => !replacedIds.has(e.id));
+                  if (ent1.id === hit.id) {
+                    const updatedParts = parts1.map((seg, i) =>
+                      i === segIdx1 ? res.line1 : i === pickedInfo.segIdx ? res.line2 : seg
+                    );
+                    nextEnts.push(...updatedParts);
+                  } else {
+                    if (ent1.type === 'line') {
+                      nextEnts.push(res.line1);
+                    } else {
+                      nextEnts.push(...parts1.map((seg, i) => (i === segIdx1 ? res.line1 : seg)));
+                    }
+                    if (hit.type === 'line') {
+                      nextEnts.push(res.line2);
+                    } else {
+                      nextEnts.push(...parts2.map((seg, i) => (i === pickedInfo.segIdx ? res.line2 : seg)));
+                    }
+                  }
+                  if (res.chamferLine) nextEnts.push(res.chamferLine);
+                  return { ...prev, entities: nextEnts };
+                }, true);
+                appendLog(`CHAMFER: Created chamfer bevel (D1=${c.numericParam}, D2=${c.numericParam2}).`, 'info');
+              } else {
+                appendLog('CHAMFER: Lines are parallel or chamfer distance exceeds edge length.', 'error');
+              }
             }
             setActiveCommand(null);
           }
@@ -2415,113 +2608,63 @@ function CadMasterApp() {
         }
 
         case 'BREAK': {
-          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
-            appendLog('BREAK: Click directly on a line or polyline segment.', 'error');
+            appendLog('BREAK: Click directly on a line, arc, circle, rect, or polyline.', 'error');
             break;
           }
           if (isLayerLocked(hit.layerId)) {
             appendLog('BREAK: Entity is on a locked layer.', 'error');
             break;
           }
-          if (hit.type === 'line') {
-            const cp = closestPointOnSegment(pt, hit.p1, hit.p2);
-            if (cp.t > 0.02 && cp.t < 0.98) {
-              const l1: LineEntity = { ...hit, p2: cp.point };
-              const l2: LineEntity = { ...hit, id: createId('line'), p1: cp.point };
-              updateDocument(
-                (prev) => ({
-                  ...prev,
-                  entities: [...prev.entities.filter((e) => e.id !== hit.id), l1, l2],
-                }),
-                true
-              );
-              appendLog('BREAK: Line split into two segments.', 'info');
-            } else {
-              appendLog('BREAK: Pick closer to the interior of the line (away from endpoints).', 'error');
-            }
-            setActiveCommand(null);
-          } else if (hit.type === 'polyline' || hit.type === 'rect' || hit.type === 'polygon' || hit.type === 'mline') {
-            const parts = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
-            let bestSeg: LineEntity | null = null;
-            let bestD = Infinity;
-            for (const seg of parts) {
-              const d = closestPointOnSegment(pt, seg.p1, seg.p2).distance;
-              if (d < bestD) {
-                bestD = d;
-                bestSeg = seg;
-              }
-            }
-            if (bestSeg) {
-              const cp = closestPointOnSegment(pt, bestSeg.p1, bestSeg.p2);
-              if (cp.t > 0.02 && cp.t < 0.98) {
-                const l1: LineEntity = { ...bestSeg, p2: cp.point };
-                const l2: LineEntity = { ...bestSeg, id: createId('line'), p1: cp.point };
-                updateDocument(
-                  (prev) => ({
-                    ...prev,
-                    entities: [
-                      ...prev.entities.filter((e) => e.id !== hit.id),
-                      ...parts.filter((s) => s.id !== bestSeg!.id),
-                      l1,
-                      l2,
-                    ],
-                  }),
-                  true
-                );
-                appendLog(`BREAK: Split ${hit.type} segment at pick point.`, 'info');
-              }
-            }
+          const breakPt =
+            snap && dist(pickWorld, snap.point) <= pickTol * 1.6
+              ? snap.point
+              : pickWorld;
+          const broken = breakEntityAtPoint(hit, breakPt, doc.blocks);
+          if (broken && broken.length > 0) {
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                entities: [...prev.entities.filter((e) => e.id !== hit.id), ...broken],
+              }),
+              true
+            );
+            appendLog(`BREAK: Split ${hit.type} at break point.`, 'info');
             setActiveCommand(null);
           } else {
-            appendLog(`BREAK: Entity type "${hit.type}" cannot be broken.`, 'error');
+            appendLog('BREAK: Pick closer to the interior of the segment (away from endpoints).', 'error');
           }
           break;
         }
 
         case 'LENGTHEN': {
-          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
-            appendLog('LENGTHEN: Click near the end of a line or arc.', 'error');
+            appendLog('LENGTHEN: Click near the end of a line, arc, or open polyline.', 'error');
             break;
           }
           if (isLayerLocked(hit.layerId)) {
             appendLog('LENGTHEN: Entity is on a locked layer.', 'error');
             break;
           }
-          const delta = c.numericParam || 500;
-          if (hit.type === 'line') {
-            const moveP2 = dist(pt, hit.p2) <= dist(pt, hit.p1);
-            const dir = normalize(sub(hit.p2, hit.p1));
-            const nextLine: LineEntity = moveP2
-              ? { ...hit, p2: add(hit.p2, { x: dir.x * delta, y: dir.y * delta }) }
-              : { ...hit, p1: sub(hit.p1, { x: dir.x * delta, y: dir.y * delta }) };
+          const delta = c.numericParam;
+          if (Math.abs(delta) < 1e-4) {
+            appendLog('LENGTHEN: Delta cannot be zero.', 'error');
+            break;
+          }
+          const lengthened = lengthenEntityByDelta(hit, pickWorld, delta);
+          if (lengthened) {
             updateDocument(
               (prev) => ({
                 ...prev,
-                entities: prev.entities.map((e) => (e.id === hit.id ? nextLine : e)),
+                entities: prev.entities.map((e) => (e.id === hit.id ? lengthened : e)),
               }),
               true
             );
-            appendLog(`LENGTHEN: Adjusted line length by ${delta}.`, 'info');
-          } else if (hit.type === 'arc') {
-            const pStart = polarPoint(hit.center, hit.radius, hit.startAngle);
-            const pEnd = polarPoint(hit.center, hit.radius, hit.endAngle);
-            const dAng = delta / Math.max(1e-3, hit.radius);
-            const moveEnd = dist(pt, pEnd) <= dist(pt, pStart);
-            const nextArc = moveEnd
-              ? { ...hit, endAngle: hit.endAngle + dAng }
-              : { ...hit, startAngle: hit.startAngle - dAng };
-            updateDocument(
-              (prev) => ({
-                ...prev,
-                entities: prev.entities.map((e) => (e.id === hit.id ? nextArc : e)),
-              }),
-              true
-            );
-            appendLog(`LENGTHEN: Adjusted arc length by ${delta}.`, 'info');
+            appendLog(`LENGTHEN: Adjusted ${hit.type} by ${delta >= 0 ? '+' : ''}${delta}.`, 'info');
           } else {
-            appendLog('LENGTHEN: Pick a Line or Arc endpoint.', 'error');
+            appendLog('LENGTHEN: Pick a Line, Arc, or open Polyline (delta cannot shrink length below 0).', 'error');
           }
           break;
         }
@@ -2529,7 +2672,7 @@ function CadMasterApp() {
         case 'BLOCK':
         case 'JOIN':
         case 'ARRAY': {
-          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
           if (hit) {
             const nextSel = new Set(selectedIds);
             if (nextSel.has(hit.id)) nextSel.delete(hit.id);
@@ -2543,9 +2686,9 @@ function CadMasterApp() {
         }
 
         case 'EXPLODE': {
-          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
-            appendLog('EXPLODE: Click a Block, Polyline, Rectangle, Multiline, or Polygon.', 'error');
+            appendLog('EXPLODE: Click a Block, Polyline, Rectangle, Hatch, Dimension, or Polygon.', 'error');
             break;
           }
           if (isLayerLocked(hit.layerId)) {
@@ -2571,7 +2714,7 @@ function CadMasterApp() {
 
         case 'ALIGN': {
           if (c.step === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+            const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
             if (hit) {
               const nextSel = new Set(selectedIds);
               if (nextSel.has(hit.id)) nextSel.delete(hit.id);
@@ -2586,9 +2729,12 @@ function CadMasterApp() {
           } else {
             const [s1, d1, s2] = c.points;
             const d2 = pt;
-            const a1 = Math.atan2(s2.y - s1.y, s2.x - s1.x);
-            const a2 = Math.atan2(d2.y - d1.y, d2.x - d1.x);
+            const srcLen = dist(s1, s2);
+            const dstLen = dist(d1, d2);
+            const a1 = srcLen > 1e-5 ? Math.atan2(s2.y - s1.y, s2.x - s1.x) : 0;
+            const a2 = dstLen > 1e-5 ? Math.atan2(d2.y - d1.y, d2.x - d1.x) : a1;
             const rotAng = a2 - a1;
+            const scaleFac = c.textParam === 'SCALE' && srcLen > 1e-4 && dstLen > 1e-4 ? dstLen / srcLen : 1;
             const shift = sub(d1, s1);
             const selSet = new Set(c.selectedIdsAtStart);
             updateDocument(
@@ -2596,10 +2742,20 @@ function CadMasterApp() {
                 ...prev,
                 entities: prev.entities.map((e) => {
                   if (!selSet.has(e.id) || isLayerLocked(e.layerId)) return e;
-                  return translateEntity(rotateEntity(e, s1, rotAng), shift);
+                  let transformed = rotateEntity(e, s1, rotAng);
+                  if (Math.abs(scaleFac - 1) > 1e-6) {
+                    transformed = scaleEntity(transformed, s1, scaleFac);
+                  }
+                  return translateEntity(transformed, shift);
                 }),
               }),
               true
+            );
+            appendLog(
+              Math.abs(scaleFac - 1) > 1e-6
+                ? `ALIGN: Aligned & scaled ${selSet.size} object(s) (${scaleFac.toFixed(3)}x).`
+                : `ALIGN: Aligned ${selSet.size} object(s).`,
+              'info'
             );
             setActiveCommand(null);
           }
@@ -2607,7 +2763,7 @@ function CadMasterApp() {
         }
 
         case 'ERASE': {
-          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
           if (hit && !isLayerLocked(hit.layerId)) {
             updateDocument(
               (prev) => ({ ...prev, entities: prev.entities.filter((e) => e.id !== hit.id) }),
@@ -2621,7 +2777,7 @@ function CadMasterApp() {
         }
 
         case 'TEXTEDIT': {
-          const hit = hitTestEntities(pt, visibleEntities, Math.max(pickTol, 14 / camera.zoom), doc.blocks);
+          const hit = hitTestEntities(pickWorld, visibleEntities, Math.max(pickTol, 14 / camera.zoom), doc.blocks);
           if (hit && (hit.type === 'text' || hit.type === 'mtext' || hit.type === 'leader' || hit.type === 'dimension')) {
             setSelectedIds(new Set([hit.id]));
             setActiveCommand(null);
@@ -2682,7 +2838,36 @@ function CadMasterApp() {
           }
           const isCont = c.id === 'DIMCONTINUE';
           const newP1 = isCont ? baseDim.p2 : baseDim.p1;
-          const offsetY = isCont ? 0 : 450;
+          const baseGeom = getDimensionGeometry(baseDim);
+          const bd1 = baseGeom.d1 ?? baseDim.p1;
+          const bd2 = baseGeom.d2 ?? baseDim.p2;
+          let nextTextPos: Point2D;
+          if (baseDim.subtype === 'linear') {
+            const axis = baseGeom.linearAxis || baseDim.linearAxis || 'horizontal';
+            if (axis === 'vertical') {
+              const signX = Math.sign(bd1.x - baseDim.p1.x) || 1;
+              nextTextPos = {
+                x: bd1.x + (isCont ? 0 : signX * 450),
+                y: (newP1.y + pt.y) / 2,
+              };
+            } else {
+              const signY = Math.sign(bd1.y - baseDim.p1.y) || 1;
+              nextTextPos = {
+                x: (newP1.x + pt.x) / 2,
+                y: bd1.y + (isCont ? 0 : signY * 450),
+              };
+            }
+          } else {
+            const midNew = midpoint(newP1, pt);
+            const u = normalize(sub(pt, newP1));
+            let n = perp(u);
+            if (dot(n, sub(bd1, baseDim.p1)) < 0) n = scaleVec(n, -1);
+            const baseOff = Math.max(200, Math.abs(dot(sub(bd1, baseDim.p1), n)));
+            const totalOff = isCont ? baseOff : baseOff + 450;
+            nextTextPos = add(midNew, scaleVec(n, totalOff));
+            void bd2;
+          }
+
           const draftDim: DimensionEntity = {
             ...baseProps,
             id: createId('dim'),
@@ -2691,7 +2876,7 @@ function CadMasterApp() {
             linearAxis: baseDim.linearAxis,
             p1: newP1,
             p2: pt,
-            textPos: { x: (newP1.x + pt.x) / 2, y: baseDim.textPos.y + offsetY },
+            textPos: nextTextPos,
             styleId: doc.activeDimStyleId,
           };
           const geom = getDimensionGeometry(draftDim);
@@ -2731,23 +2916,42 @@ function CadMasterApp() {
         case 'DIMDIAMETER':
         case 'DIMARC': {
           if (c.points.length === 0) {
-            const hit = hitTestEntities(pt, visibleEntities, Math.max(pickTol, 14 / camera.zoom), doc.blocks);
-            if (hit && (hit.type === 'circle' || hit.type === 'arc')) {
-              if (c.id === 'DIMARC' && hit.type === 'arc') {
-                const p1 = polarPoint(hit.center, hit.radius, hit.startAngle);
-                const p2 = polarPoint(hit.center, hit.radius, hit.endAngle);
+            const hit = hitTestEntities(pickWorld, visibleEntities, Math.max(pickTol, 14 / camera.zoom), doc.blocks);
+            let targetCircleOrArc: CadEntity | null =
+              hit && (hit.type === 'circle' || hit.type === 'arc') ? hit : null;
+            let fromBlock = false;
+            if (!targetCircleOrArc && hit?.type === 'blockref') {
+              const children = flattenBlockPrimitives(hit, doc.blocks).filter(
+                (ch) => ch.type === 'circle' || ch.type === 'arc'
+              );
+              let bestD = Infinity;
+              for (const ch of children) {
+                if (ch.type === 'circle' || ch.type === 'arc') {
+                  const d = Math.abs(dist(pickWorld, ch.center) - ch.radius);
+                  if (d < bestD) {
+                    bestD = d;
+                    targetCircleOrArc = ch;
+                    fromBlock = true;
+                  }
+                }
+              }
+            }
+            if (targetCircleOrArc && (targetCircleOrArc.type === 'circle' || targetCircleOrArc.type === 'arc')) {
+              if (c.id === 'DIMARC' && targetCircleOrArc.type === 'arc') {
+                const p1 = polarPoint(targetCircleOrArc.center, targetCircleOrArc.radius, targetCircleOrArc.startAngle);
+                const p2 = polarPoint(targetCircleOrArc.center, targetCircleOrArc.radius, targetCircleOrArc.endAngle);
                 setActiveCommand({
                   ...c,
-                  points: [p1, p2, hit.center],
-                  targetEntityIds: [hit.id],
+                  points: [p1, p2, targetCircleOrArc.center],
+                  targetEntityIds: fromBlock ? [] : [targetCircleOrArc.id],
                 });
               } else {
-                const ang = Math.atan2(pt.y - hit.center.y, pt.x - hit.center.x);
-                const edgePt = polarPoint(hit.center, hit.radius, ang);
+                const ang = Math.atan2(pickWorld.y - targetCircleOrArc.center.y, pickWorld.x - targetCircleOrArc.center.x);
+                const edgePt = polarPoint(targetCircleOrArc.center, targetCircleOrArc.radius, ang);
                 setActiveCommand({
                   ...c,
-                  points: [hit.center, edgePt],
-                  targetEntityIds: [hit.id],
+                  points: [targetCircleOrArc.center, edgePt],
+                  targetEntityIds: fromBlock ? [] : [targetCircleOrArc.id],
                 });
               }
             } else {
@@ -2827,7 +3031,7 @@ function CadMasterApp() {
         }
 
         case 'SELECTSIMILAR': {
-          const hit = hitTestEntities(pt, visibleEntities, pickTol, doc.blocks);
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
           if (hit) {
             const matched = visibleEntities.filter(
               (e) => e.type === hit.type && e.layerId === hit.layerId
@@ -3056,6 +3260,19 @@ function CadMasterApp() {
             );
           },
         });
+      } else if (c.id === 'ALIGN' && c.step >= 1 && c.points.length === 2) {
+        const shift = sub(c.points[1], c.points[0]);
+        const selSet = new Set(c.selectedIdsAtStart);
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            entities: prev.entities.map((e) =>
+              selSet.has(e.id) && !isLayerLocked(e.layerId) ? translateEntity(e, shift) : e
+            ),
+          }),
+          true
+        );
+        appendLog(`ALIGN: Translated ${selSet.size} object(s) from 1st point pair.`, 'info');
       } else if (c.id === 'AREA' && c.points.length >= 3) {
         const area = polygonShoelaceArea(c.points);
         let perim = 0;
@@ -3071,7 +3288,7 @@ function CadMasterApp() {
       }
       setActiveCommand(null);
     },
-    [activeCommand, appendLog, baseEntityProps, confirmSelectionStep, doc.settings.precision, doc.settings.units, updateDocument]
+    [activeCommand, appendLog, baseEntityProps, confirmSelectionStep, doc.settings.precision, doc.settings.units, isLayerLocked, updateDocument]
   );
 
   // Command Line text submission
@@ -3093,6 +3310,7 @@ function CadMasterApp() {
       }
 
       const up = trimmed.toUpperCase();
+      const c = activeCommand;
       if ((up === 'DONE' || trimmed === '') && isSelectionPhase(activeCommand)) {
         confirmSelectionStep();
         return;
@@ -3113,12 +3331,25 @@ function CadMasterApp() {
         return;
       }
 
+      if (c && c.id === 'CIRCLE' && up === 'D') {
+        const nextMode = c.textParam === 'D' ? 'R' : 'D';
+        setActiveCommand({ ...c, textParam: nextMode });
+        appendLog(`CIRCLE mode switched to ${nextMode === 'D' ? 'Diameter' : 'Radius'}.`, 'info');
+        return;
+      }
+      if (c && c.id === 'ARC' && (up === '3P' || up === 'CE')) {
+        const nextMode = up === '3P' ? '3P' : 'CSE';
+        setActiveCommand({ ...c, textParam: nextMode, points: [] });
+        appendLog(`ARC mode switched to ${nextMode === '3P' ? '3-Point' : 'Center-Start-End'}.`, 'info');
+        return;
+      }
+
       // Numeric parameter overrides for active commands
       const numVal = parseFloat(trimmed);
       if (/^-?\d+(?:\.\d+)?$/.test(trimmed) && Number.isFinite(numVal)) {
-        const c = activeCommand;
         if (c.id === 'CIRCLE' && c.points.length === 1) {
-          handleCommandPoint({ x: c.points[0].x + numVal, y: c.points[0].y }, null);
+          const effectiveDist = c.textParam === 'D' ? numVal : numVal;
+          handleCommandPoint({ x: c.points[0].x + effectiveDist, y: c.points[0].y }, null);
           return;
         }
         if (c.id === 'ROTATE' && c.points.length === 1) {
@@ -3161,7 +3392,7 @@ function CadMasterApp() {
           appendLog(`POLYGON sides set to ${Math.max(3, Math.round(numVal))}.`, 'info');
           return;
         }
-        if ((c.id === 'OFFSET' && c.step === 0) || c.id === 'FILLET' || c.id === 'CHAMFER' || c.id === 'LENGTHEN' || (c.id === 'MLINE' && c.points.length === 0)) {
+        if ((c.id === 'OFFSET' && c.step === 0) || c.id === 'FILLET' || c.id === 'CHAMFER' || c.id === 'LENGTHEN' || c.id === 'HATCH' || (c.id === 'MLINE' && c.points.length === 0)) {
           setActiveCommand({ ...c, numericParam: numVal, numericParam2: numVal });
           appendLog(`${c.id} parameter set to ${numVal}.`, 'info');
           return;
@@ -3224,7 +3455,8 @@ function CadMasterApp() {
       return [{ ...base, type: 'ray', origin: c.points[0], direction: normalize(sub(targetPt, c.points[0])) }];
     }
     if (c.id === 'CIRCLE' && c.points.length === 1) {
-      return [{ ...base, type: 'circle', center: c.points[0], radius: Math.max(0.5, dist(c.points[0], targetPt)) }];
+      const r = Math.max(0.5, c.textParam === 'D' ? dist(c.points[0], targetPt) / 2 : dist(c.points[0], targetPt));
+      return [{ ...base, type: 'circle', center: c.points[0], radius: r }];
     }
     if (c.id === 'ELLIPSE') {
       if (c.points.length === 1) {
@@ -3264,19 +3496,55 @@ function CadMasterApp() {
         },
       ];
     }
-    if (c.id === 'ARC' && c.points.length === 2) {
-      const center = c.points[0];
-      const start = c.points[1];
-      return [
-        {
-          ...base,
-          type: 'arc',
-          center,
-          radius: Math.max(0.5, dist(center, start)),
-          startAngle: Math.atan2(start.y - center.y, start.x - center.x),
-          endAngle: Math.atan2(targetPt.y - center.y, targetPt.x - center.x),
-        },
-      ];
+    if (c.id === 'ARC') {
+      if (c.textParam === '3P') {
+        if (c.points.length === 1) {
+          return [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }];
+        }
+        if (c.points.length === 2) {
+          const arcSpec = arcAnglesFrom3Points(c.points[0], c.points[1], targetPt);
+          if (arcSpec) {
+            return [
+              {
+                ...base,
+                type: 'arc',
+                center: arcSpec.center,
+                radius: arcSpec.radius,
+                startAngle: arcSpec.startAngle,
+                endAngle: arcSpec.endAngle,
+              },
+            ];
+          }
+          return [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }];
+        }
+      } else {
+        if (c.points.length === 1) {
+          return [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }];
+        }
+        if (c.points.length === 2) {
+          const center = c.points[0];
+          const start = c.points[1];
+          return [
+            {
+              ...base,
+              type: 'arc',
+              center,
+              radius: Math.max(0.5, dist(center, start)),
+              startAngle: Math.atan2(start.y - center.y, start.x - center.x),
+              endAngle: Math.atan2(targetPt.y - center.y, targetPt.x - center.x),
+            },
+          ];
+        }
+      }
+    }
+    if (c.id === 'OFFSET' && c.step === 1 && c.targetEntityIds[0]) {
+      const src = doc.entities.find((e) => e.id === c.targetEntityIds[0]);
+      if (src) {
+        const previewOff = offsetEntity(src, c.numericParam || 200, cursorWorld);
+        if (previewOff) {
+          return [{ ...previewOff, id: '__preview_offset__', color: '#38bdf8', linetype: 'Dashed' }];
+        }
+      }
     }
     if (c.id === 'INSERT' && c.textParam && doc.blocks[c.textParam]) {
       return [
@@ -3392,9 +3660,43 @@ function CadMasterApp() {
           .map((e) => ({ ...mirrorEntity(e, m1, targetPt), id: `prev_${e.id}`, color: '#38bdf8' })),
       ];
     }
+    if (c.id === 'ALIGN' && c.step >= 1) {
+      if (c.points.length === 1) {
+        return [{ ...base, color: '#facc15', type: 'line', p1: c.points[0], p2: targetPt }];
+      }
+      if (c.points.length === 2) {
+        return [{ ...base, color: '#facc15', type: 'line', p1: c.points[0], p2: c.points[1] }];
+      }
+      if (c.points.length === 3) {
+        const [s1, d1, s2] = c.points;
+        const d2 = targetPt;
+        const srcLen = dist(s1, s2);
+        const dstLen = dist(d1, d2);
+        const a1 = srcLen > 1e-5 ? Math.atan2(s2.y - s1.y, s2.x - s1.x) : 0;
+        const a2 = dstLen > 1e-5 ? Math.atan2(d2.y - d1.y, d2.x - d1.x) : a1;
+        const rotAng = a2 - a1;
+        const scaleFac = c.textParam === 'SCALE' && srcLen > 1e-4 && dstLen > 1e-4 ? dstLen / srcLen : 1;
+        const shift = sub(d1, s1);
+        const selSet = new Set(c.selectedIdsAtStart);
+        return [
+          { ...base, id: '__align_p1__', color: '#facc15', type: 'line', p1: s1, p2: d1 },
+          { ...base, id: '__align_p2__', color: '#facc15', type: 'line', p1: s2, p2: d2 },
+          ...doc.entities
+            .filter((e) => selSet.has(e.id))
+            .map((e) => {
+              let t = rotateEntity(e, s1, rotAng);
+              if (Math.abs(scaleFac - 1) > 1e-6) t = scaleEntity(t, s1, scaleFac);
+              return { ...translateEntity(t, shift), id: `prev_${e.id}`, color: '#38bdf8' };
+            }),
+        ];
+      }
+    }
     if (c.id === 'STRETCH') {
       if (c.points.length === 1) {
         return [{ ...base, color: '#22c55e', type: 'rect', p1: c.points[0], p2: targetPt }];
+      }
+      if (c.points.length === 2) {
+        return [{ ...base, color: '#22c55e', type: 'rect', p1: c.points[0], p2: c.points[1] }];
       }
       if (c.points.length === 3) {
         const box: BBox = {
@@ -3748,7 +4050,7 @@ function CadMasterApp() {
 
     // If an active CAD command is running, handle point input
     if (activeCommand) {
-      handleCommandPoint(resolvedPt, snap);
+      handleCommandPoint(resolvedPt, snap, 12, w);
       return;
     }
 
@@ -3889,7 +4191,11 @@ function CadMasterApp() {
       const touch = e.touches[0];
       const scr = getCanvasPoint(touch.clientX, touch.clientY);
       const targetScr = getTouchCursorPoint(scr);
-      const enableBox = Boolean(touchBoxSelectMode || (!activeCommand && !touchCrosshairMode));
+      const enableBox = Boolean(
+        touchBoxSelectMode ||
+          (!activeCommand && !touchCrosshairMode) ||
+          (isSelectionPhase(activeCommand) && !touchCrosshairMode)
+      );
 
       touchStateRef.current = {
         pinchDist: null,
@@ -4041,7 +4347,7 @@ function CadMasterApp() {
         setActiveCommand({ ...activeCommand, selectedIdsAtStart: Array.from(next) });
       }
     } else if (activeCommand) {
-      handleCommandPoint(pt, snap, 22);
+      handleCommandPoint(pt, snap, 22, w);
     } else {
       const hit = hitTestEntities(w, visibleEntities, 22 / camera.zoom, doc.blocks);
       if (hit) {
@@ -4722,12 +5028,16 @@ function CadMasterApp() {
               </div>
             )}
 
-            {/* Crisp On-Canvas Active Command HUD (Desktop & Tablet, plus Quick Param Controls) */}
-            {activeCommand && resolvedPlatform !== 'phone' && (
+            {/* Crisp On-Canvas Active Command HUD (Desktop & Tablet, plus Quick Param Controls on all screens) */}
+            {activeCommand && (
               <div
                 onMouseDown={(e) => e.stopPropagation()}
-                className="absolute top-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[92%] flex flex-col items-center gap-1"
+                onTouchStart={(e) => e.stopPropagation()}
+                className={`absolute top-2.5 z-20 flex flex-col items-center gap-1 ${
+                  resolvedPlatform === 'phone' ? 'left-2.5 right-14 max-w-[calc(100%-4.5rem)]' : 'left-1/2 -translate-x-1/2 max-w-[92%]'
+                }`}
               >
+                {resolvedPlatform !== 'phone' && (
                 <div className="flex items-center gap-2.5 px-3 py-1.5 rounded bg-[#161a21]/92 border border-[#38bdf8]/55 shadow-lg text-xs">
                   <span className="font-mono-cad font-bold text-[#38bdf8] whitespace-nowrap shrink-0">
                     {activeCommand.id}
@@ -4773,6 +5083,7 @@ function CadMasterApp() {
                     {!isSelectionPhase(activeCommand) &&
                       ((activeCommand.id === 'LINE' && activeCommand.points.length >= 2) ||
                         (activeCommand.id === 'AREA' && activeCommand.points.length >= 3) ||
+                        (activeCommand.id === 'ALIGN' && activeCommand.step >= 1 && activeCommand.points.length === 2) ||
                         (['PLINE', 'MLINE', 'SPLINE', 'LEADER', 'MLEADER', 'BOUNDARY', 'COPY'].includes(activeCommand.id) &&
                           activeCommand.points.length >= 1)) && (
                         <button
@@ -4781,7 +5092,7 @@ function CadMasterApp() {
                           onClick={() => finishMultiPointCommand(false)}
                           className="px-2 py-0.5 rounded bg-[#38bdf8] text-[#0f172a] text-[11px] font-semibold hover:bg-[#7dd3fc] whitespace-nowrap"
                         >
-                          {activeCommand.id === 'AREA' ? 'Compute' : 'Finish'}
+                          {activeCommand.id === 'AREA' ? 'Compute' : activeCommand.id === 'ALIGN' ? 'Move (2pt)' : 'Finish'}
                         </button>
                       )}
                     <button
@@ -4810,24 +5121,30 @@ function CadMasterApp() {
                     </button>
                   </div>
                 </div>
+                )}
 
                 {/* Inline Friendly Parameter Bar for Parameterized Commands */}
-                {(['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE'].includes(activeCommand.id) ||
+                {(['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE', 'HATCH', 'CIRCLE', 'ARC'].includes(activeCommand.id) ||
+                  (activeCommand.id === 'ALIGN' && activeCommand.step >= 1) ||
                   (activeCommand.id === 'ROTATE' && activeCommand.step >= 1 && activeCommand.points.length === 1) ||
                   (activeCommand.id === 'SCALE' && activeCommand.step >= 1 && activeCommand.points.length >= 1)) && (
                   <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#141820]/95 border border-[#3e4758] text-[11px] shadow">
-                    {['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE'].includes(activeCommand.id) && (
+                    {['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE', 'HATCH'].includes(activeCommand.id) && (
                       <>
                         <span className="text-[#94a3b8]">
                           {activeCommand.id === 'POLYGON'
                             ? 'Sides:'
                             : activeCommand.id === 'FILLET'
                               ? 'Radius:'
-                              : activeCommand.id === 'MLINE'
-                                ? 'Width:'
-                                : activeCommand.id === 'LENGTHEN'
-                                  ? 'Delta:'
-                                  : 'Dist:'}
+                              : activeCommand.id === 'CHAMFER'
+                                ? 'D1:'
+                                : activeCommand.id === 'MLINE'
+                                  ? 'Width:'
+                                  : activeCommand.id === 'LENGTHEN'
+                                    ? 'Delta:'
+                                    : activeCommand.id === 'HATCH'
+                                      ? 'Scale:'
+                                      : 'Dist:'}
                         </span>
                         <input
                           type="number"
@@ -4840,7 +5157,7 @@ function CadMasterApp() {
                                   ? {
                                       ...prev,
                                       numericParam: prev.id === 'POLYGON' ? Math.max(3, Math.round(val)) : val,
-                                      numericParam2: val,
+                                      numericParam2: prev.id === 'CHAMFER' ? prev.numericParam2 : val,
                                     }
                                   : prev
                               );
@@ -4848,28 +5165,141 @@ function CadMasterApp() {
                           }}
                           className="w-16 px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-white font-mono-cad text-[11px]"
                         />
-                        {(activeCommand.id === 'POLYGON'
-                          ? [3, 4, 5, 6, 8, 12]
-                          : activeCommand.id === 'FILLET' || activeCommand.id === 'CHAMFER'
-                            ? [0, 50, 100, 150, 300]
-                            : [100, 200, 500, 1000]
-                        ).map((preset) => (
+                        {activeCommand.id === 'CHAMFER' && (
+                          <>
+                            <span className="text-[#94a3b8]">D2:</span>
+                            <input
+                              type="number"
+                              value={activeCommand.numericParam2}
+                              onChange={(e) => {
+                                const val = Number(e.target.value);
+                                if (Number.isFinite(val)) {
+                                  setActiveCommand((prev) => (prev ? { ...prev, numericParam2: val } : prev));
+                                }
+                              }}
+                              className="w-16 px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-white font-mono-cad text-[11px]"
+                            />
+                          </>
+                        )}
+                        {activeCommand.id === 'HATCH' ? (
+                          (['ANSI31', 'ANSI32', 'GRID', 'CROSS', 'BRICK', 'DOTS', 'SOLID'] as const).map((pat) => (
+                            <button
+                              key={pat}
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() =>
+                                setActiveCommand((prev) => (prev ? { ...prev, textParam: pat } : prev))
+                              }
+                              className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-cad ${
+                                (activeCommand.textParam || 'ANSI31') === pat
+                                  ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                  : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                              }`}
+                            >
+                              {pat}
+                            </button>
+                          ))
+                        ) : (
+                          (activeCommand.id === 'POLYGON'
+                            ? [3, 4, 5, 6, 8, 12]
+                            : activeCommand.id === 'FILLET' || activeCommand.id === 'CHAMFER'
+                              ? [0, 50, 100, 150, 300]
+                              : activeCommand.id === 'LENGTHEN'
+                                ? [-200, 100, 200, 500, 1000]
+                                : [100, 200, 500, 1000]
+                          ).map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() =>
+                                setActiveCommand((prev) =>
+                                  prev ? { ...prev, numericParam: preset, numericParam2: preset } : prev
+                                )
+                              }
+                              className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-cad ${
+                                activeCommand.numericParam === preset
+                                  ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                  : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                              }`}
+                            >
+                              {preset}
+                            </button>
+                          ))
+                        )}
+                      </>
+                    )}
+                    {activeCommand.id === 'CIRCLE' && (
+                      <>
+                        <span className="text-[#94a3b8]">Method:</span>
+                        {[
+                          { id: 'R', label: 'Center-Radius' },
+                          { id: 'D', label: 'Center-Diameter' },
+                        ].map((m) => (
                           <button
-                            key={preset}
+                            key={m.id}
                             type="button"
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() =>
-                              setActiveCommand((prev) =>
-                                prev ? { ...prev, numericParam: preset, numericParam2: preset } : prev
-                              )
+                              setActiveCommand((prev) => (prev ? { ...prev, textParam: m.id } : prev))
                             }
-                            className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-cad ${
-                              activeCommand.numericParam === preset
+                            className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
+                              (activeCommand.textParam || 'R') === m.id
                                 ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
                                 : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
                             }`}
                           >
-                            {preset}
+                            {m.label}
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    {activeCommand.id === 'ARC' && (
+                      <>
+                        <span className="text-[#94a3b8]">Method:</span>
+                        {[
+                          { id: 'CSE', label: 'Center-Start-End' },
+                          { id: '3P', label: '3-Point Arc' },
+                        ].map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() =>
+                              setActiveCommand((prev) => (prev ? { ...prev, textParam: m.id, points: [] } : prev))
+                            }
+                            className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
+                              (activeCommand.textParam || 'CSE') === m.id
+                                ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    {activeCommand.id === 'ALIGN' && activeCommand.step >= 1 && (
+                      <>
+                        <span className="text-[#94a3b8]">Alignment:</span>
+                        {[
+                          { id: 'NOSCALE', label: 'Move + Rotate' },
+                          { id: 'SCALE', label: 'Move + Rotate + Scale' },
+                        ].map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() =>
+                              setActiveCommand((prev) => (prev ? { ...prev, textParam: m.id } : prev))
+                            }
+                            className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
+                              (activeCommand.textParam || 'NOSCALE') === m.id
+                                ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                            }`}
+                          >
+                            {m.label}
                           </button>
                         ))}
                       </>
@@ -5363,6 +5793,7 @@ function CadMasterApp() {
             activeCommand &&
               ((activeCommand.id === 'LINE' && activeCommand.points.length >= 2) ||
                 (activeCommand.id === 'AREA' && activeCommand.points.length >= 3) ||
+                (activeCommand.id === 'ALIGN' && activeCommand.step >= 1 && activeCommand.points.length === 2) ||
                 (['PLINE', 'MLINE', 'SPLINE', 'LEADER', 'MLEADER', 'BOUNDARY', 'COPY'].includes(activeCommand.id) &&
                   activeCommand.points.length >= 1))
           )}

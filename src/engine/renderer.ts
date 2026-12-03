@@ -1111,12 +1111,21 @@ function drawDimensionEntity(
       ctx.fillText(label, sT.x, sT.y);
     }
   } else if (dim.subtype === 'arcLength') {
+    const geom = getDimensionGeometry(dim);
     const c = dim.p3 ?? { x: 0, y: 0 };
     const r = dist(c, dim.textPos);
     const a1 = Math.atan2(dim.p1.y - c.y, dim.p1.x - c.x);
     const a2 = Math.atan2(dim.p2.y - c.y, dim.p2.x - c.x);
     const sC = worldToScreen(c, camera);
-    const sT = worldToScreen(dim.textPos, camera);
+    const sT = worldToScreen(geom.textCenter, camera);
+    ctx.beginPath();
+    for (const [sa, sb] of geom.segments) {
+      const pA = worldToScreen(sa, camera);
+      const pB = worldToScreen(sb, camera);
+      ctx.moveTo(pA.x, pA.y);
+      ctx.lineTo(pB.x, pB.y);
+    }
+    ctx.stroke();
     ctx.beginPath();
     ctx.arc(sC.x, sC.y, r * camera.zoom, -a1, -a2, true);
     ctx.stroke();

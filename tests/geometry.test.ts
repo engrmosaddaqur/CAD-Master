@@ -86,8 +86,11 @@ test('transformations: translate, rotate, scale, mirror, stretch', () => {
   assert.ok(Math.abs(mirrored.p2.y + 80) < 1e-6);
 
   const stretched = stretchEntity(line, { minX: 50, minY: -50, maxX: 150, maxY: 50 }, { x: 40, y: 10 });
-  assert.deepEqual(stretched.p1, { x: 0, y: 0 });
-  assert.deepEqual(stretched.p2, { x: 140, y: 10 });
+  assert.equal(stretched.type, 'line');
+  if (stretched.type === 'line') {
+    assert.deepEqual(stretched.p1, { x: 0, y: 0 });
+    assert.deepEqual(stretched.p2, { x: 140, y: 10 });
+  }
 });
 
 test('offset, trim, extend, fillet, chamfer, join, explode', () => {

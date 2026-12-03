@@ -5,10 +5,14 @@ import {
   closestPointOnSegment,
   degToRad,
   dist,
+  flattenBlockPrimitives,
   getCachedEntityBBox,
+  getEllipsePoints,
   getEntitySegments,
   isAngleInArc,
   lineCircleIntersections,
+  lineEllipseIntersections,
+  lineLineIntersection,
   midpoint,
   normalize,
   polarPoint,
@@ -41,14 +45,14 @@ export function resolveSnapPoint(
 
   if (settings.osnap) {
     const modes = settings.osnapModes;
-    const margin = apertureWorld * 1.5;
+    const margin = modes.extension ? apertureWorld * 4.5 : apertureWorld * 1.5;
 
     // Filter nearby entities via cached bounding box for massive-drawing performance
-    const nearby: CadEntity[] = [];
+    const nearby: Array<{ entity: CadEntity; ownerId: string }> = [];
     for (const ent of entities) {
       if (ent.type === 'point' && ent.isDefpoint) continue;
       if (ent.type === 'xline' || ent.type === 'ray') {
-        nearby.push(ent);
+        nearby.push({ entity: ent, ownerId: ent.id });
         continue;
       }
       const b = getCachedEntityBBox(ent, blocks);
@@ -58,7 +62,14 @@ export function resolveSnapPoint(
         cursorWorld.y >= b.minY - margin &&
         cursorWorld.y <= b.maxY + margin
       ) {
-        nearby.push(ent);
+        if (ent.type === 'blockref') {
+          nearby.push({ entity: ent, ownerId: ent.id });
+          for (const prim of flattenBlockPrimitives(ent, blocks)) {
+            nearby.push({ entity: prim, ownerId: ent.id });
+          }
+        } else {
+          nearby.push({ entity: ent, ownerId: ent.id });
+        }
       }
     }
 
@@ -69,56 +80,90 @@ export function resolveSnapPoint(
       }
     };
 
-    for (const ent of nearby) {
+    for (const { entity: ent, ownerId } of nearby) {
+      if (ent.type === 'blockref') {
+        if (modes.node) {
+          pushCand(ent.position, 'node', 'Insertion', ent.id, 2);
+        }
+        continue;
+      }
+
       const segs = getEntitySegments(ent);
 
-      // Endpoint & Midpoint
+      // Endpoint, Midpoint, Perpendicular, Extension
       for (const [a, b] of segs) {
         if (modes.endpoint) {
-          pushCand(a, 'endpoint', 'Endpoint', ent.id, 1);
-          pushCand(b, 'endpoint', 'Endpoint', ent.id, 1);
+          pushCand(a, 'endpoint', 'Endpoint', ownerId, 1);
+          pushCand(b, 'endpoint', 'Endpoint', ownerId, 1);
         }
         if (modes.midpoint) {
-          pushCand(midpoint(a, b), 'midpoint', 'Midpoint', ent.id, 2);
+          pushCand(midpoint(a, b), 'midpoint', 'Midpoint', ownerId, 2);
         }
         if (modes.perpendicular && lastPoint) {
-          const dir = sub(b, a);
-          const cp = closestPointOnInfiniteLine(lastPoint, a, dir);
           const segLen = dist(a, b);
-          if (segLen > 1e-6 && cp.t >= -0.05 && cp.t <= segLen + 0.05) {
-            pushCand(cp.point, 'perpendicular', 'Perpendicular', ent.id, 4);
+          if (segLen > 1e-6) {
+            const dir = normalize(sub(b, a));
+            const cp = closestPointOnInfiniteLine(lastPoint, a, dir);
+            if (cp.t >= -0.05 && cp.t <= segLen + 0.05) {
+              pushCand(cp.point, 'perpendicular', 'Perpendicular', ownerId, 4);
+            }
           }
         }
-        if (modes.extension && lastPoint === undefined) {
-          // Extension check when hovering near ray beyond endpoint
-          const dir = normalize(sub(b, a));
-          const ext1 = add(b, scaleVec(dir, dist(b, cursorWorld)));
-          if (dist(ext1, cursorWorld) < apertureWorld * 0.5 && dist(b, cursorWorld) < apertureWorld * 3) {
-            pushCand(ext1, 'extension', 'Extension', ent.id, 7);
+        if (modes.extension) {
+          const segLen = dist(a, b);
+          if (segLen > 1e-6) {
+            const dir = normalize(sub(b, a));
+            const cp = closestPointOnInfiniteLine(cursorWorld, a, dir);
+            const perpD = dist(cursorWorld, cp.point);
+            if (perpD <= apertureWorld * 0.45) {
+              if (cp.t > segLen && cp.t - segLen <= apertureWorld * 4) {
+                pushCand(cp.point, 'extension', 'Extension', ownerId, 7);
+              } else if (cp.t < 0 && -cp.t <= apertureWorld * 4) {
+                pushCand(cp.point, 'extension', 'Extension', ownerId, 7);
+              }
+            }
+          }
+        }
+      }
+
+      if (ent.type === 'xline' || ent.type === 'ray') {
+        if (modes.endpoint && ent.type === 'ray') {
+          pushCand(ent.origin, 'endpoint', 'Endpoint', ownerId, 1);
+        }
+        if (modes.perpendicular && lastPoint) {
+          const cp = closestPointOnInfiniteLine(lastPoint, ent.origin, ent.direction);
+          if (ent.type === 'xline' || cp.t >= 0) {
+            pushCand(cp.point, 'perpendicular', 'Perpendicular', ownerId, 4);
+          }
+        }
+        if (modes.nearest) {
+          const cp = closestPointOnInfiniteLine(cursorWorld, ent.origin, ent.direction);
+          if (ent.type === 'xline' || cp.t >= 0) {
+            pushCand(cp.point, 'nearest', 'Nearest', ownerId, 9);
           }
         }
       }
 
       if (ent.type === 'circle' || ent.type === 'arc') {
         if (modes.center) {
-          pushCand(ent.center, 'center', 'Center', ent.id, 2);
+          pushCand(ent.center, 'center', 'Center', ownerId, 2);
         }
         if (modes.quadrant) {
           const quads = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
           for (const q of quads) {
             if (ent.type === 'circle' || isAngleInArc(q, ent.startAngle, ent.endAngle)) {
-              pushCand(polarPoint(ent.center, ent.radius, q), 'quadrant', 'Quadrant', ent.id, 3);
+              pushCand(polarPoint(ent.center, ent.radius, q), 'quadrant', 'Quadrant', ownerId, 3);
             }
           }
         }
         if (ent.type === 'arc' && modes.endpoint) {
-          pushCand(polarPoint(ent.center, ent.radius, ent.startAngle), 'endpoint', 'Endpoint', ent.id, 1);
-          pushCand(polarPoint(ent.center, ent.radius, ent.endAngle), 'endpoint', 'Endpoint', ent.id, 1);
+          pushCand(polarPoint(ent.center, ent.radius, ent.startAngle), 'endpoint', 'Endpoint', ownerId, 1);
+          pushCand(polarPoint(ent.center, ent.radius, ent.endAngle), 'endpoint', 'Endpoint', ownerId, 1);
         }
         if (ent.type === 'arc' && modes.midpoint) {
           let sweep = ent.endAngle - ent.startAngle;
           if (sweep <= 0) sweep += Math.PI * 2;
-          pushCand(polarPoint(ent.center, ent.radius, ent.startAngle + sweep / 2), 'midpoint', 'Midpoint', ent.id, 2);
+          pushCand(polarPoint(ent.center, ent.radius, ent.startAngle + sweep / 2), 'midpoint', 'Midpoint', ownerId, 2);
         }
         if (modes.tangent && lastPoint) {
           const tPts = tangentPointsToCircle(lastPoint, ent.center, ent.radius);
@@ -127,7 +172,7 @@ export function resolveSnapPoint(
               ent.type === 'circle' ||
               isAngleInArc(Math.atan2(tp.y - ent.center.y, tp.x - ent.center.x), ent.startAngle, ent.endAngle)
             ) {
-              pushCand(tp, 'tangent', 'Tangent', ent.id, 4);
+              pushCand(tp, 'tangent', 'Tangent', ownerId, 4);
             }
           }
         }
@@ -135,13 +180,23 @@ export function resolveSnapPoint(
           const dir = normalize(sub(lastPoint, ent.center));
           const p1 = add(ent.center, scaleVec(dir, ent.radius));
           const p2 = add(ent.center, scaleVec(dir, -ent.radius));
-          pushCand(p1, 'perpendicular', 'Perpendicular', ent.id, 5);
-          pushCand(p2, 'perpendicular', 'Perpendicular', ent.id, 5);
+          if (ent.type === 'circle' || isAngleInArc(Math.atan2(p1.y - ent.center.y, p1.x - ent.center.x), ent.startAngle, ent.endAngle)) {
+            pushCand(p1, 'perpendicular', 'Perpendicular', ownerId, 5);
+          }
+          if (ent.type === 'circle' || isAngleInArc(Math.atan2(p2.y - ent.center.y, p2.x - ent.center.x), ent.startAngle, ent.endAngle)) {
+            pushCand(p2, 'perpendicular', 'Perpendicular', ownerId, 5);
+          }
+        }
+        if (modes.nearest) {
+          const ang = Math.atan2(cursorWorld.y - ent.center.y, cursorWorld.x - ent.center.x);
+          if (ent.type === 'circle' || isAngleInArc(ang, ent.startAngle, ent.endAngle)) {
+            pushCand(polarPoint(ent.center, ent.radius, ang), 'nearest', 'Nearest', ownerId, 9);
+          }
         }
       }
 
       if (ent.type === 'ellipse') {
-        if (modes.center) pushCand(ent.center, 'center', 'Center', ent.id, 2);
+        if (modes.center) pushCand(ent.center, 'center', 'Center', ownerId, 2);
         if (modes.quadrant) {
           const cos = Math.cos(ent.rotation);
           const sin = Math.sin(ent.rotation);
@@ -151,64 +206,118 @@ export function resolveSnapPoint(
             { x: ent.center.x - ent.ry * sin, y: ent.center.y + ent.ry * cos },
             { x: ent.center.x + ent.ry * sin, y: ent.center.y - ent.ry * cos },
           ];
-          for (const qp of pts) pushCand(qp, 'quadrant', 'Quadrant', ent.id, 3);
+          for (const qp of pts) pushCand(qp, 'quadrant', 'Quadrant', ownerId, 3);
+        }
+        if (modes.nearest) {
+          const ePts = getEllipsePoints(ent, 48);
+          for (let i = 0; i < ePts.length; i++) {
+            const cp = closestPointOnSegment(cursorWorld, ePts[i], ePts[(i + 1) % ePts.length]);
+            pushCand(cp.point, 'nearest', 'Nearest', ownerId, 9);
+          }
         }
       }
 
       if (ent.type === 'polygon' && modes.center) {
-        pushCand(ent.center, 'center', 'Center', ent.id, 2);
+        pushCand(ent.center, 'center', 'Center', ownerId, 2);
       }
 
       if (ent.type === 'point' && modes.node) {
-        pushCand(ent.position, 'node', 'Node', ent.id, 1);
-      }
-
-      if (ent.type === 'blockref' && modes.node) {
-        pushCand(ent.position, 'node', 'Insertion', ent.id, 2);
+        pushCand(ent.position, 'node', 'Node', ownerId, 1);
       }
 
       if (modes.nearest) {
         for (const [a, b] of segs) {
           const cp = closestPointOnSegment(cursorWorld, a, b);
-          pushCand(cp.point, 'nearest', 'Nearest', ent.id, 9);
-        }
-        if (ent.type === 'circle') {
-          const ang = Math.atan2(cursorWorld.y - ent.center.y, cursorWorld.x - ent.center.x);
-          pushCand(polarPoint(ent.center, ent.radius, ang), 'nearest', 'Nearest', ent.id, 9);
+          pushCand(cp.point, 'nearest', 'Nearest', ownerId, 9);
         }
       }
     }
 
-    // Intersection OSNAP between pairs of nearby entities
-    if (modes.intersection && nearby.length >= 2) {
-      const cap = Math.min(nearby.length, 30);
+    // Intersection OSNAP between pairs of nearby primitives (including block primitives & xlines/rays)
+    const interItems = nearby.filter((it) => it.entity.type !== 'blockref');
+    if (modes.intersection && interItems.length >= 2) {
+      const cap = Math.min(interItems.length, 40);
+      const validOnArc = (pt: Point2D, ent: CadEntity): boolean =>
+        ent.type !== 'arc' ||
+        isAngleInArc(Math.atan2(pt.y - ent.center.y, pt.x - ent.center.x), ent.startAngle, ent.endAngle);
+
       for (let i = 0; i < cap; i++) {
         for (let j = i + 1; j < cap; j++) {
-          const e1 = nearby[i];
-          const e2 = nearby[j];
+          const e1 = interItems[i].entity;
+          const e2 = interItems[j].entity;
+          const owner = interItems[i].ownerId;
           const s1 = getEntitySegments(e1);
           const s2 = getEntitySegments(e2);
+
           for (const [a1, a2] of s1) {
             for (const [b1, b2] of s2) {
               const inter = segmentIntersection(a1, a2, b1, b2);
-              if (inter) pushCand(inter, 'intersection', 'Intersection', e1.id, 1);
+              if (inter) pushCand(inter, 'intersection', 'Intersection', owner, 1);
+            }
+            if (e2.type === 'xline' || e2.type === 'ray') {
+              const res = lineLineIntersection(a1, a2, e2.origin, add(e2.origin, e2.direction));
+              if (res && res.tA >= -1e-6 && res.tA <= 1 + 1e-6 && (e2.type === 'xline' || res.tB >= -1e-6)) {
+                pushCand(res.point, 'intersection', 'Intersection', owner, 1);
+              }
             }
             if (e2.type === 'circle' || e2.type === 'arc') {
               for (const pt of lineCircleIntersections(a1, a2, e2.center, e2.radius, true)) {
-                pushCand(pt, 'intersection', 'Intersection', e1.id, 1);
+                if (validOnArc(pt, e2)) pushCand(pt, 'intersection', 'Intersection', owner, 1);
+              }
+            }
+            if (e2.type === 'ellipse') {
+              for (const pt of lineEllipseIntersections(a1, a2, e2, true)) {
+                pushCand(pt, 'intersection', 'Intersection', owner, 1);
               }
             }
           }
+
           if ((e1.type === 'circle' || e1.type === 'arc') && s2.length > 0) {
             for (const [b1, b2] of s2) {
               for (const pt of lineCircleIntersections(b1, b2, e1.center, e1.radius, true)) {
-                pushCand(pt, 'intersection', 'Intersection', e1.id, 1);
+                if (validOnArc(pt, e1)) pushCand(pt, 'intersection', 'Intersection', owner, 1);
               }
             }
           }
+
+          if (e1.type === 'ellipse' && s2.length > 0) {
+            for (const [b1, b2] of s2) {
+              for (const pt of lineEllipseIntersections(b1, b2, e1, true)) {
+                pushCand(pt, 'intersection', 'Intersection', owner, 1);
+              }
+            }
+          }
+
+          if ((e1.type === 'xline' || e1.type === 'ray') && s2.length > 0) {
+            for (const [b1, b2] of s2) {
+              const res = lineLineIntersection(e1.origin, add(e1.origin, e1.direction), b1, b2);
+              if (res && res.tB >= -1e-6 && res.tB <= 1 + 1e-6 && (e1.type === 'xline' || res.tA >= -1e-6)) {
+                pushCand(res.point, 'intersection', 'Intersection', owner, 1);
+              }
+            }
+          }
+
+          if ((e1.type === 'xline' || e1.type === 'ray') && (e2.type === 'xline' || e2.type === 'ray')) {
+            const res = lineLineIntersection(
+              e1.origin,
+              add(e1.origin, e1.direction),
+              e2.origin,
+              add(e2.origin, e2.direction)
+            );
+            if (
+              res &&
+              (e1.type === 'xline' || res.tA >= -1e-6) &&
+              (e2.type === 'xline' || res.tB >= -1e-6)
+            ) {
+              pushCand(res.point, 'intersection', 'Intersection', owner, 1);
+            }
+          }
+
           if ((e1.type === 'circle' || e1.type === 'arc') && (e2.type === 'circle' || e2.type === 'arc')) {
             for (const pt of circleCircleIntersections(e1.center, e1.radius, e2.center, e2.radius)) {
-              pushCand(pt, 'intersection', 'Intersection', e1.id, 1);
+              if (validOnArc(pt, e1) && validOnArc(pt, e2)) {
+                pushCand(pt, 'intersection', 'Intersection', owner, 1);
+              }
             }
           }
         }
