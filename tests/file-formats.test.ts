@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { aciIndexToHex } from '../src/engine/aciPalette';
-import { createBuildingPlanDocument, DEFAULT_DIM_STYLES } from '../src/engine/templates';
+import { createBlankDwgDocument, createBuildingPlanDocument, DEFAULT_DIM_STYLES } from '../src/engine/templates';
 import { cleanAutoCadText, exportToDxf, importFromDxf } from '../src/engine/dxf';
 import { importDxfViaLibreDwg, isBinaryDxf, mapDwgDatabaseToDocument } from '../src/engine/dwg';
 import { exportToSvg, importFromSvg } from '../src/engine/svgExchange';
@@ -1077,6 +1077,31 @@ test('AutoCAD-grade DWG/DXF fidelity: LWDISPLAY=0 default, 0x200 LWPOLYLINE clos
   assert.equal(dxfRes.document?.settings.lineweightDisplay, false);
 });
 
+test('Direct .DWG creation opens in Model Space, preserves .dwg filename, and resolves FastView ID/FIND/NEW commands', () => {
+  const dwgDoc = createBlankDwgDocument('Drawing1.dwg');
+  assert.equal(dwgDoc.metadata.filename, 'Drawing1.dwg');
+  assert.equal(dwgDoc.activeLayoutId, 'model');
+  assert.equal(dwgDoc.settings.lineweightDisplay, false);
+  assert.equal(dwgDoc.settings.grid, true);
+  assert.equal(dwgDoc.settings.osnap, true);
+  assert.equal(dwgDoc.entities.length, 0);
 
+  const mappedDwg = mapDwgDatabaseToDocument(
+    {
+      header: { INSUNITS: 4 },
+      tables: { LAYER: { entries: [] }, BLOCK_RECORD: { entries: [] }, APPID: { entries: [] }, DIMSTYLE: { entries: [] }, LTYPE: { entries: [] }, STYLE: { entries: [] }, VPORT: { entries: [] } } as never,
+      objects: {} as never,
+      classes: [],
+      entities: [],
+    },
+    'Site_Survey.dwg'
+  );
+  assert.equal(mappedDwg.document?.metadata.filename, 'Site_Survey.dwg');
 
-
+  assert.equal(resolveCommandInput('ID')?.id, 'ID');
+  assert.equal(resolveCommandInput('COORD')?.id, 'ID');
+  assert.equal(resolveCommandInput('FIND')?.id, 'FIND');
+  assert.equal(resolveCommandInput('SEARCH')?.id, 'FIND');
+  assert.equal(resolveCommandInput('NEW')?.id, 'NEW');
+  assert.equal(resolveCommandInput('NEWDWG')?.id, 'NEW');
+});

@@ -12,6 +12,7 @@ import {
   extendLineToBoundary,
   filletLines,
   chamferLines,
+  formatDimensionText,
   getDimensionGeometry,
   getDocumentBBox,
   getEntityBBox,
@@ -40,10 +41,26 @@ import {
   updateEntityGrip,
   worldToScreen,
   normalize,
+  transformEntityForBlock,
 } from './engine/math';
+import {
+  Plus,
+  X,
+  Eye,
+  Edit3,
+  Search,
+  LocateFixed,
+  Palette,
+  Ruler,
+  Maximize2,
+  Layers,
+  ChevronUp,
+  ChevronDown,
+} from 'lucide-react';
 import { resolveSnapPoint } from './engine/snapping';
 import { renderCadViewport } from './engine/renderer';
 import {
+  createBlankDwgDocument,
   createBlankMetricDocument,
   createBuildingPlanDocument,
   createMechanicalFlangeDocument,
@@ -122,7 +139,18 @@ interface ActiveCommandSession {
   targetEntityIds: string[];
 }
 
+interface DrawingTab {
+  id: string;
+  doc: DrawingDocument;
+  undoStack: DrawingDocument[];
+  redoStack: DrawingDocument[];
+  isDirty: boolean;
+  camera: ViewportCamera;
+  selectedIds: string[];
+}
+
 const MAX_UNDO = 40;
+const FASTVIEW_BG_CYCLE = ['#000000', '#1e2430', '#f8fafc'] as const;
 
 const SELECTION_STEP_COMMANDS: ReadonlySet<CadCommandId> = new Set([
   'MOVE',
@@ -163,6 +191,8 @@ function isModelDraftingCommand(cmdId: CadCommandId): boolean {
     'SVGOUT',
     'PNGOUT',
     'DWG',
+    'ID',
+    'FIND',
   ].includes(cmdId);
 }
 
@@ -206,7 +236,20 @@ export default function App() {
 }
 
 function CadMasterApp() {
-  const [doc, setDoc] = useState<DrawingDocument>(() => createBuildingPlanDocument());
+  const initialSampleDoc = useMemo(() => createBuildingPlanDocument(), []);
+  const [tabs, setTabs] = useState<DrawingTab[]>(() => [
+    {
+      id: 'tab_initial',
+      doc: initialSampleDoc,
+      undoStack: [],
+      redoStack: [],
+      isDirty: false,
+      camera: { panX: 160, panY: 560, zoom: 0.055 },
+      selectedIds: [],
+    },
+  ]);
+  const [activeTabId, setActiveTabId] = useState<string>('tab_initial');
+  const [doc, setDoc] = useState<DrawingDocument>(initialSampleDoc);
   const [undoStack, setUndoStack] = useState<DrawingDocument[]>([]);
   const [redoStack, setRedoStack] = useState<DrawingDocument[]>([]);
   const [isDirty, setIsDirty] = useState(false);
@@ -231,6 +274,11 @@ function CadMasterApp() {
   const [showRightPanels, setShowRightPanels] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 900 : true
   );
+  const [workspaceMode, setWorkspaceMode] = useState<'edit' | 'fastview'>('edit');
+  const [findBarOpen, setFindBarOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findMatchIndex, setFindMatchIndex] = useState(0);
+  const [searchHighlightWorld, setSearchHighlightWorld] = useState<Point2D | null>(null);
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
   const [textModalPrompt, setTextModalPrompt] = useState<{
     title: string;
@@ -257,7 +305,7 @@ function CadMasterApp() {
   const [isDragOverFile, setIsDragOverFile] = useState(false);
   const [logs, setLogs] = useState<CommandLogEntry[]>([
     { id: 'init1', text: 'CAD MASTER 2D Precision Engine ready. Loaded Building_Plan.cadmaster.', kind: 'info' },
-    { id: 'init2', text: 'Supports .DWG (R13-R2022+), .DXF, .SVG, .PDF, .PNG & .CADMASTER. Type LINE, CIRCLE, DWG, DXFOUT, etc.', kind: 'info' },
+    { id: 'init2', text: 'Click + New .DWG (Ctrl+N) to start drafting a .DWG file directly in Model Space, or open any .DWG/.DXF in FastView.', kind: 'info' },
   ]);
 
   const docRef = useRef<DrawingDocument>(doc);
@@ -266,6 +314,16 @@ function CadMasterApp() {
   undoStackRef.current = undoStack;
   const redoStackRef = useRef<DrawingDocument[]>(redoStack);
   redoStackRef.current = redoStack;
+  const isDirtyRef = useRef<boolean>(isDirty);
+  isDirtyRef.current = isDirty;
+  const cameraRef = useRef<ViewportCamera>(camera);
+  cameraRef.current = camera;
+  const selectedIdsRef = useRef<Set<string>>(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const activeTabIdRef = useRef<string>(activeTabId);
+  activeTabIdRef.current = activeTabId;
+  const dwgCounterRef = useRef<number>(1);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -337,6 +395,131 @@ function CadMasterApp() {
     return () => window.clearInterval(timer);
   }, [isDirty]);
 
+  // Keep active drawing tab's filename, entity count & dirty badge synced live
+  useEffect(() => {
+    setTabs((prev) =>
+      prev.map((t) => (t.id === activeTabId ? { ...t, doc, isDirty } : t))
+    );
+  }, [activeTabId, doc, isDirty]);
+
+  const snapshotCurrentTabIntoTabs = useCallback(
+    (list: DrawingTab[]): DrawingTab[] =>
+      list.map((t) =>
+        t.id === activeTabIdRef.current
+          ? {
+              ...t,
+              doc: docRef.current,
+              undoStack: undoStackRef.current,
+              redoStack: redoStackRef.current,
+              isDirty: isDirtyRef.current,
+              camera: cameraRef.current,
+              selectedIds: Array.from(selectedIdsRef.current),
+            }
+          : t
+      ),
+    []
+  );
+
+  const restoreTabState = useCallback((target: DrawingTab) => {
+    docRef.current = target.doc;
+    undoStackRef.current = target.undoStack;
+    redoStackRef.current = target.redoStack;
+    isDirtyRef.current = target.isDirty;
+    activeTabIdRef.current = target.id;
+    setActiveTabId(target.id);
+    setDoc(target.doc);
+    setUndoStack(target.undoStack);
+    setRedoStack(target.redoStack);
+    setIsDirty(target.isDirty);
+    setCamera(target.camera);
+    setSelectedIds(new Set(target.selectedIds));
+    setActiveCommand(null);
+    setSearchHighlightWorld(null);
+  }, []);
+
+  const switchToTab = useCallback(
+    (targetId: string) => {
+      if (targetId === activeTabIdRef.current) return;
+      setTabs((prev) => {
+        const saved = snapshotCurrentTabIntoTabs(prev);
+        const found = saved.find((t) => t.id === targetId);
+        if (found) {
+          restoreTabState(found);
+        }
+        return saved;
+      });
+    },
+    [restoreTabState, snapshotCurrentTabIntoTabs]
+  );
+
+  const createNewDwgTab = useCallback(
+    (customFilename?: string) => {
+      const nextNum = dwgCounterRef.current++;
+      const filename = customFilename || `Drawing${nextNum}.dwg`;
+      const newDoc = createBlankDwgDocument(filename);
+      const rect = containerRef.current?.getBoundingClientRect();
+      const freshCamera: ViewportCamera = rect && rect.width > 0 && rect.height > 0
+        ? { panX: rect.width / 2, panY: rect.height / 2, zoom: 0.25 }
+        : { panX: 420, panY: 320, zoom: 0.25 };
+      const newTab: DrawingTab = {
+        id: createId('tab'),
+        doc: newDoc,
+        undoStack: [],
+        redoStack: [],
+        isDirty: false,
+        camera: freshCamera,
+        selectedIds: [],
+      };
+      setTabs((prev) => [...snapshotCurrentTabIntoTabs(prev), newTab]);
+      restoreTabState(newTab);
+      setWorkspaceMode('edit');
+      setFindBarOpen(false);
+      setMobileSheet(null);
+      appendLog(
+        `Created ${filename} directly in Model Space — ready for precision drafting.`,
+        'info'
+      );
+    },
+    [appendLog, restoreTabState, snapshotCurrentTabIntoTabs]
+  );
+
+  const closeTab = useCallback(
+    (targetId: string) => {
+      const currentTabs = snapshotCurrentTabIntoTabs(tabs);
+      if (currentTabs.length <= 1) {
+        const nextNum = dwgCounterRef.current++;
+        const filename = `Drawing${nextNum}.dwg`;
+        const freshDoc = createBlankDwgDocument(filename);
+        const rect = containerRef.current?.getBoundingClientRect();
+        const freshCamera: ViewportCamera = rect && rect.width > 0 && rect.height > 0
+          ? { panX: rect.width / 2, panY: rect.height / 2, zoom: 0.25 }
+          : { panX: 420, panY: 320, zoom: 0.25 };
+        const replacement: DrawingTab = {
+          id: createId('tab'),
+          doc: freshDoc,
+          undoStack: [],
+          redoStack: [],
+          isDirty: false,
+          camera: freshCamera,
+          selectedIds: [],
+        };
+        setTabs([replacement]);
+        restoreTabState(replacement);
+        setWorkspaceMode('edit');
+        appendLog(`Opened fresh ${filename} in Model Space.`, 'info');
+        return;
+      }
+      const idx = currentTabs.findIndex((t) => t.id === targetId);
+      const remaining = currentTabs.filter((t) => t.id !== targetId);
+      setTabs(remaining);
+      if (targetId === activeTabIdRef.current && remaining.length > 0) {
+        const nextActive = remaining[Math.max(0, Math.min(idx, remaining.length - 1))];
+        restoreTabState(nextActive);
+      }
+    },
+    [appendLog, restoreTabState, snapshotCurrentTabIntoTabs, tabs]
+  );
+
   const updateDocument = useCallback(
     (updater: (prev: DrawingDocument) => DrawingDocument, recordUndo = true) => {
       const prev = docRef.current;
@@ -358,6 +541,38 @@ function CadMasterApp() {
     },
     []
   );
+
+  const cycleBackgroundColor = useCallback(() => {
+    const currentBg = (docRef.current.settings.backgroundColor || '#000000').toLowerCase();
+    const curIdx = FASTVIEW_BG_CYCLE.findIndex((c) => c.toLowerCase() === currentBg);
+    const nextBg = FASTVIEW_BG_CYCLE[(curIdx + 1) % FASTVIEW_BG_CYCLE.length];
+    const nextDoc: DrawingDocument = {
+      ...docRef.current,
+      settings: { ...docRef.current.settings, backgroundColor: nextBg },
+    };
+    docRef.current = nextDoc;
+    setDoc(nextDoc);
+    const label = nextBg === '#f8fafc' ? 'White Paper' : nextBg === '#1e2430' ? 'Midnight Slate' : 'AutoCAD Black';
+    appendLog(`Canvas background switched to ${label} (${nextBg}).`, 'info');
+  }, [appendLog]);
+
+  const toggleWorkspaceMode = useCallback(() => {
+    setWorkspaceMode((prev) => {
+      const next = prev === 'fastview' ? 'edit' : 'fastview';
+      if (next === 'fastview') {
+        setActiveCommand((cur) =>
+          cur && isModelDraftingCommand(cur.id) && !['DIST', 'AREA', 'ZOOM_WINDOW'].includes(cur.id)
+            ? null
+            : cur
+        );
+        setMobileSheet(null);
+        appendLog('Switched to DWG FastView Mode: canvas maximized for viewing, Find & Measure.', 'info');
+      } else {
+        appendLog('Switched to CAD Edit Mode: full drafting & modify toolbars enabled.', 'info');
+      }
+      return next;
+    });
+  }, [appendLog]);
 
   const handleUndo = useCallback(() => {
     const stack = undoStackRef.current;
@@ -826,8 +1041,35 @@ function CadMasterApp() {
         setActiveModal('print');
         return;
       }
+      if (workspaceMode === 'fastview' && isModelDraftingCommand(cmdId) && !['DIST', 'AREA', 'ZOOM_WINDOW'].includes(cmdId)) {
+        setWorkspaceMode('edit');
+        appendLog(`Switched to CAD Edit Mode for ${cmdId}.`, 'info');
+      }
+
       if (cmdId === 'NEW') {
-        setActiveModal('templates');
+        createNewDwgTab();
+        return;
+      }
+      if (cmdId === 'FIND') {
+        setFindBarOpen(true);
+        window.setTimeout(() => findInputRef.current?.focus(), 20);
+        appendLog('FIND: Type text to locate and zoom directly inside the drawing.', 'command');
+        return;
+      }
+      if (cmdId === 'ID') {
+        setLastCommandId('ID');
+        setActiveCommand({
+          id: 'ID',
+          step: 0,
+          points: [],
+          refs: [],
+          selectedIdsAtStart: [],
+          numericParam: 0,
+          numericParam2: 0,
+          textParam: '',
+          targetEntityIds: [],
+        });
+        appendLog('ID: Pick any point or OSNAP target to read X, Y, Z coordinates.', 'command');
         return;
       }
       if (cmdId === 'OPEN') {
@@ -838,7 +1080,13 @@ function CadMasterApp() {
         const lowerName = currentDoc.metadata.filename.toLowerCase();
         const base = currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing';
         if (lowerName.endsWith('.dwg')) {
-          setActiveModal('save_as');
+          saveRecentFile(currentDoc);
+          saveAutoRecoverySnapshot(currentDoc);
+          setIsDirty(false);
+          appendLog(
+            `Saved ${currentDoc.metadata.filename} to Recent Drawings workspace (use Save As to export .DXF / .CADMASTER / .PDF / .PNG).`,
+            'info'
+          );
           return;
         }
         if (lowerName.endsWith('.dxf')) {
@@ -1089,6 +1337,7 @@ function CadMasterApp() {
     [
       appendLog,
       baseEntityProps,
+      createNewDwgTab,
       handleRedo,
       handleUndo,
       isLayerLocked,
@@ -1100,6 +1349,7 @@ function CadMasterApp() {
       selectedIds,
       updateDocument,
       visibleEntities,
+      workspaceMode,
       zoomByFactor,
       zoomExtents,
     ]
@@ -1320,6 +1570,8 @@ function CadMasterApp() {
                 { label: 'Undo', value: 'U' },
               ],
             };
+      case 'ID':
+        return { prompt: 'Specify point to identify exact X, Y, Z coordinates:' };
       default:
         return { prompt: 'Specify point:' };
     }
@@ -2614,6 +2866,17 @@ function CadMasterApp() {
           setActiveCommand({ ...c, points: [...c.points, pt] });
           break;
         }
+
+        case 'ID': {
+          const pr = doc.settings.precision;
+          setSearchHighlightWorld(pt);
+          appendLog(
+            `ID: X = ${pt.x.toFixed(pr)}, Y = ${pt.y.toFixed(pr)}, Z = ${(0).toFixed(pr)} (${doc.settings.units})`,
+            'info'
+          );
+          setActiveCommand(null);
+          break;
+        }
       }
     },
     [
@@ -3199,6 +3462,7 @@ function CadMasterApp() {
         showCrosshair: resolvedPlatform !== 'phone' || touchCrosshairMode || Boolean(touchAnchorScreen),
         touchAnchorScreen,
         touchCrosshairMode,
+        searchHighlightWorld,
       });
     });
     return () => window.cancelAnimationFrame(rafId);
@@ -3212,6 +3476,7 @@ function CadMasterApp() {
     hoveredId,
     previewEntities,
     resolvedPlatform,
+    searchHighlightWorld,
     selectedIds,
     selectionBox,
     snapResult,
@@ -3220,7 +3485,7 @@ function CadMasterApp() {
     windowWidth,
   ]);
 
-  // Global keyboard shortcuts (ESC, Ctrl+Z, Ctrl+Y, Ctrl+S, Ctrl+C, Ctrl+V, Delete, F3/F7/F8/F9/F10/F11/F12)
+  // Global keyboard shortcuts (ESC, Ctrl+N, Ctrl+F, Ctrl+Z, Ctrl+Y, Ctrl+S, Ctrl+C, Ctrl+V, Delete, F1/F3/F7/F8/F9/F10/F11/F12)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -3234,6 +3499,11 @@ function CadMasterApp() {
 
       if (e.key === 'Escape') {
         setContextMenu(null);
+        setSearchHighlightWorld(null);
+        if (findBarOpen) {
+          setFindBarOpen(false);
+          return;
+        }
         if (textModalPrompt || arrayModalOpen || activeModal) {
           setTextModalPrompt(null);
           setArrayModalOpen(false);
@@ -3249,6 +3519,17 @@ function CadMasterApp() {
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        createNewDwgTab();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setFindBarOpen(true);
+        window.setTimeout(() => findInputRef.current?.focus(), 20);
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         handleUndo();
@@ -3341,7 +3622,9 @@ function CadMasterApp() {
     appendLog,
     arrayModalOpen,
     clipboard,
+    createNewDwgTab,
     doc.entities,
+    findBarOpen,
     finishMultiPointCommand,
     handleRedo,
     handleUndo,
@@ -3469,8 +3752,8 @@ function CadMasterApp() {
       return;
     }
 
-    // Check if clicking an Object Grip on currently selected entities
-    if (selectedIds.size > 0 && selectedIds.size <= 35) {
+    // Check if clicking an Object Grip on currently selected entities (disabled in FastView mode to protect geometry)
+    if (workspaceMode !== 'fastview' && selectedIds.size > 0 && selectedIds.size <= 35) {
       for (const ent of doc.entities) {
         if (!selectedIds.has(ent.id) || isLayerLocked(ent.layerId)) continue;
         const grips = getEntityGrips(ent);
@@ -3782,18 +4065,41 @@ function CadMasterApp() {
 
   const applyImportedDocument = useCallback(
     (loaded: DrawingDocument) => {
-      docRef.current = loaded;
-      undoStackRef.current = [];
-      redoStackRef.current = [];
-      setDoc(loaded);
-      setUndoStack([]);
-      setRedoStack([]);
-      setSelectedIds(new Set());
-      setActiveCommand(null);
-      setIsDirty(false);
-      window.setTimeout(() => zoomExtents(loaded), 30);
+      saveRecentFile(loaded);
+      const canReuseEmptyDwgTab =
+        !isDirtyRef.current &&
+        docRef.current.entities.length === 0 &&
+        docRef.current.metadata.filename.toLowerCase().endsWith('.dwg');
+
+      if (canReuseEmptyDwgTab) {
+        docRef.current = loaded;
+        undoStackRef.current = [];
+        redoStackRef.current = [];
+        isDirtyRef.current = false;
+        setDoc(loaded);
+        setUndoStack([]);
+        setRedoStack([]);
+        setSelectedIds(new Set());
+        setActiveCommand(null);
+        setSearchHighlightWorld(null);
+        setIsDirty(false);
+      } else {
+        const newTab: DrawingTab = {
+          id: createId('tab'),
+          doc: loaded,
+          undoStack: [],
+          redoStack: [],
+          isDirty: false,
+          camera: { panX: 400, panY: 300, zoom: 0.1 },
+          selectedIds: [],
+        };
+        setTabs((prev) => [...snapshotCurrentTabIntoTabs(prev), newTab]);
+        restoreTabState(newTab);
+      }
+      setFindBarOpen(false);
+      window.setTimeout(() => zoomExtents(loaded), 35);
     },
-    [zoomExtents]
+    [restoreTabState, snapshotCurrentTabIntoTabs, zoomExtents]
   );
 
   const importFileObject = useCallback(
@@ -3925,7 +4231,11 @@ function CadMasterApp() {
   const handleExportSvg = () => startCommand('SVGOUT');
   const handleExportPng = () => startCommand('PNGOUT');
 
-  const loadTemplate = (key: 'building' | 'blank' | 'flange' | 'railway') => {
+  const loadTemplate = (key: 'dwg' | 'building' | 'blank' | 'flange' | 'railway') => {
+    if (key === 'dwg') {
+      createNewDwgTab();
+      return;
+    }
     const next =
       key === 'building'
         ? createBuildingPlanDocument()
@@ -3934,18 +4244,82 @@ function CadMasterApp() {
           : key === 'railway'
             ? createRailwayLayoutDocument()
             : createBlankMetricDocument();
-    docRef.current = next;
-    undoStackRef.current = [];
-    redoStackRef.current = [];
-    setDoc(next);
-    setUndoStack([]);
-    setRedoStack([]);
-    setSelectedIds(new Set());
-    setActiveCommand(null);
-    setIsDirty(false);
-    window.setTimeout(() => zoomExtents(next), 40);
+    applyImportedDocument(next);
+    setWorkspaceMode('edit');
     appendLog(`Loaded template: ${next.metadata.templateName || next.metadata.filename}`, 'info');
   };
+
+  const findMatches = useMemo(() => {
+    const q = findQuery.trim().toLowerCase();
+    if (!q) return [];
+    const results: Array<{ entityId: string; label: string; worldPos: Point2D }> = [];
+    for (const ent of visibleEntities) {
+      if (ent.type === 'text' || ent.type === 'mtext') {
+        if (ent.text.toLowerCase().includes(q)) {
+          results.push({ entityId: ent.id, label: ent.text.replace(/\s+/g, ' ').slice(0, 48), worldPos: ent.position });
+        }
+      } else if (ent.type === 'leader') {
+        if (ent.text.toLowerCase().includes(q)) {
+          const pos = ent.points[ent.points.length - 1] || ent.points[0] || { x: 0, y: 0 };
+          results.push({ entityId: ent.id, label: ent.text.replace(/\s+/g, ' ').slice(0, 48), worldPos: pos });
+        }
+      } else if (ent.type === 'dimension') {
+        const style = doc.dimStyles.find((s) => s.id === ent.styleId) || doc.dimStyles[0];
+        const display = style ? formatDimensionText(ent, style) : (ent.overrideText || '');
+        if (display.toLowerCase().includes(q)) {
+          const geom = getDimensionGeometry(ent);
+          results.push({ entityId: ent.id, label: display, worldPos: geom.textCenter || ent.textPos });
+        }
+      } else if (ent.type === 'blockref') {
+        const blk = doc.blocks[ent.blockName];
+        if (blk) {
+          for (const child of blk.entities) {
+            if (child.type === 'text' || child.type === 'mtext') {
+              if (child.text.toLowerCase().includes(q)) {
+                const tr = transformEntityForBlock(child, ent, blk.basePoint);
+                const pos = tr.type === 'text' || tr.type === 'mtext' ? tr.position : ent.position;
+                results.push({ entityId: ent.id, label: child.text.replace(/\s+/g, ' ').slice(0, 48), worldPos: pos });
+              }
+            }
+          }
+        }
+      }
+    }
+    return results;
+  }, [doc.blocks, doc.dimStyles, findQuery, visibleEntities]);
+
+  const jumpToFindMatch = useCallback(
+    (index: number) => {
+      if (findMatches.length === 0) return;
+      const wrapped = ((index % findMatches.length) + findMatches.length) % findMatches.length;
+      setFindMatchIndex(wrapped);
+      const match = findMatches[wrapped];
+      const container = containerRef.current;
+      if (container) {
+        const rect = container.getBoundingClientRect();
+        const zoom = Math.max(cameraRef.current.zoom, Math.min(2, rect.width / 3500));
+        setCamera({
+          zoom,
+          panX: rect.width / 2 - match.worldPos.x * zoom,
+          panY: rect.height / 2 + match.worldPos.y * zoom,
+        });
+      }
+      setSearchHighlightWorld(match.worldPos);
+      setSelectedIds(new Set([match.entityId]));
+    },
+    [findMatches]
+  );
+
+  useEffect(() => {
+    if (!findBarOpen) return;
+    if (findQuery.trim().length > 0 && findMatches.length > 0) {
+      setFindMatchIndex(0);
+      const first = findMatches[0];
+      setSearchHighlightWorld(first.worldPos);
+    } else if (findQuery.trim().length === 0) {
+      setSearchHighlightWorld(null);
+    }
+  }, [findBarOpen, findMatches, findQuery]);
 
   const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
   const isModelSpace = !activeLayout || activeLayout.isModel;
@@ -4052,12 +4426,86 @@ function CadMasterApp() {
         multiSelectMode={multiSelectMode}
         selectedCount={selectedIds.size}
         onToggleMultiSelect={() => setMultiSelectMode((v) => !v)}
+        workspaceMode={workspaceMode}
+        onToggleWorkspaceMode={toggleWorkspaceMode}
+        onOpenFind={() => startCommand('FIND')}
+        onCycleBgColor={cycleBackgroundColor}
       />
+
+      {/* DWG FastView Multi-Drawing Tabs Strip */}
+      <div className="flex items-center justify-between gap-1 px-1.5 h-7 bg-[#151820] border-b border-[#2b313d] shrink-0 overflow-x-auto cad-scroll">
+        <div className="flex items-center gap-1 min-w-0">
+          {tabs.map((tab) => {
+            const active = tab.id === activeTabId;
+            return (
+              <div
+                key={tab.id}
+                className={`group flex items-center gap-1.5 pl-2.5 pr-1 h-5.5 rounded-t text-[11px] border transition-colors shrink-0 max-w-[200px] ${
+                  active
+                    ? 'bg-[#252b36] border-[#38bdf8]/60 border-b-[#252b36] text-white font-medium'
+                    : 'bg-[#1b2029] border-transparent text-[#94a3b8] hover:text-[#e2e8f0] hover:bg-[#222834]'
+                }`}
+              >
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => switchToTab(tab.id)}
+                  className="truncate text-left flex items-center gap-1"
+                  title={`${tab.doc.metadata.filename} (${tab.doc.entities.length} objects)`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      tab.doc.metadata.filename.toLowerCase().endsWith('.dwg')
+                        ? 'bg-[#38bdf8]'
+                        : 'bg-[#94a3b8]'
+                    }`}
+                  />
+                  <span className="truncate">{tab.doc.metadata.filename}</span>
+                  {tab.isDirty && <span className="text-[#facc15] font-bold">*</span>}
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => closeTab(tab.id)}
+                  title="Close Drawing Tab"
+                  className="w-4 h-4 rounded-sm flex items-center justify-center text-[#64748b] hover:text-white hover:bg-[#3a4354]"
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => createNewDwgTab()}
+            title="New .DWG File in Model Space (Ctrl+N)"
+            className="flex items-center gap-1 px-2 h-5.5 rounded bg-[#38bdf8]/15 hover:bg-[#38bdf8]/25 border border-[#38bdf8]/40 text-[#38bdf8] text-[11px] font-semibold whitespace-nowrap shrink-0"
+          >
+            <Plus size={12} />
+            <span>New .DWG</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={toggleWorkspaceMode}
+          className={`hidden sm:flex items-center gap-1 px-2 h-5 rounded text-[10px] font-semibold border whitespace-nowrap shrink-0 ${
+            workspaceMode === 'fastview'
+              ? 'bg-[#22c55e]/15 border-[#22c55e]/60 text-[#4ade80]'
+              : 'bg-[#1e242e] border-[#343c4a] text-[#94a3b8] hover:text-white'
+          }`}
+        >
+          {workspaceMode === 'fastview' ? <Eye size={11} /> : <Edit3 size={11} />}
+          <span>{workspaceMode === 'fastview' ? 'DWG FastView Mode' : 'CAD Edit Mode'}</span>
+        </button>
+      </div>
 
       {/* Main CAD Workspace Area */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* LEFT-SIDE TWO ADJACENT VERTICAL TOOLBARS: DRAW & MODIFY (Desktop & Tablet) */}
-        {resolvedPlatform !== 'phone' && (
+        {/* LEFT-SIDE TWO ADJACENT VERTICAL TOOLBARS: DRAW & MODIFY (Desktop & Tablet in CAD Edit Mode) */}
+        {resolvedPlatform !== 'phone' && workspaceMode !== 'fastview' && (
           <div className="flex shrink-0">
             <VerticalToolbarColumn
               title="DRAW"
@@ -4099,7 +4547,8 @@ function CadMasterApp() {
         >
           <div
             ref={containerRef}
-            className="flex-1 relative overflow-hidden bg-black"
+            className="flex-1 relative overflow-hidden"
+            style={{ backgroundColor: doc.settings.backgroundColor || '#000000' }}
             onContextMenu={(e) => {
               e.preventDefault();
               if (!activeCommand && canvasRef.current) {
@@ -4516,6 +4965,151 @@ function CadMasterApp() {
               </div>
             )}
 
+            {/* Find Text Floating Bar (Ctrl+F / FIND) */}
+            {findBarOpen && (
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute top-2.5 right-3 z-30 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#161a21]/95 border border-[#38bdf8]/60 shadow-xl text-xs"
+              >
+                <Search size={13} className="text-[#38bdf8] shrink-0" />
+                <input
+                  ref={findInputRef}
+                  type="text"
+                  value={findQuery}
+                  onChange={(e) => setFindQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      jumpToFindMatch(e.shiftKey ? findMatchIndex - 1 : findMatchIndex + 1);
+                    }
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setFindBarOpen(false);
+                      setSearchHighlightWorld(null);
+                    }
+                  }}
+                  placeholder="Find text in drawing..."
+                  className="w-40 sm:w-52 bg-[#0f1318] border border-[#343b48] rounded px-2 py-0.5 text-white text-[11px] focus:outline-none focus:border-[#38bdf8]"
+                />
+                <span className="font-mono-cad text-[10px] text-[#94a3b8] min-w-[42px] text-center">
+                  {findMatches.length > 0 ? `${findMatchIndex + 1}/${findMatches.length}` : '0/0'}
+                </span>
+                <button
+                  type="button"
+                  disabled={findMatches.length === 0}
+                  onClick={() => jumpToFindMatch(findMatchIndex - 1)}
+                  title="Previous Match"
+                  className="p-1 rounded bg-[#242a35] text-[#e2e8f0] hover:bg-[#313847] disabled:opacity-35"
+                >
+                  <ChevronUp size={13} />
+                </button>
+                <button
+                  type="button"
+                  disabled={findMatches.length === 0}
+                  onClick={() => jumpToFindMatch(findMatchIndex + 1)}
+                  title="Next Match"
+                  className="p-1 rounded bg-[#242a35] text-[#e2e8f0] hover:bg-[#313847] disabled:opacity-35"
+                >
+                  <ChevronDown size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFindBarOpen(false);
+                    setSearchHighlightWorld(null);
+                  }}
+                  title="Close Find (Esc)"
+                  className="p-1 rounded text-[#94a3b8] hover:text-white"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
+
+            {/* DWG FastView Quick Floating Bar (Desktop & Tablet when workspaceMode === 'fastview') */}
+            {workspaceMode === 'fastview' && resolvedPlatform !== 'phone' && !activeCommand && (
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#161a21]/92 border border-[#3a4354] shadow-2xl text-[11px]"
+              >
+                <button
+                  type="button"
+                  onClick={() => zoomExtents()}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                >
+                  <Maximize2 size={12} />
+                  <span>Fit</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startCommand('DIST')}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                >
+                  <Ruler size={12} />
+                  <span>Dist</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startCommand('AREA')}
+                  className="px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                >
+                  Area
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startCommand('ID')}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                >
+                  <LocateFixed size={12} />
+                  <span>ID</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startCommand('FIND')}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                >
+                  <Search size={12} />
+                  <span>Find</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRightTab('layers');
+                    setShowRightPanels((v) => !v);
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                >
+                  <Layers size={12} />
+                  <span>Layers</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={cycleBackgroundColor}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                >
+                  <Palette size={12} />
+                  <span>BG</span>
+                </button>
+                <div className="w-px h-4 bg-[#343c4a] mx-0.5" />
+                <button
+                  type="button"
+                  onClick={() => createNewDwgTab()}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#38bdf8]/20 hover:bg-[#38bdf8]/30 border border-[#38bdf8]/40 text-[#38bdf8] font-semibold"
+                >
+                  <Plus size={12} />
+                  <span>New .DWG</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceMode('edit')}
+                  className="flex items-center gap-1 px-3 py-1 rounded-full bg-[#22c55e] hover:bg-[#4ade80] text-[#0f172a] font-semibold"
+                >
+                  <Edit3 size={12} />
+                  <span>Edit CAD</span>
+                </button>
+              </div>
+            )}
+
             {/* Right-Click / Long-Press Context Menu */}
             {contextMenu && (
               <div
@@ -4639,8 +5233,8 @@ function CadMasterApp() {
           </div>
         </div>
 
-        {/* RIGHT-SIDE DIMENSION VERTICAL TOOLBAR (Desktop & Tablet) */}
-        {resolvedPlatform !== 'phone' && (
+        {/* RIGHT-SIDE DIMENSION VERTICAL TOOLBAR (Desktop & Tablet in CAD Edit Mode) */}
+        {resolvedPlatform !== 'phone' && workspaceMode !== 'fastview' && (
           <VerticalToolbarColumn
             title="DIM"
             tools={DIMENSION_TOOLS}
@@ -4717,7 +5311,7 @@ function CadMasterApp() {
         zoom={camera.zoom}
         onOpenSettings={() => setActiveModal('settings')}
         compact={resolvedPlatform === 'phone'}
-        directTypeEnabled={!activeModal && !textModalPrompt && !arrayModalOpen}
+        directTypeEnabled={!activeModal && !textModalPrompt && !arrayModalOpen && !findBarOpen}
         multiSelectMode={multiSelectMode}
         selectedCount={selectedIds.size}
         onToggleMultiSelect={() => setMultiSelectMode((v) => !v)}
@@ -4790,6 +5384,12 @@ function CadMasterApp() {
             setActiveCommand(null);
             appendLog('Command cancelled (*Cancel*).', 'info');
           }}
+          workspaceMode={workspaceMode}
+          onToggleWorkspaceMode={toggleWorkspaceMode}
+          onNewDwg={() => createNewDwgTab()}
+          onOpenFind={() => startCommand('FIND')}
+          onCycleBgColor={cycleBackgroundColor}
+          onRunIdCommand={() => startCommand('ID')}
         />
       )}
 
@@ -4810,8 +5410,7 @@ function CadMasterApp() {
           onLoadRecent={(fn) => {
             const loaded = loadRecentFile(fn);
             if (loaded) {
-              setDoc(loaded);
-              zoomExtents(loaded);
+              applyImportedDocument(loaded);
             }
           }}
           onClose={() => setActiveModal(null)}

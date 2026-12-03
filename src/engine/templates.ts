@@ -770,6 +770,23 @@ export function createBlankMetricDocument(filename = 'Drawing1.cadmaster'): Draw
   };
 }
 
+export function createBlankDwgDocument(filename = 'Drawing1.dwg'): DrawingDocument {
+  const doc = createBlankMetricDocument(filename.endsWith('.dwg') ? filename : `${filename}.dwg`);
+  doc.metadata.description = 'AutoCAD .DWG Model Space Workspace (mm)';
+  doc.metadata.templateName = 'AutoCAD .DWG Model Space';
+  doc.activeLayoutId = 'model';
+  doc.settings = {
+    ...doc.settings,
+    lineweightDisplay: false,
+    grid: true,
+    osnap: true,
+    polar: true,
+    gridSpacing: 500,
+    snapSpacing: 100,
+  };
+  return doc;
+}
+
 export function createMechanicalFlangeDocument(): DrawingDocument {
   const doc = createBlankMetricDocument('Mechanical_Flange.cadmaster');
   doc.metadata.templateName = 'Mechanical Flange Detail';

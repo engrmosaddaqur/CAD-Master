@@ -1124,7 +1124,7 @@ export function mapDwgDatabaseToDocument(
   filename = 'Imported.dwg',
   dwgVersion?: string
 ): DxfConversionReport & { dwgVersion?: string } {
-  const doc = createBlankMetricDocument(filename.replace(/\.(dwg|dxf)$/i, '.cadmaster'));
+  const doc = createBlankMetricDocument(filename || 'Imported.dwg');
   doc.entities = [];
   doc.blocks = {};
   // AutoCAD defaults LWDISPLAY = 0 (OFF) so walls and hatches draw crisp 1px instead of thick tubes

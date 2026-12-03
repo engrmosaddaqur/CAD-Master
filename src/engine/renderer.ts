@@ -46,6 +46,15 @@ export interface RenderTransientState {
   showCrosshair: boolean;
   touchAnchorScreen?: Point2D | null;
   touchCrosshairMode?: boolean;
+  searchHighlightWorld?: Point2D | null;
+}
+
+function isLightHexColor(hex?: string): boolean {
+  if (!hex || !hex.startsWith('#') || hex.length < 7) return false;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62;
 }
 
 function getLineDash(lt: LinetypeName, scale = 1): number[] {
@@ -66,13 +75,27 @@ function getLineDash(lt: LinetypeName, scale = 1): number[] {
   }
 }
 
-function resolveColor(ent: CadEntity, layer: Layer | undefined, isSelected: boolean, selColor: string): string {
+function resolveColor(
+  ent: CadEntity,
+  layer: Layer | undefined,
+  isSelected: boolean,
+  selColor: string,
+  lightBg = false
+): string {
   if (isSelected) return selColor;
   const raw =
     ent.color && ent.color !== 'BYLAYER' && ent.color !== 'BYBLOCK'
       ? ent.color
       : layer?.color || '#ffffff';
-  if (raw.toLowerCase() === '#000000') return '#ffffff';
+  const low = raw.toLowerCase();
+  if (lightBg) {
+    if (low === '#ffffff' || low === '#fff' || low === '#f8fafc' || low === '#e2e8f0') return '#111827';
+    if (low === '#ffff00') return '#b45309';
+    if (low === '#00ffff' || low === '#22d3ee') return '#0369a1';
+    if (low === '#00ff00') return '#15803d';
+    return raw;
+  }
+  if (low === '#000000') return '#ffffff';
   return raw;
 }
 
@@ -97,15 +120,18 @@ export function renderCadViewport(
   const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
   const isModel = !activeLayout || activeLayout.isModel;
 
+  const bgColor = isModel ? doc.settings.backgroundColor || '#000000' : '#2b303a';
+  const lightBg = isModel && isLightHexColor(bgColor);
+
   // Background fill
-  ctx.fillStyle = isModel ? doc.settings.backgroundColor || '#000000' : '#2b303a';
+  ctx.fillStyle = bgColor;
   ctx.fillRect(0, 0, width, height);
 
   if (isModel) {
     if (doc.settings.grid) {
-      drawGrid(ctx, width, height, doc.settings.gridSpacing, camera);
+      drawGrid(ctx, width, height, doc.settings.gridSpacing, camera, lightBg);
     }
-    drawUcsIcon(ctx, width, height, camera);
+    drawUcsIcon(ctx, width, height, camera, lightBg);
     drawDocumentEntities(ctx, width, height, doc, camera, transient);
   } else {
     drawPaperSpaceLayout(ctx, width, height, doc, activeLayout, camera, transient);
@@ -235,14 +261,35 @@ export function renderCadViewport(
     ctx.restore();
   }
 
+  // Find-Text Target Highlight Ring (DWG FastView Search)
+  if (transient.searchHighlightWorld && isModel) {
+    const hs = worldToScreen(transient.searchHighlightWorld, camera);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(hs.x, hs.y, 26, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
+    ctx.fill();
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Crosshair & Dynamic Input HUD
   if (transient.showCrosshair && transient.cursorScreen) {
+    const chColor =
+      transient.hoveredId
+        ? '#38bdf8'
+        : lightBg && (doc.settings.crosshairColor || '#ffffff').toLowerCase() === '#ffffff'
+          ? '#0f172a'
+          : doc.settings.crosshairColor;
     drawCrosshair(
       ctx,
       transient.cursorScreen,
       width,
       height,
-      transient.hoveredId ? '#38bdf8' : doc.settings.crosshairColor,
+      chColor,
       doc.settings.crosshairSize
     );
     if (doc.settings.dynInput && transient.cursorWorld) {
@@ -265,7 +312,8 @@ function drawGrid(
   width: number,
   height: number,
   baseSpacing: number,
-  camera: ViewportCamera
+  camera: ViewportCamera,
+  lightBg = false
 ) {
   let step = baseSpacing > 0 ? baseSpacing : 500;
   // Adapt grid spacing smoothly across extreme zooms
@@ -280,11 +328,14 @@ function drawGrid(
   const startY = Math.floor(bottomRight.y / step) * step;
   const endY = Math.ceil(topLeft.y / step) * step;
 
+  const majorCol = lightBg ? 'rgba(15, 23, 42, 0.14)' : 'rgba(148, 163, 184, 0.16)';
+  const minorCol = lightBg ? 'rgba(15, 23, 42, 0.06)' : 'rgba(148, 163, 184, 0.07)';
+
   ctx.save();
   for (let x = startX; x <= endX; x += step) {
     const sx = Math.round(camera.panX + x * camera.zoom) + 0.5;
     const isMajor = Math.abs(Math.round(x / (step * 5)) * (step * 5) - x) < 1e-4;
-    ctx.strokeStyle = Math.abs(x) < 1e-4 ? 'rgba(34, 197, 94, 0.35)' : isMajor ? 'rgba(148, 163, 184, 0.16)' : 'rgba(148, 163, 184, 0.07)';
+    ctx.strokeStyle = Math.abs(x) < 1e-4 ? 'rgba(22, 163, 74, 0.45)' : isMajor ? majorCol : minorCol;
     ctx.lineWidth = Math.abs(x) < 1e-4 ? 1.2 : 1;
     ctx.beginPath();
     ctx.moveTo(sx, 0);
@@ -294,7 +345,7 @@ function drawGrid(
   for (let y = startY; y <= endY; y += step) {
     const sy = Math.round(camera.panY - y * camera.zoom) + 0.5;
     const isMajor = Math.abs(Math.round(y / (step * 5)) * (step * 5) - y) < 1e-4;
-    ctx.strokeStyle = Math.abs(y) < 1e-4 ? 'rgba(239, 68, 68, 0.35)' : isMajor ? 'rgba(148, 163, 184, 0.16)' : 'rgba(148, 163, 184, 0.07)';
+    ctx.strokeStyle = Math.abs(y) < 1e-4 ? 'rgba(220, 38, 38, 0.45)' : isMajor ? majorCol : minorCol;
     ctx.lineWidth = Math.abs(y) < 1e-4 ? 1.2 : 1;
     ctx.beginPath();
     ctx.moveTo(0, sy);
@@ -308,7 +359,8 @@ function drawUcsIcon(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  camera: ViewportCamera
+  camera: ViewportCamera,
+  lightBg = false
 ) {
   const originScreen = worldToScreen({ x: 0, y: 0 }, camera);
   const inBounds =
@@ -354,7 +406,7 @@ function drawUcsIcon(
   ctx.fillText('Y', cx - 3, cy - len - 9);
 
   // Origin square
-  ctx.strokeStyle = '#e2e8f0';
+  ctx.strokeStyle = lightBg ? '#1e293b' : '#e2e8f0';
   ctx.lineWidth = 1.2;
   ctx.strokeRect(cx - 4, cy - 4, 8, 8);
   ctx.restore();
@@ -454,7 +506,8 @@ function drawEntity(
   }
 
   const layer = layerMap.get(ent.layerId);
-  const color = resolveColor(ent, layer, isSelected, doc.settings.selectionColor);
+  const lightBg = isLightHexColor(doc.settings.backgroundColor);
+  const color = resolveColor(ent, layer, isSelected, doc.settings.selectionColor, lightBg);
   const lineWidth = resolveLineWidth(ent, layer, doc.settings.lineweightDisplay, isSelected || isHovered);
   const rawLt =
     ent.linetype === 'BYLAYER' || ent.linetype === 'BYBLOCK'

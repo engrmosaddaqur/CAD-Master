@@ -23,6 +23,11 @@ import {
   HelpCircle,
   CheckSquare,
   Ruler,
+  Eye,
+  Edit3,
+  Search,
+  LocateFixed,
+  Palette,
 } from 'lucide-react';
 import { CadBrandLogo } from './CadIcons';
 import type { CadCommandId } from '../engine/commands';
@@ -58,6 +63,10 @@ interface TopChromeProps {
   onCreateBlock: () => void;
   showRightPanels: boolean;
   onToggleRightPanels: () => void;
+  workspaceMode: 'edit' | 'fastview';
+  onToggleWorkspaceMode: () => void;
+  onOpenFind: () => void;
+  onCycleBgColor: () => void;
 }
 
 export const TopChrome: React.FC<TopChromeProps> = ({
@@ -81,6 +90,10 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   onCreateBlock,
   showRightPanels,
   onToggleRightPanels,
+  workspaceMode,
+  onToggleWorkspaceMode,
+  onOpenFind,
+  onCycleBgColor,
 }) => {
   const [openMenu, setOpenMenu] = useState<{ name: string; left: number; top: number } | null>(null);
   const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
@@ -109,7 +122,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
 
   const menus: Record<string, MenuItemDef[]> = {
     File: [
-      { label: 'New Blank Drawing', shortcut: 'Ctrl+N', action: () => onFileAction('new') },
+      { label: 'New .DWG Drawing (Model Space)', shortcut: 'Ctrl+N', action: () => onFileAction('new') },
       { label: 'New from Template...', action: () => onFileAction('templates') },
       { label: 'Open (.dwg, .dxf, .svg, .cadmaster)...', shortcut: 'Ctrl+O', action: () => onFileAction('open') },
       { label: 'Save Drawing', shortcut: 'Ctrl+S', divider: true, action: () => onFileAction('save') },
@@ -136,6 +149,13 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Zoom Out', action: () => onExecuteCommand('ZOOM_OUT') },
       { label: 'Zoom Extents', shortcut: 'ZE', action: () => onExecuteCommand('ZOOM_EXTENTS') },
       { label: 'Zoom Window', shortcut: 'ZW', action: () => onExecuteCommand('ZOOM_WINDOW') },
+      {
+        label: workspaceMode === 'fastview' ? 'Switch to CAD Edit Mode' : 'Switch to DWG FastView Mode',
+        divider: true,
+        action: onToggleWorkspaceMode,
+      },
+      { label: 'Cycle Background (Black / Slate / White)', action: onCycleBgColor },
+      { label: 'Find Text in Drawing...', shortcut: 'Ctrl+F', action: onOpenFind },
       { label: 'Toggle Docking Panels', divider: true, action: onToggleRightPanels },
     ],
     Insert: [
@@ -151,7 +171,9 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     Tools: [
       { label: 'Object Properties', shortcut: 'PR', action: () => onTogglePanelTab('properties') },
       { label: 'Drawing Explorer', action: () => onTogglePanelTab('explorer') },
-      { label: 'Measure Distance & Angle', shortcut: 'DI', divider: true, action: () => onExecuteCommand('DIST') },
+      { label: 'Find Text...', shortcut: 'Ctrl+F', divider: true, action: onOpenFind },
+      { label: 'Identify Coordinates (ID)', shortcut: 'ID', action: () => onExecuteCommand('ID') },
+      { label: 'Measure Distance & Angle', shortcut: 'DI', action: () => onExecuteCommand('DIST') },
       { label: 'Measure Area & Perimeter', shortcut: 'AA', action: () => onExecuteCommand('AREA') },
       { label: 'Drafting & OSNAP Settings...', divider: true, action: () => onOpenModal('settings') },
     ],
@@ -263,12 +285,26 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
+            onClick={onToggleWorkspaceMode}
+            title={workspaceMode === 'fastview' ? 'Switch to CAD Edit Mode' : 'Switch to DWG FastView Mode'}
+            className={`min-h-[34px] px-2 flex items-center gap-1 rounded text-[11px] font-semibold border ${
+              workspaceMode === 'fastview'
+                ? 'bg-[#22c55e]/20 border-[#22c55e] text-[#4ade80]'
+                : 'bg-[#242934] border-[#384152] text-[#38bdf8]'
+            }`}
+          >
+            {workspaceMode === 'fastview' ? <Eye size={13} /> : <Edit3 size={13} />}
+            <span>{workspaceMode === 'fastview' ? 'View' : 'Edit'}</span>
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => onEditAction('undo')}
             disabled={!canUndo}
             title="Undo"
-            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded bg-[#242934] disabled:opacity-35 text-[#e2e8f0]"
+            className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded bg-[#242934] disabled:opacity-35 text-[#e2e8f0]"
           >
-            <Undo2 size={16} />
+            <Undo2 size={15} />
           </button>
           <button
             type="button"
@@ -276,34 +312,35 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             onClick={() => onEditAction('redo')}
             disabled={!canRedo}
             title="Redo"
-            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded bg-[#242934] disabled:opacity-35 text-[#e2e8f0]"
+            className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded bg-[#242934] disabled:opacity-35 text-[#e2e8f0]"
           >
-            <Redo2 size={16} />
+            <Redo2 size={15} />
           </button>
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onFileAction('save')}
             title="Save"
-            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded bg-[#242934] text-[#38bdf8]"
+            className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded bg-[#242934] text-[#38bdf8]"
           >
-            <Save size={16} />
+            <Save size={15} />
           </button>
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onChangePlatformMode(platformMode === 'desktop' ? 'auto' : 'desktop')}
             title="Switch to Desktop Classic Workspace"
-            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded bg-[#242934] text-[#cbd5e1]"
+            className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded bg-[#242934] text-[#cbd5e1]"
           >
             <Monitor size={15} />
           </button>
         </div>
 
         {phoneMenuOpen && (
-          <div className="fixed left-2 top-12 z-50 w-60 bg-[#1e232d] border border-[#3c4556] rounded shadow-2xl py-1 text-xs">
+          <div className="fixed left-2 top-12 z-50 w-64 max-h-[78vh] overflow-y-auto cad-scroll bg-[#1e232d] border border-[#3c4556] rounded shadow-2xl py-1 text-xs">
             {[
-              { label: 'New / Templates...', action: () => onFileAction('templates') },
+              { label: 'New .DWG Drawing (Model Space)', action: () => onFileAction('new') },
+              { label: 'New from Template...', action: () => onFileAction('templates') },
               { label: 'Open (.dwg / .dxf / .svg)...', action: () => onFileAction('open') },
               { label: 'Save As (Choose Format)...', action: () => onFileAction('saveas') },
               { label: 'Export AutoCAD .DXF...', action: () => onFileAction('export_dxf') },
@@ -311,6 +348,13 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               { label: 'Export High-Res .PNG...', action: () => onFileAction('export_png') },
               { label: 'DWG Converter & Formats...', action: () => onFileAction('dwg_info') },
               { label: 'Plot / Vector PDF...', action: () => onFileAction('print') },
+              {
+                label: workspaceMode === 'fastview' ? 'Switch to CAD Edit Mode' : 'Switch to DWG FastView Mode',
+                action: onToggleWorkspaceMode,
+              },
+              { label: 'Find Text in Drawing (FIND)', action: onOpenFind },
+              { label: 'Identify Point Coordinates (ID)', action: () => onExecuteCommand('ID') },
+              { label: 'Cycle Background (Black / Slate / White)', action: onCycleBgColor },
               { label: 'Toolbar & Command Guide...', action: () => onOpenModal('tool_guide') },
               { label: multiSelectMode ? 'Multi-Select: ON (Tap to Disable)' : 'Multi-Select: OFF (Tap to Enable)', action: onToggleMultiSelect },
               { label: 'Select Similar Objects', action: () => onExecuteCommand('SELECTSIMILAR') },
@@ -468,7 +512,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
 
       {/* C. Standard Toolbar */}
       <div className="flex items-center gap-1 px-2 py-1 bg-[#222731] overflow-x-auto cad-scroll">
-        <StdBtn icon={<FilePlus size={14} />} title="New Drawing (Ctrl+N)" onClick={() => onFileAction('templates')} />
+        <StdBtn icon={<FilePlus size={14} />} title="New .DWG Drawing (Ctrl+N)" onClick={() => onFileAction('new')} />
         <StdBtn icon={<FolderOpen size={14} />} title="Open (.dwg, .dxf, .svg, .cadmaster)" onClick={() => onFileAction('open')} />
         <StdBtn icon={<Save size={14} />} title="Save Drawing (Ctrl+S)" onClick={() => onFileAction('save')} />
         <StdBtn icon={<SaveAll size={14} />} title="Save As (.DXF, .CADMASTER, .SVG, .PDF, .PNG)" onClick={() => onFileAction('saveas')} />
@@ -534,6 +578,42 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           active={activeCommand === 'DIST'}
           onClick={() => onExecuteCommand('DIST')}
         />
+        <StdBtn
+          icon={<LocateFixed size={14} />}
+          title="Identify Point Coordinates (ID)"
+          active={activeCommand === 'ID'}
+          onClick={() => onExecuteCommand('ID')}
+        />
+        <StdBtn
+          icon={<Search size={14} />}
+          title="Find Text in Drawing (Ctrl+F)"
+          onClick={onOpenFind}
+        />
+        <StdBtn
+          icon={<Palette size={14} />}
+          title="Cycle Background Theme (Black / Slate / White Paper)"
+          onClick={onCycleBgColor}
+        />
+
+        <div className="w-px h-4 bg-[#363e4d] mx-1 shrink-0" />
+
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onToggleWorkspaceMode();
+          }}
+          title="Switch between DWG FastView (maximize canvas & inspect) and CAD Edit (full drafting)"
+          className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border transition-colors whitespace-nowrap shrink-0 ${
+            workspaceMode === 'fastview'
+              ? 'bg-[#22c55e]/20 border-[#22c55e] text-[#4ade80] font-semibold'
+              : 'bg-[#38bdf8]/15 border-[#38bdf8]/50 text-[#38bdf8] font-medium'
+          }`}
+        >
+          {workspaceMode === 'fastview' ? <Eye size={12} /> : <Edit3 size={12} />}
+          <span>{workspaceMode === 'fastview' ? 'FastView' : 'CAD Edit'}</span>
+        </button>
 
         <div className="w-px h-4 bg-[#363e4d] mx-1 shrink-0" />
 

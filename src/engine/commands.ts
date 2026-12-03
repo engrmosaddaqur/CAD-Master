@@ -59,6 +59,8 @@ export type CadCommandId =
   | 'SELECTSIMILAR'
   | 'DIST'
   | 'AREA'
+  | 'ID'
+  | 'FIND'
   | 'PAN'
   | 'ZOOM_IN'
   | 'ZOOM_OUT'
@@ -704,6 +706,26 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     ],
   },
   {
+    id: 'ID',
+    aliases: ['IDPOINT', 'COORD'],
+    category: 'view',
+    label: 'ID Coordinates',
+    description: 'Picks any point on the .DWG canvas to display exact X, Y, Z coordinates',
+    steps: [
+      'Click or tap any point/snap on the drawing to inspect its exact X, Y coordinates.',
+    ],
+  },
+  {
+    id: 'FIND',
+    aliases: ['SEARCH', 'TEXTFIND'],
+    category: 'view',
+    label: 'Find Text in DWG',
+    description: 'Searches labels, room names, dimensions, and block attributes and zooms straight to matches',
+    steps: [
+      'Type any text or dimension keyword (Ctrl+F / FIND) and press Enter or Next to jump between matches.',
+    ],
+  },
+  {
     id: 'PAN',
     aliases: ['P'],
     category: 'view',
@@ -788,11 +810,11 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'NEW',
-    aliases: ['NEW'],
+    aliases: ['NEW', 'NEWDWG'],
     category: 'file',
-    label: 'New Drawing',
-    description: 'Starts a new drawing from metric, architectural, mechanical, or railway templates',
-    steps: ['Pick a template or open a recent drawing from the Templates dialog.'],
+    label: 'New .DWG Drawing',
+    description: 'Creates a blank .DWG drawing directly in Model Space ready for immediate drafting',
+    steps: ['Click New (Ctrl+N) or + New .DWG tab to open a fresh .DWG directly in Model Space.'],
   },
   {
     id: 'OPEN',

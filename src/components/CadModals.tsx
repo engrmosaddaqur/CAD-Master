@@ -492,11 +492,16 @@ export const WorkspaceSettingsModal: React.FC<{
 
 export const TemplatesModal: React.FC<{
   recentFiles: RecentFileEntry[];
-  onLoadTemplate: (key: 'building' | 'blank' | 'flange' | 'railway') => void;
+  onLoadTemplate: (key: 'dwg' | 'building' | 'blank' | 'flange' | 'railway') => void;
   onLoadRecent: (filename: string) => void;
   onClose: () => void;
 }> = ({ recentFiles, onLoadTemplate, onLoadRecent, onClose }) => {
   const templates = [
+    {
+      key: 'dwg' as const,
+      title: 'Blank .DWG Drawing (Model Space)',
+      desc: 'Start immediately in Model Space with a clean .DWG workspace ready for drafting and DWG FastView.',
+    },
     {
       key: 'building' as const,
       title: 'Architectural Ground Floor Plan (mm)',
