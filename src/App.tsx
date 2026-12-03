@@ -169,6 +169,7 @@ interface DrawingTab {
 
 const MAX_UNDO = 40;
 const FASTVIEW_BG_CYCLE = ['#000000', '#1e2430', '#f8fafc'] as const;
+const PICKBOX_SVG_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Crect x='5' y='5' width='14' height='14' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Crect x='11' y='11' width='2' height='2' fill='%23ffffff'/%3E%3C/svg%3E") 12 12, crosshair`;
 
 const SELECTION_STEP_COMMANDS: ReadonlySet<CadCommandId> = new Set([
   'MOVE',
@@ -4623,6 +4624,31 @@ function CadMasterApp() {
       return;
     }
 
+    // Highlight hovered grip handle when idle so user gets instant AutoCAD hot-grip feedback
+    if (!activeCommand && workspaceMode !== 'fastview' && selectedIds.size > 0 && selectedIds.size <= 35) {
+      let foundGrip: { entityId: string; gripIndex: number } | null = null;
+      for (const ent of doc.entities) {
+        if (!selectedIds.has(ent.id) || isLayerLocked(ent.layerId)) continue;
+        const grips = getEntityGrips(ent);
+        for (let gi = 0; gi < grips.length; gi++) {
+          const gs = worldToScreen(grips[gi], camera);
+          if (Math.hypot(gs.x - scr.x, gs.y - scr.y) <= 8) {
+            foundGrip = { entityId: ent.id, gripIndex: gi };
+            break;
+          }
+        }
+        if (foundGrip) break;
+      }
+      if (
+        (foundGrip?.entityId ?? null) !== (hotGrip?.entityId ?? null) ||
+        (foundGrip?.gripIndex ?? -1) !== (hotGrip?.gripIndex ?? -1)
+      ) {
+        setHotGrip(foundGrip);
+      }
+    } else if (hotGrip && !selectionBox) {
+      setHotGrip(null);
+    }
+
     if (selectionBox) {
       setSelectionBox({ ...selectionBox, currentScreen: scr });
     }
@@ -5206,8 +5232,10 @@ function CadMasterApp() {
         onExecuteCommand={startCommand}
         onFileAction={(act) => {
           if (act === 'new') loadTemplate('blank');
+          if (act === 'new_dwg') createNewDwgTab();
           if (act === 'templates') setActiveModal('templates');
           if (act === 'open') startCommand('OPEN');
+          if (act === 'close_tab') closeTab(activeTabId);
           if (act === 'save') startCommand('SAVE');
           if (act === 'saveas') startCommand('SAVEAS');
           if (act === 'export_dxf') handleExportDxf();
@@ -5219,6 +5247,17 @@ function CadMasterApp() {
         onEditAction={(act) => {
           if (act === 'undo') handleUndo();
           if (act === 'redo') handleRedo();
+          if (act === 'cut_clip' && selectedIds.size > 0) {
+            setClipboard(doc.entities.filter((e) => selectedIds.has(e.id)));
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                entities: prev.entities.filter((e) => !selectedIds.has(e.id) || isLayerLocked(e.layerId)),
+              }),
+              true
+            );
+            setSelectedIds(new Set());
+          }
           if (act === 'copy_clip') setClipboard(doc.entities.filter((e) => selectedIds.has(e.id)));
           if (act === 'paste_clip' && clipboard.length > 0) {
             const pasted = clipboard.map((e) => ({
@@ -5226,6 +5265,7 @@ function CadMasterApp() {
               id: createId(e.type),
             }));
             updateDocument((prev) => ({ ...prev, entities: [...prev.entities, ...pasted] }), true);
+            setSelectedIds(new Set(pasted.map((p) => p.id)));
           }
           if (act === 'select_all') setSelectedIds(new Set(visibleEntities.map((e) => e.id)));
           if (act === 'deselect') setSelectedIds(new Set());
@@ -5248,6 +5288,11 @@ function CadMasterApp() {
         onToggleWorkspaceMode={toggleWorkspaceMode}
         onOpenFind={() => startCommand('FIND')}
         onCycleBgColor={cycleBackgroundColor}
+        isModelSpace={isModelSpace}
+        onToggleModelPaper={() => {
+          const nextId = isModelSpace ? 'layout1' : 'model';
+          updateDocument((prev) => ({ ...prev, activeLayoutId: nextId }), false);
+        }}
       />
 
       {/* DWG FastView Multi-Drawing Tabs Strip */}
@@ -5404,6 +5449,9 @@ function CadMasterApp() {
                 setCursorScreen(null);
                 setHoveredId(null);
                 setSnapResult(null);
+                if (!gripDragRef.current?.active) {
+                  setHotGrip(null);
+                }
                 if (panStateRef.current.active) {
                   panStateRef.current.active = false;
                   setIsPanning(false);
@@ -5414,6 +5462,13 @@ function CadMasterApp() {
               onTouchStart={handleTouchStart}
               onTouchMove={handleTouchMove}
               onTouchEnd={handleTouchEnd}
+              style={
+                !isPanning &&
+                cursorSpec.mode === 'pickbox' &&
+                (resolvedPlatform === 'phone' || cursorScreen === null)
+                  ? { cursor: PICKBOX_SVG_CURSOR }
+                  : undefined
+              }
               className={`w-full h-full block cad-canvas-surface ${
                 isPanning
                   ? 'cursor-grabbing'
@@ -5425,9 +5480,7 @@ function CadMasterApp() {
                         ? 'cursor-zoom-in'
                         : cursorSpec.mode === 'text'
                           ? 'cursor-text'
-                          : cursorSpec.mode === 'pickbox'
-                            ? 'cursor-cell'
-                            : 'cursor-crosshair'
+                          : 'cursor-crosshair'
               }`}
             />
 
@@ -5626,9 +5679,6 @@ function CadMasterApp() {
               >
                 {resolvedPlatform !== 'phone' && (
                 <div className="flex items-center gap-2.5 px-3 py-1.5 rounded bg-[#161a21]/92 border border-[#38bdf8]/55 shadow-lg text-xs">
-                  <span className="font-mono-cad font-bold text-[#38bdf8] whitespace-nowrap shrink-0">
-                    {activeCommand.id}
-                  </span>
                   <span className="text-[#e2e8f0] truncate max-w-[440px]">
                     {activePromptInfo.prompt}
                   </span>

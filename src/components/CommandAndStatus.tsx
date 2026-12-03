@@ -280,7 +280,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
         className="flex items-center gap-2 px-2.5 py-1 bg-[#171b22] border-b border-[#2d3340] cursor-text"
       >
         <span className="font-mono-cad text-[11px] font-semibold text-[#38bdf8] whitespace-nowrap shrink-0">
-          {activeCommand ? `${activeCommand}:` : 'Command:'}
+          Command:
         </span>
         {activeCommand && (
           <span className="text-[11px] text-[#e2e8f0] truncate max-w-[38vw]">

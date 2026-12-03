@@ -238,9 +238,6 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
       {activeCommand && !activeSheet && (
         <div className="bg-[#1a1f28] border-t border-[#3a4354] px-2.5 py-1.5 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0 flex-1">
-            <div className="text-[10px] font-bold text-[#38bdf8] uppercase tracking-wide">
-              {activeCommand}
-            </div>
             {activePrompt && (
               <div className="text-[11px] text-[#cbd5e1] truncate">{activePrompt}</div>
             )}

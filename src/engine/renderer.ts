@@ -1520,27 +1520,24 @@ function drawCursorCommandBadge(
   viewW: number,
   viewH: number,
   cmdId: string,
-  label: string,
+  _label: string,
   lightBg: boolean
 ) {
   ctx.save();
-  ctx.font = '600 9.5px "JetBrains Mono", monospace';
-  const tw = ctx.measureText(label).width;
   const iconBox = 14;
-  const padX = 5;
-  const gap = 4;
-  const boxW = padX + iconBox + gap + tw + padX;
-  const boxH = 19;
+  const pad = 3;
+  const boxW = iconBox + pad * 2;
+  const boxH = iconBox + pad * 2;
 
   // Top-left quadrant avoids OSNAP tooltips (top-right) and Dynamic Input HUD (bottom-right)
-  let bx = cursor.x - boxW - 11;
-  let by = cursor.y - boxH - 11;
+  let bx = cursor.x - boxW - 10;
+  let by = cursor.y - boxH - 10;
   if (bx < 6) bx = Math.min(viewW - boxW - 6, cursor.x + 12);
   if (by < 6) by = Math.min(viewH - boxH - 6, cursor.y + 14);
 
   const isDanger = cmdId === 'ERASE';
   const accent = isDanger ? '#ef4444' : cmdId === 'ZOOM_WINDOW' ? '#facc15' : '#38bdf8';
-  ctx.fillStyle = lightBg ? 'rgba(248, 250, 252, 0.94)' : 'rgba(15, 20, 28, 0.92)';
+  ctx.fillStyle = lightBg ? 'rgba(248, 250, 252, 0.94)' : 'rgba(15, 20, 28, 0.9)';
   ctx.strokeStyle = accent;
   ctx.lineWidth = 1.1;
   ctx.beginPath();
@@ -1548,9 +1545,9 @@ function drawCursorCommandBadge(
   ctx.fill();
   ctx.stroke();
 
-  // Crisp vector glyph inside left iconBox
-  const ix = bx + padX;
-  const iy = by + 2.5;
+  // Crisp vector glyph centered inside compact icon-only badge (no command name text)
+  const ix = bx + pad;
+  const iy = by + pad;
   const cx = ix + iconBox / 2;
   const cy = iy + iconBox / 2;
   ctx.strokeStyle = accent;
@@ -1708,8 +1705,6 @@ function drawCursorCommandBadge(
       ctx.stroke();
       break;
     case 'DIST':
-    case 'AREA':
-    case 'ID':
     case 'LENGTHEN':
       ctx.moveTo(ix + 2, cy);
       ctx.lineTo(ix + 12, cy);
@@ -1719,8 +1714,129 @@ function drawCursorCommandBadge(
       ctx.lineTo(ix + 12, cy + 3);
       ctx.stroke();
       break;
+    case 'AREA':
+      ctx.moveTo(ix + 2, iy + 11);
+      ctx.lineTo(ix + 7, iy + 2.5);
+      ctx.lineTo(ix + 12, iy + 11);
+      ctx.closePath();
+      ctx.fillStyle = isDanger ? 'rgba(239,68,68,0.28)' : 'rgba(56,189,248,0.28)';
+      ctx.fill();
+      ctx.stroke();
+      break;
+    case 'ID':
+      ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, cy);
+      ctx.lineTo(cx + 6, cy);
+      ctx.moveTo(cx, cy - 6);
+      ctx.lineTo(cx, cy + 6);
+      ctx.stroke();
+      break;
+    case 'POINT':
+      ctx.moveTo(cx - 4.5, cy - 4.5);
+      ctx.lineTo(cx + 4.5, cy + 4.5);
+      ctx.moveTo(cx + 4.5, cy - 4.5);
+      ctx.lineTo(cx - 4.5, cy + 4.5);
+      ctx.stroke();
+      ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
+      break;
+    case 'BLOCK':
+    case 'INSERT':
+      ctx.strokeRect(ix + 2.5, iy + 2.5, 9, 9);
+      ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
+      break;
+    case 'ARRAY':
+      ctx.fillRect(ix + 2, iy + 2.5, 4, 4);
+      ctx.fillRect(ix + 8, iy + 2.5, 4, 4);
+      ctx.fillRect(ix + 2, iy + 8, 4, 4);
+      ctx.fillRect(ix + 8, iy + 8, 4, 4);
+      break;
+    case 'STRETCH':
+      ctx.strokeRect(ix + 2, iy + 3.5, 6, 7);
+      ctx.moveTo(ix + 8, cy);
+      ctx.lineTo(ix + 12.5, cy);
+      ctx.lineTo(ix + 10.5, cy - 2.2);
+      ctx.moveTo(ix + 12.5, cy);
+      ctx.lineTo(ix + 10.5, cy + 2.2);
+      ctx.stroke();
+      break;
+    case 'JOIN':
+      ctx.moveTo(ix + 1.5, cy);
+      ctx.lineTo(ix + 5.5, cy);
+      ctx.moveTo(ix + 8.5, cy);
+      ctx.lineTo(ix + 12.5, cy);
+      ctx.stroke();
+      ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
+      break;
+    case 'EXPLODE':
+      ctx.moveTo(ix + 2, iy + 2);
+      ctx.lineTo(ix + 5, iy + 5);
+      ctx.moveTo(ix + 12, iy + 2);
+      ctx.lineTo(ix + 9, iy + 5);
+      ctx.moveTo(ix + 2, iy + 12);
+      ctx.lineTo(ix + 5, iy + 9);
+      ctx.moveTo(ix + 12, iy + 12);
+      ctx.lineTo(ix + 9, iy + 9);
+      ctx.stroke();
+      break;
+    case 'ALIGN':
+      ctx.moveTo(ix + 2, iy + 11);
+      ctx.lineTo(ix + 11.5, iy + 3);
+      ctx.moveTo(ix + 4.5, iy + 11.5);
+      ctx.lineTo(ix + 12, iy + 6);
+      ctx.stroke();
+      break;
+    case 'SELECTSIMILAR':
+      ctx.strokeRect(ix + 2, iy + 5, 6, 6);
+      ctx.strokeRect(ix + 6, iy + 2.5, 6, 6);
+      break;
+    case 'PAN':
+      ctx.moveTo(cx - 5, cy);
+      ctx.lineTo(cx + 5, cy);
+      ctx.moveTo(cx, cy - 5);
+      ctx.lineTo(cx, cy + 5);
+      ctx.stroke();
+      break;
+    case 'DIMLINEAR':
+    case 'DIMALIGNED':
+    case 'DIMCONTINUE':
+    case 'DIMBASELINE':
+    case 'DIMORDINATE':
+      ctx.moveTo(ix + 2, iy + 11);
+      ctx.lineTo(ix + 2, iy + 3);
+      ctx.moveTo(ix + 12, iy + 11);
+      ctx.lineTo(ix + 12, iy + 3);
+      ctx.moveTo(ix + 2, iy + 5.5);
+      ctx.lineTo(ix + 12, iy + 5.5);
+      ctx.stroke();
+      break;
+    case 'DIMANGULAR':
+      ctx.moveTo(ix + 2, iy + 11);
+      ctx.lineTo(ix + 12, iy + 11);
+      ctx.moveTo(ix + 2, iy + 11);
+      ctx.lineTo(ix + 10, iy + 3);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(ix + 2, iy + 11, 6, -Math.PI / 4, 0);
+      ctx.stroke();
+      break;
+    case 'DIMRADIUS':
+    case 'DIMDIAMETER':
+    case 'DIMARC':
+      ctx.arc(cx, cy, 4.8, 0, Math.PI * 2);
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + 3.8, cy - 3);
+      ctx.stroke();
+      break;
+    case 'LEADER':
+    case 'MLEADER':
+      ctx.moveTo(ix + 2, iy + 11);
+      ctx.lineTo(ix + 7, iy + 4.5);
+      ctx.lineTo(ix + 12.5, iy + 4.5);
+      ctx.stroke();
+      break;
     default:
-      // Generic crisp CAD reticle icon (dimensions, blocks, stretch, align, join, explode, point)
       ctx.moveTo(cx - 4.5, cy);
       ctx.lineTo(cx + 4.5, cy);
       ctx.moveTo(cx, cy - 4.5);
@@ -1730,8 +1846,6 @@ function drawCursorCommandBadge(
       break;
   }
 
-  ctx.fillStyle = lightBg ? '#0f172a' : '#f1f5f9';
-  ctx.fillText(label, ix + iconBox + gap, by + 12.5);
   ctx.restore();
 }
 
