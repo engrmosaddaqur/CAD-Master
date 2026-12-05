@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { aciIndexToHex } from '../src/engine/aciPalette';
 import { createBlankDwgDocument, createBuildingPlanDocument, DEFAULT_DIM_STYLES } from '../src/engine/templates';
-import { cleanAutoCadText, exportToDxf, importFromDxf } from '../src/engine/dxf';
+import { cleanAutoCadText, exportToDxf, importFromDxf, normalizeLinetype } from '../src/engine/dxf';
 import { importDxfViaLibreDwg, isBinaryDxf, mapDwgDatabaseToDocument } from '../src/engine/dwg';
 import { exportToSvg, importFromSvg } from '../src/engine/svgExchange';
 import { resolveCommandInput } from '../src/engine/commands';
@@ -15,8 +15,13 @@ import {
   getDocumentBBox,
   getEntityBBox,
   hitTestEntities,
+  mirrorEntity,
+  rotateEntity,
+  scaleEntity,
   transformEntityForBlock,
+  translateEntity,
 } from '../src/engine/math';
+import type { HatchEntity } from '../src/engine/types';
 
 test('DXF enhancements handle $INSUNITS, LWPOLYLINE bulge curves, SOLID, MLINE, and MTEXT formatting', () => {
   assert.equal(cleanAutoCadText('{\\fArial|b1;Room 1\\P120%%d %%c900 %%p5}'), 'Room 1\n120° Ø900 ±5');
@@ -1112,3 +1117,314 @@ test('Direct .DWG creation opens in Model Space, preserves .dwg filename, and re
   assert.equal(resolveCommandInput('NEW')?.id, 'NEW');
   assert.equal(resolveCommandInput('NEWDWG')?.id, 'NEW');
 });
+
+test('CAD display fidelity: LTYPE tables, DASHDOT/ISO linetypes, multi-wall & definitionLines hatches, multi-DIMSTYLE, LEADER arrowheads, and WIPEOUT masks', () => {
+  // Linetype classifier checks DASHDOT before DASH and maps ISO/DOT names cleanly
+  assert.equal(normalizeLinetype('DASHDOT'), 'DashDot');
+  assert.equal(normalizeLinetype('DASH_DOT_2X'), 'DashDot');
+  assert.equal(normalizeLinetype('ACAD_ISO02W100'), 'Dashed');
+  assert.equal(normalizeLinetype('ACAD_ISO04W100'), 'DashDot');
+  assert.equal(normalizeLinetype('HIDDEN2'), 'Hidden');
+
+  // DXF $LTSCALE & LTYPE table parsing
+  const dxfWithLtype = [
+    '0', 'SECTION',
+    '2', 'HEADER',
+    '9', '$LTSCALE', '40', '1.75',
+    '0', 'ENDSEC',
+    '0', 'SECTION',
+    '2', 'TABLES',
+    '0', 'TABLE', '2', 'LTYPE',
+    '0', 'LTYPE', '2', 'WALL_DASH', '49', '10', '49', '-4', '49', '0', '49', '-4',
+    '0', 'ENDTAB',
+    '0', 'TABLE', '2', 'LAYER',
+    '0', 'LAYER', '2', 'ROOF_PROJ', '62', '7', '6', 'WALL_DASH', '70', '0',
+    '0', 'ENDTAB',
+    '0', 'ENDSEC',
+    '0', 'SECTION',
+    '2', 'ENTITIES',
+    '0', 'LINE', '8', 'ROOF_PROJ', '48', '0.5', '10', '0', '20', '0', '11', '100', '21', '0',
+    '0', 'HATCH', '8', '0', '2', 'AR-CONC', '70', '0', '10', '0', '20', '0', '10', '20', '20', '0', '10', '20', '20', '10', '10', '0', '20', '10', '52', '0', '41', '12',
+    '0', 'ENDSEC',
+    '0', 'EOF',
+  ].join('\n');
+
+  const dxfParsed = importFromDxf(dxfWithLtype, 'LtypeCheck.dxf');
+  const dDoc = dxfParsed.document!;
+  assert.equal(dDoc.settings.ltscale, 1.75);
+  assert.deepEqual(dDoc.linetypes?.WALL_DASH, [10, -4, 0, -4]);
+  const roofLayer = dDoc.layers.find((l) => l.name === 'ROOF_PROJ');
+  assert.equal(roofLayer?.rawLinetype, 'WALL_DASH');
+  assert.equal(roofLayer?.linetype, 'DashDot');
+  assert.equal(dDoc.entities[0].linetypeScale, 0.5);
+  assert.equal(dDoc.entities[1].type, 'hatch');
+  if (dDoc.entities[1].type === 'hatch') {
+    assert.equal(dDoc.entities[1].pattern, 'DOTS');
+    assert.equal(dDoc.entities[1].patternNameRaw, 'AR-CONC');
+  }
+
+  // DWG multi-wall + duplicate loop dedup + reversed edge + 2-vertex circular bulge + definitionLines + multi-DIMSTYLE + LEADER + WIPEOUT
+  const mapped = mapDwgDatabaseToDocument(
+    {
+      header: { INSUNITS: 1, DIMSTYLE: 'STANDARD' },
+      tables: {
+        LTYPE: {
+          entries: [
+            {
+              name: 'ACAD_ISO02W100',
+              pattern: [{ elementLength: 12 }, { elementLength: -3 }],
+            } as never,
+          ],
+        } as never,
+        LAYER: {
+          entries: [
+            { name: 'PARAPET', colorIndex: 7, lineType: 'ACAD_ISO02W100' } as never,
+          ],
+        } as never,
+        DIMSTYLE: {
+          entries: [
+            { name: 'Standard', DIMSCALE: 1, DIMTXT: 6, DIMASZ: 4, DIMBLK: '', DIMLUNIT: 4, DIMTAD: 1 } as never,
+            { name: 'ARCH_TICK', DIMSCALE: 2, DIMTXT: 5, DIMASZ: 3, DIMBLK: '_ARCHTICK', DIMLUNIT: 4, DIMDEC: 4, DIMTAD: 1 } as never,
+          ],
+        } as never,
+        BLOCK_RECORD: {
+          entries: [
+            {
+              name: 'HATCH_BLK',
+              basePoint: { x: 0, y: 0 },
+              entities: [
+                {
+                  type: 'LINE',
+                  layer: '0',
+                  lineType: 'ACAD_ISO02W100',
+                  startPoint: { x: 0, y: 0 },
+                  endPoint: { x: 20, y: 0 },
+                } as never,
+                {
+                  type: 'HATCH',
+                  layer: '0',
+                  patternName: 'ANSI31',
+                  solidFill: 0,
+                  patternAngle: Math.PI / 4,
+                  patternScale: 10,
+                  definitionLines: [
+                    {
+                      angle: Math.PI / 4,
+                      base: { x: 0, y: 0 },
+                      offset: { x: -3.5, y: 3.5 },
+                      dashLengths: [6, -2],
+                    },
+                  ],
+                  boundaryPaths: [
+                    { vertices: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 0, y: 10 }] },
+                  ],
+                } as never,
+              ],
+            } as never,
+          ],
+        } as never,
+        STYLE: { entries: [] } as never,
+        APPID: { entries: [] } as never,
+        VPORT: { entries: [] } as never,
+      },
+      objects: {} as never,
+      classes: [],
+      entities: [
+        // 1. Multi-wall single HATCH with duplicate loop, sibling wall + island hole, radian angle & definitionLines
+        {
+          type: 'HATCH',
+          layer: '0',
+          patternName: 'ANSI31',
+          solidFill: 0,
+          hatchStyle: 0,
+          patternAngle: Math.PI / 4,
+          patternScale: 24,
+          definitionLines: [
+            {
+              angle: Math.PI / 4,
+              base: { x: 0, y: 0 },
+              offset: { x: -3, y: 3 },
+              dashLengths: [],
+            },
+          ],
+          boundaryPaths: [
+            // Wall 1 + exact duplicate loop (should deduplicate cleanly into 1 loop)
+            { vertices: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 120 }, { x: 0, y: 120 }] },
+            { vertices: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 120 }, { x: 0, y: 120 }] },
+            // Disjoint Wall 2 with inner textbox hole
+            { vertices: [{ x: 200, y: 0 }, { x: 215, y: 0 }, { x: 215, y: 120 }, { x: 200, y: 120 }] },
+            { vertices: [{ x: 202, y: 30 }, { x: 212, y: 30 }, { x: 212, y: 50 }, { x: 202, y: 50 }] },
+          ],
+        } as never,
+        // 2. Reversed edge hatch + 2-vertex circular bulge hatch
+        {
+          type: 'HATCH',
+          layer: '0',
+          patternName: 'AR-SAND',
+          solidFill: 0,
+          boundaryPaths: [
+            {
+              edges: [
+                { type: 1, start: { x: 0, y: 0 }, end: { x: 50, y: 0 } },
+                // Deliberately reversed top edge
+                { type: 1, start: { x: 0, y: 20 }, end: { x: 50, y: 20 } },
+                { type: 1, start: { x: 50, y: 0 }, end: { x: 50, y: 20 } },
+                { type: 1, start: { x: 0, y: 20 }, end: { x: 0, y: 0 } },
+              ],
+            },
+          ],
+        } as never,
+        {
+          type: 'HATCH',
+          layer: '0',
+          patternName: 'SOLID',
+          solidFill: 1,
+          boundaryPaths: [
+            {
+              vertices: [
+                { x: 0, y: 0, bulge: 1 },
+                { x: 20, y: 0, bulge: 1 },
+              ],
+            },
+          ],
+        } as never,
+        // 3. Dimension referencing secondary ARCH_TICK dimStyle
+        {
+          type: 'DIMENSION',
+          layer: '0',
+          name: '*MISSING',
+          styleName: 'ARCH_TICK',
+          subDefinitionPoint1: { x: 0, y: 0 },
+          subDefinitionPoint2: { x: 48, y: 0 },
+          textPoint: { x: 24, y: 12 },
+        } as never,
+        // 4. LEADER with disabled arrowhead vs enabled arrowhead + ARCH_TICK arrowSize (3 * 2 = 6)
+        {
+          type: 'LEADER',
+          layer: '0',
+          styleName: 'ARCH_TICK',
+          isArrowheadEnabled: false,
+          vertices: [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 10 }],
+        } as never,
+        {
+          type: 'LEADER',
+          layer: '0',
+          styleName: 'ARCH_TICK',
+          isArrowheadEnabled: true,
+          vertices: [{ x: 30, y: 0 }, { x: 40, y: 10 }],
+        } as never,
+        // 5. WIPEOUT mask entity
+        {
+          type: 'WIPEOUT',
+          layer: '0',
+          position: { x: 100, y: 200 },
+          uPixel: { x: 40, y: 0 },
+          vPixel: { x: 0, y: 20 },
+          imageSize: { x: 1, y: 1 },
+          clippingBoundaryPath: [
+            { x: -0.5, y: 0.5 },
+            { x: 0.5, y: 0.5 },
+            { x: 0.5, y: -0.5 },
+            { x: -0.5, y: -0.5 },
+          ],
+        } as never,
+        // 6. INSERT referencing HATCH_BLK
+        {
+          type: 'INSERT',
+          layer: 'PARAPET',
+          name: 'HATCH_BLK',
+          insertionPoint: { x: 100, y: 0 },
+          rotation: Math.PI / 2,
+          scaleX: 1,
+          scaleY: 1,
+        } as never,
+      ],
+    },
+    'FidelityTest.dwg'
+  );
+
+  const doc = mapped.document!;
+  assert.deepEqual(doc.linetypes?.ACAD_ISO02W100, [12, -3]);
+  const parapetLayer = doc.layers.find((l) => l.name === 'PARAPET');
+  assert.equal(parapetLayer?.rawLinetype, 'ACAD_ISO02W100');
+  assert.equal(parapetLayer?.linetype, 'Dashed');
+
+  // Split multi-wall HATCH -> 2 separate HatchEntities (Wall 1 clean, Wall 2 with 1 hole), angle in degrees (45)
+  const wallHatches = doc.entities.filter(
+    (e): e is HatchEntity => e.type === 'hatch' && e.pattern === 'ANSI31'
+  );
+  assert.equal(wallHatches.length, 2);
+  const withHole = wallHatches.find((h) => h.holes && h.holes.length === 1);
+  const noHole = wallHatches.find((h) => !h.holes || h.holes.length === 0);
+  assert.ok(withHole, 'Expected Wall 2 to carry its inner island hole');
+  assert.ok(noHole, 'Expected Wall 1 duplicate loop to collapse to a single clean hatch');
+  assert.ok(Math.abs(wallHatches[0].angle - 45) < 1e-4, `Expected 45 deg, got ${wallHatches[0].angle}`);
+  assert.equal(wallHatches[0].definitionLines?.length, 1);
+
+  // Reversed-edge hatch chained consecutively without self-crossing
+  const sandHatch = doc.entities.find((e) => e.type === 'hatch' && e.pattern === 'DOTS');
+  assert.ok(sandHatch && sandHatch.type === 'hatch');
+  if (sandHatch && sandHatch.type === 'hatch') {
+    assert.equal(sandHatch.boundary.length, 4);
+  }
+
+  // 2-vertex circular bulge hatch imported cleanly
+  const circleHatch = doc.entities.find((e) => e.type === 'hatch' && e.pattern === 'SOLID');
+  assert.ok(circleHatch && circleHatch.type === 'hatch' && circleHatch.boundary.length >= 8);
+
+  // ARCH_TICK secondary DimStyle + DIMENSION reference
+  const archStyle = doc.dimStyles.find((d) => d.name === 'ARCH_TICK');
+  assert.ok(archStyle);
+  assert.equal(archStyle?.arrowStyle, 'tick');
+  assert.equal(archStyle?.unitFormat, 'Architectural');
+  assert.equal(archStyle?.textPlacement, 'above');
+  assert.equal(archStyle?.textHeight, 10);
+  const dimEnt = doc.entities.find((e) => e.type === 'dimension');
+  assert.equal(dimEnt?.type === 'dimension' ? dimEnt.styleId : '', archStyle?.id);
+
+  // LEADER arrowheads & arrowSize
+  const leaders = doc.entities.filter((e) => e.type === 'leader');
+  assert.equal(leaders.length, 2);
+  if (leaders[0].type === 'leader' && leaders[1].type === 'leader') {
+    assert.equal(leaders[0].hasArrowhead, false);
+    assert.equal(leaders[1].hasArrowhead, true);
+    assert.equal(leaders[1].arrowSize, 6);
+  }
+
+  // WIPEOUT imported as filled wipeout mask polyline spanning [100..140, 200..220]
+  const wipeout = doc.entities.find((e) => e.type === 'polyline' && e.wipeout);
+  assert.ok(wipeout && wipeout.type === 'polyline');
+  if (wipeout && wipeout.type === 'polyline') {
+    assert.equal(wipeout.filled, true);
+    assert.equal(wipeout.closed, true);
+    const wb = getEntityBBox(wipeout);
+    assert.ok(Math.abs(wb.minX - 100) < 1e-4 && Math.abs(wb.maxX - 140) < 1e-4);
+    assert.ok(Math.abs(wb.minY - 200) < 1e-4 && Math.abs(wb.maxY - 220) < 1e-4);
+  }
+
+  // Block transform preserves rawLinetype & transforms hatch definitionLines cleanly
+  const blkRef = doc.entities.find((e) => e.type === 'blockref');
+  assert.ok(blkRef && blkRef.type === 'blockref');
+  if (blkRef && blkRef.type === 'blockref') {
+    const blkLine = transformEntityForBlock(doc.blocks.HATCH_BLK.entities[0], blkRef, { x: 0, y: 0 });
+    assert.equal(blkLine.rawLinetype, 'ACAD_ISO02W100');
+
+    const blkHatch = transformEntityForBlock(doc.blocks.HATCH_BLK.entities[1], blkRef, { x: 0, y: 0 });
+    assert.equal(blkHatch.type, 'hatch');
+    if (blkHatch.type === 'hatch') {
+      assert.ok(Math.abs(blkHatch.angle - 135) < 1e-4);
+      const dl = blkHatch.definitionLines?.[0];
+      assert.ok(dl);
+      assert.ok(Math.abs((dl!.angle * 180) / Math.PI - 135) < 1e-4);
+      const moved = translateEntity(blkHatch, { x: 10, y: 20 });
+      assert.deepEqual(moved.definitionLines?.[0].base, { x: 110, y: 20 });
+      const rotated = rotateEntity(blkHatch, { x: 100, y: 0 }, Math.PI / 2);
+      assert.ok(Math.abs(rotated.angle - 225) < 1e-4);
+      const scaled = scaleEntity(blkHatch, { x: 100, y: 0 }, 2);
+      assert.deepEqual(scaled.definitionLines?.[0].dashLengths, [12, -4]);
+      const mirrored = mirrorEntity(blkHatch, { x: 0, y: 0 }, { x: 1, y: 0 });
+      assert.equal(mirrored.definitionLines?.[0].base.x, 100);
+    }
+  }
+});
+

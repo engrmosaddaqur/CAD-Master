@@ -13,6 +13,7 @@ import type {
   BlockDefinition,
   CadEntity,
   DrawingDocument,
+  HatchPatternName,
   Layer,
   LinetypeName,
   Point2D,
@@ -36,15 +37,97 @@ export function aciToHex(aci: number): string {
   return aciIndexToHex(aci);
 }
 
-export function normalizeLinetype(lt?: string): LinetypeName {
-  if (!lt) return 'Continuous';
-  const up = lt.toUpperCase();
-  if (up.includes('DASHED') || up.includes('DASH')) return 'Dashed';
-  if (up.includes('CENTER')) return 'Center';
-  if (up.includes('HIDDEN')) return 'Hidden';
-  if (up.includes('PHANTOM')) return 'Phantom';
-  if (up.includes('DASHDOT')) return 'DashDot';
-  return 'Continuous';
+export function classifyLinetypeFromPattern(pattern?: number[]): LinetypeName {
+  if (!pattern || pattern.length === 0) return 'Continuous';
+  const dashes = pattern.filter((v) => Number.isFinite(v) && v > 1e-4);
+  const dots = pattern.filter((v) => Number.isFinite(v) && Math.abs(v) <= 1e-4);
+  const gaps = pattern.filter((v) => Number.isFinite(v) && v < -1e-4);
+  if (gaps.length === 0 && dots.length === 0) return 'Continuous';
+  if (dashes.length === 0 && dots.length > 0) return 'Hidden';
+  if (dots.length >= 2) return 'Phantom';
+  if (dots.length === 1 && dashes.length >= 1) return 'DashDot';
+  if (dashes.length === 1) {
+    return dashes[0] <= 0.28 ? 'Hidden' : 'Dashed';
+  }
+  if (dashes.length === 2) return 'Center';
+  return 'Phantom';
+}
+
+export function normalizeLinetype(lt?: string, pattern?: number[]): LinetypeName {
+  const fromPattern = classifyLinetypeFromPattern(pattern);
+  if (!lt) return fromPattern;
+  const up = lt.trim().toUpperCase();
+  if (!up || up === 'CONTINUOUS' || up === 'BYLAYER' || up === 'BYBLOCK') {
+    return fromPattern;
+  }
+  // If the LTYPE table supplies an explicit multi-element dash/dot geometry, honor it over ambiguous names
+  if (pattern && pattern.length > 0 && fromPattern !== 'Continuous') {
+    if (up.includes('HIDDEN') && (fromPattern === 'Dashed' || fromPattern === 'Hidden')) {
+      return 'Hidden';
+    }
+    return fromPattern;
+  }
+  // Check compound patterns BEFORE 'DASH' (since 'DASHDOT' includes 'DASH')
+  if (
+    up.includes('DASHDOT') ||
+    up.includes('DASH_DOT') ||
+    up.includes('DOTDASH') ||
+    up.includes('BORDER') ||
+    up.includes('FENCELINE') ||
+    up.includes('ISO04') ||
+    up.includes('ISO10') ||
+    up.includes('ISO13')
+  ) {
+    return 'DashDot';
+  }
+  if (up.includes('PHANTOM') || up.includes('DIVIDE') || up.includes('ISO05') || up.includes('ISO09') || up.includes('ISO14')) {
+    return 'Phantom';
+  }
+  if (up.includes('CENTER') || up.includes('CENTRE') || up.includes('ISO08')) {
+    return 'Center';
+  }
+  if (up.includes('HIDDEN') || up.includes('ISO07') || /^DOT\d*$/.test(up) || up.startsWith('DOT')) {
+    return 'Hidden';
+  }
+  if (
+    up.includes('DASH') ||
+    up.includes('ISO02') ||
+    up.includes('ISO03') ||
+    up.includes('ISO06') ||
+    up.includes('ISO11') ||
+    up.includes('ISO12') ||
+    up.includes('ISO15')
+  ) {
+    return 'Dashed';
+  }
+  return fromPattern;
+}
+
+export function classifyHatchPattern(rawName: string, solidFill?: number): HatchPatternName {
+  const patName = String(rawName || '').trim().toUpperCase();
+  if (solidFill === 1 || patName === 'SOLID') return 'SOLID';
+  if (patName.includes('BRICK') || patName.includes('B816') || patName.includes('STD') || patName.includes('AR-B8')) {
+    return 'BRICK';
+  }
+  if (
+    patName.includes('DOT') ||
+    patName.includes('CONC') ||
+    patName.includes('SAND') ||
+    patName.includes('GRAVEL') ||
+    patName.includes('PLAST')
+  ) {
+    return 'DOTS';
+  }
+  if (patName.includes('NET') || patName.includes('GRID') || patName.includes('SQU')) {
+    return 'GRID';
+  }
+  if (patName.includes('CROSS') || patName.includes('37')) {
+    return 'CROSS';
+  }
+  if (patName.includes('32')) {
+    return 'ANSI32';
+  }
+  return 'ANSI31';
 }
 
 export function cleanAutoCadText(raw: string): string {
@@ -517,17 +600,21 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
     const aci = first(62);
     const color = aci ? aciToHex(parseInt(aci, 10)) : 'BYLAYER';
     const lt = first(6);
-    const ltUpper = lt ? lt.toUpperCase() : '';
+    const ltUpper = lt ? lt.trim().toUpperCase() : '';
+    const ltPattern = ltUpper ? doc.linetypes?.[ltUpper] : undefined;
     const linetype: LinetypeName | 'BYLAYER' | 'BYBLOCK' =
       ltUpper === 'BYBLOCK'
         ? 'BYBLOCK'
         : lt && ltUpper !== 'BYLAYER'
-          ? normalizeLinetype(lt)
+          ? normalizeLinetype(lt, ltPattern)
           : 'BYLAYER';
+    const rawLtScale = parseFloat(first(48, '1'));
     const base = {
       layerId: layer.id,
       color,
       linetype,
+      ...(lt && ltUpper !== 'BYLAYER' && ltUpper !== 'BYBLOCK' ? { rawLinetype: lt.trim() } : {}),
+      ...(Number.isFinite(rawLtScale) && rawLtScale > 0 && rawLtScale !== 1 ? { linetypeScale: rawLtScale } : {}),
       lineweight: -1,
       transparency: 0,
     };
@@ -793,14 +880,17 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
         const ys = allNum(20);
         const pts: Point2D[] = xs.map((x, k) => ({ x, y: ys[k] ?? 0 }));
         if (pts.length < 3) return { entity: null, nextIdx: j };
+        const rawPat = first(2, 'ANSI31');
+        const solidFlag = parseInt(first(70, '0'), 10);
         return {
           entity: {
             ...base,
             id: createId('hatch'),
             type: 'hatch',
             boundary: pts,
-            pattern: first(2, 'ANSI31') === 'SOLID' ? 'SOLID' : 'ANSI31',
-            scale: num(41, 100),
+            pattern: classifyHatchPattern(rawPat, solidFlag),
+            patternNameRaw: rawPat,
+            scale: Math.max(0.05, num(41, 100)),
             angle: num(52, 45),
           },
           nextIdx: j,
@@ -880,12 +970,36 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
         idx += 2;
         continue;
       }
+      if (p.value === '$LTSCALE' && nextPair && nextPair.code === 40) {
+        const lts = parseFloat(nextPair.value);
+        if (Number.isFinite(lts) && lts > 0) doc.settings.ltscale = lts;
+        idx += 2;
+        continue;
+      }
     }
 
     if (section === 'TABLES') {
       if (p.code === 0 && p.value === 'TABLE') {
         tableType = pairs[idx + 1]?.code === 2 ? pairs[idx + 1].value : '';
         idx += 2;
+        continue;
+      }
+      if (tableType === 'LTYPE' && p.code === 0 && p.value === 'LTYPE') {
+        idx++;
+        let ltName = '';
+        const pattern: number[] = [];
+        while (idx < pairs.length && pairs[idx].code !== 0) {
+          if (pairs[idx].code === 2) ltName = pairs[idx].value.trim();
+          if (pairs[idx].code === 49) {
+            const seg = parseFloat(pairs[idx].value);
+            if (Number.isFinite(seg)) pattern.push(seg);
+          }
+          idx++;
+        }
+        if (ltName && pattern.length > 0) {
+          if (!doc.linetypes) doc.linetypes = {};
+          doc.linetypes[ltName.toUpperCase()] = pattern;
+        }
         continue;
       }
       if (tableType === 'LAYER' && p.code === 0 && p.value === 'LAYER') {
@@ -906,7 +1020,9 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
         layer.visible = colorNum >= 0;
         layer.frozen = (flags & 1) === 1;
         layer.locked = (flags & 4) === 4;
-        layer.linetype = normalizeLinetype(lt);
+        const cleanLt = lt.trim();
+        layer.rawLinetype = cleanLt;
+        layer.linetype = normalizeLinetype(cleanLt, doc.linetypes?.[cleanLt.toUpperCase()]);
         importedLayers++;
         continue;
       }

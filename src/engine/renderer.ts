@@ -67,21 +67,69 @@ function isLightHexColor(hex?: string): boolean {
 }
 
 function getLineDash(lt: LinetypeName, scale = 1): number[] {
-  const s = Math.max(0.35, Math.min(4, scale));
+  const s = Math.max(0.45, Math.min(3.5, scale));
   switch (lt) {
     case 'Dashed':
-      return [9 * s, 5 * s];
+      return [8 * s, 4 * s];
     case 'Hidden':
-      return [4.5 * s, 3.5 * s];
+      return [4.5 * s, 3 * s];
     case 'Center':
       return [14 * s, 3.5 * s, 3.5 * s, 3.5 * s];
     case 'DashDot':
-      return [11 * s, 3.5 * s, 2 * s, 3.5 * s];
+      return [11 * s, 3 * s, 1.8 * s, 3 * s];
     case 'Phantom':
-      return [16 * s, 3.5 * s, 3 * s, 3.5 * s, 3 * s, 3.5 * s];
+      return [16 * s, 3.5 * s, 2.5 * s, 3.5 * s, 2.5 * s, 3.5 * s];
     default:
       return [];
   }
+}
+
+function resolveScreenLineDash(
+  ent: CadEntity,
+  lt: LinetypeName,
+  doc: DrawingDocument,
+  layer: Layer | undefined,
+  camera: ViewportCamera
+): number[] {
+  const rawLtName =
+    ent.linetype === 'BYLAYER' || ent.linetype === 'BYBLOCK'
+      ? layer?.rawLinetype || ''
+      : ent.rawLinetype || '';
+  if (lt === 'Continuous' && !rawLtName) return [];
+
+  const totalScale = (doc.settings.ltscale || 1) * (ent.linetypeScale || 1);
+  const pattern = rawLtName ? doc.linetypes?.[rawLtName.toUpperCase()] : undefined;
+
+  if (pattern && pattern.length > 0 && pattern.some((v) => v < -1e-4)) {
+    const absPx = pattern.map((v) => Math.abs(v) * totalScale * camera.zoom);
+    const maxNonZero = Math.max(...absPx, 0);
+    if (maxNonZero > 0) {
+      const norm = maxNonZero < 4 ? 7 / maxNonZero : maxNonZero > 26 ? 18 / maxNonZero : 1;
+      const out: number[] = [];
+      for (const el of pattern) {
+        if (!Number.isFinite(el)) continue;
+        const isGap = el < -1e-4;
+        const px =
+          Math.abs(el) <= 1e-4
+            ? 1.5
+            : Math.max(isGap ? 2.0 : 1.5, Math.min(isGap ? 16 : 22, Math.abs(el) * totalScale * camera.zoom * norm));
+        if (out.length === 0 && isGap) continue;
+        // Merge consecutive dashes or consecutive gaps cleanly
+        const lastWasGap = out.length % 2 === 0 && out.length > 0;
+        if ((isGap && !lastWasGap) || (!isGap && lastWasGap)) {
+          out.push(px);
+        } else if (out.length === 0) {
+          out.push(px);
+        } else {
+          out[out.length - 1] += px;
+        }
+      }
+      if (out.length % 2 === 1) out.push(3.5);
+      if (out.length >= 2) return out;
+    }
+  }
+
+  return getLineDash(lt, totalScale * Math.max(0.75, Math.min(1.5, camera.zoom > 0.2 ? 1 : 0.85)));
 }
 
 function resolveColor(
@@ -554,7 +602,7 @@ function drawEntity(
     }
     ctx.setLineDash([6, 4]);
   } else {
-    ctx.setLineDash(getLineDash(lt, (doc.settings.ltscale || 1) * (ent.linetypeScale || 1)));
+    ctx.setLineDash(resolveScreenLineDash(ent, lt, doc, layer, camera));
   }
 
   switch (ent.type) {
@@ -577,6 +625,15 @@ function drawEntity(
         ctx.lineTo(pt.x, pt.y);
       }
       if (ent.closed) ctx.closePath();
+      if (ent.wipeout && ent.closed) {
+        const maskBg = doc.settings.backgroundColor || '#000000';
+        const prevFill = ctx.fillStyle;
+        ctx.fillStyle = maskBg;
+        ctx.fill();
+        ctx.fillStyle = prevFill;
+        if (isSelected || isHovered) ctx.stroke();
+        break;
+      }
       if (ent.filled && ent.closed) {
         ctx.fill();
       }
@@ -715,6 +772,10 @@ function drawEntity(
     case 'hatch': {
       if (ent.boundary.length < 3) break;
       const screenPts = ent.boundary.map((p) => worldToScreen(p, camera));
+      const holeScreenLoops = (ent.holes || [])
+        .filter((h) => h.length >= 3)
+        .map((h) => h.map((p) => worldToScreen(p, camera)));
+
       let minX = Infinity,
         minY = Infinity,
         maxX = -Infinity,
@@ -725,49 +786,249 @@ function drawEntity(
         if (sp.x > maxX) maxX = sp.x;
         if (sp.y > maxY) maxY = sp.y;
       }
+      for (const hs of holeScreenLoops) {
+        for (const sp of hs) {
+          if (sp.x < minX) minX = sp.x;
+          if (sp.y < minY) minY = sp.y;
+          if (sp.x > maxX) maxX = sp.x;
+          if (sp.y > maxY) maxY = sp.y;
+        }
+      }
       const boxW = maxX - minX;
       const boxH = maxY - minY;
+
       ctx.save();
+      ctx.setLineDash([]);
       ctx.beginPath();
       ctx.moveTo(screenPts[0].x, screenPts[0].y);
       for (let i = 1; i < screenPts.length; i++) ctx.lineTo(screenPts[i].x, screenPts[i].y);
       ctx.closePath();
-      if (ent.holes && ent.holes.length > 0) {
-        for (const hole of ent.holes) {
-          if (hole.length < 3) continue;
-          const hs = hole.map((p) => worldToScreen(p, camera));
-          ctx.moveTo(hs[0].x, hs[0].y);
-          for (let i = 1; i < hs.length; i++) ctx.lineTo(hs[i].x, hs[i].y);
-          ctx.closePath();
-        }
+      for (const hs of holeScreenLoops) {
+        ctx.moveTo(hs[0].x, hs[0].y);
+        for (let i = 1; i < hs.length; i++) ctx.lineTo(hs[i].x, hs[i].y);
+        ctx.closePath();
       }
+
       if (ent.pattern === 'SOLID') {
         ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.35);
         ctx.fill('evenodd');
-      } else if (boxW < 4 && boxH < 4) {
-        ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.35);
+        if (isSelected || isHovered) ctx.stroke();
+        ctx.restore();
+        break;
+      }
+
+      if (boxW < 1.5 && boxH < 1.5) {
+        ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.45);
         ctx.stroke();
-      } else {
+        ctx.restore();
+        break;
+      }
+
+      if (isSelected || isHovered) {
         ctx.stroke();
-        ctx.clip('evenodd');
-        const diag = Math.hypot(boxW, boxH);
-        const rawStep = Math.max(5.5, Math.min(36, (ent.scale || 100) * camera.zoom * 0.6));
-        const stepPx = Math.max(rawStep, (2 * diag) / 90);
-        const cx = (minX + maxX) / 2;
-        const cy = (minY + maxY) / 2;
-        ctx.lineWidth = 0.75;
-        ctx.beginPath();
-        if (ent.pattern === 'DOTS') {
-          const dotStep = Math.max(stepPx, Math.max(boxW, boxH) / 40);
-          for (let x = minX; x <= maxX; x += dotStep) {
-            for (let y = minY; y <= maxY; y += dotStep) {
-              ctx.rect(x, y, 1.4, 1.4);
+      }
+      ctx.clip('evenodd');
+      ctx.lineWidth = Math.max(0.65, Math.min(1.0, lineWidth * 0.78));
+
+      const diag = Math.hypot(boxW, boxH);
+      let renderedFromDefLines = false;
+
+      if (ent.definitionLines && ent.definitionLines.length > 0) {
+        let wMinX = Infinity,
+          wMinY = Infinity,
+          wMaxX = -Infinity,
+          wMaxY = -Infinity;
+        for (const p of ent.boundary) {
+          if (p.x < wMinX) wMinX = p.x;
+          if (p.y < wMinY) wMinY = p.y;
+          if (p.x > wMaxX) wMaxX = p.x;
+          if (p.y > wMaxY) wMaxY = p.y;
+        }
+        const worldCorners = [
+          { x: wMinX, y: wMinY },
+          { x: wMaxX, y: wMinY },
+          { x: wMaxX, y: wMaxY },
+          { x: wMinX, y: wMaxY },
+        ];
+
+        const lineBatches: Array<[number, number, number, number]> = [];
+        const dotBatches: Array<[number, number]> = [];
+        const MAX_LINES = 1400;
+        const MAX_DOTS = 2600;
+        let usableDefLine = false;
+
+        for (const dl of ent.definitionLines) {
+          const ux = Math.cos(dl.angle);
+          const uy = Math.sin(dl.angle);
+          const nx = -uy;
+          const ny = ux;
+          let dPerp = dl.offset.x * nx + dl.offset.y * ny;
+          if (Math.abs(dPerp) < 1e-6) {
+            const offMag = Math.hypot(dl.offset.x, dl.offset.y);
+            if (offMag < 1e-6) continue;
+            dPerp = offMag;
+          }
+          usableDefLine = true;
+
+          const baseN = dl.base.x * nx + dl.base.y * ny;
+          let minN = Infinity,
+            maxN = -Infinity,
+            minU = Infinity,
+            maxU = -Infinity;
+          for (const c of worldCorners) {
+            const cn = c.x * nx + c.y * ny;
+            const cu = c.x * ux + c.y * uy;
+            if (cn < minN) minN = cn;
+            if (cn > maxN) maxN = cn;
+            if (cu < minU) minU = cu;
+            if (cu > maxU) maxU = cu;
+          }
+
+          const kA = Math.floor((minN - baseN) / dPerp) - 1;
+          const kB = Math.ceil((maxN - baseN) / dPerp) + 1;
+          const kMin = Math.min(kA, kB);
+          const kMax = Math.max(kA, kB);
+          const perpPx = Math.abs(dPerp) * camera.zoom;
+          const rawRows = kMax - kMin + 1;
+          const dashes = dl.dashLengths || [];
+          const hasDots = dashes.some((d) => Math.abs(d) <= 1e-5);
+          const dotCountInCycle = dashes.filter((d) => Math.abs(d) <= 1e-5).length;
+          const period = dashes.reduce((acc, d) => acc + Math.abs(d), 0);
+          const periodPx = period * camera.zoom;
+          const maxRowsAllowed = Math.max(
+            1,
+            Math.floor((hasDots ? 180 : MAX_LINES) / Math.max(1, ent.definitionLines.length))
+          );
+          const kStep = Math.max(
+            1,
+            perpPx > 1e-4 ? Math.ceil((hasDots ? 4.2 : 3.0) / perpPx) : 1,
+            Math.ceil(rawRows / maxRowsAllowed)
+          );
+
+          for (let k = kMin; k <= kMax; k += kStep) {
+            const rx = dl.base.x + k * dl.offset.x;
+            const ry = dl.base.y + k * dl.offset.y;
+            const rowU = rx * ux + ry * uy;
+
+            if (dashes.length === 0 || (period <= 1e-6 && !hasDots) || (!hasDots && periodPx < 2.4)) {
+              if (lineBatches.length < MAX_LINES) {
+                const t0 = minU - rowU - 1e-3;
+                const t1 = maxU - rowU + 1e-3;
+                const s1 = worldToScreen({ x: rx + ux * t0, y: ry + uy * t0 }, camera);
+                const s2 = worldToScreen({ x: rx + ux * t1, y: ry + uy * t1 }, camera);
+                lineBatches.push([s1.x, s1.y, s2.x, s2.y]);
+              }
+            } else {
+              const effPeriod = Math.max(1e-5, period);
+              const cStart = Math.floor((minU - rowU) / effPeriod) - 1;
+              const cEnd = Math.ceil((maxU - rowU) / effPeriod) + 1;
+              const cSpan = cEnd - cStart + 1;
+              const maxCyclesForDots =
+                hasDots && dotCountInCycle > 0
+                  ? Math.max(
+                      12,
+                      Math.floor(
+                        MAX_DOTS /
+                          (Math.max(1, Math.ceil(rawRows / kStep)) *
+                            dotCountInCycle *
+                            ent.definitionLines.length)
+                      )
+                    )
+                  : 90;
+              const cStep = Math.max(1, Math.ceil(cSpan / Math.min(90, maxCyclesForDots)));
+              for (let c = cStart; c <= cEnd; c += cStep) {
+                let t = c * effPeriod;
+                for (let di = 0; di < dashes.length; di++) {
+                  const dv = dashes[di];
+                  if (Math.abs(dv) <= 1e-5) {
+                    if (dotBatches.length < MAX_DOTS) {
+                      const sp = worldToScreen({ x: rx + ux * t, y: ry + uy * t }, camera);
+                      dotBatches.push([sp.x, sp.y]);
+                    }
+                  } else if (dv > 0) {
+                    if (lineBatches.length < MAX_LINES) {
+                      const s1 = worldToScreen({ x: rx + ux * t, y: ry + uy * t }, camera);
+                      const s2 = worldToScreen(
+                        { x: rx + ux * (t + dv), y: ry + uy * (t + dv) },
+                        camera
+                      );
+                      lineBatches.push([s1.x, s1.y, s2.x, s2.y]);
+                    }
+                    t += dv;
+                  } else {
+                    t += Math.abs(dv);
+                  }
+                }
+              }
             }
           }
-          ctx.fill();
+        }
+
+        if (usableDefLine && (lineBatches.length > 0 || dotBatches.length > 0)) {
+          renderedFromDefLines = true;
+          if (lineBatches.length > 0) {
+            ctx.beginPath();
+            for (const [x1, y1, x2, y2] of lineBatches) {
+              ctx.moveTo(x1, y1);
+              ctx.lineTo(x2, y2);
+            }
+            ctx.stroke();
+          }
+          if (dotBatches.length > 0) {
+            ctx.beginPath();
+            for (const [dx, dy] of dotBatches) {
+              ctx.rect(dx - 0.65, dy - 0.65, 1.3, 1.3);
+            }
+            ctx.fill();
+          }
+        }
+      }
+
+      if (!renderedFromDefLines) {
+        const rawStep = Math.max(4.5, Math.min(28, (ent.scale || 100) * camera.zoom * 0.55));
+        const stepPx = Math.max(rawStep, diag / 95);
+        const cx = (minX + maxX) / 2;
+        const cy = (minY + maxY) / 2;
+        const rawPatUpper = (ent.patternNameRaw || '').toUpperCase();
+
+        if (ent.pattern === 'DOTS') {
+          // Compute dot step independently of boxW/40 so thin horizontal slabs receive dense stippling
+          const areaSafeStep = Math.sqrt((Math.max(12, boxW) * Math.max(12, boxH)) / 2400);
+          const dotStep = Math.max(4.5, Math.min(14, rawStep), areaSafeStep);
+          const isConcrete = rawPatUpper.includes('CONC');
+          const ixStart = Math.floor(minX / dotStep);
+          const ixEnd = Math.ceil(maxX / dotStep);
+          const iyStart = Math.floor(minY / dotStep);
+          const iyEnd = Math.ceil(maxY / dotStep);
+
+          ctx.beginPath();
+          for (let ix = ixStart; ix <= ixEnd; ix++) {
+            for (let iy = iyStart; iy <= iyEnd; iy++) {
+              const h1 = (((ix * 73856093) ^ (iy * 19349663)) >>> 0) % 256 / 256 - 0.5;
+              const h2 = (((ix * 83492791) ^ (iy * 2971215073)) >>> 0) % 256 / 256 - 0.5;
+              const px = (ix + 0.5 + h1 * 0.72) * dotStep;
+              const py = (iy + 0.5 + h2 * 0.72) * dotStep;
+              if (isConcrete && ((ix + iy * 3) & 7) === 0) {
+                const sz = Math.max(1.8, dotStep * 0.34);
+                ctx.moveTo(px, py - sz * 0.6);
+                ctx.lineTo(px + sz * 0.6, py + sz * 0.45);
+                ctx.lineTo(px - sz * 0.55, py + sz * 0.45);
+                ctx.closePath();
+              } else {
+                ctx.rect(px - 0.65, py - 0.65, 1.3, 1.3);
+              }
+            }
+          }
+          if (isConcrete) {
+            ctx.fill();
+            ctx.stroke();
+          } else {
+            ctx.fill();
+          }
         } else if (ent.pattern === 'BRICK') {
           ctx.translate(cx, cy);
           ctx.rotate(-degToRad(ent.angle || 0));
+          ctx.beginPath();
           let row = 0;
           for (let y = -diag; y <= diag; y += stepPx * 0.7) {
             ctx.moveTo(-diag, y);
@@ -782,7 +1043,8 @@ function drawEntity(
           ctx.stroke();
         } else {
           ctx.translate(cx, cy);
-          ctx.rotate(-degToRad(ent.angle || 45));
+          ctx.rotate(-degToRad(ent.angle ?? 45));
+          ctx.beginPath();
           for (let d = -diag; d <= diag; d += stepPx) {
             ctx.moveTo(-diag, d);
             ctx.lineTo(diag, d);
@@ -810,23 +1072,29 @@ function drawEntity(
       const style = doc.textStyles.find((ts) => ts.id === ent.styleId) || doc.textStyles[0];
       const baseFont =
         !style || style.id === 'txt_standard'
-          ? '"Arial Narrow", "Roboto Condensed", "Plus Jakarta Sans", sans-serif'
+          ? '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif'
           : style.fontFamily || 'sans-serif';
 
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.rotate(-degToRad(ent.rotation));
 
-      // Apply horizontal width factor (and AutoCAD SHX narrow-width compensation for txt_standard)
       const rawWf = ent.widthFactor ?? style?.widthFactor ?? 1;
-      const shxFactor = style?.id === 'txt_standard' && (!ent.widthFactor || ent.widthFactor >= 0.95) ? 0.82 : 1;
-      const wf = Math.max(0.25, Math.min(4, rawWf * shxFactor));
+      const wf = Math.max(0.25, Math.min(4, rawWf));
       if (Math.abs(wf - 1) > 0.02) ctx.scale(wf, 1);
 
-      ctx.font = `400 ${px}px ${baseFont}`;
+      const fontWeight = px < 10 ? 500 : 400;
+      ctx.font = `${fontWeight} ${px}px ${baseFont}`;
       ctx.textAlign = ent.align || 'left';
       const vAlign = ent.verticalAlign || (ent.type === 'mtext' ? 'top' : 'bottom');
-      ctx.textBaseline = vAlign === 'top' ? 'top' : vAlign === 'middle' ? 'middle' : 'alphabetic';
+      ctx.textBaseline =
+        vAlign === 'top'
+          ? 'top'
+          : vAlign === 'middle'
+            ? 'middle'
+            : ent.type === 'mtext'
+              ? 'bottom'
+              : 'alphabetic';
 
       const wrappedLines: string[] = [];
       const wrapWidthPx = ent.type === 'mtext' && ent.width > 0 ? (ent.width * camera.zoom) / wf : 0;
@@ -871,9 +1139,9 @@ function drawEntity(
         const firstY = getYOff(0);
         const lastY = getYOff(totalLines - 1);
         const topOffset =
-          vAlign === 'top' ? firstY - padY : vAlign === 'middle' ? firstY - px * 0.55 - padY : firstY - px * 0.9 - padY;
+          vAlign === 'top' ? firstY - padY : vAlign === 'middle' ? firstY - px * 0.55 - padY : firstY - px - padY;
         const bottomOffset =
-          vAlign === 'top' ? lastY + px * 1.05 + padY : vAlign === 'middle' ? lastY + px * 0.55 + padY : lastY + px * 0.25 + padY;
+          vAlign === 'top' ? lastY + px * 1.05 + padY : vAlign === 'middle' ? lastY + px * 0.55 + padY : lastY + padY;
         const textFill = ctx.fillStyle;
         ctx.fillStyle = ent.backgroundFillColor || doc.settings.backgroundColor || '#000000';
         ctx.fillRect(boxX, topOffset, maxW + padX * 2, Math.max(px, bottomOffset - topOffset));
@@ -943,8 +1211,9 @@ function drawEntity(
       ctx.moveTo(scrPts[0].x, scrPts[0].y);
       for (let i = 1; i < scrPts.length; i++) ctx.lineTo(scrPts[i].x, scrPts[i].y);
       ctx.stroke();
-      const arrowPx = Math.max(1.5, Math.min(10, ent.textHeight * camera.zoom * 0.75));
-      if (arrowPx >= 1.8) {
+      const rawArrowPx = (ent.arrowSize ? ent.arrowSize : ent.textHeight * 0.75) * camera.zoom;
+      const arrowPx = Math.max(1.5, Math.min(12, rawArrowPx));
+      if (ent.hasArrowhead !== false && arrowPx >= 1.8) {
         drawArrowhead(ctx, scrPts[1], scrPts[0], arrowPx, color);
       }
       if (ent.text) {
@@ -952,7 +1221,8 @@ function drawEntity(
         const rawPx = ent.textHeight * camera.zoom;
         if (rawPx >= 1.5) {
           const px = Math.min(64, rawPx);
-          ctx.font = `400 ${px}px "Arial Narrow", "Roboto Condensed", "Plus Jakarta Sans", sans-serif`;
+          const fontWeight = px < 10 ? 500 : 400;
+          ctx.font = `${fontWeight} ${px}px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif`;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
           ctx.fillText(ent.text, last.x + Math.max(2, px * 0.3), last.y);
@@ -1096,7 +1366,7 @@ function drawDimensionEntity(
     const lineLen = Math.hypot(sD2.x - sD1.x, sD2.y - sD1.y);
     const textPx = computeTextPx(lineLen);
     const arrowPx = computeArrowPx(lineLen);
-    ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
+    ctx.font = `400 ${textPx}px "Plus Jakarta Sans", "Segoe UI", "JetBrains Mono", sans-serif`;
     const tw = drawText ? ctx.measureText(label).width : 0;
     const isCentered = eff.textPlacement === 'centered';
     const gapPad = Math.max(2, Math.min(18, eff.dimLineGap * camera.zoom * 0.6));
@@ -1158,7 +1428,7 @@ function drawDimensionEntity(
       ctx.save();
       ctx.translate(mid.x, mid.y);
       ctx.rotate(textAng);
-      ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
+      ctx.font = `400 ${textPx}px "Plus Jakarta Sans", "Segoe UI", "JetBrains Mono", sans-serif`;
       const basePlacementOff =
         eff.textPlacement === 'above'
           ? -textPx * 0.58 - Math.min(8, eff.dimLineGap * camera.zoom * 0.25)
@@ -1197,7 +1467,7 @@ function drawDimensionEntity(
     ctx.stroke();
     if (rawArrowPx >= 1.2) drawArrowhead(ctx, sC, sEdge, arrowPx, dimLineColor, eff.arrowStyle);
     if (drawText) {
-      ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
+      ctx.font = `400 ${textPx}px "Plus Jakarta Sans", "Segoe UI", "JetBrains Mono", sans-serif`;
       const tw = ctx.measureText(label).width;
       const xDir = sText.x >= sEdge.x ? 1 : -1;
       const tx = sText.x + (xDir > 0 ? 4 : -4);
@@ -1237,7 +1507,7 @@ function drawDimensionEntity(
     ctx.arc(sV.x, sV.y, r * camera.zoom, -a1, -a2, arcSweep(a1, a2) < Math.PI);
     ctx.stroke();
     if (drawText) {
-      ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
+      ctx.font = `400 ${textPx}px "Plus Jakarta Sans", "Segoe UI", "JetBrains Mono", sans-serif`;
       const tw = ctx.measureText(label).width;
       ctx.fillStyle = bgColor || '#000000';
       ctx.fillRect(sT.x - tw / 2 - 3, sT.y - textPx * 0.55, tw + 6, textPx * 1.1);
@@ -1269,7 +1539,7 @@ function drawDimensionEntity(
     ctx.arc(sC.x, sC.y, r * camera.zoom, -a1, -a2, true);
     ctx.stroke();
     if (drawText) {
-      ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
+      ctx.font = `400 ${textPx}px "Plus Jakarta Sans", "Segoe UI", "JetBrains Mono", sans-serif`;
       const tw = ctx.measureText(label).width;
       ctx.fillStyle = bgColor || '#000000';
       ctx.fillRect(sT.x - tw / 2 - 3, sT.y - textPx * 0.55, tw + 6, textPx * 1.1);
@@ -1288,7 +1558,7 @@ function drawDimensionEntity(
     ctx.lineTo(sT.x, sT.y);
     ctx.stroke();
     if (drawText) {
-      ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
+      ctx.font = `400 ${textPx}px "Plus Jakarta Sans", "Segoe UI", "JetBrains Mono", sans-serif`;
       ctx.fillStyle = textColor;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';

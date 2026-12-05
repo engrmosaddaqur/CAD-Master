@@ -69,6 +69,7 @@ export interface BaseEntity {
   layerId: string;
   color: string; // 'BYLAYER', 'BYBLOCK', or hex string
   linetype: LinetypeName | 'BYLAYER' | 'BYBLOCK';
+  rawLinetype?: string; // original CAD linetype table name (e.g. ACAD_ISO02W100, DASHED2)
   linetypeScale?: number; // entity-level LTSCALE multiplier
   lineweight: number; // -1 for BYLAYER, -2 for BYBLOCK, or mm thickness (0.05..2.11)
   transparency: number; // 0..90
@@ -85,6 +86,7 @@ export interface PolylineEntity extends BaseEntity {
   points: Point2D[];
   closed: boolean;
   filled?: boolean;
+  wipeout?: boolean;
 }
 
 export interface XLineEntity extends BaseEntity {
@@ -158,13 +160,23 @@ export interface PointEntity extends BaseEntity {
   isDefpoint?: boolean;
 }
 
+export interface HatchDefinitionLine {
+  angle: number; // radians
+  base: Point2D;
+  offset: Point2D;
+  dashLengths: number[]; // >0 dash, <0 gap, 0 dot (world units)
+}
+
 export interface HatchEntity extends BaseEntity {
   type: 'hatch';
   boundary: Point2D[];
   holes?: Point2D[][];
   pattern: HatchPatternName;
+  patternNameRaw?: string;
   scale: number;
   angle: number; // degrees
+  definitionLines?: HatchDefinitionLine[];
+  hatchStyle?: number; // 0 = Normal, 1 = Outer, 2 = Ignore
 }
 
 export interface TextEntity extends BaseEntity {
@@ -275,6 +287,8 @@ export interface LeaderEntity extends BaseEntity {
   text: string;
   textHeight: number;
   isMulti: boolean;
+  hasArrowhead?: boolean;
+  arrowSize?: number;
 }
 
 export type CadEntity =
@@ -302,6 +316,7 @@ export interface Layer {
   name: string;
   color: string;
   linetype: LinetypeName;
+  rawLinetype?: string;
   lineweight: number;
   transparency: number;
   visible: boolean;
@@ -329,6 +344,7 @@ export interface DimensionStyle {
   name: string;
   textHeight: number;
   arrowSize: number;
+  arrowStyle?: DimensionArrowStyle;
   extLineOffset: number;
   extLineExtend: number;
   dimLineGap: number;
@@ -339,6 +355,7 @@ export interface DimensionStyle {
   scaleFactor: number;
   color: string;
   textPlacement: 'above' | 'centered';
+  textRotation?: 'aligned' | 'horizontal' | 'custom';
   alternateUnits?: boolean;
   alternateMultiplier?: number;
   alternateSuffix?: string;
@@ -435,6 +452,7 @@ export interface DrawingDocument {
   entities: CadEntity[];
   layers: Layer[];
   activeLayerId: string;
+  linetypes?: Record<string, number[]>;
   blocks: Record<string, BlockDefinition>;
   dimStyles: DimensionStyle[];
   activeDimStyleId: string;

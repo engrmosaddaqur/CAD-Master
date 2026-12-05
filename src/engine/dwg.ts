@@ -8,6 +8,7 @@ import {
 import {
   aciToHex,
   cleanAutoCadText,
+  classifyHatchPattern,
   importFromDxf,
   insunitsToUnitName,
   normalizeLinetype,
@@ -20,7 +21,11 @@ import { aunitsToFormat, lunitsToFormat } from './units';
 import type {
   BlockDefinition,
   CadEntity,
+  DimensionArrowStyle,
+  DimensionStyle,
   DrawingDocument,
+  HatchDefinitionLine,
+  HatchEntity,
   Layer,
   LinetypeName,
   Point2D,
@@ -283,8 +288,32 @@ interface DwgMappingContext {
   styleHeights: Map<string, number>;
   styleWidthFactors: Map<string, number>;
   populatedBlockNames: Set<string>;
+  linetypePatterns: Record<string, number[]>;
+  dimStylesByName: Map<string, DimensionStyle>;
+  defaultDimStyleId: string;
   insideBlockDefinition?: boolean;
   insideDimensionBlock?: boolean;
+}
+
+function mapDwgArrowStyle(dimblk?: string, dimtsz?: number): DimensionArrowStyle {
+  if (typeof dimtsz === 'number' && Number.isFinite(dimtsz) && dimtsz > 0) {
+    return 'tick';
+  }
+  const b = String(dimblk || '').trim().toUpperCase();
+  if (!b) return 'closed';
+  if (b.includes('ARCHTICK') || b.includes('OBLIQUE') || b.includes('TICK') || b.includes('INTEGRAL')) {
+    return 'tick';
+  }
+  if (b.includes('DOT') || b.includes('ORIGIN')) {
+    return 'dot';
+  }
+  if (b.includes('OPEN')) {
+    return 'open';
+  }
+  if (b === 'NONE' || b.includes('NONE')) {
+    return 'none';
+  }
+  return 'closed';
 }
 
 function getUnitFallbackTextHeight(units: string): number {
@@ -302,6 +331,217 @@ function getUnitFallbackTextHeight(units: string): number {
   }
 }
 
+function dedupeClosePoints(pts: Point2D[], eps = 1e-6): Point2D[] {
+  if (pts.length === 0) return pts;
+  const out: Point2D[] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const prev = out[out.length - 1];
+    if (Math.hypot(pts[i].x - prev.x, pts[i].y - prev.y) > eps) {
+      out.push(pts[i]);
+    }
+  }
+  if (out.length > 2) {
+    const first = out[0];
+    const last = out[out.length - 1];
+    if (Math.hypot(last.x - first.x, last.y - first.y) <= eps) {
+      out.pop();
+    }
+  }
+  return out;
+}
+
+function chainHatchEdgeSegments(segs: Point2D[][]): Point2D[] {
+  const valid = segs.filter((s) => s.length >= 2);
+  if (valid.length === 0) return [];
+  if (valid.length === 1) return dedupeClosePoints(valid[0]);
+
+  const used = new Array<boolean>(valid.length).fill(false);
+  const chain: Point2D[] = [...valid[0]];
+  used[0] = true;
+
+  for (let step = 1; step < valid.length; step++) {
+    const tail = chain[chain.length - 1];
+    let bestIdx = -1;
+    let bestRev = false;
+    let bestDist = Infinity;
+    for (let i = 0; i < valid.length; i++) {
+      if (used[i]) continue;
+      const seg = valid[i];
+      const dStart = Math.hypot(seg[0].x - tail.x, seg[0].y - tail.y);
+      if (dStart < bestDist) {
+        bestDist = dStart;
+        bestIdx = i;
+        bestRev = false;
+      }
+      const dEnd = Math.hypot(seg[seg.length - 1].x - tail.x, seg[seg.length - 1].y - tail.y);
+      if (dEnd < bestDist) {
+        bestDist = dEnd;
+        bestIdx = i;
+        bestRev = true;
+      }
+    }
+    if (bestIdx === -1) break;
+    used[bestIdx] = true;
+    const chosen = bestRev ? [...valid[bestIdx]].reverse() : valid[bestIdx];
+    const startIdx = bestDist < 1e-3 ? 1 : 0;
+    for (let k = startIdx; k < chosen.length; k++) {
+      chain.push(chosen[k]);
+    }
+  }
+  return dedupeClosePoints(chain);
+}
+
+function polygonSignedArea(poly: Point2D[]): number {
+  let area = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    area += a.x * b.y - b.x * a.y;
+  }
+  return area * 0.5;
+}
+
+function pointInPolygon(pt: Point2D, poly: Point2D[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x,
+      yi = poly[i].y;
+    const xj = poly[j].x,
+      yj = poly[j].y;
+    const intersect = yi > pt.y !== yj > pt.y && pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function getPolygonInteriorProbe(poly: Point2D[]): Point2D {
+  let sx = 0,
+    sy = 0;
+  for (const p of poly) {
+    sx += p.x;
+    sy += p.y;
+  }
+  const centroid = { x: sx / poly.length, y: sy / poly.length };
+  if (pointInPolygon(centroid, poly)) return centroid;
+  return poly[0];
+}
+
+function organizeHatchLoops(
+  rawLoops: Array<{ pts: Point2D[]; typeFlag: number }>,
+  hatchStyle: number
+): Array<{ boundary: Point2D[]; holes: Point2D[][] }> {
+  interface LoopInfo {
+    pts: Point2D[];
+    typeFlag: number;
+    area: number;
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+    cx: number;
+    cy: number;
+    probe: Point2D;
+    parentIdx: number;
+    depth: number;
+  }
+
+  const unique: LoopInfo[] = [];
+  for (const item of rawLoops) {
+    if (item.pts.length < 3) continue;
+    const area = Math.abs(polygonSignedArea(item.pts));
+    if (area < 1e-9) continue;
+    let minX = Infinity,
+      minY = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity,
+      sx = 0,
+      sy = 0;
+    for (const p of item.pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+      sx += p.x;
+      sy += p.y;
+    }
+    const cx = sx / item.pts.length;
+    const cy = sy / item.pts.length;
+    const tol = Math.max(1e-4, Math.hypot(maxX - minX, maxY - minY) * 1e-4);
+    const isDup = unique.some(
+      (u) =>
+        Math.abs(u.area - area) <= Math.max(1e-5, area * 1e-3) &&
+        Math.abs(u.cx - cx) <= tol &&
+        Math.abs(u.cy - cy) <= tol &&
+        Math.abs(u.minX - minX) <= tol &&
+        Math.abs(u.maxX - maxX) <= tol
+    );
+    if (isDup) continue;
+    unique.push({
+      pts: item.pts,
+      typeFlag: item.typeFlag,
+      area,
+      minX,
+      minY,
+      maxX,
+      maxY,
+      cx,
+      cy,
+      probe: getPolygonInteriorProbe(item.pts),
+      parentIdx: -1,
+      depth: 0,
+    });
+  }
+
+  if (unique.length === 0) return [];
+  if (unique.length === 1) return [{ boundary: unique[0].pts, holes: [] }];
+
+  // Sort largest area first so strict containment forms a forest of outer boundaries -> inner holes
+  unique.sort((a, b) => b.area - a.area);
+
+  for (let i = 0; i < unique.length; i++) {
+    const child = unique[i];
+    // Find smallest enclosing parent loop
+    for (let j = i - 1; j >= 0; j--) {
+      const cand = unique[j];
+      if (
+        child.minX >= cand.minX - 1e-3 &&
+        child.maxX <= cand.maxX + 1e-3 &&
+        child.minY >= cand.minY - 1e-3 &&
+        child.maxY <= cand.maxY + 1e-3 &&
+        (pointInPolygon(child.probe, cand.pts) || pointInPolygon(child.pts[0], cand.pts))
+      ) {
+        child.parentIdx = j;
+        child.depth = cand.depth + 1;
+        break;
+      }
+    }
+  }
+
+  // hatchStyle: 0 = Normal (even-odd islands), 1 = Outer (fill depth 0 with depth 1 holes only), 2 = Ignore (fill depth 0 only)
+  const groups = new Map<number, { boundary: Point2D[]; holes: Point2D[][] }>();
+  for (let i = 0; i < unique.length; i++) {
+    const l = unique[i];
+    if (hatchStyle === 2) {
+      if (l.depth === 0) groups.set(i, { boundary: l.pts, holes: [] });
+      continue;
+    }
+    if (hatchStyle === 1 && l.depth > 1) {
+      continue;
+    }
+    if (l.depth % 2 === 0) {
+      groups.set(i, { boundary: l.pts, holes: [] });
+    } else if (l.parentIdx >= 0) {
+      const parentGroup = groups.get(l.parentIdx);
+      if (parentGroup) parentGroup.holes.push(l.pts);
+    }
+  }
+
+  if (groups.size === 0) {
+    return [{ boundary: unique[0].pts, holes: unique.slice(1).map((u) => u.pts) }];
+  }
+  return Array.from(groups.values());
+}
+
 function mapSingleDwgEntity(
   ent: DwgEntity,
   ensureLayer: (name: string) => Layer,
@@ -314,12 +554,14 @@ function mapSingleDwgEntity(
 
   const layer = ensureLayer(ent.layer || '0');
   const color = resolveDwgColor(ent);
-  const ltUpper = ent.lineType ? ent.lineType.toUpperCase() : '';
+  const ltClean = ent.lineType ? String(ent.lineType).trim() : '';
+  const ltUpper = ltClean.toUpperCase();
+  const ltPattern = ltUpper ? ctx.linetypePatterns[ltUpper] : undefined;
   const linetype: LinetypeName | 'BYLAYER' | 'BYBLOCK' =
     ltUpper === 'BYBLOCK'
       ? 'BYBLOCK'
-      : ent.lineType && ltUpper !== 'BYLAYER'
-        ? normalizeLinetype(ent.lineType)
+      : ltClean && ltUpper !== 'BYLAYER'
+        ? normalizeLinetype(ltClean, ltPattern)
         : 'BYLAYER';
   const rawLtScale = Number(e.lineTypeScale ?? e.linetypeScale);
   const flipOcsX = isInvertedZExtrusion(e.extrusionDirection);
@@ -328,6 +570,7 @@ function mapSingleDwgEntity(
     layerId: layer.id,
     color,
     linetype,
+    ...(ltClean && ltUpper !== 'BYLAYER' && ltUpper !== 'BYBLOCK' ? { rawLinetype: ltClean } : {}),
     ...(Number.isFinite(rawLtScale) && rawLtScale > 0 && rawLtScale !== 1 ? { linetypeScale: rawLtScale } : {}),
     lineweight: mapDwgLineweight(e.lineweight ?? e.lineWeight),
     transparency: 0,
@@ -381,7 +624,7 @@ function mapSingleDwgEntity(
 
     case 'ELLIPSE': {
       if (!e.center || !e.majorAxisEndPoint) return [];
-      const mx = Number(e.majorAxisEndPoint.x) || 10;
+      const mx = (Number(e.majorAxisEndPoint.x) || 10) * (flipOcsX ? -1 : 1);
       const my = Number(e.majorAxisEndPoint.y) || 0;
       const rx = Math.max(0.01, Math.hypot(mx, my));
       const ratio = Math.max(0.01, Number(e.axisRatio) || 0.5);
@@ -397,7 +640,7 @@ function mapSingleDwgEntity(
           ...base,
           id: createId('ellipse'),
           type: 'ellipse',
-          center: { x: Number(e.center.x) || 0, y: Number(e.center.y) || 0 },
+          center: { x: (Number(e.center.x) || 0) * (flipOcsX ? -1 : 1), y: Number(e.center.y) || 0 },
           rx,
           ry: Math.max(0.01, rx * ratio),
           rotation: Math.atan2(my, mx),
@@ -586,11 +829,11 @@ function mapSingleDwgEntity(
           ...base,
           id: createId('mtxt'),
           type: 'mtext',
-          position: { x: Number(p.x) || 0, y: Number(p.y) || 0 },
+          position: { x: (Number(p.x) || 0) * (flipOcsX ? -1 : 1), y: Number(p.y) || 0 },
           height: Math.max(0.01, textHeight),
           width: Number.isFinite(rectW) && rectW > 0 ? rectW : 0,
           text: txt,
-          rotation: rot,
+          rotation: flipOcsX ? 180 - rot : rot,
           align,
           verticalAlign,
           ...(styleWf && Math.abs(styleWf - 1) > 0.02 ? { widthFactor: styleWf } : {}),
@@ -609,7 +852,7 @@ function mapSingleDwgEntity(
             ? e.fitPoints
             : [];
       const pts: Point2D[] = rawPts.map((p: { x?: number; y?: number }) => ({
-        x: Number(p.x) || 0,
+        x: (Number(p.x) || 0) * (flipOcsX ? -1 : 1),
         y: Number(p.y) || 0,
       }));
       if (pts.length < 2) return [];
@@ -725,6 +968,7 @@ function mapSingleDwgEntity(
             ? 'vertical'
             : 'horizontal'
           : undefined;
+      const matchedStyle = ctx.dimStylesByName.get(String(e.styleName || '').toUpperCase());
       return [
         {
           ...base,
@@ -732,48 +976,55 @@ function mapSingleDwgEntity(
           type: 'dimension',
           subtype,
           linearAxis,
-          p1: { x: Number(safeP1.x) || 0, y: Number(safeP1.y) || 0 },
-          p2: { x: Number(safeP2.x) || 0, y: Number(safeP2.y) || 0 },
+          p1: { x: (Number(safeP1.x) || 0) * (flipOcsX ? -1 : 1), y: Number(safeP1.y) || 0 },
+          p2: { x: (Number(safeP2.x) || 0) * (flipOcsX ? -1 : 1), y: Number(safeP2.y) || 0 },
           p3:
             subtype === 'angular' && p3Raw
-              ? { x: Number(p3Raw.x) || 0, y: Number(p3Raw.y) || 0 }
+              ? { x: (Number(p3Raw.x) || 0) * (flipOcsX ? -1 : 1), y: Number(p3Raw.y) || 0 }
               : undefined,
           ordinateAxis: dimType === 6 ? ((rawFlag & 64) === 64 ? 'X' : 'Y') : undefined,
-          textPos: { x: Number(textRaw.x) || 0, y: Number(textRaw.y) || 0 },
+          textPos: { x: (Number(textRaw.x) || 0) * (flipOcsX ? -1 : 1), y: Number(textRaw.y) || 0 },
           overrideText:
             e.text === ' '
               ? ' '
               : typeof e.text === 'string' && e.text !== '<>' && e.text.trim() !== ''
                 ? cleanAutoCadText(e.text)
                 : undefined,
-          styleId: 'dim_iso25',
+          styleId: matchedStyle?.id || ctx.defaultDimStyleId,
         },
       ];
     }
 
     case 'HATCH': {
       const paths = Array.isArray(e.boundaryPaths) ? e.boundaryPaths : [];
-      const loops: Point2D[][] = [];
+      const rawLoops: Array<{ pts: Point2D[]; typeFlag: number }> = [];
       for (const path of paths) {
         let pts: Point2D[] = [];
-        if (Array.isArray(path.vertices) && path.vertices.length >= 3) {
-          pts = tessellateBulgePolyline(
-            path.vertices.map((v: { x?: number; y?: number; bulge?: number }) => ({
-              x: Number(v.x) || 0,
-              y: Number(v.y) || 0,
-              bulge: Number(v.bulge) || 0,
-            })),
-            true
+        const hasPolyVertices = Array.isArray(path.vertices) && (
+          path.vertices.length >= 3 ||
+          (path.vertices.length >= 2 && path.vertices.some((v: { bulge?: number }) => Math.abs(Number(v.bulge) || 0) > 1e-4))
+        );
+        if (hasPolyVertices) {
+          pts = dedupeClosePoints(
+            tessellateBulgePolyline(
+              path.vertices.map((v: { x?: number; y?: number; bulge?: number }) => ({
+                x: Number(v.x) || 0,
+                y: Number(v.y) || 0,
+                bulge: Number(v.bulge) || 0,
+              })),
+              true
+            )
           );
         } else if (Array.isArray(path.edges) && path.edges.length > 0) {
+          const edgeSegs: Point2D[][] = [];
           for (const edge of path.edges) {
-            if (edge.start && edge.end) {
-              if (pts.length === 0) {
-                pts.push({ x: Number(edge.start.x) || 0, y: Number(edge.start.y) || 0 });
-              }
-              pts.push({ x: Number(edge.end.x) || 0, y: Number(edge.end.y) || 0 });
-            } else if (edge.start) {
-              pts.push({ x: Number(edge.start.x) || 0, y: Number(edge.start.y) || 0 });
+            if (edge.start && edge.end && !edge.center) {
+              edgeSegs.push([
+                { x: Number(edge.start.x) || 0, y: Number(edge.start.y) || 0 },
+                { x: Number(edge.end.x) || 0, y: Number(edge.end.y) || 0 },
+              ]);
+            } else if (edge.start && !edge.center) {
+              edgeSegs.push([{ x: Number(edge.start.x) || 0, y: Number(edge.start.y) || 0 }]);
             } else if (edge.center && typeof edge.radius === 'number') {
               const sa = Number(edge.startAngle) || 0;
               let ea = Number(edge.endAngle) || Math.PI * 2;
@@ -784,13 +1035,15 @@ function mapSingleDwgEntity(
                 ea += Math.PI * 2;
               }
               const steps = 16;
+              const seg: Point2D[] = [];
               for (let i = 0; i <= steps; i++) {
                 const a = sa + ((ea - sa) * i) / steps;
-                pts.push({
+                seg.push({
                   x: (Number(edge.center.x) || 0) + edge.radius * Math.cos(a),
                   y: (Number(edge.center.y) || 0) + edge.radius * Math.sin(a),
                 });
               }
+              edgeSegs.push(seg);
             } else if (edge.center && (edge.end || edge.majorAxisEndPoint)) {
               const maj = edge.end || edge.majorAxisEndPoint;
               const mx = Number(maj.x) || 1;
@@ -805,56 +1058,114 @@ function mapSingleDwgEntity(
               if (isCcw === false && ea > sa) ea -= Math.PI * 2;
               else if (isCcw !== false && ea < sa) ea += Math.PI * 2;
               const steps = 16;
+              const seg: Point2D[] = [];
               for (let i = 0; i <= steps; i++) {
                 const t = sa + ((ea - sa) * i) / steps;
                 const lx = rx * Math.cos(t);
                 const ly = ry * Math.sin(t);
-                pts.push({
+                seg.push({
                   x: (Number(edge.center.x) || 0) + lx * Math.cos(rot) - ly * Math.sin(rot),
                   y: (Number(edge.center.y) || 0) + lx * Math.sin(rot) + ly * Math.cos(rot),
                 });
               }
+              edgeSegs.push(seg);
             } else if (Array.isArray(edge.controlPoints) && edge.controlPoints.length >= 2) {
-              for (const cp of edge.controlPoints) {
-                pts.push({ x: Number(cp.x) || 0, y: Number(cp.y) || 0 });
+              const cp: Point2D[] = edge.controlPoints.map((c: { x?: number; y?: number }) => ({
+                x: Number(c.x) || 0,
+                y: Number(c.y) || 0,
+              }));
+              const weights = edge.controlPoints.map((c: { weight?: number }) =>
+                Number.isFinite(Number(c.weight)) ? Number(c.weight) : 1
+              );
+              const nurbs = Array.isArray(edge.knots)
+                ? evaluateDwgBSpline(cp, Number(edge.degree) || 3, edge.knots.map(Number), weights, 8)
+                : null;
+              if (nurbs) {
+                edgeSegs.push(nurbs);
+              } else if (Array.isArray(edge.fitDatum) && edge.fitDatum.length >= 2) {
+                edgeSegs.push(
+                  edge.fitDatum.map((c: { x?: number; y?: number }) => ({
+                    x: Number(c.x) || 0,
+                    y: Number(c.y) || 0,
+                  }))
+                );
+              } else {
+                edgeSegs.push(cp);
               }
+            } else if (Array.isArray(edge.fitDatum) && edge.fitDatum.length >= 2) {
+              edgeSegs.push(
+                edge.fitDatum.map((c: { x?: number; y?: number }) => ({
+                  x: Number(c.x) || 0,
+                  y: Number(c.y) || 0,
+                }))
+              );
             }
           }
+          pts = chainHatchEdgeSegments(edgeSegs);
         }
-        if (pts.length >= 3) loops.push(pts);
+        if (pts.length >= 3) {
+          rawLoops.push({
+            pts: flipOcsX ? pts.map((pt) => ({ x: -pt.x, y: pt.y })) : pts,
+            typeFlag: Number(path.boundaryPathTypeFlag || 0),
+          });
+        }
       }
-      if (loops.length === 0) return [];
-      const patName = String(e.patternName || '').toUpperCase();
-      const pattern =
-        e.solidFill === 1 || patName === 'SOLID'
-          ? ('SOLID' as const)
-          : patName.includes('BRICK') || patName.includes('B816') || patName.includes('STD')
-            ? ('BRICK' as const)
-            : patName.includes('DOT') || patName.includes('CONC') || patName.includes('SAND')
-              ? ('DOTS' as const)
-              : patName.includes('NET') || patName.includes('GRID') || patName.includes('SQU')
-                ? ('GRID' as const)
-                : patName.includes('CROSS') || patName.includes('37')
-                  ? ('CROSS' as const)
-                  : patName.includes('32')
-                    ? ('ANSI32' as const)
-                    : ('ANSI31' as const);
-      const defLineAngle =
-        Array.isArray(e.definitionLines) && e.definitionLines[0] && Number.isFinite(Number(e.definitionLines[0].angle))
-          ? radToDeg(Number(e.definitionLines[0].angle))
-          : 45;
-      return [
-        {
-          ...base,
-          id: createId('hatch'),
-          type: 'hatch',
-          boundary: loops[0],
-          ...(loops.length > 1 ? { holes: loops.slice(1) } : {}),
-          pattern,
-          scale: Math.max(0.05, Number(e.patternScale) || 100),
-          angle: Number.isFinite(Number(e.patternAngle)) ? Number(e.patternAngle) : defLineAngle,
-        },
-      ];
+      if (rawLoops.length === 0) return [];
+
+      const hatchStyle = Number.isFinite(Number(e.hatchStyle)) ? Number(e.hatchStyle) : 0;
+      const groups = organizeHatchLoops(rawLoops, hatchStyle);
+      if (groups.length === 0) return [];
+
+      const rawPatName = String(e.patternName || '').trim();
+      const pattern = classifyHatchPattern(rawPatName, Number(e.solidFill));
+
+      const defLines: HatchDefinitionLine[] = Array.isArray(e.definitionLines)
+        ? e.definitionLines
+            .filter((dl: unknown) => Boolean(dl && typeof dl === 'object'))
+            .map((dl: { angle?: number; base?: { x?: number; y?: number }; offset?: { x?: number; y?: number }; dashLengths?: number[] }) => {
+              const rawAng = Number(dl.angle) || 0;
+              return {
+                angle: flipOcsX ? Math.PI - rawAng : rawAng,
+                base: {
+                  x: (Number(dl.base?.x) || 0) * (flipOcsX ? -1 : 1),
+                  y: Number(dl.base?.y) || 0,
+                },
+                offset: {
+                  x: (Number(dl.offset?.x) || 0) * (flipOcsX ? -1 : 1),
+                  y: Number(dl.offset?.y) || 0,
+                },
+                dashLengths: Array.isArray(dl.dashLengths)
+                  ? dl.dashLengths.map((d) => Number(d)).filter((d) => Number.isFinite(d))
+                  : [],
+              };
+            })
+        : [];
+
+      const patAngleRad = Number(e.patternAngle);
+      const resolvedAngle =
+        defLines.length > 0 && Number.isFinite(defLines[0].angle)
+          ? radToDeg(defLines[0].angle)
+          : Number.isFinite(patAngleRad) && Math.abs(patAngleRad) > 1e-6
+            ? radToDeg(flipOcsX ? Math.PI - patAngleRad : patAngleRad)
+            : pattern === 'ANSI31' || pattern === 'ANSI32'
+              ? 45
+              : 0;
+      const rawScale = Number(e.patternScale);
+      const resolvedScale = Number.isFinite(rawScale) && rawScale > 0 ? Math.max(0.05, rawScale) : 100;
+
+      return groups.map<HatchEntity>((grp) => ({
+        ...base,
+        id: createId('hatch'),
+        type: 'hatch',
+        boundary: grp.boundary,
+        ...(grp.holes.length > 0 ? { holes: grp.holes } : {}),
+        pattern,
+        ...(rawPatName ? { patternNameRaw: rawPatName } : {}),
+        scale: resolvedScale,
+        angle: resolvedAngle,
+        ...(defLines.length > 0 ? { definitionLines: defLines } : {}),
+        ...(Number.isFinite(Number(e.hatchStyle)) ? { hatchStyle: Number(e.hatchStyle) } : {}),
+      }));
     }
 
     case 'XLINE':
@@ -878,11 +1189,12 @@ function mapSingleDwgEntity(
     case 'LEADER': {
       const verts: Point2D[] = Array.isArray(e.vertices)
         ? e.vertices.map((v: { x?: number; y?: number }) => ({
-            x: Number(v.x) || 0,
+            x: (Number(v.x) || 0) * (flipOcsX ? -1 : 1),
             y: Number(v.y) || 0,
           }))
         : [];
       if (verts.length < 2) return [];
+      const leaderDimStyle = ctx.dimStylesByName.get(String(e.styleName || '').toUpperCase());
       return [
         {
           ...base,
@@ -890,8 +1202,10 @@ function mapSingleDwgEntity(
           type: 'leader',
           points: verts,
           text: '',
-          textHeight: Math.max(0.01, Number(e.textHeight) || ctx.defaultTextHeight),
+          textHeight: Math.max(0.01, Number(e.textHeight) || leaderDimStyle?.textHeight || ctx.defaultTextHeight),
           isMulti: false,
+          hasArrowhead: e.isArrowheadEnabled !== false,
+          ...(leaderDimStyle?.arrowSize ? { arrowSize: leaderDimStyle.arrowSize } : {}),
         },
       ];
     }
@@ -1089,8 +1403,52 @@ function mapSingleDwgEntity(
       return out;
     }
 
-    case 'IMAGE':
     case 'WIPEOUT': {
+      const pos = e.position;
+      const u = e.uPixel;
+      const v = e.vPixel;
+      const sz = e.imageSize;
+      if (!pos || !u || !v) return [];
+      const w = Number(sz?.x) > 0 ? Number(sz.x) : 1;
+      const h = Number(sz?.y) > 0 ? Number(sz.y) : 1;
+      const clipPts = Array.isArray(e.clippingBoundaryPath) ? e.clippingBoundaryPath : [];
+      let pts: Point2D[] = [];
+      if (clipPts.length >= 3) {
+        const normalized = clipPts.every(
+          (cp: { x?: number; y?: number }) => Math.abs(Number(cp.x) || 0) <= 0.65 && Math.abs(Number(cp.y) || 0) <= 0.65
+        );
+        pts = clipPts.map((cp: { x?: number; y?: number }) => {
+          const cx = Number(cp.x) || 0;
+          const cy = Number(cp.y) || 0;
+          const fx = normalized ? (cx + 0.5) * w : cx;
+          const fy = normalized ? (0.5 - cy) * h : h - cy;
+          return {
+            x: (Number(pos.x) || 0) + fx * (Number(u.x) || 0) + fy * (Number(v.x) || 0),
+            y: (Number(pos.y) || 0) + fx * (Number(u.y) || 0) + fy * (Number(v.y) || 0),
+          };
+        });
+      } else {
+        const p1 = { x: Number(pos.x) || 0, y: Number(pos.y) || 0 };
+        const p2 = { x: p1.x + (Number(u.x) || 0) * w, y: p1.y + (Number(u.y) || 0) * w };
+        const p3 = { x: p2.x + (Number(v.x) || 0) * h, y: p2.y + (Number(v.y) || 0) * h };
+        const p4 = { x: p1.x + (Number(v.x) || 0) * h, y: p1.y + (Number(v.y) || 0) * h };
+        pts = [p1, p2, p3, p4];
+      }
+      if (pts.length < 3) return [];
+      return [
+        {
+          ...base,
+          id: createId('wipeout'),
+          type: 'polyline',
+          points: pts,
+          closed: true,
+          filled: true,
+          wipeout: true,
+        },
+      ];
+    }
+
+    case 'IMAGE': {
       const pos = e.position;
       const u = e.uPixel;
       const v = e.vPixel;
@@ -1182,6 +1540,22 @@ export function mapDwgDatabaseToDocument(
     return created;
   };
 
+  // Extract LTYPE dash definitions before mapping layers & entities
+  const linetypePatterns: Record<string, number[]> = {};
+  for (const ltEntry of db.tables?.LTYPE?.entries || []) {
+    if (!ltEntry?.name) continue;
+    const rawPattern = Array.isArray(ltEntry.pattern) ? ltEntry.pattern : [];
+    const lens = rawPattern
+      .map((el) => Number(el?.elementLength))
+      .filter((val) => Number.isFinite(val));
+    if (lens.length > 0) {
+      linetypePatterns[ltEntry.name.trim().toUpperCase()] = lens;
+    }
+  }
+  if (Object.keys(linetypePatterns).length > 0) {
+    doc.linetypes = linetypePatterns;
+  }
+
   let importedLayers = 0;
   for (const l of db.tables?.LAYER?.entries || []) {
     if (!l?.name) continue;
@@ -1191,7 +1565,9 @@ export function mapDwgDatabaseToDocument(
     target.visible = !l.off && (l.colorIndex ?? 7) >= 0;
     target.frozen = Boolean(l.frozen) || (stdFlag & 1) !== 0;
     target.locked = Boolean(l.locked) || (stdFlag & 4) !== 0;
-    target.linetype = normalizeLinetype(l.lineType);
+    const cleanLayerLt = l.lineType ? String(l.lineType).trim() : 'Continuous';
+    target.rawLinetype = cleanLayerLt;
+    target.linetype = normalizeLinetype(cleanLayerLt, linetypePatterns[cleanLayerLt.toUpperCase()]);
     const mappedLw = mapDwgLineweight((l as { lineweight?: number; lineWeight?: number }).lineweight ?? (l as { lineWeight?: number }).lineWeight);
     target.lineweight = mappedLw > 0 ? mappedLw : 0.25;
     importedLayers++;
@@ -1240,39 +1616,82 @@ export function mapDwgDatabaseToDocument(
     dimEntries.find((d) => Number(d?.DIMTXT) > 0) ||
     dimEntries[0];
 
-  const hdrDimScaleRaw = Number((db.header as { DIMSCALE?: number } | undefined)?.DIMSCALE);
-  const tblDimScaleRaw = Number(matchedDimStyle?.DIMSCALE);
-  const dimScale =
-    Number.isFinite(hdrDimScaleRaw) && hdrDimScaleRaw > 0
-      ? hdrDimScaleRaw
-      : Number.isFinite(tblDimScaleRaw) && tblDimScaleRaw > 0
-        ? tblDimScaleRaw
-        : 1;
-  const hdrDimTxt = Number((db.header as { DIMTXT?: number } | undefined)?.DIMTXT);
-  const tblDimTxt = Number(matchedDimStyle?.DIMTXT);
-  const rawDimTxt =
-    Number.isFinite(hdrDimTxt) && hdrDimTxt > 0
-      ? hdrDimTxt
-      : Number.isFinite(tblDimTxt) && tblDimTxt > 0
-        ? tblDimTxt
-        : NaN;
-  const hdrDimAsz = Number((db.header as { DIMASZ?: number } | undefined)?.DIMASZ);
-  const tblDimAsz = Number(matchedDimStyle?.DIMASZ);
-  const rawDimAsz =
-    Number.isFinite(hdrDimAsz) && hdrDimAsz > 0
-      ? hdrDimAsz
-      : Number.isFinite(tblDimAsz) && tblDimAsz > 0
-        ? tblDimAsz
-        : NaN;
+  const buildDimStyleFromEntry = (
+    entry: Partial<(typeof dimEntries)[number]> | undefined,
+    id: string,
+    name: string,
+    useHeaderOverrides = false
+  ): DimensionStyle => {
+    const hScale = useHeaderOverrides ? Number((db.header as { DIMSCALE?: number } | undefined)?.DIMSCALE) : NaN;
+    const eScale = Number(entry?.DIMSCALE);
+    const dScale =
+      Number.isFinite(hScale) && hScale > 0
+        ? hScale
+        : Number.isFinite(eScale) && eScale > 0
+          ? eScale
+          : 1;
+    const hTxt = useHeaderOverrides ? Number((db.header as { DIMTXT?: number } | undefined)?.DIMTXT) : NaN;
+    const eTxt = Number(entry?.DIMTXT);
+    const rawTxt =
+      Number.isFinite(hTxt) && hTxt > 0
+        ? hTxt
+        : Number.isFinite(eTxt) && eTxt > 0
+          ? eTxt
+          : NaN;
+    const hAsz = useHeaderOverrides ? Number((db.header as { DIMASZ?: number } | undefined)?.DIMASZ) : NaN;
+    const eAsz = Number(entry?.DIMASZ);
+    const rawAsz =
+      Number.isFinite(hAsz) && hAsz > 0
+        ? hAsz
+        : Number.isFinite(eAsz) && eAsz > 0
+          ? eAsz
+          : NaN;
+    const dimTxt = Number.isFinite(rawTxt) ? rawTxt * dScale : defaultTextHeight;
+    const dimAsz = Number.isFinite(rawAsz) ? rawAsz * dScale : dimTxt * 0.7;
+    const eExo = Number(entry?.DIMEXO);
+    const eExe = Number(entry?.DIMEXE);
+    const eGap = Number(entry?.DIMGAP);
+    const eLfac = Number(entry?.DIMLFAC);
+    const eDec = Number(entry?.DIMDEC);
+    const eLunit = Number(entry?.DIMLUNIT);
+    const mappedFmt = Number.isFinite(eLunit) ? lunitsToFormat(eLunit) : null;
+    return {
+      id,
+      name,
+      textHeight: Math.max(0.01, dimTxt),
+      arrowSize: Math.max(0.01, dimAsz),
+      arrowStyle: mapDwgArrowStyle(entry?.DIMBLK, Number(entry?.DIMTSZ)),
+      extLineOffset: Number.isFinite(eExo) && eExo >= 0 ? eExo * dScale : Math.max(0.01, dimTxt * 0.35),
+      extLineExtend: Number.isFinite(eExe) && eExe >= 0 ? eExe * dScale : Math.max(0.01, dimTxt * 0.55),
+      dimLineGap: Number.isFinite(eGap) && eGap >= 0 ? eGap * dScale : Math.max(0.01, dimTxt * 0.35),
+      precision: Number.isFinite(eDec) && eDec >= 0 && eDec <= 8 ? eDec : doc.settings.precision,
+      decimalSeparator: entry?.DIMDSEP === ',' ? ',' : '.',
+      unitFormat: mappedFmt || doc.settings.linearUnitFormat || 'Decimal',
+      unitSuffix: '',
+      scaleFactor: Number.isFinite(eLfac) && eLfac > 0 ? eLfac : 1,
+      color: '',
+      textPlacement: Number(entry?.DIMTAD) >= 1 ? 'above' : 'centered',
+      textRotation: entry?.DIMTIH === 0 ? 'aligned' : 'horizontal',
+    };
+  };
+
   if (doc.dimStyles[0]) {
-    const dimTxt = Number.isFinite(rawDimTxt) ? rawDimTxt * dimScale : defaultTextHeight;
-    const dimAsz = Number.isFinite(rawDimAsz) ? rawDimAsz * dimScale : dimTxt * 0.7;
-    doc.dimStyles[0].textHeight = Math.max(0.01, dimTxt);
-    doc.dimStyles[0].arrowSize = Math.max(0.01, dimAsz);
-    doc.dimStyles[0].extLineOffset = Math.max(0.01, dimTxt * 0.35);
-    doc.dimStyles[0].extLineExtend = Math.max(0.01, dimTxt * 0.55);
-    doc.dimStyles[0].dimLineGap = Math.max(0.01, dimTxt * 0.35);
-    doc.dimStyles[0].color = '';
+    const primary = buildDimStyleFromEntry(matchedDimStyle, doc.dimStyles[0].id, doc.dimStyles[0].name, true);
+    Object.assign(doc.dimStyles[0], primary);
+  }
+
+  const dimStylesByName = new Map<string, DimensionStyle>();
+  for (const dEntry of dimEntries) {
+    if (!dEntry?.name) continue;
+    const key = dEntry.name.toUpperCase();
+    const isMatched = matchedDimStyle && String(matchedDimStyle.name || '').toUpperCase() === key;
+    if (isMatched && doc.dimStyles[0]) {
+      dimStylesByName.set(key, doc.dimStyles[0]);
+      continue;
+    }
+    const styleObj = buildDimStyleFromEntry(dEntry, `dim_${dEntry.name.replace(/[^a-z0-9_]/gi, '_')}`, dEntry.name, false);
+    dimStylesByName.set(key, styleObj);
+    doc.dimStyles.push(styleObj);
   }
 
   const isSpaceBlockName = (name: string) =>
@@ -1285,6 +1704,9 @@ export function mapDwgDatabaseToDocument(
     styleHeights,
     styleWidthFactors,
     populatedBlockNames,
+    linetypePatterns,
+    dimStylesByName,
+    defaultDimStyleId: doc.dimStyles[0]?.id || 'dim_iso25',
   };
 
   // Preserve named blocks AND anonymous blocks (*U..., *D..., *X..., *T...) except space blocks

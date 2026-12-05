@@ -651,10 +651,21 @@ export function transformEntityForBlock(
         : child.layerId === '0' && parent.lineweight > 0
           ? parent.lineweight
           : child.lineweight;
+  const inheritedRawLinetype =
+    child.linetype === 'BYBLOCK'
+      ? parent.rawLinetype
+      : child.linetype && child.linetype !== 'BYLAYER'
+        ? child.rawLinetype
+        : child.layerId === '0' && parent.linetype && parent.linetype !== 'BYLAYER' && parent.linetype !== 'BYBLOCK'
+          ? parent.rawLinetype
+          : undefined;
+  const inheritedLinetypeScale = child.linetypeScale ?? parent.linetypeScale;
   const shared = {
     color: inheritedColor,
     layerId: inheritedLayer,
     linetype: inheritedLinetype,
+    ...(inheritedRawLinetype ? { rawLinetype: inheritedRawLinetype } : {}),
+    ...(inheritedLinetypeScale ? { linetypeScale: inheritedLinetypeScale } : {}),
     lineweight: inheritedLineweight,
   };
 
@@ -733,15 +744,35 @@ export function transformEntityForBlock(
       return { ...child, ...shared, controlPoints: child.controlPoints.map(mapPt) };
     case 'point':
       return { ...child, ...shared, position: mapPt(child.position) };
-    case 'hatch':
+    case 'hatch': {
+      const mapVec = (v: Point2D): Point2D => {
+        const vx = v.x * sx;
+        const vy = v.y * sy;
+        return { x: vx * cos - vy * sin, y: vx * sin + vy * cos };
+      };
       return {
         ...child,
         ...shared,
         boundary: child.boundary.map(mapPt),
         ...(child.holes ? { holes: child.holes.map((h) => h.map(mapPt)) } : {}),
+        ...(child.definitionLines
+          ? {
+              definitionLines: child.definitionLines.map((dl) => {
+                const dv = mapVec({ x: Math.cos(dl.angle), y: Math.sin(dl.angle) });
+                const dirScale = Math.hypot(dv.x, dv.y) || 1;
+                return {
+                  angle: Math.atan2(dv.y, dv.x),
+                  base: mapPt(dl.base),
+                  offset: mapVec(dl.offset),
+                  dashLengths: dl.dashLengths.map((d) => d * dirScale),
+                };
+              }),
+            }
+          : {}),
         scale: Math.max(0.05, child.scale * ((Math.abs(sx) + Math.abs(sy)) / 2)),
         angle: child.angle + rotDeg,
       };
+    }
     case 'text':
       return {
         ...child,
@@ -870,7 +901,11 @@ export function getEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDe
     case 'point':
       return { minX: entity.position.x, minY: entity.position.y, maxX: entity.position.x, maxY: entity.position.y };
     case 'hatch':
-      return expandPoints(entity.boundary);
+      return expandPoints(
+        entity.holes && entity.holes.length > 0
+          ? [...entity.boundary, ...entity.holes.flat()]
+          : entity.boundary
+      );
     case 'text': {
       const w = Math.max(entity.text.length, 1) * entity.height * 0.65;
       const rad = degToRad(entity.rotation || 0);
@@ -1416,7 +1451,19 @@ export function translateEntity<T extends CadEntity>(entity: T, delta: Point2D):
     case 'blockref':
       return { ...entity, position: mv(entity.position) };
     case 'hatch':
-      return { ...entity, boundary: entity.boundary.map(mv) };
+      return {
+        ...entity,
+        boundary: entity.boundary.map(mv),
+        ...(entity.holes ? { holes: entity.holes.map((h) => h.map(mv)) } : {}),
+        ...(entity.definitionLines
+          ? {
+              definitionLines: entity.definitionLines.map((dl) => ({
+                ...dl,
+                base: mv(dl.base),
+              })),
+            }
+          : {}),
+      };
     case 'dimension':
       return {
         ...entity,
@@ -1478,7 +1525,22 @@ export function rotateEntity<T extends CadEntity>(entity: T, base: Point2D, angl
     case 'blockref':
       return { ...entity, position: rot(entity.position), rotation: entity.rotation + angleDeg };
     case 'hatch':
-      return { ...entity, boundary: entity.boundary.map(rot) };
+      return {
+        ...entity,
+        boundary: entity.boundary.map(rot),
+        ...(entity.holes ? { holes: entity.holes.map((h) => h.map(rot)) } : {}),
+        angle: entity.angle + angleDeg,
+        ...(entity.definitionLines
+          ? {
+              definitionLines: entity.definitionLines.map((dl) => ({
+                ...dl,
+                angle: dl.angle + angleRad,
+                base: rot(dl.base),
+                offset: rotatePoint(dl.offset, { x: 0, y: 0 }, angleRad),
+              })),
+            }
+          : {}),
+      };
     case 'dimension':
       return {
         ...entity,
@@ -1529,6 +1591,16 @@ export function scaleEntity<T extends CadEntity>(entity: T, base: Point2D, facto
         boundary: entity.boundary.map(sc),
         holes: entity.holes ? entity.holes.map((h) => h.map(sc)) : undefined,
         scale: entity.scale * f,
+        ...(entity.definitionLines
+          ? {
+              definitionLines: entity.definitionLines.map((dl) => ({
+                ...dl,
+                base: sc(dl.base),
+                offset: { x: dl.offset.x * f, y: dl.offset.y * f },
+                dashLengths: dl.dashLengths.map((d) => d * f),
+              })),
+            }
+          : {}),
       };
     case 'dimension':
       return {
@@ -1600,12 +1672,24 @@ export function mirrorEntity<T extends CadEntity>(entity: T, m1: Point2D, m2: Po
         scaleY: -entity.scaleY,
         rotation: 2 * radToDeg(lineAngle) - entity.rotation,
       };
-    case 'hatch':
+    case 'hatch': {
+      const mAxis = { x: m2.x - m1.x, y: m2.y - m1.y };
       return {
         ...entity,
         boundary: entity.boundary.map(mr),
         ...(entity.holes ? { holes: entity.holes.map((h) => h.map(mr)) } : {}),
+        ...(entity.definitionLines
+          ? {
+              definitionLines: entity.definitionLines.map((dl) => ({
+                ...dl,
+                angle: 2 * lineAngle - dl.angle,
+                base: mr(dl.base),
+                offset: mirrorPoint(dl.offset, { x: 0, y: 0 }, mAxis),
+              })),
+            }
+          : {}),
       };
+    }
     case 'dimension':
       return {
         ...entity,
@@ -3300,7 +3384,7 @@ export function resolveEffectiveDimStyle(
   return {
     textHeight: dim.textHeight ?? s.textHeight,
     arrowSize: dim.arrowSize ?? s.arrowSize,
-    arrowStyle: dim.arrowStyle ?? 'closed',
+    arrowStyle: dim.arrowStyle ?? s.arrowStyle ?? 'closed',
     extLineOffset: dim.extLineOffset ?? s.extLineOffset,
     extLineExtend: dim.extLineExtend ?? s.extLineExtend,
     dimLineGap: dim.dimLineGap ?? s.dimLineGap,
@@ -3314,7 +3398,7 @@ export function resolveEffectiveDimStyle(
     extLineColor: dim.extLineColor || baseColor,
     textColor: dim.textColor || baseColor,
     textPlacement: dim.textPlacement ?? s.textPlacement ?? 'centered',
-    textRotation: dim.textRotation ?? 'aligned',
+    textRotation: dim.textRotation ?? s.textRotation ?? 'aligned',
     textRotationDeg: dim.textRotationDeg ?? 0,
     textOffset: dim.textOffset ?? 0,
     textBackgroundMask: dim.textBackgroundMask ?? false,
