@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Settings, ChevronUp, ChevronDown, HelpCircle } from 'lucide-react';
+import { Settings, HelpCircle } from 'lucide-react';
 import { getCommandSuggestions, resolveCommandInput } from '../engine/commands';
 import { formatLinearValue, getUnitDefinition } from '../engine/units';
 import type { CadCommandId, CommandDefinition } from '../engine/commands';
@@ -67,8 +67,6 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
   const [selectedSuggestionIdx, setSelectedSuggestionIdx] = useState(0);
   const [suggestionNavigated, setSuggestionNavigated] = useState(false);
-  const [expandedLog, setExpandedLog] = useState(false);
-  const logEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const suggestions: CommandDefinition[] =
@@ -76,9 +74,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   const activeSuggestionIdx =
     suggestions.length > 0 ? Math.max(0, Math.min(selectedSuggestionIdx, suggestions.length - 1)) : 0;
 
-  useEffect(() => {
-    logEndRef.current?.scrollIntoView({ behavior: 'auto' });
-  }, [logs, expandedLog]);
+  const latestLog = logs.length > 0 ? logs[logs.length - 1] : null;
 
   useEffect(() => {
     setSelectedSuggestionIdx(0);
@@ -263,33 +259,6 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
         </div>
       )}
 
-      {/* Command History */}
-      {!compact && (
-        <div
-          className={`bg-[#14171d] border-b border-[#2c3340] px-2.5 py-1 font-mono-cad text-[11px] overflow-y-auto cad-scroll transition-all ${
-            expandedLog ? 'h-32' : 'h-12'
-          }`}
-        >
-          {logs.map((entry) => (
-            <div
-              key={entry.id}
-              className={`leading-tight py-0.5 ${
-                entry.kind === 'error'
-                  ? 'text-[#f87171]'
-                  : entry.kind === 'command'
-                    ? 'text-[#38bdf8]'
-                    : entry.kind === 'prompt'
-                      ? 'text-[#fde68a]'
-                      : 'text-[#94a3b8]'
-              }`}
-            >
-              {entry.text}
-            </div>
-          ))}
-          <div ref={logEndRef} />
-        </div>
-      )}
-
       {/* Active Command Input Bar */}
       <div
         onClick={() => inputRef.current?.focus()}
@@ -335,20 +304,10 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           }
           className="flex-1 min-w-0 bg-transparent text-xs font-mono-cad text-white placeholder-[#64748b] focus:outline-none"
         />
-        {!compact && (
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              e.stopPropagation();
-              e.currentTarget.blur();
-              setExpandedLog((v) => !v);
-            }}
-            title={expandedLog ? 'Collapse Command History' : 'Expand Command History'}
-            className="p-0.5 text-[#94a3b8] hover:text-white"
-          >
-            {expandedLog ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-          </button>
+        {!compact && latestLog && !activeCommand && latestLog.kind === 'error' && (
+          <span className="text-[10.5px] font-mono-cad text-[#f87171] truncate max-w-[32vw] shrink-0">
+            {latestLog.text}
+          </span>
         )}
       </div>
 

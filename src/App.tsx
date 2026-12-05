@@ -58,6 +58,7 @@ import {
 } from './engine/math';
 import {
   Plus,
+  FilePlus,
   X,
   Eye,
   Edit3,
@@ -100,11 +101,14 @@ import {
   renderDocumentToPngBlob,
 } from './engine/svgExchange';
 import {
+  deleteRecentFile,
   listRecentFiles,
   loadAutoRecoverySnapshot,
   loadRecentFile,
+  loadWorkspaceState,
   saveAutoRecoverySnapshot,
   saveRecentFile,
+  saveWorkspaceState,
 } from './engine/storage';
 import {
   convertDocumentUnits,
@@ -283,24 +287,44 @@ export default function App() {
 
 function CadMasterApp() {
   const initialSampleDoc = useMemo(() => createBuildingPlanDocument(), []);
-  const [tabs, setTabs] = useState<DrawingTab[]>(() => [
-    {
-      id: 'tab_initial',
-      doc: initialSampleDoc,
-      undoStack: [],
-      redoStack: [],
-      isDirty: false,
-      camera: { panX: 160, panY: 560, zoom: 0.055 },
-      selectedIds: [],
-    },
-  ]);
-  const [activeTabId, setActiveTabId] = useState<string>('tab_initial');
-  const [doc, setDoc] = useState<DrawingDocument>(initialSampleDoc);
+  const bootWorkspace = useMemo(() => loadWorkspaceState(), []);
+  const initialTabs: DrawingTab[] = useMemo(() => {
+    if (bootWorkspace && bootWorkspace.tabs.length > 0) {
+      return bootWorkspace.tabs.map((t) => ({
+        id: t.id,
+        doc: t.doc,
+        undoStack: [],
+        redoStack: [],
+        isDirty: Boolean(t.isDirty),
+        camera: t.camera || { panX: 160, panY: 560, zoom: 0.055 },
+        selectedIds: [],
+      }));
+    }
+    return [
+      {
+        id: 'tab_initial',
+        doc: initialSampleDoc,
+        undoStack: [],
+        redoStack: [],
+        isDirty: false,
+        camera: { panX: 160, panY: 560, zoom: 0.055 },
+        selectedIds: [],
+      },
+    ];
+  }, [bootWorkspace, initialSampleDoc]);
+  const initialActiveTab = useMemo(
+    () => initialTabs.find((t) => t.id === bootWorkspace?.activeTabId) || initialTabs[0],
+    [bootWorkspace, initialTabs]
+  );
+
+  const [tabs, setTabs] = useState<DrawingTab[]>(initialTabs);
+  const [activeTabId, setActiveTabId] = useState<string>(initialActiveTab.id);
+  const [doc, setDoc] = useState<DrawingDocument>(initialActiveTab.doc);
   const [undoStack, setUndoStack] = useState<DrawingDocument[]>([]);
   const [redoStack, setRedoStack] = useState<DrawingDocument[]>([]);
-  const [isDirty, setIsDirty] = useState(false);
+  const [isDirty, setIsDirty] = useState<boolean>(initialActiveTab.isDirty);
 
-  const [camera, setCamera] = useState<ViewportCamera>({ panX: 160, panY: 560, zoom: 0.055 });
+  const [camera, setCamera] = useState<ViewportCamera>(initialActiveTab.camera);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
@@ -355,14 +379,18 @@ function CadMasterApp() {
   const [measureCopied, setMeasureCopied] = useState(false);
 
   const [recoveryDoc, setRecoveryDoc] = useState<DrawingDocument | null>(null);
+  const [saveToast, setSaveToast] = useState<{ message: string; kind: 'success' | 'error' } | null>(null);
+  const [recentRefresh, setRecentRefresh] = useState(0);
   const [isDragOverFile, setIsDragOverFile] = useState(false);
   const [logs, setLogs] = useState<CommandLogEntry[]>([
     { id: 'init1', text: 'CAD MASTER 2D Precision Engine ready. Loaded Building_Plan.cadmaster.', kind: 'info' },
-    { id: 'init2', text: 'Click + New .DWG (Ctrl+N) to start drafting a .DWG file directly in Model Space, or open any .DWG/.DXF in FastView.', kind: 'info' },
+    { id: 'init2', text: 'Click New .DWG (Ctrl+N) to start drafting a .DWG file directly in Model Space, or open any .DWG/.DXF in FastView.', kind: 'info' },
   ]);
 
   const docRef = useRef<DrawingDocument>(doc);
   docRef.current = doc;
+  const tabsRef = useRef<DrawingTab[]>(tabs);
+  tabsRef.current = tabs;
   const undoStackRef = useRef<DrawingDocument[]>(undoStack);
   undoStackRef.current = undoStack;
   const redoStackRef = useRef<DrawingDocument[]>(redoStack);
@@ -375,7 +403,13 @@ function CadMasterApp() {
   selectedIdsRef.current = selectedIds;
   const activeTabIdRef = useRef<string>(activeTabId);
   activeTabIdRef.current = activeTabId;
-  const dwgCounterRef = useRef<number>(1);
+  const dwgCounterRef = useRef<number>(
+    initialTabs.reduce((max, t) => {
+      const m = /^Drawing(\d+)\.dwg$/i.exec(t.doc.metadata.filename);
+      return m ? Math.max(max, Number(m[1]) + 1) : max;
+    }, 1)
+  );
+  const saveToastTimerRef = useRef<number | null>(null);
   const findInputRef = useRef<HTMLInputElement | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -424,36 +458,99 @@ function CadMasterApp() {
     setLogs((prev) => [...prev.slice(-80), { id: createId('log'), text, kind }]);
   }, []);
 
+  const showSaveToast = useCallback((message: string, kind: 'success' | 'error' = 'success') => {
+    setSaveToast({ message, kind });
+    if (saveToastTimerRef.current !== null) {
+      window.clearTimeout(saveToastTimerRef.current);
+    }
+    saveToastTimerRef.current = window.setTimeout(() => {
+      setSaveToast(null);
+      saveToastTimerRef.current = null;
+    }, 3600);
+  }, []);
+
+  const persistWorkspaceNow = useCallback((overrideTabs?: DrawingTab[], overrideActiveId?: string) => {
+    const sourceTabs = overrideTabs || tabsRef.current;
+    const currentId = overrideActiveId || activeTabIdRef.current;
+    const mergedTabs = sourceTabs.map((t) =>
+      t.id === activeTabIdRef.current
+        ? {
+            ...t,
+            doc: docRef.current,
+            isDirty: isDirtyRef.current,
+            camera: cameraRef.current,
+          }
+        : t
+    );
+    return saveWorkspaceState({
+      activeTabId: currentId,
+      tabs: mergedTabs.map((t) => ({
+        id: t.id,
+        doc: t.doc,
+        isDirty: t.isDirty,
+        camera: t.camera,
+      })),
+      savedAt: new Date().toISOString(),
+    });
+  }, []);
+
   useEffect(() => {
     const onResize = () => setWindowWidth(window.innerWidth);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Check crash recovery snapshot on first mount
+  // Check crash recovery snapshot only if workspace state was not already restored
   useEffect(() => {
+    if (bootWorkspace) return;
     const snap = loadAutoRecoverySnapshot();
     if (snap && snap.entities.length > 0 && snap.metadata.filename !== 'Building_Plan.cadmaster') {
       setRecoveryDoc(snap);
     }
-  }, []);
+  }, [bootWorkspace]);
 
-  // Periodic Autosave every 15s when dirty
+  // Periodic Autosave every 15s + persist workspace tabs cleanly
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (isDirty) {
         saveAutoRecoverySnapshot(docRef.current);
+        persistWorkspaceNow();
       }
     }, 15000);
     return () => window.clearInterval(timer);
-  }, [isDirty]);
+  }, [isDirty, persistWorkspaceNow]);
+
+  // Debounced workspace tab persistence whenever document, camera, or open tabs change
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      persistWorkspaceNow();
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [tabs, activeTabId, doc, isDirty, camera, persistWorkspaceNow]);
+
+  // Flush workspace state to localStorage before page reload / close
+  useEffect(() => {
+    const flush = () => {
+      persistWorkspaceNow();
+      if (isDirtyRef.current) {
+        saveAutoRecoverySnapshot(docRef.current);
+      }
+    };
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      if (saveToastTimerRef.current !== null) {
+        window.clearTimeout(saveToastTimerRef.current);
+      }
+    };
+  }, [persistWorkspaceNow]);
 
   // Keep active drawing tab's filename, entity count & dirty badge synced live
   useEffect(() => {
     setTabs((prev) =>
-      prev.map((t) => (t.id === activeTabId ? { ...t, doc, isDirty } : t))
+      prev.map((t) => (t.id === activeTabId ? { ...t, doc, isDirty, camera } : t))
     );
-  }, [activeTabId, doc, isDirty]);
+  }, [activeTabId, doc, isDirty, camera]);
 
   const snapshotCurrentTabIntoTabs = useCallback(
     (list: DrawingTab[]): DrawingTab[] =>
@@ -994,12 +1091,53 @@ function CadMasterApp() {
         const a = document.createElement('a');
         a.href = url;
         a.download = filename;
+        document.body.appendChild(a);
         a.click();
-        URL.revokeObjectURL(url);
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1500);
       };
 
       if (format === 'pdf') {
         setActiveModal('print');
+        return;
+      }
+
+      if (format === 'local') {
+        const lowerCurrent = currentDoc.metadata.filename.toLowerCase();
+        const hasDwgExt = /\.dwg$/i.test(cleanBase);
+        const hasNativeExt = /\.cadmaster$/i.test(cleanBase);
+        const ext = hasDwgExt
+          ? '.dwg'
+          : hasNativeExt
+            ? '.cadmaster'
+            : lowerCurrent.endsWith('.dwg')
+              ? '.dwg'
+              : '.cadmaster';
+        const strippedBase = cleanBase.replace(/\.(dwg|cadmaster)$/i, '') || 'Drawing';
+        const nextFilename = `${strippedBase}${ext}`;
+        const nextDoc: DrawingDocument = {
+          ...currentDoc,
+          metadata: { ...currentDoc.metadata, filename: nextFilename },
+        };
+        const saveRes = saveRecentFile(nextDoc);
+        if (!saveRes.ok) {
+          const errMsg = saveRes.error || 'Failed to save drawing to browser local storage.';
+          showSaveToast(errMsg, 'error');
+          appendLog(errMsg, 'error');
+          return;
+        }
+        saveAutoRecoverySnapshot(nextDoc);
+        docRef.current = nextDoc;
+        isDirtyRef.current = false;
+        setDoc(nextDoc);
+        setIsDirty(false);
+        setRecentRefresh((n) => n + 1);
+        const updatedTabs = tabsRef.current.map((t) =>
+          t.id === activeTabIdRef.current ? { ...t, doc: nextDoc, isDirty: false } : t
+        );
+        persistWorkspaceNow(updatedTabs, activeTabIdRef.current);
+        showSaveToast(`Saved "${nextFilename}" to browser local storage.`, 'success');
+        appendLog(`Saved ${nextFilename} to local storage.`, 'info');
         return;
       }
 
@@ -1012,10 +1150,22 @@ function CadMasterApp() {
         const report = exportToDxf(nextDoc);
         if (report.dxfText) {
           triggerDownload(new Blob([report.dxfText], { type: 'application/dxf' }), nextFilename);
+          const saveRes = saveRecentFile(nextDoc);
+          saveAutoRecoverySnapshot(nextDoc);
           docRef.current = nextDoc;
+          isDirtyRef.current = false;
           setDoc(nextDoc);
-          saveRecentFile(nextDoc);
           setIsDirty(false);
+          setRecentRefresh((n) => n + 1);
+          const updatedTabs = tabsRef.current.map((t) =>
+            t.id === activeTabIdRef.current ? { ...t, doc: nextDoc, isDirty: false } : t
+          );
+          persistWorkspaceNow(updatedTabs, activeTabIdRef.current);
+          if (!saveRes.ok) {
+            showSaveToast(`Downloaded ${nextFilename}, but local storage failed: ${saveRes.error}`, 'error');
+          } else {
+            showSaveToast(`Saved "${nextFilename}" & synced to local storage.`, 'success');
+          }
           appendLog(`Saved ${nextFilename} (${report.importedEntities} entities).`, 'info');
         }
         return;
@@ -1029,10 +1179,22 @@ function CadMasterApp() {
         };
         const json = serializeNativeDocument(nextDoc);
         triggerDownload(new Blob([json], { type: 'application/json' }), nextFilename);
+        const saveRes = saveRecentFile(nextDoc);
+        saveAutoRecoverySnapshot(nextDoc);
         docRef.current = nextDoc;
+        isDirtyRef.current = false;
         setDoc(nextDoc);
-        saveRecentFile(nextDoc);
         setIsDirty(false);
+        setRecentRefresh((n) => n + 1);
+        const updatedTabs = tabsRef.current.map((t) =>
+          t.id === activeTabIdRef.current ? { ...t, doc: nextDoc, isDirty: false } : t
+        );
+        persistWorkspaceNow(updatedTabs, activeTabIdRef.current);
+        if (!saveRes.ok) {
+          showSaveToast(`Downloaded ${nextFilename}, but local storage failed: ${saveRes.error}`, 'error');
+        } else {
+          showSaveToast(`Saved "${nextFilename}" & synced to local storage.`, 'success');
+        }
         appendLog(`Saved ${nextFilename}`, 'info');
         return;
       }
@@ -1043,6 +1205,7 @@ function CadMasterApp() {
           background: options?.background || 'dark',
         });
         triggerDownload(new Blob([svgText], { type: 'image/svg+xml' }), nextFilename);
+        showSaveToast(`Exported ${nextFilename}.`, 'success');
         appendLog(`Exported ${nextFilename} (${exportedEntities} entities).`, 'info');
         return;
       }
@@ -1056,12 +1219,16 @@ function CadMasterApp() {
         })
           .then((blob) => {
             triggerDownload(blob, nextFilename);
+            showSaveToast(`Exported ${nextFilename}.`, 'success');
             appendLog(`Exported ${nextFilename} (2400x1600 PNG).`, 'info');
           })
-          .catch((err) => appendLog(`PNG export failed: ${(err as Error).message}`, 'error'));
+          .catch((err) => {
+            showSaveToast(`PNG export failed: ${(err as Error).message}`, 'error');
+            appendLog(`PNG export failed: ${(err as Error).message}`, 'error');
+          });
       }
     },
-    [appendLog]
+    [appendLog, persistWorkspaceNow, showSaveToast]
   );
 
   const startCommand = useCallback(
@@ -1207,11 +1374,24 @@ function CadMasterApp() {
         const lowerName = currentDoc.metadata.filename.toLowerCase();
         const base = currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing';
         if (lowerName.endsWith('.dwg')) {
-          saveRecentFile(currentDoc);
+          const saveRes = saveRecentFile(currentDoc);
+          if (!saveRes.ok) {
+            const errMsg = saveRes.error || 'Failed to save drawing to browser local storage.';
+            showSaveToast(errMsg, 'error');
+            appendLog(errMsg, 'error');
+            return;
+          }
           saveAutoRecoverySnapshot(currentDoc);
+          isDirtyRef.current = false;
           setIsDirty(false);
+          setRecentRefresh((n) => n + 1);
+          const updatedTabs = tabsRef.current.map((t) =>
+            t.id === activeTabIdRef.current ? { ...t, doc: currentDoc, isDirty: false } : t
+          );
+          persistWorkspaceNow(updatedTabs, activeTabIdRef.current);
+          showSaveToast(`Saved "${currentDoc.metadata.filename}" to local storage.`, 'success');
           appendLog(
-            `Saved ${currentDoc.metadata.filename} to Recent Drawings workspace (use Save As to export .DXF / .CADMASTER / .PDF / .PNG).`,
+            `Saved ${currentDoc.metadata.filename} to browser local storage.`,
             'info'
           );
           return;
@@ -1477,9 +1657,11 @@ function CadMasterApp() {
       lastLinearDim,
       openBlockPromptForSelection,
       openEditTextForEntity,
+      persistWorkspaceNow,
       runJoinForIds,
       saveDocumentAs,
       selectedIds,
+      showSaveToast,
       updateDocument,
       visibleEntities,
       workspaceMode,
@@ -2047,36 +2229,44 @@ function CadMasterApp() {
             onConfirm: (txt) => {
               if (!txt.trim()) return;
               updateDocument(
-                (prev) => ({
-                  ...prev,
-                  entities: [
-                    ...prev.entities,
-                    isMulti
-                      ? {
-                          ...baseProps,
-                          id: createId('mtext'),
-                          type: 'mtext',
-                          position: pt,
-                          text: txt,
-                          height: 220,
-                          width: 2400,
-                          rotation: 0,
-                          align: 'left',
-                          styleId: prev.activeTextStyleId,
-                        }
-                      : {
-                          ...baseProps,
-                          id: createId('txt'),
-                          type: 'text',
-                          position: pt,
-                          text: txt,
-                          height: 240,
-                          rotation: 0,
-                          align: 'left',
-                          styleId: prev.activeTextStyleId,
-                        },
-                  ],
-                }),
+                (prev) => {
+                  const styleHeight =
+                    prev.textStyles.find((s) => s.id === prev.activeTextStyleId)?.height ||
+                    prev.textStyles[0]?.height ||
+                    prev.dimStyles.find((d) => d.id === prev.activeDimStyleId)?.textHeight ||
+                    prev.dimStyles[0]?.textHeight ||
+                    180;
+                  return {
+                    ...prev,
+                    entities: [
+                      ...prev.entities,
+                      isMulti
+                        ? {
+                            ...baseProps,
+                            id: createId('mtext'),
+                            type: 'mtext',
+                            position: pt,
+                            text: txt,
+                            height: styleHeight,
+                            width: styleHeight * 12,
+                            rotation: 0,
+                            align: 'left',
+                            styleId: prev.activeTextStyleId,
+                          }
+                        : {
+                            ...baseProps,
+                            id: createId('txt'),
+                            type: 'text',
+                            position: pt,
+                            text: txt,
+                            height: styleHeight,
+                            rotation: 0,
+                            align: 'left',
+                            styleId: prev.activeTextStyleId,
+                          },
+                    ],
+                  };
+                },
                 true
               );
             },
@@ -3368,21 +3558,28 @@ function CadMasterApp() {
           defaultVal: 'DETAIL CALLOUT',
           onConfirm: (txt) => {
             updateDocument(
-              (prev) => ({
-                ...prev,
-                entities: [
-                  ...prev.entities,
-                  {
-                    ...baseProps,
-                    id: createId('lead'),
-                    type: 'leader',
-                    points: pts,
-                    text: txt,
-                    textHeight: 180,
-                    isMulti,
-                  },
-                ],
-              }),
+              (prev) => {
+                const styleHeight =
+                  prev.dimStyles.find((d) => d.id === prev.activeDimStyleId)?.textHeight ||
+                  prev.dimStyles[0]?.textHeight ||
+                  prev.textStyles[0]?.height ||
+                  180;
+                return {
+                  ...prev,
+                  entities: [
+                    ...prev.entities,
+                    {
+                      ...baseProps,
+                      id: createId('lead'),
+                      type: 'leader',
+                      points: pts,
+                      text: txt,
+                      textHeight: styleHeight,
+                      isMulti,
+                    },
+                  ],
+                };
+              },
               true
             );
           },
@@ -5122,8 +5319,10 @@ function CadMasterApp() {
       const a = document.createElement('a');
       a.href = url;
       a.download = `${file.name.replace(/\.dwg$/i, '')}.dxf`;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
       appendLog(`Converted "${file.name}" → "${a.download}" cleanly.`, 'info');
     } catch (err) {
       appendLog(`DWG conversion failed: ${(err as Error).message}`, 'error');
@@ -5405,10 +5604,10 @@ function CadMasterApp() {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => createNewDwgTab()}
             title="New .DWG File in Model Space (Ctrl+N)"
-            className="flex items-center gap-1 px-2 h-5.5 rounded bg-[#38bdf8]/15 hover:bg-[#38bdf8]/25 border border-[#38bdf8]/40 text-[#38bdf8] text-[11px] font-semibold whitespace-nowrap shrink-0"
+            aria-label="New .DWG File"
+            className="w-6 h-5.5 flex items-center justify-center rounded bg-[#38bdf8]/15 hover:bg-[#38bdf8]/25 border border-[#38bdf8]/40 text-[#38bdf8] shrink-0"
           >
-            <Plus size={12} />
-            <span>New .DWG</span>
+            <FilePlus size={14} />
           </button>
         </div>
 
@@ -5487,6 +5686,26 @@ function CadMasterApp() {
               setContextMenu({ x: e.clientX, y: e.clientY });
             }}
           >
+            {saveToast && (
+              <div
+                className={`pointer-events-auto absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded border shadow-xl flex items-center gap-2 text-xs font-medium ${
+                  saveToast.kind === 'error'
+                    ? 'bg-[#2a1519]/95 border-[#ef4444]/60 text-[#fecaca]'
+                    : 'bg-[#11241d]/95 border-[#22c55e]/60 text-[#bbf7d0]'
+                }`}
+              >
+                {saveToast.kind === 'success' && <Check size={13} className="text-[#4ade80] shrink-0" />}
+                <span>{saveToast.message}</span>
+                <button
+                  type="button"
+                  onClick={() => setSaveToast(null)}
+                  className="text-current/70 hover:text-current ml-1"
+                  aria-label="Dismiss save notice"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            )}
             {importingLabel && (
               <div className="pointer-events-none absolute inset-0 z-30 bg-black/65 flex items-center justify-center">
                 <div className="px-4 py-2.5 rounded-md bg-[#161a21] border border-[#38bdf8]/60 shadow-xl flex items-center gap-2.5 text-xs font-medium text-[#e2e8f0]">
@@ -6540,6 +6759,7 @@ function CadMasterApp() {
       )}
       {activeModal === 'templates' && (
         <TemplatesModal
+          key={recentRefresh}
           recentFiles={listRecentFiles()}
           onLoadTemplate={loadTemplate}
           onLoadRecent={(fn) => {
@@ -6547,6 +6767,11 @@ function CadMasterApp() {
             if (loaded) {
               applyImportedDocument(loaded);
             }
+          }}
+          onDeleteRecent={(fn) => {
+            deleteRecentFile(fn);
+            setRecentRefresh((n) => n + 1);
+            showSaveToast(`Removed "${fn}" from local storage.`, 'success');
           }}
           onClose={() => setActiveModal(null)}
         />

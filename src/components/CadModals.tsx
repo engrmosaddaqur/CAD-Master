@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft } from 'lucide-react';
+import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft, Trash2 } from 'lucide-react';
 import { generateVectorPdf, PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
 import { renderCadViewport } from '../engine/renderer';
 import { formatDimensionText, getDocumentBBox } from '../engine/math';
@@ -104,7 +104,7 @@ export const DimStyleModal: React.FC<{
               type="number"
               step="any"
               value={style.textHeight}
-              onChange={(e) => updateStyle({ textHeight: Math.max(1, parseFloat(e.target.value) || 10) })}
+              onChange={(e) => updateStyle({ textHeight: Math.max(0.001, parseFloat(e.target.value) || 0.25) })}
               className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
             />
           </Field>
@@ -113,7 +113,7 @@ export const DimStyleModal: React.FC<{
               type="number"
               step="any"
               value={style.arrowSize}
-              onChange={(e) => updateStyle({ arrowSize: Math.max(1, parseFloat(e.target.value) || 10) })}
+              onChange={(e) => updateStyle({ arrowSize: Math.max(0.001, parseFloat(e.target.value) || 0.15) })}
               className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
             />
           </Field>
@@ -859,8 +859,10 @@ export const PrintPlotModal: React.FC<{
     const a = document.createElement('a');
     a.href = url;
     a.download = `${doc.metadata.filename.replace(/\.[^.]+$/, '')}_${setup.paperSize}.pdf`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
   return (
@@ -1076,8 +1078,9 @@ export const TemplatesModal: React.FC<{
   recentFiles: RecentFileEntry[];
   onLoadTemplate: (key: 'dwg' | 'building' | 'blank' | 'flange' | 'railway') => void;
   onLoadRecent: (filename: string) => void;
+  onDeleteRecent?: (filename: string) => void;
   onClose: () => void;
-}> = ({ recentFiles, onLoadTemplate, onLoadRecent, onClose }) => {
+}> = ({ recentFiles, onLoadTemplate, onLoadRecent, onDeleteRecent, onClose }) => {
   const templates = [
     {
       key: 'dwg' as const,
@@ -1107,7 +1110,7 @@ export const TemplatesModal: React.FC<{
   ];
 
   return (
-    <ModalShell title="New Drawing Templates & Recent Files" onClose={onClose} width="max-w-xl">
+    <ModalShell title="New Drawing Templates & Local Storage Files" onClose={onClose} width="max-w-xl">
       <div className="space-y-4 text-xs">
         <div>
           <div className="text-[11px] font-semibold text-[#94a3b8] mb-2">ENGINEERING TEMPLATES</div>
@@ -1130,25 +1133,49 @@ export const TemplatesModal: React.FC<{
 
         {recentFiles.length > 0 && (
           <div>
-            <div className="text-[11px] font-semibold text-[#94a3b8] mb-2">RECENT DRAWINGS</div>
+            <div className="text-[11px] font-semibold text-[#94a3b8] mb-2">SAVED IN LOCAL STORAGE</div>
             <div className="space-y-1 max-h-40 overflow-y-auto cad-scroll">
               {recentFiles.map((rf) => (
-                <button
+                <div
                   key={rf.filename}
-                  onClick={() => {
-                    onLoadRecent(rf.filename);
-                    onClose();
-                  }}
-                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded bg-[#181c23] hover:bg-[#232934] border border-[#2f3643] text-left"
+                  className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-[#181c23] hover:bg-[#232934] border border-[#2f3643]"
                 >
-                  <div>
-                    <div className="font-medium text-white">{rf.filename}</div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onLoadRecent(rf.filename);
+                      onClose();
+                    }}
+                    className="flex-1 text-left min-w-0"
+                  >
+                    <div className="font-medium text-white truncate">{rf.filename}</div>
                     <div className="text-[10px] text-[#94a3b8]">
                       {rf.entityCount} entities · {new Date(rf.modifiedAt).toLocaleString()}
                     </div>
+                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onLoadRecent(rf.filename);
+                        onClose();
+                      }}
+                      className="text-[#38bdf8] text-[11px] px-1.5 py-0.5 rounded hover:bg-[#38bdf8]/15"
+                    >
+                      Open
+                    </button>
+                    {onDeleteRecent && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteRecent(rf.filename)}
+                        title={`Delete "${rf.filename}" from local storage`}
+                        className="p-1 rounded text-[#94a3b8] hover:text-[#f87171] hover:bg-[#2c3340]"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
                   </div>
-                  <span className="text-[#38bdf8] text-[11px]">Open</span>
-                </button>
+                </div>
               ))}
             </div>
           </div>
@@ -1266,7 +1293,7 @@ export const DwgCompatibilityModal: React.FC<{
   </ModalShell>
 );
 
-export type SaveAsFormat = 'dxf' | 'cadmaster' | 'svg' | 'pdf' | 'png';
+export type SaveAsFormat = 'local' | 'dxf' | 'cadmaster' | 'svg' | 'pdf' | 'png';
 
 export const SaveAsModal: React.FC<{
   filename: string;
@@ -1275,9 +1302,11 @@ export const SaveAsModal: React.FC<{
   onClose: () => void;
 }> = ({ filename, onSaveFormat, onConvertDwgToDxf, onClose }) => {
   const initialBase = filename.replace(/\.[^.]+$/, '') || 'Drawing';
-  const defaultFmt: SaveAsFormat = filename.toLowerCase().endsWith('.dxf') || filename.toLowerCase().endsWith('.dwg')
+  const defaultFmt: SaveAsFormat = filename.toLowerCase().endsWith('.dxf')
     ? 'dxf'
-    : 'cadmaster';
+    : filename.toLowerCase().endsWith('.dwg')
+      ? 'local'
+      : 'cadmaster';
   const [baseName, setBaseName] = useState(initialBase);
   const [format, setFormat] = useState<SaveAsFormat>(defaultFmt);
   const [background, setBackground] = useState<'dark' | 'light'>('dark');
@@ -1289,6 +1318,13 @@ export const SaveAsModal: React.FC<{
     desc: string;
     badge?: string;
   }> = [
+    {
+      id: 'local',
+      ext: 'LOCAL',
+      title: 'Save to Browser Local Storage (.dwg / .cadmaster)',
+      desc: 'Saves instantaneously to your browser local storage & workspace tabs so drawings persist across reloads.',
+      badge: 'Instant Save',
+    },
     {
       id: 'dxf',
       ext: '.DXF',
@@ -1342,7 +1378,7 @@ export const SaveAsModal: React.FC<{
               className="flex-1 bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white focus:outline-none focus:border-[#38bdf8]"
             />
             <span className="px-2.5 py-1.5 rounded bg-[#181c23] border border-[#343b48] font-mono-cad text-[#38bdf8] font-semibold">
-              .{format}
+              {format === 'local' ? (filename.toLowerCase().endsWith('.dwg') ? '.dwg' : '.cadmaster') : `.${format}`}
             </span>
           </div>
         </Field>

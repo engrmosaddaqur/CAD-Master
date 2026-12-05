@@ -239,7 +239,7 @@ export function exportToSvg(
         const dimColor = bg === 'light' && dimStroke.toLowerCase() === '#ffffff' ? '#0f172a' : dimStroke;
         const geom = getDimensionGeometry(ent);
         const label = formatDimensionText(ent, style, doc.settings.units, doc.settings);
-        const th = style?.textHeight || Math.max(10, span * 0.015);
+        const th = Math.min(Math.max(0.01, span * 0.035), style?.textHeight || Math.max(0.01, span * 0.015));
         if ((ent.subtype === 'linear' || ent.subtype === 'aligned') && geom.d1 && geom.d2) {
           out.push(
             `<line x1="${ent.p1.x.toFixed(3)}" y1="${(-ent.p1.y).toFixed(3)}" x2="${geom.d1.x.toFixed(3)}" y2="${(-geom.d1.y).toFixed(3)}" stroke="${escapeXml(dimColor)}" stroke-width="${sw}" fill="none" />`,

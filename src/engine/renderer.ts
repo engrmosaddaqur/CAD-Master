@@ -1000,10 +1000,22 @@ function drawDimensionEntity(
       : style.color || color;
   const label = formatDimensionText(dim, style, settings?.units, settings);
   const rawArrowPx = style.arrowSize * camera.zoom;
-  const arrowPx = Math.max(1.5, Math.min(16, rawArrowPx));
   const rawTextPx = style.textHeight * camera.zoom;
   const drawText = rawTextPx >= 2.5;
-  const textPx = Math.min(64, rawTextPx);
+  const computeTextPx = (spanPx?: number) => {
+    const base = Math.min(26, rawTextPx);
+    if (spanPx && spanPx > 0 && rawTextPx > Math.max(20, spanPx * 0.25)) {
+      return Math.max(10.5, Math.min(18, spanPx * 0.14));
+    }
+    return base;
+  };
+  const computeArrowPx = (spanPx?: number) => {
+    const base = Math.max(1.5, Math.min(14, rawArrowPx));
+    if (spanPx && spanPx > 0 && base > spanPx * 0.18) {
+      return Math.max(4, Math.min(11, spanPx * 0.085));
+    }
+    return base;
+  };
 
   ctx.save();
   ctx.strokeStyle = dimColor;
@@ -1031,6 +1043,8 @@ function drawDimensionEntity(
 
     const mid = { x: (sD1.x + sD2.x) / 2, y: (sD1.y + sD2.y) / 2 };
     const lineLen = Math.hypot(sD2.x - sD1.x, sD2.y - sD1.y);
+    const textPx = computeTextPx(lineLen);
+    const arrowPx = computeArrowPx(lineLen);
     ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
     const tw = drawText ? ctx.measureText(label).width : 0;
     const isCentered = style.textPlacement !== 'above';
@@ -1078,6 +1092,9 @@ function drawDimensionEntity(
     const sC = worldToScreen(dim.p1, camera);
     const sEdge = worldToScreen(dim.p2, camera);
     const sText = worldToScreen(dim.textPos, camera);
+    const spanPx = Math.hypot(sEdge.x - sC.x, sEdge.y - sC.y) * (dim.subtype === 'diameter' ? 2 : 1);
+    const textPx = computeTextPx(spanPx);
+    const arrowPx = computeArrowPx(spanPx);
     ctx.beginPath();
     if (dim.subtype === 'diameter') {
       const opp = worldToScreen({ x: 2 * dim.p1.x - dim.p2.x, y: 2 * dim.p1.y - dim.p2.y }, camera);
@@ -1106,6 +1123,7 @@ function drawDimensionEntity(
     const sP1 = worldToScreen(dim.p1, camera);
     const sP2 = worldToScreen(dim.p2, camera);
     const sT = worldToScreen(geom.textCenter, camera);
+    const textPx = computeTextPx(r * camera.zoom * 1.5);
     ctx.beginPath();
     ctx.moveTo(sV.x, sV.y);
     ctx.lineTo(sP1.x, sP1.y);
@@ -1133,6 +1151,7 @@ function drawDimensionEntity(
     const a2 = Math.atan2(dim.p2.y - c.y, dim.p2.x - c.x);
     const sC = worldToScreen(c, camera);
     const sT = worldToScreen(geom.textCenter, camera);
+    const textPx = computeTextPx(r * camera.zoom * 1.5);
     ctx.beginPath();
     for (const [sa, sb] of geom.segments) {
       const pA = worldToScreen(sa, camera);
@@ -1157,6 +1176,7 @@ function drawDimensionEntity(
   } else if (dim.subtype === 'ordinate') {
     const sP1 = worldToScreen(dim.p1, camera);
     const sT = worldToScreen(dim.textPos, camera);
+    const textPx = computeTextPx(Math.hypot(sT.x - sP1.x, sT.y - sP1.y));
     ctx.beginPath();
     ctx.moveTo(sP1.x, sP1.y);
     ctx.lineTo(sT.x, sT.y);

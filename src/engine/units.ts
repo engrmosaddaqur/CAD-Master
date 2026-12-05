@@ -865,10 +865,11 @@ export function convertDocumentUnits(
         }))
       : doc.layouts;
 
+  const unitScale = getUnitScaleFactor(fromUnit, targetUnit);
   const targetFormat = options.settingsPatch?.linearUnitFormat ?? doc.settings.linearUnitFormat;
   const nextDimStyles =
-    options.scaleAnnotationStyles && Math.abs(factor - 1) > 1e-12
-      ? doc.dimStyles.map((s) => scaleDimensionStyleForUnits(s, factor, targetUnit, targetFormat))
+    options.scaleAnnotationStyles && Math.abs(unitScale - 1) > 1e-12
+      ? doc.dimStyles.map((s) => scaleDimensionStyleForUnits(s, unitScale, targetUnit, targetFormat))
       : targetFormat
         ? doc.dimStyles.map((s) =>
             s.id === doc.activeDimStyleId ? { ...s, unitFormat: targetFormat } : s
@@ -876,18 +877,18 @@ export function convertDocumentUnits(
         : doc.dimStyles;
 
   const nextTextStyles =
-    options.scaleAnnotationStyles && Math.abs(factor - 1) > 1e-12
+    options.scaleAnnotationStyles && Math.abs(unitScale - 1) > 1e-12
       ? doc.textStyles.map((ts) => ({
           ...ts,
-          height: Math.max(0.005, Number((ts.height * factor).toPrecision(5))),
+          height: Math.max(0.005, Number((ts.height * unitScale).toPrecision(5))),
         }))
       : doc.textStyles;
 
   const nextGrid = options.rescaleGridAndSnap
-    ? Math.max(0.001, Number((doc.settings.gridSpacing * (Math.abs(factor - 1) > 1e-12 ? factor : getUnitScaleFactor(fromUnit, targetUnit))).toPrecision(4)))
+    ? Math.max(0.001, Number((doc.settings.gridSpacing * unitScale).toPrecision(4)))
     : doc.settings.gridSpacing;
   const nextSnap = options.rescaleGridAndSnap
-    ? Math.max(0.0005, Number((doc.settings.snapSpacing * (Math.abs(factor - 1) > 1e-12 ? factor : getUnitScaleFactor(fromUnit, targetUnit))).toPrecision(4)))
+    ? Math.max(0.0005, Number((doc.settings.snapSpacing * unitScale).toPrecision(4)))
     : doc.settings.snapSpacing;
 
   const measurementSystem: 'metric' | 'imperial' =

@@ -31,6 +31,7 @@ import {
 import { PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
 import {
   UNIT_LIST,
+  convertDocumentUnits,
   formatAngleValue,
   formatDualArea,
   formatDualLength,
@@ -869,15 +870,18 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               <PropRow label="Units">
                 <select
                   value={doc.settings.units}
-                  onChange={(e) =>
-                    onUpdateDocument(
-                      (prev) => ({
-                        ...prev,
-                        settings: { ...prev.settings, units: e.target.value as UnitName },
-                      }),
-                      false
-                    )
-                  }
+                  onChange={(e) => {
+                    const nextUnit = e.target.value as UnitName;
+                    onUpdateDocument((prev) => {
+                      if (prev.settings.units === nextUnit) return prev;
+                      return convertDocumentUnits(prev, nextUnit, {
+                        scaleGeometry: false,
+                        scaleAnnotationStyles: true,
+                        rescaleGridAndSnap: true,
+                        settingsPatch: { units: nextUnit },
+                      }).document;
+                    }, false);
+                  }}
                   className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
                 >
                   {UNIT_LIST.map((u) => (
@@ -1912,8 +1916,8 @@ const GeometryInspector: React.FC<{
           <PropRow label="Height">
             <NumInput
               value={entity.textHeight}
-              precision={1}
-              onCommit={(h) => onChange({ ...entity, textHeight: Math.max(1, h) })}
+              precision={2}
+              onCommit={(h) => onChange({ ...entity, textHeight: Math.max(0.001, h) })}
             />
           </PropRow>
           {entity.points.length > 0 && (

@@ -20,6 +20,14 @@ import {
 import { formatDimensionText } from '../src/engine/math';
 import { parseCoordinateInput, resolveCommandInput } from '../src/engine/commands';
 import { exportToDxf, importFromDxf } from '../src/engine/dxf';
+import {
+  deleteRecentFile,
+  listRecentFiles,
+  loadRecentFile,
+  loadWorkspaceState,
+  saveRecentFile,
+  saveWorkspaceState,
+} from '../src/engine/storage';
 import type { DimensionEntity, DimensionStyle, LineEntity } from '../src/engine/types';
 
 test('Unit scale conversions & INSUNITS/LUNITS/AUNITS mappings are accurate', () => {
@@ -211,4 +219,117 @@ test('convertDocumentUnits rescales geometry, blocks, dimStyles, and grid accura
   const kmLine = resKm.document.entities.find((e): e is LineEntity => e.id === line.id);
   assert.ok(kmLine);
   assert.ok(Math.abs((kmLine.p2.x - kmLine.p1.x) - origDx * 1e-6) < 1e-10);
+});
+
+test('Switching units without scaling geometry still adapts dimStyles, textStyles, gridSpacing, and snapSpacing to new unit (mm -> in)', () => {
+  const doc = createBlankMetricDocument();
+  const origLine: LineEntity = {
+    id: 'l_inch_test',
+    type: 'line',
+    layerId: '0',
+    color: 'BYLAYER',
+    linetype: 'Continuous',
+    lineweight: -1,
+    transparency: 0,
+    p1: { x: 0, y: 0 },
+    p2: { x: 12, y: 0 },
+  };
+  doc.entities.push(origLine);
+  const mmGrid = doc.settings.gridSpacing;
+  const mmTextH = doc.dimStyles[0].textHeight;
+
+  const resIn = convertDocumentUnits(doc, 'in', {
+    scaleGeometry: false,
+    scaleAnnotationStyles: true,
+    rescaleGridAndSnap: true,
+  });
+
+  const keptLine = resIn.document.entities.find((e): e is LineEntity => e.id === 'l_inch_test');
+  assert.ok(keptLine);
+  assert.equal(keptLine.p2.x, 12);
+  assert.equal(resIn.document.settings.units, 'in');
+  const unitRatio = 1 / 25.4;
+  assert.ok(Math.abs(resIn.document.settings.gridSpacing - mmGrid * unitRatio) < 1e-3);
+  assert.ok(Math.abs(resIn.document.dimStyles[0].textHeight - mmTextH * unitRatio) < 1e-3);
+});
+
+test('LocalStorage engine saves/loads files, persists workspace tabs, deletes entries, and evicts stale files on quota error', () => {
+  const store = new Map<string, string>();
+  let quotaLimitBytes = 1024 * 1024;
+  const currentBytes = () => {
+    let total = 0;
+    for (const [k, v] of store.entries()) total += k.length + v.length;
+    return total;
+  };
+  const mockStorage: Storage = {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(k: string) {
+      return store.has(k) ? store.get(k)! : null;
+    },
+    key(i: number) {
+      return Array.from(store.keys())[i] ?? null;
+    },
+    removeItem(k: string) {
+      store.delete(k);
+    },
+    setItem(k: string, v: string) {
+      const prevLen = store.has(k) ? k.length + store.get(k)!.length : 0;
+      const nextTotal = currentBytes() - prevLen + k.length + v.length;
+      if (nextTotal > quotaLimitBytes) {
+        throw new Error('QuotaExceededError');
+      }
+      store.set(k, v);
+    },
+  };
+
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: { localStorage: Storage } }).window = { localStorage: mockStorage };
+
+  try {
+    const doc1 = createBlankMetricDocument();
+    doc1.metadata.filename = 'OldDrawing.dwg';
+    const r1 = saveRecentFile(doc1);
+    assert.equal(r1.ok, true);
+    assert.equal(listRecentFiles().length, 1);
+    assert.equal(loadRecentFile('OldDrawing.dwg')?.metadata.filename, 'OldDrawing.dwg');
+
+    // Workspace round-trip
+    const wsRes = saveWorkspaceState({
+      activeTabId: 'tab_a',
+      tabs: [{ id: 'tab_a', doc: doc1, isDirty: true, camera: { panX: 10, panY: 20, zoom: 1.5 } }],
+      savedAt: new Date().toISOString(),
+    });
+    assert.equal(wsRes.ok, true);
+    const loadedWs = loadWorkspaceState();
+    assert.ok(loadedWs);
+    assert.equal(loadedWs.activeTabId, 'tab_a');
+    assert.equal(loadedWs.tabs[0].doc.metadata.filename, 'OldDrawing.dwg');
+    assert.equal(loadedWs.tabs[0].camera.zoom, 1.5);
+
+    // Quota eviction: tighten quota so saving doc2 forces eviction of OldDrawing.dwg
+    const doc2 = createBlankMetricDocument();
+    doc2.metadata.filename = 'FreshPart.dwg';
+    const doc1KeyLen = 'cadmaster_recent_doc_OldDrawing.dwg'.length + (store.get('cadmaster_recent_doc_OldDrawing.dwg')?.length || 0);
+    quotaLimitBytes = currentBytes() + Math.floor(doc1KeyLen * 0.4);
+    const r2 = saveRecentFile(doc2);
+    assert.equal(r2.ok, true);
+    assert.equal(loadRecentFile('OldDrawing.dwg'), null);
+    assert.equal(loadRecentFile('FreshPart.dwg')?.metadata.filename, 'FreshPart.dwg');
+
+    // Delete recent file cleanly
+    deleteRecentFile('FreshPart.dwg');
+    assert.equal(loadRecentFile('FreshPart.dwg'), null);
+    assert.equal(listRecentFiles().length, 0);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
 });
