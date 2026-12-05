@@ -204,6 +204,10 @@ export interface BlockRefEntity extends BaseEntity {
   attributes?: Record<string, string>;
 }
 
+export type DimensionArrowStyle = 'closed' | 'open' | 'tick' | 'dot' | 'none';
+
+export type DimensionToleranceMode = 'none' | 'symmetrical' | 'deviation' | 'limits';
+
 export type DimensionSubtype =
   | 'linear'
   | 'aligned'
@@ -231,6 +235,38 @@ export interface DimensionEntity extends BaseEntity {
   linearAxis?: 'auto' | 'horizontal' | 'vertical';
   ordinateAxis?: 'X' | 'Y';
   associativeRefs?: AssociativeRef[];
+  textPrefix?: string;
+  textSuffix?: string;
+  textHeight?: number;
+  arrowSize?: number;
+  arrowStyle?: DimensionArrowStyle;
+  extLineOffset?: number;
+  extLineExtend?: number;
+  dimLineGap?: number;
+  precision?: number;
+  decimalSeparator?: '.' | ',';
+  unitFormat?: LinearUnitFormat;
+  scaleFactor?: number;
+  textPlacement?: 'above' | 'centered' | 'below';
+  textRotation?: 'aligned' | 'horizontal' | 'custom';
+  textRotationDeg?: number;
+  textOffset?: number;
+  textColor?: string;
+  dimLineColor?: string;
+  extLineColor?: string;
+  textBackgroundMask?: boolean;
+  suppressDimLine1?: boolean;
+  suppressDimLine2?: boolean;
+  suppressExtLine1?: boolean;
+  suppressExtLine2?: boolean;
+  flipArrows?: boolean;
+  alternateUnits?: boolean;
+  alternateMultiplier?: number;
+  alternateSuffix?: string;
+  alternatePrecision?: number;
+  toleranceMode?: DimensionToleranceMode;
+  toleranceUpper?: number;
+  toleranceLower?: number;
 }
 
 export interface LeaderEntity extends BaseEntity {

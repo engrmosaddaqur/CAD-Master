@@ -43,6 +43,8 @@ import {
   PenTool,
   Wrench,
   FileText,
+  SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react';
 import { CadBrandLogo, CadToolIcon } from './CadIcons';
 import type { CadCommandId } from '../engine/commands';
@@ -90,7 +92,7 @@ interface TopChromeProps {
   ) => void;
   onEditAction: (action: 'undo' | 'redo' | 'cut_clip' | 'copy_clip' | 'paste_clip' | 'select_all' | 'deselect') => void;
   onSetActiveLayer: (layerId: string) => void;
-  onOpenModal: (modal: 'dimstyle' | 'units' | 'print' | 'settings' | 'templates' | 'dwg_notice' | 'tool_guide' | 'about') => void;
+  onOpenModal: (modal: 'dimstyle' | 'units' | 'print' | 'settings' | 'templates' | 'dwg_notice' | 'tool_guide' | 'about' | 'toolbar_customize') => void;
   onTogglePanelTab: (tab: 'layers' | 'properties' | 'blocks' | 'design' | 'explorer') => void;
   onCreateBlock: () => void;
   showRightPanels: boolean;
@@ -101,6 +103,11 @@ interface TopChromeProps {
   onCycleBgColor: () => void;
   isModelSpace?: boolean;
   onToggleModelPaper?: () => void;
+  onCustomizeToolbar?: (tab: 'draw' | 'modify' | 'dimension') => void;
+  toolbarVisibility?: { draw: boolean; modify: boolean; dimension: boolean };
+  onToggleToolbarVisibility?: (tab: 'draw' | 'modify' | 'dimension') => void;
+  onShowAllToolbars?: () => void;
+  onResetToolbars?: () => void;
 }
 
 export const TopChrome: React.FC<TopChromeProps> = ({
@@ -130,6 +137,11 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   onCycleBgColor,
   isModelSpace = true,
   onToggleModelPaper,
+  onCustomizeToolbar,
+  toolbarVisibility,
+  onToggleToolbarVisibility,
+  onShowAllToolbars,
+  onResetToolbars,
 }) => {
   const [openMenu, setOpenMenu] = useState<{ name: string; left: number; top: number } | null>(null);
   const [openSubIdx, setOpenSubIdx] = useState<number | null>(null);
@@ -172,7 +184,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
 
   const menus: Record<string, MenuItemDef[]> = {
     File: [
-      { label: 'New (.DWG)...', shortcut: 'Ctrl+N', icon: <FilePlus size={13} />, action: () => onFileAction('new_dwg') },
+      { label: 'New Drawing', shortcut: 'Ctrl+N', icon: <FilePlus size={13} />, action: () => onFileAction('new_dwg') },
       { label: 'New Blank Metric', icon: <FileText size={13} />, action: () => onFileAction('new') },
       { label: 'New from Template...', icon: <Grid size={13} />, action: () => onFileAction('templates') },
       { label: 'Open...', shortcut: 'Ctrl+O', icon: <FolderOpen size={13} />, action: () => onFileAction('open') },
@@ -235,6 +247,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       },
       { label: 'Cycle Background Theme', icon: <Palette size={13} />, action: onCycleBgColor },
       { label: 'Find Text in Drawing...', shortcut: 'Ctrl+F', divider: true, icon: <Search size={13} />, action: onOpenFind },
+      { label: 'Customize Toolbars (Draw / Modify / Dim)...', icon: <Wrench size={13} />, action: () => onOpenModal('toolbar_customize') },
       { label: showRightPanels ? 'Hide Docking Palettes' : 'Show Docking Palettes', icon: <Sliders size={13} />, action: onToggleRightPanels },
     ],
     Insert: [
@@ -272,6 +285,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         ],
       },
       { label: 'Find & Replace Text...', shortcut: 'Ctrl+F', divider: true, icon: <Search size={13} />, action: onOpenFind },
+      { label: 'Customize Toolbars (Draw / Modify / Dim)...', icon: <Wrench size={13} />, action: () => onOpenModal('toolbar_customize') },
       { label: 'Drafting Settings (OSNAP / Grid)...', icon: <Settings size={13} />, action: () => onOpenModal('settings') },
     ],
     Draw: [
@@ -336,6 +350,90 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Align', shortcut: 'AL', icon: <CadToolIcon command="ALIGN" size={13} />, action: () => onExecuteCommand('ALIGN') },
       { label: 'Edit Text / Dimension...', shortcut: 'ED', divider: true, icon: <Edit3 size={13} />, action: () => onExecuteCommand('TEXTEDIT') },
       { label: 'Explode', shortcut: 'X', icon: <CadToolIcon command="EXPLODE" size={13} />, action: () => onExecuteCommand('EXPLODE') },
+    ],
+    Express: [
+      {
+        label: 'Customize Toolbars (All)...',
+        icon: <SlidersHorizontal size={13} />,
+        action: () => (onCustomizeToolbar ? onCustomizeToolbar('draw') : onOpenModal('toolbar_customize')),
+      },
+      {
+        label: 'Customize Draw Toolbar...',
+        icon: <CadToolIcon command="LINE" size={13} />,
+        action: () => (onCustomizeToolbar ? onCustomizeToolbar('draw') : onOpenModal('toolbar_customize')),
+      },
+      {
+        label: 'Customize Modify Toolbar...',
+        icon: <CadToolIcon command="MOVE" size={13} />,
+        action: () => (onCustomizeToolbar ? onCustomizeToolbar('modify') : onOpenModal('toolbar_customize')),
+      },
+      {
+        label: 'Customize Dimension Toolbar...',
+        icon: <CadToolIcon command="DIMLINEAR" size={13} />,
+        action: () => (onCustomizeToolbar ? onCustomizeToolbar('dimension') : onOpenModal('toolbar_customize')),
+      },
+      {
+        label: 'Toolbars (Show / Hide / Reset)',
+        divider: true,
+        icon: <Wrench size={13} />,
+        submenu: [
+          {
+            label: `Draw Toolbar: ${toolbarVisibility?.draw === false ? 'OFF' : 'ON'}`,
+            icon: <CadToolIcon command="LINE" size={13} />,
+            action: () => onToggleToolbarVisibility?.('draw'),
+          },
+          {
+            label: `Modify Toolbar: ${toolbarVisibility?.modify === false ? 'OFF' : 'ON'}`,
+            icon: <CadToolIcon command="MOVE" size={13} />,
+            action: () => onToggleToolbarVisibility?.('modify'),
+          },
+          {
+            label: `Dimension Toolbar: ${toolbarVisibility?.dimension === false ? 'OFF' : 'ON'}`,
+            icon: <CadToolIcon command="DIMLINEAR" size={13} />,
+            action: () => onToggleToolbarVisibility?.('dimension'),
+          },
+          {
+            label: 'Show All Toolbars',
+            divider: true,
+            icon: <Eye size={13} />,
+            action: () => onShowAllToolbars?.(),
+          },
+          {
+            label: 'Reset Vertical 1-Line Default',
+            icon: <RefreshCw size={13} />,
+            action: () => onResetToolbars?.(),
+          },
+        ],
+      },
+      {
+        label: 'Selection Tools',
+        divider: true,
+        icon: <Sparkles size={13} />,
+        submenu: [
+          { label: 'Select Similar Objects', shortcut: 'SS', icon: <ScanSearch size={13} />, action: () => onExecuteCommand('SELECTSIMILAR') },
+          { label: 'Layer Properties Manager', shortcut: 'LA', icon: <Layers size={13} />, action: () => onTogglePanelTab('layers') },
+        ],
+      },
+      {
+        label: 'Text & Annotation',
+        icon: <Edit3 size={13} />,
+        submenu: [
+          { label: 'Find & Replace Text...', shortcut: 'Ctrl+F', icon: <Search size={13} />, action: onOpenFind },
+          { label: 'Single Line Text', shortcut: 'T', icon: <CadToolIcon command="TEXT" size={13} />, action: () => onExecuteCommand('TEXT') },
+          { label: 'Multiline Text', shortcut: 'MT', icon: <CadToolIcon command="MTEXT" size={13} />, action: () => onExecuteCommand('MTEXT') },
+        ],
+      },
+      {
+        label: 'Blocks & Layout Utilities',
+        icon: <Box size={13} />,
+        submenu: [
+          { label: 'Create Block...', shortcut: 'B', icon: <CadToolIcon command="BLOCK" size={13} />, action: onCreateBlock },
+          { label: 'Insert Block...', shortcut: 'I', icon: <Box size={13} />, action: () => onTogglePanelTab('blocks') },
+          { label: 'Explode Selected', shortcut: 'X', icon: <CadToolIcon command="EXPLODE" size={13} />, action: () => onExecuteCommand('EXPLODE') },
+          { label: 'Join Segments', shortcut: 'J', icon: <CadToolIcon command="JOIN" size={13} />, action: () => onExecuteCommand('JOIN') },
+          { label: 'Drawing Units & Converter...', shortcut: 'UN', icon: <Compass size={13} />, action: () => onOpenModal('units') },
+        ],
+      },
     ],
     Window: [
       { label: 'Close Active Drawing', shortcut: 'Ctrl+W', icon: <X size={13} />, action: () => onFileAction('close_tab') },
@@ -635,7 +733,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         {phoneMenuOpen && (
           <div className="fixed left-2 top-11 z-50 w-64 max-h-[78vh] overflow-y-auto cad-scroll bg-[#1e232d] border border-[#3c4556] rounded shadow-2xl py-1 text-xs">
             {[
-              { label: 'New .DWG Drawing (Model Space)', action: () => onFileAction('new_dwg') },
+              { label: 'New Drawing', action: () => onFileAction('new_dwg') },
               { label: 'New from Template...', action: () => onFileAction('templates') },
               { label: 'Open (.dwg / .dxf / .svg)...', action: () => onFileAction('open') },
               { label: 'Save As (Choose Format)...', action: () => onFileAction('saveas') },
@@ -651,6 +749,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               { label: 'Find Text in Drawing (FIND)', action: onOpenFind },
               { label: 'Identify Point Coordinates (ID)', action: () => onExecuteCommand('ID') },
               { label: 'Cycle Background (Black / Slate / White)', action: onCycleBgColor },
+              { label: 'Customize Toolbars (Express)...', action: () => onOpenModal('toolbar_customize') },
               { label: 'Toolbar & Command Guide...', action: () => onOpenModal('tool_guide') },
               { label: multiSelectMode ? 'Multi-Select: ON (Tap to Disable)' : 'Multi-Select: OFF (Tap to Enable)', action: onToggleMultiSelect },
               { label: 'Select Similar Objects', action: () => onExecuteCommand('SELECTSIMILAR') },
@@ -754,7 +853,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
 
       {/* C. Standard Toolbar */}
       <div className="flex items-center gap-1 px-2 py-1 bg-[#222731] overflow-x-auto cad-scroll">
-        <StdBtn icon={<FilePlus size={14} />} title="New .DWG Drawing (Ctrl+N)" onClick={() => onFileAction('new_dwg')} />
+        <StdBtn icon={<FilePlus size={14} />} title="New Drawing (Ctrl+N)" onClick={() => onFileAction('new_dwg')} />
         <StdBtn icon={<FolderOpen size={14} />} title="Open (.dwg, .dxf, .svg, .cadmaster)" onClick={() => onFileAction('open')} />
         <StdBtn icon={<Save size={14} />} title="Save Drawing (Ctrl+S)" onClick={() => onFileAction('save')} />
         <StdBtn icon={<SaveAll size={14} />} title="Save As (.DXF, .CADMASTER, .SVG, .PDF, .PNG)" onClick={() => onFileAction('saveas')} />

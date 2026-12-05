@@ -136,9 +136,18 @@ import { TopChrome, type WorkspacePlatformMode } from './components/TopChrome';
 import {
   DIMENSION_TOOLS,
   DRAW_TOOLS,
+  HorizontalToolbarStrip,
   MODIFY_TOOLS,
   VerticalToolbarColumn,
 } from './components/VerticalToolbars';
+import {
+  getDefaultToolbarConfig,
+  loadToolbarConfig,
+  saveToolbarConfig,
+  type SingleToolbarConfig,
+  type ToolbarId,
+  type WorkspaceToolbarConfig,
+} from './engine/toolbarConfig';
 import { RightPanels, type RightPanelTab } from './components/RightPanels';
 import { CommandAndStatus, type CommandLogEntry } from './components/CommandAndStatus';
 import {
@@ -150,6 +159,7 @@ import {
   SaveAsModal,
   TemplatesModal,
   ToolGuideModal,
+  ToolbarCustomizeModal,
   WorkspaceSettingsModal,
   type ActiveModalType,
   type ApplyUnitSystemPayload,
@@ -350,6 +360,8 @@ function CadMasterApp() {
   const [findMatchIndex, setFindMatchIndex] = useState(0);
   const [searchHighlightWorld, setSearchHighlightWorld] = useState<Point2D | null>(null);
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
+  const [toolbarConfig, setToolbarConfig] = useState<WorkspaceToolbarConfig>(() => loadToolbarConfig());
+  const [toolbarCustomizeTab, setToolbarCustomizeTab] = useState<ToolbarId>('draw');
   const [textModalPrompt, setTextModalPrompt] = useState<{
     title: string;
     defaultVal: string;
@@ -498,6 +510,19 @@ function CadMasterApp() {
     const onResize = () => setWindowWidth(window.innerWidth);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    saveToolbarConfig(toolbarConfig);
+  }, [toolbarConfig]);
+
+  const openCustomizeToolbar = useCallback((id: ToolbarId) => {
+    setToolbarCustomizeTab(id);
+    setActiveModal('toolbar_customize');
+  }, []);
+
+  const updateSingleToolbarConfig = useCallback((id: ToolbarId, next: SingleToolbarConfig) => {
+    setToolbarConfig((prev) => ({ ...prev, [id]: next }));
   }, []);
 
   // Check crash recovery snapshot only if workspace state was not already restored
@@ -5554,6 +5579,26 @@ function CadMasterApp() {
           const nextId = isModelSpace ? 'layout1' : 'model';
           updateDocument((prev) => ({ ...prev, activeLayoutId: nextId }), false);
         }}
+        onCustomizeToolbar={(tab) => openCustomizeToolbar(tab)}
+        toolbarVisibility={{
+          draw: toolbarConfig.draw.visible,
+          modify: toolbarConfig.modify.visible,
+          dimension: toolbarConfig.dimension.visible,
+        }}
+        onToggleToolbarVisibility={(tab) =>
+          setToolbarConfig((prev) => ({
+            ...prev,
+            [tab]: { ...prev[tab], visible: !prev[tab].visible },
+          }))
+        }
+        onShowAllToolbars={() =>
+          setToolbarConfig((prev) => ({
+            draw: { ...prev.draw, visible: true },
+            modify: { ...prev.modify, visible: true },
+            dimension: { ...prev.dimension, visible: true },
+          }))
+        }
+        onResetToolbars={() => setToolbarConfig(getDefaultToolbarConfig())}
       />
 
       {/* DWG FastView Multi-Drawing Tabs Strip */}
@@ -5603,8 +5648,8 @@ function CadMasterApp() {
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => createNewDwgTab()}
-            title="New .DWG File in Model Space (Ctrl+N)"
-            aria-label="New .DWG File"
+            title="New Drawing (Ctrl+N)"
+            aria-label="New Drawing"
             className="w-6 h-5.5 flex items-center justify-center rounded bg-[#38bdf8]/15 hover:bg-[#38bdf8]/25 border border-[#38bdf8]/40 text-[#38bdf8] shrink-0"
           >
             <FilePlus size={14} />
@@ -5628,25 +5673,26 @@ function CadMasterApp() {
 
       {/* Main CAD Workspace Area */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* LEFT-SIDE TWO ADJACENT VERTICAL TOOLBARS: DRAW & MODIFY (Desktop & Tablet in CAD Edit Mode) */}
+        {/* LEFT-SIDE CUSTOMIZABLE VERTICAL TOOLBARS (Desktop & Tablet in CAD Edit Mode) */}
         {resolvedPlatform !== 'phone' && workspaceMode !== 'fastview' && (
           <div className="flex shrink-0">
-            <VerticalToolbarColumn
-              title="DRAW"
-              tools={DRAW_TOOLS}
-              activeCommand={activeCommand?.id || null}
-              onSelectCommand={startCommand}
-              side="left"
-              compactTouch={resolvedPlatform === 'tablet'}
-            />
-            <VerticalToolbarColumn
-              title="MOD"
-              tools={MODIFY_TOOLS}
-              activeCommand={activeCommand?.id || null}
-              onSelectCommand={startCommand}
-              side="left"
-              compactTouch={resolvedPlatform === 'tablet'}
-            />
+            {(['draw', 'modify', 'dimension'] as ToolbarId[])
+              .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'left')
+              .map((id) => (
+                <VerticalToolbarColumn
+                  key={id}
+                  toolbarId={id}
+                  title={toolbarConfig[id].title}
+                  tools={id === 'draw' ? DRAW_TOOLS : id === 'modify' ? MODIFY_TOOLS : DIMENSION_TOOLS}
+                  config={toolbarConfig[id]}
+                  activeCommand={activeCommand?.id || null}
+                  onSelectCommand={startCommand}
+                  side="left"
+                  compactTouch={resolvedPlatform === 'tablet'}
+                  onOpenCustomize={openCustomizeToolbar}
+                  onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
+                />
+              ))}
           </div>
         )}
 
@@ -5669,6 +5715,20 @@ function CadMasterApp() {
             }
           }}
         >
+          {resolvedPlatform !== 'phone' && workspaceMode !== 'fastview' &&
+            (['draw', 'modify', 'dimension'] as ToolbarId[])
+              .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'top')
+              .map((id) => (
+                <HorizontalToolbarStrip
+                  key={`top_${id}`}
+                  toolbarId={id}
+                  config={toolbarConfig[id]}
+                  tools={id === 'draw' ? DRAW_TOOLS : id === 'modify' ? MODIFY_TOOLS : DIMENSION_TOOLS}
+                  activeCommand={activeCommand?.id || null}
+                  onSelectCommand={startCommand}
+                  onOpenCustomize={openCustomizeToolbar}
+                />
+              ))}
           <div
             ref={containerRef}
             className="flex-1 relative overflow-hidden"
@@ -6445,7 +6505,7 @@ function CadMasterApp() {
                   className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#38bdf8]/20 hover:bg-[#38bdf8]/30 border border-[#38bdf8]/40 text-[#38bdf8] font-semibold"
                 >
                   <Plus size={12} />
-                  <span>New .DWG</span>
+                  <span>New Drawing</span>
                 </button>
                 <button
                   type="button"
@@ -6581,16 +6641,27 @@ function CadMasterApp() {
           </div>
         </div>
 
-        {/* RIGHT-SIDE DIMENSION VERTICAL TOOLBAR (Desktop & Tablet in CAD Edit Mode) */}
+        {/* RIGHT-SIDE CUSTOMIZABLE VERTICAL TOOLBARS (Desktop & Tablet in CAD Edit Mode) */}
         {resolvedPlatform !== 'phone' && workspaceMode !== 'fastview' && (
-          <VerticalToolbarColumn
-            title="DIM"
-            tools={DIMENSION_TOOLS}
-            activeCommand={activeCommand?.id || null}
-            onSelectCommand={startCommand}
-            side="right"
-            compactTouch={resolvedPlatform === 'tablet'}
-          />
+          <div className="flex shrink-0">
+            {(['draw', 'modify', 'dimension'] as ToolbarId[])
+              .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'right')
+              .map((id) => (
+                <VerticalToolbarColumn
+                  key={id}
+                  toolbarId={id}
+                  title={toolbarConfig[id].title}
+                  tools={id === 'draw' ? DRAW_TOOLS : id === 'modify' ? MODIFY_TOOLS : DIMENSION_TOOLS}
+                  config={toolbarConfig[id]}
+                  activeCommand={activeCommand?.id || null}
+                  onSelectCommand={startCommand}
+                  side="right"
+                  compactTouch={resolvedPlatform === 'tablet'}
+                  onOpenCustomize={openCustomizeToolbar}
+                  onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
+                />
+              ))}
+          </div>
         )}
 
         {/* RIGHT-SIDE DOCKING PANELS (Layers, Properties, Blocks, Design, Explorer) */}
@@ -6624,6 +6695,7 @@ function CadMasterApp() {
               onJoinSelection={() => runJoinForIds(Array.from(selectedIds))}
               onZoomToEntity={zoomToEntity}
               onOpenUnits={() => setActiveModal('units')}
+              onOpenDimStyle={() => startCommand('DIMSTYLE')}
             />
           </div>
         )}
@@ -6794,6 +6866,14 @@ function CadMasterApp() {
           filename={doc.metadata.filename}
           onSaveFormat={(format, baseName, options) => saveDocumentAs(format, baseName, options)}
           onConvertDwgToDxf={() => dwgConvertInputRef.current?.click()}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+      {activeModal === 'toolbar_customize' && (
+        <ToolbarCustomizeModal
+          config={toolbarConfig}
+          initialTab={toolbarCustomizeTab}
+          onChange={setToolbarConfig}
           onClose={() => setActiveModal(null)}
         />
       )}

@@ -21,12 +21,14 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
+  formatDimensionText,
   getEntityGeometricSummary,
   getSelectionGeometricSummary,
   polarPoint,
   radToDeg,
   degToRad,
   dist,
+  resolveEffectiveDimStyle,
 } from '../engine/math';
 import { PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
 import {
@@ -41,6 +43,10 @@ import {
 import type {
   AngularUnitFormat,
   CadEntity,
+  DimensionArrowStyle,
+  DimensionEntity,
+  DimensionStyle,
+  DimensionToleranceMode,
   DraftingSettings,
   DrawingDocument,
   HatchPatternName,
@@ -49,6 +55,7 @@ import type {
   LinetypeName,
   PaperSizeName,
   Point2D,
+  TextStyle,
   UnitName,
 } from '../engine/types';
 
@@ -70,6 +77,7 @@ interface RightPanelsProps {
   onSelectSimilar?: () => void;
   onJoinSelection?: () => void;
   onOpenUnits?: () => void;
+  onOpenDimStyle?: () => void;
 }
 
 const LINETYPES: LinetypeName[] = ['Continuous', 'Dashed', 'Center', 'Hidden', 'Phantom', 'DashDot'];
@@ -102,6 +110,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   onSelectSimilar,
   onJoinSelection,
   onOpenUnits,
+  onOpenDimStyle,
 }) => {
   const [newLayerName, setNewLayerName] = useState('');
   const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
@@ -124,11 +133,13 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   const distinctLinetypes = Array.from(new Set(selectedEntities.map((e) => e.linetype)));
   const distinctLineweights = Array.from(new Set(selectedEntities.map((e) => e.lineweight)));
   const distinctTransp = Array.from(new Set(selectedEntities.map((e) => e.transparency)));
+  const distinctLtScales = Array.from(new Set(selectedEntities.map((e) => e.linetypeScale ?? 1)));
   const commonLayerId = distinctLayerIds.length === 1 ? distinctLayerIds[0] : '__MIXED__';
   const commonColor = distinctColors.length === 1 ? distinctColors[0] : '__MIXED__';
   const commonLinetype = distinctLinetypes.length === 1 ? distinctLinetypes[0] : '__MIXED__';
   const commonLineweight = distinctLineweights.length === 1 ? distinctLineweights[0] : '__MIXED__';
   const commonTransp = distinctTransp.length === 1 ? distinctTransp[0] : null;
+  const commonLtScale = distinctLtScales.length === 1 ? distinctLtScales[0] : null;
   const commonLayerObj =
     commonLayerId !== '__MIXED__' ? doc.layers.find((l) => l.id === commonLayerId) : undefined;
   const canJoinSelection =
@@ -651,6 +662,22 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums placeholder-[#64748b]"
                     />
                   </PropRow>
+                  <PropRow label="LT Scale">
+                    <input
+                      type="number"
+                      min={0.05}
+                      step={0.25}
+                      placeholder={commonLtScale === null ? 'Mixed' : undefined}
+                      value={commonLtScale === null ? '' : commonLtScale}
+                      onChange={(e) =>
+                        updateSelectedEntities((ent) => ({
+                          ...ent,
+                          linetypeScale: Math.max(0.05, Number(e.target.value) || 1),
+                        }))
+                      }
+                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums placeholder-[#64748b]"
+                    />
+                  </PropRow>
                 </div>
 
                 {/* Multi-Selection Geometry, Perimeter & Closed-Loop Area Detection */}
@@ -751,9 +778,12 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   <GeometryInspector
                     entity={primaryEntity}
                     blocks={doc.blocks}
+                    dimStyles={doc.dimStyles}
+                    textStyles={doc.textStyles}
                     units={doc.settings.units}
                     precision={doc.settings.precision}
                     settings={doc.settings}
+                    onOpenDimStyle={onOpenDimStyle}
                     onChange={(nextEnt) =>
                       onUpdateDocument(
                         (prev) => ({
@@ -1403,11 +1433,14 @@ const NumInput: React.FC<{
 const GeometryInspector: React.FC<{
   entity: CadEntity;
   blocks: DrawingDocument['blocks'];
+  dimStyles: DimensionStyle[];
+  textStyles: TextStyle[];
   units: UnitName;
   precision: number;
   settings: DraftingSettings;
+  onOpenDimStyle?: () => void;
   onChange: (next: CadEntity) => void;
-}> = ({ entity, blocks, units, precision, settings, onChange }) => {
+}> = ({ entity, blocks, dimStyles, textStyles, units, precision, settings, onOpenDimStyle, onChange }) => {
   const [vertexIdx, setVertexIdx] = useState(0);
   const summary = getEntityGeometricSummary(entity, blocks);
 
@@ -1850,6 +1883,21 @@ const GeometryInspector: React.FC<{
               className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-1 text-white resize-y leading-snug"
             />
           </PropRow>
+          {textStyles.length > 0 && (
+            <PropRow label="Text Style">
+              <select
+                value={entity.styleId}
+                onChange={(e) => onChange({ ...entity, styleId: e.target.value })}
+                className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+              >
+                {textStyles.map((ts) => (
+                  <option key={ts.id} value={ts.id}>
+                    {ts.name} ({ts.fontFamily})
+                  </option>
+                ))}
+              </select>
+            </PropRow>
+          )}
           <PropRow label="Pos X">
             <NumInput
               value={entity.position.x}
@@ -1880,18 +1928,38 @@ const GeometryInspector: React.FC<{
           <PropRow label="Height">
             <NumInput
               value={entity.height}
-              precision={1}
-              onCommit={(h) => onChange({ ...entity, height: Math.max(1, h) })}
+              precision={precision}
+              onCommit={(h) => onChange({ ...entity, height: Math.max(0.001, h) })}
+            />
+          </PropRow>
+          <PropRow label="Width Fac">
+            <NumInput
+              value={entity.widthFactor ?? 1}
+              precision={2}
+              onCommit={(wf) => onChange({ ...entity, widthFactor: Math.max(0.2, Math.min(4, wf)) })}
             />
           </PropRow>
           {entity.type === 'mtext' && (
-            <PropRow label="Box Width">
-              <NumInput
-                value={entity.width}
-                precision={precision}
-                onCommit={(width) => onChange({ ...entity, width: Math.max(10, width) })}
-              />
-            </PropRow>
+            <>
+              <PropRow label="Box Width">
+                <NumInput
+                  value={entity.width}
+                  precision={precision}
+                  onCommit={(width) => onChange({ ...entity, width: Math.max(0.01, width) })}
+                />
+              </PropRow>
+              <PropRow label="Bg Mask">
+                <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(entity.backgroundMask)}
+                    onChange={(e) => onChange({ ...entity, backgroundMask: e.target.checked })}
+                    className="accent-[#38bdf8]"
+                  />
+                  <span>Fill Behind Text</span>
+                </label>
+              </PropRow>
+            </>
           )}
           <PropRow label="Rotation (°)">
             <NumInput
@@ -2003,8 +2071,8 @@ const GeometryInspector: React.FC<{
           <PropRow label="Scale">
             <NumInput
               value={entity.scale}
-              precision={1}
-              onCommit={(scale) => onChange({ ...entity, scale: Math.max(1, scale) })}
+              precision={2}
+              onCommit={(scale) => onChange({ ...entity, scale: Math.max(0.01, scale) })}
             />
           </PropRow>
           <PropRow label="Angle (°)">
@@ -2070,80 +2138,663 @@ const GeometryInspector: React.FC<{
         </>
       )}
 
-      {entity.type === 'dimension' && (
-        <>
-          <PropRow label="Subtype">
-            <span className="text-[#22d3ee] uppercase text-[11px]">{entity.subtype}</span>
-          </PropRow>
-          <PropRow label="Text Value">
-            <div className="flex items-center gap-1">
-              <input
-                type="text"
-                placeholder="Auto (leave blank)"
-                value={entity.overrideText || ''}
-                onChange={(e) => onChange({ ...entity, overrideText: e.target.value })}
-                className="w-full min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
-              />
-              {entity.overrideText && (
+      {entity.type === 'dimension' && (() => {
+        const baseStyle = dimStyles.find((s) => s.id === entity.styleId) || dimStyles[0];
+        const eff = resolveEffectiveDimStyle(entity, baseStyle);
+        const liveLabel = formatDimensionText(entity, baseStyle, units, settings);
+        const patchDim = (patch: Partial<DimensionEntity>) => onChange({ ...entity, ...patch });
+        const hasOverrides = Boolean(
+          entity.overrideText ||
+            entity.textPrefix ||
+            entity.textSuffix ||
+            entity.textHeight !== undefined ||
+            entity.arrowSize !== undefined ||
+            entity.arrowStyle !== undefined ||
+            entity.extLineOffset !== undefined ||
+            entity.extLineExtend !== undefined ||
+            entity.dimLineGap !== undefined ||
+            entity.precision !== undefined ||
+            entity.decimalSeparator !== undefined ||
+            entity.unitFormat !== undefined ||
+            entity.scaleFactor !== undefined ||
+            entity.textPlacement !== undefined ||
+            entity.textRotation !== undefined ||
+            entity.textRotationDeg !== undefined ||
+            entity.textOffset !== undefined ||
+            entity.textColor !== undefined ||
+            entity.dimLineColor !== undefined ||
+            entity.extLineColor !== undefined ||
+            entity.textBackgroundMask ||
+            entity.suppressDimLine1 ||
+            entity.suppressDimLine2 ||
+            entity.suppressExtLine1 ||
+            entity.suppressExtLine2 ||
+            entity.flipArrows ||
+            entity.alternateUnits !== undefined ||
+            (entity.toleranceMode && entity.toleranceMode !== 'none')
+        );
+        const resetOverrides = () =>
+          onChange({
+            ...entity,
+            overrideText: undefined,
+            textPrefix: undefined,
+            textSuffix: undefined,
+            textHeight: undefined,
+            arrowSize: undefined,
+            arrowStyle: undefined,
+            extLineOffset: undefined,
+            extLineExtend: undefined,
+            dimLineGap: undefined,
+            precision: undefined,
+            decimalSeparator: undefined,
+            unitFormat: undefined,
+            scaleFactor: undefined,
+            textPlacement: undefined,
+            textRotation: undefined,
+            textRotationDeg: undefined,
+            textOffset: undefined,
+            textColor: undefined,
+            dimLineColor: undefined,
+            extLineColor: undefined,
+            textBackgroundMask: undefined,
+            suppressDimLine1: undefined,
+            suppressDimLine2: undefined,
+            suppressExtLine1: undefined,
+            suppressExtLine2: undefined,
+            flipArrows: undefined,
+            alternateUnits: undefined,
+            alternateMultiplier: undefined,
+            alternateSuffix: undefined,
+            alternatePrecision: undefined,
+            toleranceMode: undefined,
+            toleranceUpper: undefined,
+            toleranceLower: undefined,
+          });
+
+        return (
+          <div className="space-y-2 pt-0.5">
+            {/* Live Preview & Actions */}
+            <div className="flex items-center justify-between gap-1.5 px-2 py-1 rounded bg-[#141820] border border-[#2f3643]">
+              <div className="min-w-0">
+                <div className="text-[9px] uppercase tracking-wider text-[#64748b]">
+                  {entity.subtype} Dimension
+                </div>
+                <div className="font-mono-cad text-[12px] font-semibold text-[#22d3ee] truncate">
+                  {liveLabel || '(Empty)'}
+                </div>
+              </div>
+              {hasOverrides && (
                 <button
                   type="button"
-                  onClick={() => onChange({ ...entity, overrideText: '' })}
-                  title="Reset to automatic measured value"
-                  className="px-1.5 py-0.5 rounded bg-[#2a313e] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px] text-[#cbd5e1] shrink-0"
+                  onClick={resetOverrides}
+                  title="Clear all per-dimension overrides and inherit from Style"
+                  className="px-1.5 py-0.5 rounded bg-[#2a313e] hover:bg-[#ef4444]/80 hover:text-white text-[10px] text-[#fde68a] shrink-0 transition-colors"
                 >
-                  Auto
+                  Reset
                 </button>
               )}
             </div>
-          </PropRow>
-          <PropRow label="P1 X / Y">
-            <div className="grid grid-cols-2 gap-1">
-              <NumInput
-                value={entity.p1.x}
-                precision={precision}
-                onCommit={(x) => onChange({ ...entity, p1: { ...entity.p1, x } })}
-              />
-              <NumInput
-                value={entity.p1.y}
-                precision={precision}
-                onCommit={(y) => onChange({ ...entity, p1: { ...entity.p1, y } })}
-              />
+
+            {/* Dimension Style & Orientation */}
+            <div className="space-y-1.5 pt-1 border-t border-[#2c3340]">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-[#94a3b8]">STYLE &amp; ORIENTATION</span>
+                {onOpenDimStyle && (
+                  <button
+                    type="button"
+                    onClick={onOpenDimStyle}
+                    className="text-[10px] text-[#38bdf8] hover:underline"
+                  >
+                    DimStyle...
+                  </button>
+                )}
+              </div>
+              <PropRow label="Dim Style">
+                <select
+                  value={entity.styleId}
+                  onChange={(e) => patchDim({ styleId: e.target.value })}
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                >
+                  {dimStyles.map((ds) => (
+                    <option key={ds.id} value={ds.id}>
+                      {ds.name}
+                    </option>
+                  ))}
+                </select>
+              </PropRow>
+              {entity.subtype === 'linear' && (
+                <PropRow label="Axis">
+                  <select
+                    value={entity.linearAxis || 'auto'}
+                    onChange={(e) =>
+                      patchDim({
+                        linearAxis: e.target.value as 'auto' | 'horizontal' | 'vertical',
+                      })
+                    }
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  >
+                    <option value="auto">Auto (By Text Pos)</option>
+                    <option value="horizontal">Horizontal (ΔX)</option>
+                    <option value="vertical">Vertical (ΔY)</option>
+                  </select>
+                </PropRow>
+              )}
+              {entity.subtype === 'ordinate' && (
+                <PropRow label="Ordinate">
+                  <select
+                    value={entity.ordinateAxis || 'X'}
+                    onChange={(e) =>
+                      patchDim({ ordinateAxis: e.target.value as 'X' | 'Y' })
+                    }
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  >
+                    <option value="X">X Datum</option>
+                    <option value="Y">Y Datum</option>
+                  </select>
+                </PropRow>
+              )}
+              {(entity.subtype === 'linear' || entity.subtype === 'aligned') && (
+                <PropRow label="Direction">
+                  <button
+                    type="button"
+                    onClick={() => patchDim({ p1: entity.p2, p2: entity.p1 })}
+                    className="w-full py-0.5 px-2 rounded bg-[#232934] hover:bg-[#313948] border border-[#3a4354] text-[#e2e8f0] text-[10px] font-medium"
+                  >
+                    Swap Origin Points (P1 ↔ P2)
+                  </button>
+                </PropRow>
+              )}
             </div>
-          </PropRow>
-          <PropRow label="P2 X / Y">
-            <div className="grid grid-cols-2 gap-1">
-              <NumInput
-                value={entity.p2.x}
-                precision={precision}
-                onCommit={(x) => onChange({ ...entity, p2: { ...entity.p2, x } })}
-              />
-              <NumInput
-                value={entity.p2.y}
-                precision={precision}
-                onCommit={(y) => onChange({ ...entity, p2: { ...entity.p2, y } })}
-              />
+
+            {/* Text & Primary Units */}
+            <div className="space-y-1.5 pt-1.5 border-t border-[#2c3340]">
+              <div className="text-[10px] font-semibold text-[#94a3b8]">TEXT &amp; UNITS</div>
+              <PropRow label="Override">
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    placeholder="Auto (use <> for value)"
+                    value={entity.overrideText || ''}
+                    onChange={(e) => patchDim({ overrideText: e.target.value })}
+                    className="w-full min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white placeholder-[#64748b]"
+                  />
+                  {entity.overrideText && (
+                    <button
+                      type="button"
+                      onClick={() => patchDim({ overrideText: '' })}
+                      title="Reset to automatic value"
+                      className="px-1.5 py-0.5 rounded bg-[#2a313e] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px] text-[#cbd5e1] shrink-0"
+                    >
+                      Auto
+                    </button>
+                  )}
+                </div>
+              </PropRow>
+              <PropRow label="Prefix / Suf">
+                <div className="grid grid-cols-2 gap-1">
+                  <input
+                    type="text"
+                    placeholder="Prefix (Ø, TYP)"
+                    value={entity.textPrefix || ''}
+                    onChange={(e) => patchDim({ textPrefix: e.target.value })}
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white placeholder-[#64748b]"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Suffix (mm, MAX)"
+                    value={entity.textSuffix || ''}
+                    onChange={(e) => patchDim({ textSuffix: e.target.value })}
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white placeholder-[#64748b]"
+                  />
+                </div>
+              </PropRow>
+              <PropRow label="Unit Fmt">
+                <select
+                  value={entity.unitFormat ?? '__INHERIT__'}
+                  onChange={(e) =>
+                    patchDim({
+                      unitFormat:
+                        e.target.value === '__INHERIT__'
+                          ? undefined
+                          : (e.target.value as LinearUnitFormat),
+                    })
+                  }
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                >
+                  <option value="__INHERIT__">Style ({baseStyle?.unitFormat || 'Decimal'})</option>
+                  <option value="Decimal">Decimal</option>
+                  <option value="Architectural">Architectural (ft-in)</option>
+                  <option value="Engineering">Engineering (ft-dec)</option>
+                  <option value="Fractional">Fractional</option>
+                  <option value="Scientific">Scientific</option>
+                </select>
+              </PropRow>
+              <PropRow label="Precision">
+                <div className="grid grid-cols-2 gap-1">
+                  <select
+                    value={entity.precision === undefined ? '__INHERIT__' : String(entity.precision)}
+                    onChange={(e) =>
+                      patchDim({
+                        precision:
+                          e.target.value === '__INHERIT__' ? undefined : Number(e.target.value),
+                      })
+                    }
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-white tabular-nums"
+                  >
+                    <option value="__INHERIT__">Style ({baseStyle?.precision ?? 2})</option>
+                    {[0, 1, 2, 3, 4, 5, 6].map((p) => (
+                      <option key={p} value={p}>
+                        {p} dec
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={entity.decimalSeparator ?? '__INHERIT__'}
+                    onChange={(e) =>
+                      patchDim({
+                        decimalSeparator:
+                          e.target.value === '__INHERIT__'
+                            ? undefined
+                            : (e.target.value as '.' | ','),
+                      })
+                    }
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-white"
+                  >
+                    <option value="__INHERIT__">Sep ({baseStyle?.decimalSeparator || '.'})</option>
+                    <option value=".">Dot (.)</option>
+                    <option value=",">Comma (,)</option>
+                  </select>
+                </div>
+              </PropRow>
+              <PropRow label="Scale Fac">
+                <NumInput
+                  value={eff.scaleFactor}
+                  precision={4}
+                  onCommit={(v) => patchDim({ scaleFactor: Math.max(0.0001, v) })}
+                />
+              </PropRow>
+              <PropRow label="Dual Units">
+                <select
+                  value={
+                    entity.alternateUnits === undefined
+                      ? '__INHERIT__'
+                      : entity.alternateUnits
+                        ? 'on'
+                        : 'off'
+                  }
+                  onChange={(e) =>
+                    patchDim({
+                      alternateUnits:
+                        e.target.value === '__INHERIT__' ? undefined : e.target.value === 'on',
+                    })
+                  }
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                >
+                  <option value="__INHERIT__">
+                    Style ({baseStyle?.alternateUnits ? 'On' : 'Off'})
+                  </option>
+                  <option value="on">Show Dual [Alt]</option>
+                  <option value="off">Single Unit Only</option>
+                </select>
+              </PropRow>
             </div>
-          </PropRow>
-          <PropRow label="Text Pos X/Y">
-            <div className="grid grid-cols-2 gap-1">
-              <NumInput
-                value={entity.textPos.x}
-                precision={precision}
-                onCommit={(x) =>
-                  onChange({ ...entity, textPos: { ...entity.textPos, x } })
-                }
-              />
-              <NumInput
-                value={entity.textPos.y}
-                precision={precision}
-                onCommit={(y) =>
-                  onChange({ ...entity, textPos: { ...entity.textPos, y } })
-                }
-              />
+
+            {/* Text Appearance */}
+            <div className="space-y-1.5 pt-1.5 border-t border-[#2c3340]">
+              <div className="text-[10px] font-semibold text-[#94a3b8]">TEXT APPEARANCE</div>
+              <PropRow label="Text Height">
+                <div className="flex items-center gap-1">
+                  <div className="flex-1">
+                    <NumInput
+                      value={eff.textHeight}
+                      precision={precision}
+                      onCommit={(v) => patchDim({ textHeight: Math.max(0.001, v) })}
+                    />
+                  </div>
+                  {entity.textHeight !== undefined && (
+                    <button
+                      type="button"
+                      onClick={() => patchDim({ textHeight: undefined })}
+                      title="Inherit from DimStyle"
+                      className="px-1.5 py-0.5 rounded bg-[#2a313e] text-[10px] text-[#94a3b8] hover:text-white shrink-0"
+                    >
+                      Sty
+                    </button>
+                  )}
+                </div>
+              </PropRow>
+              <PropRow label="Text Color">
+                <div className="flex items-center gap-1">
+                  <input
+                    type="color"
+                    value={eff.textColor}
+                    onChange={(e) => patchDim({ textColor: e.target.value })}
+                    className="w-6 h-5 bg-transparent border-0 cursor-pointer shrink-0"
+                  />
+                  <span className="text-[10px] font-mono-cad text-[#cbd5e1] flex-1 truncate">
+                    {entity.textColor || 'Inherit'}
+                  </span>
+                  {entity.textColor && (
+                    <button
+                      type="button"
+                      onClick={() => patchDim({ textColor: undefined })}
+                      className="px-1.5 py-0.5 rounded bg-[#2a313e] text-[10px] text-[#94a3b8] hover:text-white"
+                    >
+                      Auto
+                    </button>
+                  )}
+                </div>
+              </PropRow>
+              <PropRow label="Placement">
+                <select
+                  value={eff.textPlacement}
+                  onChange={(e) =>
+                    patchDim({
+                      textPlacement: e.target.value as 'above' | 'centered' | 'below',
+                    })
+                  }
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                >
+                  <option value="centered">Centered (Break Line)</option>
+                  <option value="above">Above Dimension Line</option>
+                  <option value="below">Below Dimension Line</option>
+                </select>
+              </PropRow>
+              <PropRow label="Rotation">
+                <div className="flex items-center gap-1">
+                  <select
+                    value={eff.textRotation}
+                    onChange={(e) =>
+                      patchDim({
+                        textRotation: e.target.value as 'aligned' | 'horizontal' | 'custom',
+                      })
+                    }
+                    className="flex-1 min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-white"
+                  >
+                    <option value="aligned">Aligned w/ Line</option>
+                    <option value="horizontal">Always Horizontal</option>
+                    <option value="custom">Custom Angle</option>
+                  </select>
+                  {eff.textRotation === 'custom' && (
+                    <div className="w-14 shrink-0">
+                      <NumInput
+                        value={eff.textRotationDeg}
+                        precision={1}
+                        onCommit={(deg) => patchDim({ textRotationDeg: deg })}
+                      />
+                    </div>
+                  )}
+                </div>
+              </PropRow>
+              <PropRow label="Text Offset">
+                <div className="flex items-center gap-2">
+                  <div className="flex-1">
+                    <NumInput
+                      value={eff.textOffset}
+                      precision={precision}
+                      onCommit={(v) => patchDim({ textOffset: v })}
+                    />
+                  </div>
+                  <label className="flex items-center gap-1 text-[10px] text-[#cbd5e1] cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={eff.textBackgroundMask}
+                      onChange={(e) => patchDim({ textBackgroundMask: e.target.checked })}
+                      className="accent-[#38bdf8]"
+                    />
+                    Mask
+                  </label>
+                </div>
+              </PropRow>
             </div>
-          </PropRow>
-        </>
-      )}
+
+            {/* Lines & Arrows */}
+            <div className="space-y-1.5 pt-1.5 border-t border-[#2c3340]">
+              <div className="text-[10px] font-semibold text-[#94a3b8]">LINES &amp; ARROWS</div>
+              <PropRow label="Arrow Style">
+                <select
+                  value={eff.arrowStyle}
+                  onChange={(e) =>
+                    patchDim({ arrowStyle: e.target.value as DimensionArrowStyle })
+                  }
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                >
+                  <option value="closed">Closed Filled</option>
+                  <option value="open">Open Arrow</option>
+                  <option value="tick">Architectural Tick</option>
+                  <option value="dot">Dot</option>
+                  <option value="none">None</option>
+                </select>
+              </PropRow>
+              <PropRow label="Arrow Size">
+                <div className="flex items-center gap-1.5">
+                  <div className="flex-1">
+                    <NumInput
+                      value={eff.arrowSize}
+                      precision={precision}
+                      onCommit={(v) => patchDim({ arrowSize: Math.max(0.001, v) })}
+                    />
+                  </div>
+                  <label className="flex items-center gap-1 text-[10px] text-[#cbd5e1] cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={eff.flipArrows}
+                      onChange={(e) => patchDim({ flipArrows: e.target.checked })}
+                      className="accent-[#38bdf8]"
+                    />
+                    Flip
+                  </label>
+                </div>
+              </PropRow>
+              <PropRow label="DimLine Clr">
+                <div className="flex items-center gap-1">
+                  <input
+                    type="color"
+                    value={eff.dimLineColor}
+                    onChange={(e) => patchDim({ dimLineColor: e.target.value })}
+                    className="w-6 h-5 bg-transparent border-0 cursor-pointer shrink-0"
+                  />
+                  <span className="text-[10px] font-mono-cad text-[#cbd5e1] flex-1 truncate">
+                    {entity.dimLineColor || 'Inherit'}
+                  </span>
+                  {entity.dimLineColor && (
+                    <button
+                      type="button"
+                      onClick={() => patchDim({ dimLineColor: undefined })}
+                      className="px-1.5 py-0.5 rounded bg-[#2a313e] text-[10px] text-[#94a3b8] hover:text-white"
+                    >
+                      Auto
+                    </button>
+                  )}
+                </div>
+              </PropRow>
+              <PropRow label="ExtLine Clr">
+                <div className="flex items-center gap-1">
+                  <input
+                    type="color"
+                    value={eff.extLineColor}
+                    onChange={(e) => patchDim({ extLineColor: e.target.value })}
+                    className="w-6 h-5 bg-transparent border-0 cursor-pointer shrink-0"
+                  />
+                  <span className="text-[10px] font-mono-cad text-[#cbd5e1] flex-1 truncate">
+                    {entity.extLineColor || 'Inherit'}
+                  </span>
+                  {entity.extLineColor && (
+                    <button
+                      type="button"
+                      onClick={() => patchDim({ extLineColor: undefined })}
+                      className="px-1.5 py-0.5 rounded bg-[#2a313e] text-[10px] text-[#94a3b8] hover:text-white"
+                    >
+                      Auto
+                    </button>
+                  )}
+                </div>
+              </PropRow>
+              <PropRow label="Ext Off / Ext">
+                <div className="grid grid-cols-2 gap-1">
+                  <NumInput
+                    value={eff.extLineOffset}
+                    precision={precision}
+                    onCommit={(v) => patchDim({ extLineOffset: Math.max(0, v) })}
+                  />
+                  <NumInput
+                    value={eff.extLineExtend}
+                    precision={precision}
+                    onCommit={(v) => patchDim({ extLineExtend: Math.max(0, v) })}
+                  />
+                </div>
+              </PropRow>
+              <PropRow label="Dim Line Gap">
+                <NumInput
+                  value={eff.dimLineGap}
+                  precision={precision}
+                  onCommit={(v) => patchDim({ dimLineGap: Math.max(0, v) })}
+                />
+              </PropRow>
+              <PropRow label="Suppress">
+                <div className="grid grid-cols-2 gap-1 text-[10px] text-[#cbd5e1]">
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eff.suppressDimLine1}
+                      onChange={(e) => patchDim({ suppressDimLine1: e.target.checked })}
+                      className="accent-[#38bdf8]"
+                    />
+                    Dim 1
+                  </label>
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eff.suppressDimLine2}
+                      onChange={(e) => patchDim({ suppressDimLine2: e.target.checked })}
+                      className="accent-[#38bdf8]"
+                    />
+                    Dim 2
+                  </label>
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eff.suppressExtLine1}
+                      onChange={(e) => patchDim({ suppressExtLine1: e.target.checked })}
+                      className="accent-[#38bdf8]"
+                    />
+                    Ext 1
+                  </label>
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eff.suppressExtLine2}
+                      onChange={(e) => patchDim({ suppressExtLine2: e.target.checked })}
+                      className="accent-[#38bdf8]"
+                    />
+                    Ext 2
+                  </label>
+                </div>
+              </PropRow>
+            </div>
+
+            {/* Tolerances */}
+            <div className="space-y-1.5 pt-1.5 border-t border-[#2c3340]">
+              <div className="text-[10px] font-semibold text-[#94a3b8]">TOLERANCES</div>
+              <PropRow label="Tolerance">
+                <select
+                  value={eff.toleranceMode}
+                  onChange={(e) =>
+                    patchDim({ toleranceMode: e.target.value as DimensionToleranceMode })
+                  }
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                >
+                  <option value="none">None</option>
+                  <option value="symmetrical">Symmetrical (±)</option>
+                  <option value="deviation">Deviation (+ / -)</option>
+                  <option value="limits">Limits (Min–Max)</option>
+                </select>
+              </PropRow>
+              {eff.toleranceMode !== 'none' && (
+                <PropRow label={eff.toleranceMode === 'symmetrical' ? 'Tol (±)' : 'Up / Low'}>
+                  <div className="grid grid-cols-2 gap-1">
+                    <NumInput
+                      value={eff.toleranceUpper}
+                      precision={precision}
+                      onCommit={(v) => patchDim({ toleranceUpper: Math.max(0, v) })}
+                    />
+                    {eff.toleranceMode !== 'symmetrical' && (
+                      <NumInput
+                        value={eff.toleranceLower}
+                        precision={precision}
+                        onCommit={(v) => patchDim({ toleranceLower: Math.max(0, v) })}
+                      />
+                    )}
+                  </div>
+                </PropRow>
+              )}
+            </div>
+
+            {/* Exact Geometry Coordinates */}
+            <div className="space-y-1.5 pt-1.5 border-t border-[#2c3340]">
+              <div className="text-[10px] font-semibold text-[#94a3b8]">ANCHOR COORDINATES</div>
+              <PropRow label="P1 X / Y">
+                <div className="grid grid-cols-2 gap-1">
+                  <NumInput
+                    value={entity.p1.x}
+                    precision={precision}
+                    onCommit={(x) => patchDim({ p1: { ...entity.p1, x } })}
+                  />
+                  <NumInput
+                    value={entity.p1.y}
+                    precision={precision}
+                    onCommit={(y) => patchDim({ p1: { ...entity.p1, y } })}
+                  />
+                </div>
+              </PropRow>
+              <PropRow label="P2 X / Y">
+                <div className="grid grid-cols-2 gap-1">
+                  <NumInput
+                    value={entity.p2.x}
+                    precision={precision}
+                    onCommit={(x) => patchDim({ p2: { ...entity.p2, x } })}
+                  />
+                  <NumInput
+                    value={entity.p2.y}
+                    precision={precision}
+                    onCommit={(y) => patchDim({ p2: { ...entity.p2, y } })}
+                  />
+                </div>
+              </PropRow>
+              {entity.p3 && (
+                <PropRow label="P3 X / Y">
+                  <div className="grid grid-cols-2 gap-1">
+                    <NumInput
+                      value={entity.p3.x}
+                      precision={precision}
+                      onCommit={(x) => patchDim({ p3: { ...entity.p3!, x } })}
+                    />
+                    <NumInput
+                      value={entity.p3.y}
+                      precision={precision}
+                      onCommit={(y) => patchDim({ p3: { ...entity.p3!, y } })}
+                    />
+                  </div>
+                </PropRow>
+              )}
+              <PropRow label="Text Pos X/Y">
+                <div className="grid grid-cols-2 gap-1">
+                  <NumInput
+                    value={entity.textPos.x}
+                    precision={precision}
+                    onCommit={(x) => patchDim({ textPos: { ...entity.textPos, x } })}
+                  />
+                  <NumInput
+                    value={entity.textPos.y}
+                    precision={precision}
+                    onCommit={(y) => patchDim({ textPos: { ...entity.textPos, y } })}
+                  />
+                </div>
+              </PropRow>
+            </div>
+          </div>
+        );
+      })()}
 
       <div className="pt-1.5 mt-1 border-t border-[#2f3643] space-y-1 text-[11px]">
         {summary.length !== undefined && (

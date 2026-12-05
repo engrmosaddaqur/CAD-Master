@@ -14,6 +14,7 @@ import {
   getSplinePoints,
   polarPoint,
   radToDeg,
+  resolveEffectiveDimStyle,
   screenToWorld,
   transformEntityForBlock,
   worldToScreen,
@@ -24,6 +25,7 @@ import { formatAngleValue, formatLinearValue } from './units';
 import type {
   BBox,
   CadEntity,
+  DimensionArrowStyle,
   DimensionEntity,
   DimensionStyle,
   DraftingSettings,
@@ -968,18 +970,44 @@ function drawArrowhead(
   fromScr: Point2D,
   tipScr: Point2D,
   sizePx: number,
-  color: string
+  color: string,
+  arrowStyle: DimensionArrowStyle = 'closed'
 ) {
+  if (arrowStyle === 'none' || sizePx <= 0.4) return;
   const angle = Math.atan2(tipScr.y - fromScr.y, tipScr.x - fromScr.x);
   const spread = 0.28;
   ctx.save();
   ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(tipScr.x, tipScr.y);
-  ctx.lineTo(tipScr.x - sizePx * Math.cos(angle - spread), tipScr.y - sizePx * Math.sin(angle - spread));
-  ctx.lineTo(tipScr.x - sizePx * Math.cos(angle + spread), tipScr.y - sizePx * Math.sin(angle + spread));
-  ctx.closePath();
-  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.setLineDash([]);
+  if (arrowStyle === 'tick') {
+    const tickR = sizePx * 0.55;
+    const tickAng = angle + Math.PI / 4;
+    ctx.lineWidth = Math.max(1.5, Math.min(3.5, sizePx * 0.16));
+    ctx.beginPath();
+    ctx.moveTo(tipScr.x - tickR * Math.cos(tickAng), tipScr.y - tickR * Math.sin(tickAng));
+    ctx.lineTo(tipScr.x + tickR * Math.cos(tickAng), tipScr.y + tickR * Math.sin(tickAng));
+    ctx.stroke();
+  } else if (arrowStyle === 'dot') {
+    const r = Math.max(1.8, sizePx * 0.26);
+    ctx.beginPath();
+    ctx.arc(tipScr.x, tipScr.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (arrowStyle === 'open') {
+    ctx.lineWidth = Math.max(1.2, sizePx * 0.12);
+    ctx.beginPath();
+    ctx.moveTo(tipScr.x - sizePx * Math.cos(angle - spread), tipScr.y - sizePx * Math.sin(angle - spread));
+    ctx.lineTo(tipScr.x, tipScr.y);
+    ctx.lineTo(tipScr.x - sizePx * Math.cos(angle + spread), tipScr.y - sizePx * Math.sin(angle + spread));
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(tipScr.x, tipScr.y);
+    ctx.lineTo(tipScr.x - sizePx * Math.cos(angle - spread), tipScr.y - sizePx * Math.sin(angle - spread));
+    ctx.lineTo(tipScr.x - sizePx * Math.cos(angle + spread), tipScr.y - sizePx * Math.sin(angle + spread));
+    ctx.closePath();
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -993,16 +1021,22 @@ function drawDimensionEntity(
   bgColor: string,
   settings?: DraftingSettings
 ) {
-  const dimColor = isSelected
-    ? color
-    : dim.color && dim.color !== 'BYLAYER'
-      ? dim.color
-      : style.color || color;
+  const eff = resolveEffectiveDimStyle(dim, style);
+  const baseDimColor = isSelected ? color : eff.color || color;
+  const dimLineColor = isSelected ? color : eff.dimLineColor || baseDimColor;
+  const extLineColor = isSelected ? color : eff.extLineColor || baseDimColor;
+  const textColor = isSelected ? color : eff.textColor || baseDimColor;
+
   const label = formatDimensionText(dim, style, settings?.units, settings);
-  const rawArrowPx = style.arrowSize * camera.zoom;
-  const rawTextPx = style.textHeight * camera.zoom;
-  const drawText = rawTextPx >= 2.5;
+  const rawArrowPx = eff.arrowSize * camera.zoom;
+  const rawTextPx = eff.textHeight * camera.zoom;
+  const hasExplicitText = dim.textHeight !== undefined;
+  const hasExplicitArrow = dim.arrowSize !== undefined;
+  const drawText = hasExplicitText ? rawTextPx >= 1.5 : rawTextPx >= 2.5;
   const computeTextPx = (spanPx?: number) => {
+    if (hasExplicitText) {
+      return Math.max(4, Math.min(96, rawTextPx));
+    }
     const base = Math.min(26, rawTextPx);
     if (spanPx && spanPx > 0 && rawTextPx > Math.max(20, spanPx * 0.25)) {
       return Math.max(10.5, Math.min(18, spanPx * 0.14));
@@ -1010,6 +1044,9 @@ function drawDimensionEntity(
     return base;
   };
   const computeArrowPx = (spanPx?: number) => {
+    if (hasExplicitArrow) {
+      return Math.max(2, Math.min(48, rawArrowPx));
+    }
     const base = Math.max(1.5, Math.min(14, rawArrowPx));
     if (spanPx && spanPx > 0 && base > spanPx * 0.18) {
       return Math.max(4, Math.min(11, spanPx * 0.085));
@@ -1018,8 +1055,8 @@ function drawDimensionEntity(
   };
 
   ctx.save();
-  ctx.strokeStyle = dimColor;
-  ctx.fillStyle = dimColor;
+  ctx.strokeStyle = dimLineColor;
+  ctx.fillStyle = textColor;
   ctx.lineWidth = isSelected ? 1.8 : 1;
   ctx.setLineDash(isSelected ? [5, 3] : []);
 
@@ -1033,13 +1070,27 @@ function drawDimensionEntity(
     const sD1 = worldToScreen(d1, camera);
     const sD2 = worldToScreen(d2, camera);
 
-    // Side extension lines
-    ctx.beginPath();
-    ctx.moveTo(sP1.x, sP1.y);
-    ctx.lineTo(sD1.x, sD1.y);
-    ctx.moveTo(sP2.x, sP2.y);
-    ctx.lineTo(sD2.x, sD2.y);
-    ctx.stroke();
+    const extOffsetPx = Math.max(0, eff.extLineOffset * camera.zoom);
+    const extExtendPx = Math.max(0, eff.extLineExtend * camera.zoom);
+
+    // Side extension lines (honoring extLineOffset, extLineExtend & suppressExtLine1/2)
+    ctx.strokeStyle = extLineColor;
+    const drawExtLine = (pScr: Point2D, dScr: Point2D) => {
+      const dx = dScr.x - pScr.x;
+      const dy = dScr.y - pScr.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-3) return;
+      const ux = dx / len;
+      const uy = dy / len;
+      const startOff = Math.min(len * 0.6, extOffsetPx);
+      const endExt = Math.min(48, extExtendPx);
+      ctx.beginPath();
+      ctx.moveTo(pScr.x + ux * startOff, pScr.y + uy * startOff);
+      ctx.lineTo(dScr.x + ux * endExt, dScr.y + uy * endExt);
+      ctx.stroke();
+    };
+    if (!eff.suppressExtLine1) drawExtLine(sP1, sD1);
+    if (!eff.suppressExtLine2) drawExtLine(sP2, sD2);
 
     const mid = { x: (sD1.x + sD2.x) / 2, y: (sD1.y + sD2.y) / 2 };
     const lineLen = Math.hypot(sD2.x - sD1.x, sD2.y - sD1.y);
@@ -1047,42 +1098,79 @@ function drawDimensionEntity(
     const arrowPx = computeArrowPx(lineLen);
     ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
     const tw = drawText ? ctx.measureText(label).width : 0;
-    const isCentered = style.textPlacement !== 'above';
-    const gapHalf = drawText && isCentered ? Math.min(lineLen * 0.42, tw / 2 + 4) : 0;
+    const isCentered = eff.textPlacement === 'centered';
+    const gapPad = Math.max(2, Math.min(18, eff.dimLineGap * camera.zoom * 0.6));
+    const gapHalf = drawText && isCentered ? Math.min(lineLen * 0.44, tw / 2 + gapPad) : 0;
 
-    // Dimension line between both side lines (split cleanly around centered text)
-    ctx.beginPath();
-    if (drawText && isCentered && lineLen > gapHalf * 2 + 4 && lineLen > 1e-3) {
+    // Dimension line between both side lines (honoring suppressDimLine1/2 & centered gap)
+    ctx.strokeStyle = dimLineColor;
+    if (lineLen > 1e-3) {
       const ux = (sD2.x - sD1.x) / lineLen;
       const uy = (sD2.y - sD1.y) / lineLen;
-      ctx.moveTo(sD1.x, sD1.y);
-      ctx.lineTo(mid.x - ux * gapHalf, mid.y - uy * gapHalf);
-      ctx.moveTo(mid.x + ux * gapHalf, mid.y + uy * gapHalf);
-      ctx.lineTo(sD2.x, sD2.y);
-    } else {
-      ctx.moveTo(sD1.x, sD1.y);
-      ctx.lineTo(sD2.x, sD2.y);
-    }
-    ctx.stroke();
+      const splitGap = drawText && isCentered && lineLen > gapHalf * 2 + 4;
+      const inner1 = splitGap ? { x: mid.x - ux * gapHalf, y: mid.y - uy * gapHalf } : mid;
+      const inner2 = splitGap ? { x: mid.x + ux * gapHalf, y: mid.y + uy * gapHalf } : mid;
 
-    if (rawArrowPx >= 1.2) {
-      drawArrowhead(ctx, sD2, sD1, arrowPx, dimColor);
-      drawArrowhead(ctx, sD1, sD2, arrowPx, dimColor);
+      ctx.beginPath();
+      if (!eff.suppressDimLine1) {
+        ctx.moveTo(sD1.x, sD1.y);
+        ctx.lineTo(inner1.x, inner1.y);
+      }
+      if (!eff.suppressDimLine2) {
+        ctx.moveTo(inner2.x, inner2.y);
+        ctx.lineTo(sD2.x, sD2.y);
+      }
+      ctx.stroke();
+
+      if ((hasExplicitArrow ? rawArrowPx >= 0.8 : rawArrowPx >= 1.2) && eff.arrowStyle !== 'none') {
+        if (eff.flipArrows) {
+          const tailLen = Math.max(arrowPx * 1.4, 8);
+          const out1 = { x: sD1.x - ux * tailLen, y: sD1.y - uy * tailLen };
+          const out2 = { x: sD2.x + ux * tailLen, y: sD2.y + uy * tailLen };
+          ctx.beginPath();
+          if (!eff.suppressDimLine1) {
+            ctx.moveTo(out1.x, out1.y);
+            ctx.lineTo(sD1.x, sD1.y);
+          }
+          if (!eff.suppressDimLine2) {
+            ctx.moveTo(sD2.x, sD2.y);
+            ctx.lineTo(out2.x, out2.y);
+          }
+          ctx.stroke();
+          if (!eff.suppressDimLine1) drawArrowhead(ctx, out1, sD1, arrowPx, dimLineColor, eff.arrowStyle);
+          if (!eff.suppressDimLine2) drawArrowhead(ctx, out2, sD2, arrowPx, dimLineColor, eff.arrowStyle);
+        } else {
+          if (!eff.suppressDimLine1) drawArrowhead(ctx, sD2, sD1, arrowPx, dimLineColor, eff.arrowStyle);
+          if (!eff.suppressDimLine2) drawArrowhead(ctx, sD1, sD2, arrowPx, dimLineColor, eff.arrowStyle);
+        }
+      }
     }
 
     if (drawText) {
-      let ang = Math.atan2(sD2.y - sD1.y, sD2.x - sD1.x);
-      if (ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI;
+      let lineAng = Math.atan2(sD2.y - sD1.y, sD2.x - sD1.x);
+      if (lineAng > Math.PI / 2 || lineAng < -Math.PI / 2) lineAng += Math.PI;
+      const textAng =
+        eff.textRotation === 'horizontal'
+          ? 0
+          : eff.textRotation === 'custom'
+            ? -degToRad(eff.textRotationDeg)
+            : lineAng;
       ctx.save();
       ctx.translate(mid.x, mid.y);
-      ctx.rotate(ang);
+      ctx.rotate(textAng);
       ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
-      const yOff = isCentered ? 0 : -textPx * 0.52;
-      if (!isCentered || lineLen <= gapHalf * 2 + 4) {
+      const basePlacementOff =
+        eff.textPlacement === 'above'
+          ? -textPx * 0.58 - Math.min(8, eff.dimLineGap * camera.zoom * 0.25)
+          : eff.textPlacement === 'below'
+            ? textPx * 0.58 + Math.min(8, eff.dimLineGap * camera.zoom * 0.25)
+            : 0;
+      const yOff = basePlacementOff - eff.textOffset * camera.zoom;
+      if (eff.textBackgroundMask || !isCentered || lineLen <= gapHalf * 2 + 4) {
         ctx.fillStyle = bgColor || '#000000';
         ctx.fillRect(-tw / 2 - 3, yOff - textPx * 0.55, tw + 6, textPx * 1.1);
       }
-      ctx.fillStyle = dimColor;
+      ctx.fillStyle = textColor;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, 0, yOff);
@@ -1095,23 +1183,32 @@ function drawDimensionEntity(
     const spanPx = Math.hypot(sEdge.x - sC.x, sEdge.y - sC.y) * (dim.subtype === 'diameter' ? 2 : 1);
     const textPx = computeTextPx(spanPx);
     const arrowPx = computeArrowPx(spanPx);
+    ctx.strokeStyle = dimLineColor;
     ctx.beginPath();
     if (dim.subtype === 'diameter') {
       const opp = worldToScreen({ x: 2 * dim.p1.x - dim.p2.x, y: 2 * dim.p1.y - dim.p2.y }, camera);
       ctx.moveTo(opp.x, opp.y);
-      if (rawArrowPx >= 1.2) drawArrowhead(ctx, sC, opp, arrowPx, dimColor);
+      if (rawArrowPx >= 1.2) drawArrowhead(ctx, sC, opp, arrowPx, dimLineColor, eff.arrowStyle);
     } else {
       ctx.moveTo(sC.x, sC.y);
     }
     ctx.lineTo(sEdge.x, sEdge.y);
     ctx.lineTo(sText.x, sText.y);
     ctx.stroke();
-    if (rawArrowPx >= 1.2) drawArrowhead(ctx, sC, sEdge, arrowPx, dimColor);
+    if (rawArrowPx >= 1.2) drawArrowhead(ctx, sC, sEdge, arrowPx, dimLineColor, eff.arrowStyle);
     if (drawText) {
       ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
-      ctx.textAlign = sText.x >= sEdge.x ? 'left' : 'right';
+      const tw = ctx.measureText(label).width;
+      const xDir = sText.x >= sEdge.x ? 1 : -1;
+      const tx = sText.x + (xDir > 0 ? 4 : -4);
+      if (eff.textBackgroundMask) {
+        ctx.fillStyle = bgColor || '#000000';
+        ctx.fillRect(xDir > 0 ? tx - 2 : tx - tw - 2, sText.y - textPx * 0.55, tw + 4, textPx * 1.1);
+      }
+      ctx.fillStyle = textColor;
+      ctx.textAlign = xDir > 0 ? 'left' : 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, sText.x + (sText.x >= sEdge.x ? 4 : -4), sText.y);
+      ctx.fillText(label, tx, sText.y);
     }
   } else if (dim.subtype === 'angular') {
     const geom = getDimensionGeometry(dim);
@@ -1124,12 +1221,18 @@ function drawDimensionEntity(
     const sP2 = worldToScreen(dim.p2, camera);
     const sT = worldToScreen(geom.textCenter, camera);
     const textPx = computeTextPx(r * camera.zoom * 1.5);
+    ctx.strokeStyle = extLineColor;
     ctx.beginPath();
-    ctx.moveTo(sV.x, sV.y);
-    ctx.lineTo(sP1.x, sP1.y);
-    ctx.moveTo(sV.x, sV.y);
-    ctx.lineTo(sP2.x, sP2.y);
+    if (!eff.suppressExtLine1) {
+      ctx.moveTo(sV.x, sV.y);
+      ctx.lineTo(sP1.x, sP1.y);
+    }
+    if (!eff.suppressExtLine2) {
+      ctx.moveTo(sV.x, sV.y);
+      ctx.lineTo(sP2.x, sP2.y);
+    }
     ctx.stroke();
+    ctx.strokeStyle = dimLineColor;
     ctx.beginPath();
     ctx.arc(sV.x, sV.y, r * camera.zoom, -a1, -a2, arcSweep(a1, a2) < Math.PI);
     ctx.stroke();
@@ -1138,7 +1241,7 @@ function drawDimensionEntity(
       const tw = ctx.measureText(label).width;
       ctx.fillStyle = bgColor || '#000000';
       ctx.fillRect(sT.x - tw / 2 - 3, sT.y - textPx * 0.55, tw + 6, textPx * 1.1);
-      ctx.fillStyle = dimColor;
+      ctx.fillStyle = textColor;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, sT.x, sT.y);
@@ -1152,6 +1255,7 @@ function drawDimensionEntity(
     const sC = worldToScreen(c, camera);
     const sT = worldToScreen(geom.textCenter, camera);
     const textPx = computeTextPx(r * camera.zoom * 1.5);
+    ctx.strokeStyle = extLineColor;
     ctx.beginPath();
     for (const [sa, sb] of geom.segments) {
       const pA = worldToScreen(sa, camera);
@@ -1160,6 +1264,7 @@ function drawDimensionEntity(
       ctx.lineTo(pB.x, pB.y);
     }
     ctx.stroke();
+    ctx.strokeStyle = dimLineColor;
     ctx.beginPath();
     ctx.arc(sC.x, sC.y, r * camera.zoom, -a1, -a2, true);
     ctx.stroke();
@@ -1168,7 +1273,7 @@ function drawDimensionEntity(
       const tw = ctx.measureText(label).width;
       ctx.fillStyle = bgColor || '#000000';
       ctx.fillRect(sT.x - tw / 2 - 3, sT.y - textPx * 0.55, tw + 6, textPx * 1.1);
-      ctx.fillStyle = dimColor;
+      ctx.fillStyle = textColor;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, sT.x, sT.y);
@@ -1177,12 +1282,14 @@ function drawDimensionEntity(
     const sP1 = worldToScreen(dim.p1, camera);
     const sT = worldToScreen(dim.textPos, camera);
     const textPx = computeTextPx(Math.hypot(sT.x - sP1.x, sT.y - sP1.y));
+    ctx.strokeStyle = dimLineColor;
     ctx.beginPath();
     ctx.moveTo(sP1.x, sP1.y);
     ctx.lineTo(sT.x, sT.y);
     ctx.stroke();
     if (drawText) {
       ctx.font = `400 ${textPx}px "Arial Narrow", "Roboto Condensed", "JetBrains Mono", monospace`;
+      ctx.fillStyle = textColor;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, sT.x + 4, sT.y);

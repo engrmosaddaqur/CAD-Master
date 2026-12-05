@@ -5,12 +5,15 @@ import type {
   BBox,
   CadEntity,
   CircleEntity,
+  DimensionArrowStyle,
   DimensionEntity,
   DimensionStyle,
+  DimensionToleranceMode,
   DraftingSettings,
   EllipseEntity,
   HatchPatternName,
   LineEntity,
+  LinearUnitFormat,
   MLineEntity,
   Point2D,
   PolygonEntity,
@@ -3234,6 +3237,104 @@ export function getDimensionGeometry(dim: DimensionEntity): DimensionGeometry {
   };
 }
 
+export interface ResolvedDimensionStyle {
+  textHeight: number;
+  arrowSize: number;
+  arrowStyle: DimensionArrowStyle;
+  extLineOffset: number;
+  extLineExtend: number;
+  dimLineGap: number;
+  precision: number;
+  decimalSeparator: '.' | ',';
+  unitFormat: LinearUnitFormat;
+  unitSuffix: string;
+  scaleFactor: number;
+  color: string;
+  dimLineColor: string;
+  extLineColor: string;
+  textColor: string;
+  textPlacement: 'above' | 'centered' | 'below';
+  textRotation: 'aligned' | 'horizontal' | 'custom';
+  textRotationDeg: number;
+  textOffset: number;
+  textBackgroundMask: boolean;
+  suppressDimLine1: boolean;
+  suppressDimLine2: boolean;
+  suppressExtLine1: boolean;
+  suppressExtLine2: boolean;
+  flipArrows: boolean;
+  alternateUnits: boolean;
+  alternateMultiplier?: number;
+  alternateSuffix?: string;
+  alternatePrecision?: number;
+  toleranceMode: DimensionToleranceMode;
+  toleranceUpper: number;
+  toleranceLower: number;
+  textPrefix: string;
+  textSuffix: string;
+}
+
+const FALLBACK_DIM_STYLE: DimensionStyle = {
+  id: 'fallback',
+  name: 'Standard',
+  textHeight: 16,
+  arrowSize: 10,
+  extLineOffset: 4,
+  extLineExtend: 6,
+  dimLineGap: 4,
+  precision: 2,
+  decimalSeparator: '.',
+  unitFormat: 'Decimal',
+  unitSuffix: '',
+  scaleFactor: 1,
+  color: '#22d3ee',
+  textPlacement: 'centered',
+};
+
+export function resolveEffectiveDimStyle(
+  dim: DimensionEntity,
+  baseStyle?: DimensionStyle
+): ResolvedDimensionStyle {
+  const s = baseStyle || FALLBACK_DIM_STYLE;
+  const baseColor = dim.color && dim.color !== 'BYLAYER' && dim.color !== 'BYBLOCK' ? dim.color : s.color || '#22d3ee';
+  return {
+    textHeight: dim.textHeight ?? s.textHeight,
+    arrowSize: dim.arrowSize ?? s.arrowSize,
+    arrowStyle: dim.arrowStyle ?? 'closed',
+    extLineOffset: dim.extLineOffset ?? s.extLineOffset,
+    extLineExtend: dim.extLineExtend ?? s.extLineExtend,
+    dimLineGap: dim.dimLineGap ?? s.dimLineGap,
+    precision: dim.precision ?? s.precision,
+    decimalSeparator: dim.decimalSeparator ?? s.decimalSeparator,
+    unitFormat: dim.unitFormat ?? s.unitFormat,
+    unitSuffix: s.unitSuffix,
+    scaleFactor: dim.scaleFactor ?? s.scaleFactor,
+    color: baseColor,
+    dimLineColor: dim.dimLineColor || baseColor,
+    extLineColor: dim.extLineColor || baseColor,
+    textColor: dim.textColor || baseColor,
+    textPlacement: dim.textPlacement ?? s.textPlacement ?? 'centered',
+    textRotation: dim.textRotation ?? 'aligned',
+    textRotationDeg: dim.textRotationDeg ?? 0,
+    textOffset: dim.textOffset ?? 0,
+    textBackgroundMask: dim.textBackgroundMask ?? false,
+    suppressDimLine1: dim.suppressDimLine1 ?? false,
+    suppressDimLine2: dim.suppressDimLine2 ?? false,
+    suppressExtLine1: dim.suppressExtLine1 ?? false,
+    suppressExtLine2: dim.suppressExtLine2 ?? false,
+    flipArrows: dim.flipArrows ?? false,
+    alternateUnits: dim.alternateUnits ?? Boolean(s.alternateUnits),
+    alternateMultiplier: dim.alternateMultiplier ?? s.alternateMultiplier,
+    alternateSuffix: dim.alternateSuffix ?? s.alternateSuffix,
+    alternatePrecision: dim.alternatePrecision ?? s.alternatePrecision,
+    toleranceMode: dim.toleranceMode ?? 'none',
+    toleranceUpper: dim.toleranceUpper ?? 0.5,
+    toleranceLower: dim.toleranceLower ?? 0.5,
+    textPrefix: dim.textPrefix ?? '',
+    textSuffix: dim.textSuffix ?? '',
+  };
+}
+
 export function formatDimensionText(
   dim: DimensionEntity,
   style: DimensionStyle,
@@ -3243,57 +3344,81 @@ export function formatDimensionText(
   if (dim.overrideText === ' ') {
     return '';
   }
-  if (dim.overrideText !== undefined && dim.overrideText.trim() !== '') {
-    return dim.overrideText;
-  }
+  const eff = resolveEffectiveDimStyle(dim, style);
   const rawMeas = computeDimensionMeasurement(dim);
+
+  let measuredStr: string;
   if (dim.subtype === 'angular') {
     if (settings?.angularUnitFormat && settings.angularUnitFormat !== 'DecimalDegrees') {
-      return formatAngleValue(rawMeas, {
+      measuredStr = formatAngleValue(rawMeas, {
         angularUnitFormat: settings.angularUnitFormat,
-        angularPrecision: style.precision,
+        angularPrecision: eff.precision,
       });
+    } else {
+      let angStr = rawMeas.toFixed(eff.precision);
+      if (eff.decimalSeparator === ',') angStr = angStr.replace('.', ',');
+      measuredStr = `${angStr}°`;
     }
-    let angStr = rawMeas.toFixed(style.precision);
-    if (style.decimalSeparator === ',') angStr = angStr.replace('.', ',');
-    return `${angStr}°`;
+  } else {
+    const raw = rawMeas * eff.scaleFactor;
+    const effectiveUnits: UnitName = docUnits;
+    const fmtOpts = {
+      units: effectiveUnits,
+      linearUnitFormat: eff.unitFormat,
+      precision: eff.precision,
+      fractionPrecision: settings?.fractionPrecision ?? 16,
+      decimalSeparator: eff.decimalSeparator,
+      includeUnitSuffix: false,
+    };
+    const numStr = formatLinearValue(raw, fmtOpts);
+    const suffix =
+      (eff.unitFormat === 'Architectural' || eff.unitFormat === 'Engineering') &&
+      eff.unitSuffix.trim() === ''
+        ? ''
+        : eff.unitSuffix;
+
+    let primary = `${numStr}${suffix}`;
+    if (eff.toleranceMode === 'limits') {
+      const hiStr = formatLinearValue(raw + eff.toleranceUpper, fmtOpts);
+      const loStr = formatLinearValue(raw - eff.toleranceLower, fmtOpts);
+      primary = `${loStr}${suffix}–${hiStr}${suffix}`;
+    } else if (eff.toleranceMode === 'symmetrical') {
+      let tStr = Math.abs(eff.toleranceUpper).toFixed(eff.precision);
+      if (eff.decimalSeparator === ',') tStr = tStr.replace('.', ',');
+      primary = `${primary} ±${tStr}`;
+    } else if (eff.toleranceMode === 'deviation') {
+      let upStr = Math.abs(eff.toleranceUpper).toFixed(eff.precision);
+      let loStr = Math.abs(eff.toleranceLower).toFixed(eff.precision);
+      if (eff.decimalSeparator === ',') {
+        upStr = upStr.replace('.', ',');
+        loStr = loStr.replace('.', ',');
+      }
+      primary = `${primary} +${upStr}/-${loStr}`;
+    }
+
+    if (dim.subtype === 'radius') primary = `R${primary}`;
+    else if (dim.subtype === 'diameter') primary = `Ø${primary}`;
+    else if (dim.subtype === 'arcLength') primary = `⌒${primary}`;
+
+    if (eff.alternateUnits) {
+      const altMult = eff.alternateMultiplier ?? (docUnits === 'in' || docUnits === 'ft' ? 25.4 : 0.0393700787);
+      const altPrec = eff.alternatePrecision ?? 2;
+      const altSuffix = eff.alternateSuffix ?? (docUnits === 'in' || docUnits === 'ft' ? ' mm' : '"');
+      let altStr = (raw * altMult).toFixed(altPrec);
+      if (eff.decimalSeparator === ',') altStr = altStr.replace('.', ',');
+      primary = `${primary} [${altStr}${altSuffix}]`;
+    }
+    measuredStr = primary;
   }
 
-  const raw = rawMeas * style.scaleFactor;
-  const effectiveUnits: UnitName = docUnits === 'mm' || docUnits === 'cm' || docUnits === 'm' || docUnits === 'km' || docUnits === 'um'
-    ? docUnits
-    : docUnits;
-
-  let numStr = formatLinearValue(raw, {
-    units: effectiveUnits,
-    linearUnitFormat: style.unitFormat,
-    precision: style.precision,
-    fractionPrecision: settings?.fractionPrecision ?? 16,
-    decimalSeparator: style.decimalSeparator,
-    includeUnitSuffix: false,
-  });
-
-  const suffix =
-    (style.unitFormat === 'Architectural' || style.unitFormat === 'Engineering') &&
-    style.unitSuffix.trim() === ''
-      ? ''
-      : style.unitSuffix;
-
-  let primary = `${numStr}${suffix}`;
-  if (dim.subtype === 'radius') primary = `R${primary}`;
-  else if (dim.subtype === 'diameter') primary = `Ø${primary}`;
-  else if (dim.subtype === 'arcLength') primary = `⌒${primary}`;
-
-  if (style.alternateUnits) {
-    const altMult = style.alternateMultiplier ?? (docUnits === 'in' || docUnits === 'ft' ? 25.4 : 0.0393700787);
-    const altPrec = style.alternatePrecision ?? 2;
-    const altSuffix = style.alternateSuffix ?? (docUnits === 'in' || docUnits === 'ft' ? ' mm' : '"');
-    let altStr = (raw * altMult).toFixed(altPrec);
-    if (style.decimalSeparator === ',') altStr = altStr.replace('.', ',');
-    return `${primary} [${altStr}${altSuffix}]`;
+  if (dim.overrideText !== undefined && dim.overrideText.trim() !== '') {
+    const body = dim.overrideText.includes('<>')
+      ? dim.overrideText.replace(/<>/g, measuredStr)
+      : dim.overrideText;
+    return `${eff.textPrefix}${body}${eff.textSuffix}`;
   }
 
-  return primary;
+  return `${eff.textPrefix}${measuredStr}${eff.textSuffix}`;
 }
 
 export function syncAssociativeDimensions(entities: CadEntity[]): CadEntity[] {

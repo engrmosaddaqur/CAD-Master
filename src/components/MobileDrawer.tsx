@@ -458,7 +458,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#38bdf8] active:bg-[#222834]"
           >
             <FilePlus size={18} />
-            <span>New .DWG</span>
+            <span>New Drawing</span>
           </button>
           <button
             type="button"

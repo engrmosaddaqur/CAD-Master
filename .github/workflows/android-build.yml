@@ -49,11 +49,15 @@ jobs:
           printf "\n8403addf88ab4874007e1c1e80a0025de2550a37\n" > "$SDK_DIR/licenses/android-sdk-arm-dbt-license"
           printf "\n33b6a2b64607f11b759f320ef9dff4ae5c47d97a\n" > "$SDK_DIR/licenses/google-gdk-license"
 
-          SDKMANAGER="$(find "$SDK_DIR" -path "*cmdline-tools*" -name sdkmanager -type f 2>/dev/null | head -n 1 || command -v sdkmanager 2>/dev/null || true)"
+          SDKMANAGER="$(find "$SDK_DIR" -path "*cmdline-tools*" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager 2>/dev/null || true)"
+          fi
           if [ -z "$SDKMANAGER" ]; then
             curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
             mkdir -p "$SDK_DIR/cmdline-tools"
-            unzip -q /tmp/cmdline-tools.zip -d "$SDK_DIR/cmdline-tools"
+            rm -rf "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/cmdline-tools/cmdline-tools"
+            unzip -qo /tmp/cmdline-tools.zip -d "$SDK_DIR/cmdline-tools"
             mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
             SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
           fi
@@ -76,6 +80,8 @@ jobs:
         run: npm run build
 
       - name: Initialize Capacitor Android Project
+        env:
+          CI: "true"
         run: |
           npm install --no-save --no-audit --no-fund @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
           if [ ! -d android ]; then
@@ -155,6 +161,7 @@ jobs:
               cp "$ALIGNED_APK" CAD-Master-Android.apk
             fi
             cp "$AAB_SRC" CAD-Master-Android.aab
+            jarsigner -keystore release-adhoc.keystore -storepass android -keypass android CAD-Master-Android.aab cadmaster || true
           fi
 
           ls -lh CAD-Master-Android.apk CAD-Master-Android.aab

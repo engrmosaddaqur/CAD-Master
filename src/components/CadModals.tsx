@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft, Trash2 } from 'lucide-react';
+import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft, Trash2, ArrowUp, ArrowDown, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { generateVectorPdf, PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
 import { renderCadViewport } from '../engine/renderer';
 import { formatDimensionText, getDocumentBBox } from '../engine/math';
@@ -15,6 +15,18 @@ import {
   getUnitScaleFactor,
 } from '../engine/units';
 import { COMMAND_REGISTRY, type CadCommandId, type CommandDefinition } from '../engine/commands';
+import {
+  ESSENTIAL_TOOLBAR_TOOL_IDS,
+  TOOLBAR_MASTER_TOOLS,
+  getDefaultSingleToolbarConfig,
+  getDefaultToolbarConfig,
+  getOrderedToolbarTools,
+  type SingleToolbarConfig,
+  type ToolbarDockSide,
+  type ToolbarIconSize,
+  type ToolbarId,
+  type WorkspaceToolbarConfig,
+} from '../engine/toolbarConfig';
 import { CadToolIcon } from './CadIcons';
 import type { RecentFileEntry } from '../engine/storage';
 import type {
@@ -40,6 +52,7 @@ export type ActiveModalType =
   | 'dwg_notice'
   | 'save_as'
   | 'tool_guide'
+  | 'toolbar_customize'
   | 'text_prompt'
   | 'array_prompt'
   | 'about';
@@ -1592,6 +1605,248 @@ export const ToolGuideModal: React.FC<{
               No commands match "{query}".
             </div>
           )}
+        </div>
+      </div>
+    </ModalShell>
+  );
+};
+
+export const ToolbarCustomizeModal: React.FC<{
+  config: WorkspaceToolbarConfig;
+  initialTab?: ToolbarId;
+  onChange: (next: WorkspaceToolbarConfig) => void;
+  onClose: () => void;
+}> = ({ config, initialTab = 'draw', onChange, onClose }) => {
+  const [activeTab, setActiveTab] = useState<ToolbarId>(initialTab);
+  const current = config[activeTab];
+  const master = TOOLBAR_MASTER_TOOLS[activeTab];
+  const orderedTools = getOrderedToolbarTools(current, master);
+  const hiddenSet = new Set(current.hiddenToolIds);
+
+  const patchToolbar = (patch: Partial<SingleToolbarConfig>) => {
+    onChange({
+      ...config,
+      [activeTab]: { ...current, ...patch },
+    });
+  };
+
+  const toggleTool = (cmdId: CadCommandId) => {
+    const nextHidden = hiddenSet.has(cmdId)
+      ? current.hiddenToolIds.filter((id) => id !== cmdId)
+      : [...current.hiddenToolIds, cmdId];
+    patchToolbar({ hiddenToolIds: nextHidden });
+  };
+
+  const moveTool = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= orderedTools.length) return;
+    const ids = orderedTools.map((t) => t.id);
+    const [item] = ids.splice(index, 1);
+    ids.splice(target, 0, item);
+    patchToolbar({ toolOrder: ids });
+  };
+
+  const applyEssential = () => {
+    const ess = new Set(ESSENTIAL_TOOLBAR_TOOL_IDS[activeTab]);
+    patchToolbar({
+      hiddenToolIds: master.filter((t) => !ess.has(t.id)).map((t) => t.id),
+    });
+  };
+
+  const tabs: Array<{ id: ToolbarId; label: string }> = [
+    { id: 'draw', label: 'Draw Toolbar' },
+    { id: 'modify', label: 'Modify Toolbar' },
+    { id: 'dimension', label: 'Dimension Toolbar' },
+  ];
+
+  return (
+    <ModalShell title="Customize Toolbars (Draw / Modify / Dimension)" onClose={onClose} width="max-w-2xl">
+      <div className="space-y-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#323947] pb-2">
+          <div className="flex items-center gap-1">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`px-3 py-1.5 rounded font-semibold transition-colors border ${
+                  activeTab === t.id
+                    ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/60'
+                    : 'bg-[#171a22] text-[#cbd5e1] border-[#303746] hover:bg-[#232834]'
+                }`}
+              >
+                {t.label} ({TOOLBAR_MASTER_TOOLS[t.id].length - config[t.id].hiddenToolIds.length}/{TOOLBAR_MASTER_TOOLS[t.id].length})
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => onChange(getDefaultToolbarConfig())}
+            className="px-2.5 py-1 rounded bg-[#252c38] hover:bg-[#323b4b] border border-[#3c4658] text-[#cbd5e1] flex items-center gap-1 text-[11px]"
+          >
+            <RotateCcw size={11} />
+            Reset All Toolbars
+          </button>
+        </div>
+
+        {/* Appearance & Docking Settings */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-[#161a22] border border-[#2f3644] rounded p-2.5">
+          <label className="flex flex-col justify-center gap-1">
+            <span className="text-[10px] text-[#94a3b8] uppercase font-semibold">Visibility</span>
+            <span className="flex items-center gap-1.5 cursor-pointer text-[#e2e8f0]">
+              <input
+                type="checkbox"
+                checked={current.visible}
+                onChange={(e) => patchToolbar({ visible: e.target.checked })}
+                className="accent-[#38bdf8]"
+              />
+              Show Toolbar
+            </span>
+          </label>
+
+          <label className="space-y-1">
+            <span className="text-[10px] text-[#94a3b8] uppercase font-semibold block">Dock Position</span>
+            <select
+              value={current.dock}
+              onChange={(e) => patchToolbar({ dock: e.target.value as ToolbarDockSide })}
+              className="w-full bg-[#12151b] border border-[#343b48] rounded px-1.5 py-1 text-white"
+            >
+              <option value="left">Left Side</option>
+              <option value="right">Right Side</option>
+              <option value="top">Top Strip</option>
+            </select>
+          </label>
+
+          <label className="space-y-1">
+            <span className="text-[10px] text-[#94a3b8] uppercase font-semibold block">Columns</span>
+            <select
+              value={current.columns}
+              disabled={current.dock === 'top' || current.showLabels}
+              onChange={(e) => patchToolbar({ columns: Number(e.target.value) === 2 ? 2 : 1 })}
+              className="w-full bg-[#12151b] border border-[#343b48] rounded px-1.5 py-1 text-white disabled:opacity-45"
+            >
+              <option value={1}>1 Column</option>
+              <option value={2}>2 Columns</option>
+            </select>
+          </label>
+
+          <label className="space-y-1">
+            <span className="text-[10px] text-[#94a3b8] uppercase font-semibold block">Icon Size</span>
+            <select
+              value={current.iconSize}
+              onChange={(e) => patchToolbar({ iconSize: e.target.value as ToolbarIconSize })}
+              className="w-full bg-[#12151b] border border-[#343b48] rounded px-1.5 py-1 text-white"
+            >
+              <option value="compact">Compact</option>
+              <option value="standard">Standard</option>
+              <option value="large">Large</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col justify-center gap-1">
+            <span className="text-[10px] text-[#94a3b8] uppercase font-semibold">Labels</span>
+            <span className="flex items-center gap-1.5 cursor-pointer text-[#e2e8f0]">
+              <input
+                type="checkbox"
+                checked={current.showLabels}
+                onChange={(e) => patchToolbar({ showLabels: e.target.checked })}
+                className="accent-[#38bdf8]"
+              />
+              Show Names
+            </span>
+          </label>
+        </div>
+
+        {/* Presets & Quick Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[11px] text-[#94a3b8] flex items-center gap-1.5">
+            <SlidersHorizontal size={12} className="text-[#38bdf8]" />
+            <span>Toggle tools on/off or reorder buttons with the arrows:</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => patchToolbar({ hiddenToolIds: [] })}
+              className="px-2 py-1 rounded bg-[#1b222c] hover:bg-[#2a3444] border border-[#364152] text-[#e2e8f0] text-[11px]"
+            >
+              Show All
+            </button>
+            <button
+              type="button"
+              onClick={applyEssential}
+              className="px-2 py-1 rounded bg-[#1b222c] hover:bg-[#2a3444] border border-[#364152] text-[#e2e8f0] text-[11px]"
+            >
+              Essential Only
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange({ ...config, [activeTab]: getDefaultSingleToolbarConfig(activeTab) })}
+              className="px-2 py-1 rounded bg-[#1b222c] hover:bg-[#2a3444] border border-[#364152] text-[#fde68a] text-[11px]"
+            >
+              Reset {current.title}
+            </button>
+          </div>
+        </div>
+
+        {/* Tool Checklist + Reorder List */}
+        <div className="max-h-72 overflow-y-auto cad-scroll border border-[#2f3643] rounded bg-[#15181f] divide-y divide-[#252b36]">
+          {orderedTools.map((tool, idx) => {
+            const visible = !hiddenSet.has(tool.id);
+            return (
+              <div
+                key={tool.id}
+                className={`flex items-center justify-between gap-2 px-2.5 py-1.5 ${
+                  visible ? 'bg-transparent' : 'opacity-50 bg-[#12151a]'
+                }`}
+              >
+                <label className="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={visible}
+                    onChange={() => toggleTool(tool.id)}
+                    className="accent-[#38bdf8]"
+                  />
+                  <span className="w-6 h-6 rounded bg-[#1e242e] border border-[#323a48] flex items-center justify-center shrink-0">
+                    <CadToolIcon command={tool.id} size={15} />
+                  </span>
+                  <span className="font-medium text-white truncate">{tool.label}</span>
+                  <span className="font-mono-cad text-[10px] px-1.5 py-0.5 rounded bg-[#232934] text-[#38bdf8] shrink-0">
+                    {tool.alias}
+                  </span>
+                </label>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => moveTool(idx, -1)}
+                    title="Move Up"
+                    className="p-1 rounded bg-[#1e242e] hover:bg-[#313948] disabled:opacity-30 text-[#cbd5e1]"
+                  >
+                    <ArrowUp size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === orderedTools.length - 1}
+                    onClick={() => moveTool(idx, 1)}
+                    title="Move Down"
+                    className="p-1 rounded bg-[#1e242e] hover:bg-[#313948] disabled:opacity-30 text-[#cbd5e1]"
+                  >
+                    <ArrowDown size={12} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="flex justify-end pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold"
+          >
+            Done
+          </button>
         </div>
       </div>
     </ModalShell>
