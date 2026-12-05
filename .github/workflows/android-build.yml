@@ -69,12 +69,14 @@ jobs:
           export ANDROID_SDK_ROOT="$SDK_DIR"
 
           (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
-          (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          if [ ! -d "$SDK_DIR/platforms/android-35" ] || [ ! -d "$SDK_DIR/build-tools/35.0.0" ] || [ ! -d "$SDK_DIR/platform-tools" ]; then
+            (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          fi
 
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Install Dependencies
-        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund --legacy-peer-deps
 
       - name: Build Web Bundle
         run: npm run build
@@ -83,7 +85,7 @@ jobs:
         env:
           CI: "true"
         run: |
-          npm install --no-save --no-audit --no-fund @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
+          npm install --no-save --no-audit --no-fund --legacy-peer-deps @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
           if [ ! -d android ]; then
             npx cap add android
           fi
@@ -94,10 +96,6 @@ jobs:
 
       - name: Build Release APK & AAB
         working-directory: android
-        env:
-          ORG_GRADLE_PROJECT_minSdkVersion: "23"
-          ORG_GRADLE_PROJECT_compileSdkVersion: "35"
-          ORG_GRADLE_PROJECT_targetSdkVersion: "35"
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
@@ -116,21 +114,33 @@ jobs:
           elif [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
             APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
           else
+            APK_SRC="$(find android/app/build/outputs/apk -name "*.apk" -type f 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -z "$APK_SRC" ] || [ ! -s "$APK_SRC" ]; then
             echo "Release APK not found!" >&2
-            ls -la android/app/build/outputs/apk/release/ || true
+            find android/app/build/outputs -maxdepth 4 2>/dev/null || true
             exit 1
           fi
 
           AAB_SRC="android/app/build/outputs/bundle/release/app-release.aab"
-          if [ ! -f "$AAB_SRC" ]; then
+          if [ ! -s "$AAB_SRC" ]; then
+            AAB_SRC="$(find android/app/build/outputs/bundle -name "*.aab" -type f 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -z "$AAB_SRC" ] || [ ! -s "$AAB_SRC" ]; then
             echo "Release AAB not found!" >&2
-            ls -la android/app/build/outputs/bundle/release/ || true
+            find android/app/build/outputs -maxdepth 4 2>/dev/null || true
             exit 1
           fi
 
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          ZIPALIGN_BIN="$(find "$SDK_DIR/build-tools" -name zipalign -type f 2>/dev/null | sort -V | tail -n 1 || true)"
-          APKSIGNER_BIN="$(find "$SDK_DIR/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+          ZIPALIGN_BIN="$(find "$SDK_DIR/build-tools" -name zipalign \( -type f -o -type l \) 2>/dev/null | grep -v -- "-rc" | sort -V | tail -n 1 || true)"
+          if [ -z "$ZIPALIGN_BIN" ]; then
+            ZIPALIGN_BIN="$(find "$SDK_DIR/build-tools" -name zipalign \( -type f -o -type l \) 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          APKSIGNER_BIN="$(find "$SDK_DIR/build-tools" -name apksigner \( -type f -o -type l \) 2>/dev/null | grep -v -- "-rc" | sort -V | tail -n 1 || true)"
+          if [ -z "$APKSIGNER_BIN" ]; then
+            APKSIGNER_BIN="$(find "$SDK_DIR/build-tools" -name apksigner \( -type f -o -type l \) 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
 
           ALIGNED_APK="app-release-aligned.apk"
           if [ -n "$ZIPALIGN_BIN" ]; then
@@ -139,11 +149,14 @@ jobs:
             cp "$APK_SRC" "$ALIGNED_APK"
           fi
 
-          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEY_ALIAS" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > release.keystore
+          rm -f release.keystore release-adhoc.keystore CAD-Master-Android.apk CAD-Master-Android.aab
+
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_PASS" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > release.keystore
             if [ -n "$APKSIGNER_BIN" ]; then
               "$APKSIGNER_BIN" sign --ks release.keystore --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS --ks-key-alias "$KEY_ALIAS" --out CAD-Master-Android.apk "$ALIGNED_APK"
             else
+              jarsigner -keystore release.keystore -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" "$ALIGNED_APK" "$KEY_ALIAS"
               cp "$ALIGNED_APK" CAD-Master-Android.apk
             fi
             cp "$AAB_SRC" CAD-Master-Android.aab
@@ -164,12 +177,15 @@ jobs:
             jarsigner -keystore release-adhoc.keystore -storepass android -keypass android CAD-Master-Android.aab cadmaster || true
           fi
 
+          test -s CAD-Master-Android.apk
+          test -s CAD-Master-Android.aab
           ls -lh CAD-Master-Android.apk CAD-Master-Android.aab
 
       - name: Upload Android Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: CAD-Master-Android
+          if-no-files-found: error
           path: |
             CAD-Master-Android.apk
             CAD-Master-Android.aab

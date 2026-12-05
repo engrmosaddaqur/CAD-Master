@@ -16,29 +16,44 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install Windows Native & Web Dependencies
-        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+        shell: pwsh
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) {
+            npm install --no-audit --no-fund --legacy-peer-deps
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Build Production Web Bundle
-        run: npm run build
+        shell: pwsh
+        run: |
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify Web Bundle & DWG WASM Asset
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not (Test-Path "dist/index.html")) { throw "Missing dist/index.html" }
           if (-not (Test-Path "dist/wasm/libredwg-web.wasm")) { throw "Missing dist/wasm/libredwg-web.wasm" }
-          if (-not (Test-Path "assets/icons/icon.ico")) { throw "Missing assets/icons/icon.ico" }
+          if (-not (Test-Path "assets/icons/icon.ico") -or ((Get-Item "assets/icons/icon.ico").Length -le 0)) { throw "Missing or empty assets/icons/icon.ico" }
       - name: Install Electron & Builder
-        run: npm install --no-save --no-audit --no-fund electron@35.7.5 electron-builder@^25.1.8
+        shell: pwsh
+        run: |
+          npm install --no-save --no-audit --no-fund --legacy-peer-deps electron@35.7.5 electron-builder@^25.1.8
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package Windows x64 Installer & Portable
+        shell: pwsh
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npx electron-builder --win --x64 --config electron-builder.yml --publish never
+        run: |
+          npx electron-builder --win --x64 --config electron-builder.yml --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify Windows .EXE Outputs
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           Get-ChildItem -Recurse release/windows
-          if (-not (Test-Path "release/windows/CAD-Master-Setup.exe")) { throw "Missing release/windows/CAD-Master-Setup.exe" }
-          if (-not (Test-Path "release/windows/CAD-Master-Portable.exe")) { throw "Missing release/windows/CAD-Master-Portable.exe" }
+          if (-not (Test-Path "release/windows/CAD-Master-Setup.exe") -or ((Get-Item "release/windows/CAD-Master-Setup.exe").Length -le 0)) { throw "Missing or empty release/windows/CAD-Master-Setup.exe" }
+          if (-not (Test-Path "release/windows/CAD-Master-Portable.exe") -or ((Get-Item "release/windows/CAD-Master-Portable.exe").Length -le 0)) { throw "Missing or empty release/windows/CAD-Master-Portable.exe" }
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
         with:

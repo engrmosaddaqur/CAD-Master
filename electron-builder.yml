@@ -16,7 +16,6 @@ files:
   - "!node_modules/**/*"
 win:
   icon: assets/icons/icon.ico
-  signAndEditExecutable: false
   target:
     - target: nsis
       arch:
@@ -24,7 +23,6 @@ win:
     - target: portable
       arch:
         - x64
-  artifactName: CAD-Master-${arch}-${version}.${ext}
 nsis:
   oneClick: false
   perMachine: false
@@ -33,6 +31,9 @@ nsis:
   createStartMenuShortcut: true
   installerIcon: assets/icons/icon.ico
   uninstallerIcon: assets/icons/icon.ico
+  warningsAsErrors: false
+  differentialPackage: false
   artifactName: CAD-Master-Setup.exe
 portable:
+  warningsAsErrors: false
   artifactName: CAD-Master-Portable.exe

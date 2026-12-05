@@ -257,14 +257,21 @@ test('Packaging & GitHub CI artifacts are properly configured for Electron, Andr
   const ebYml = fs.readFileSync(path.resolve('electron-builder.yml'), 'utf8');
   assert.ok(ebYml.includes('npmRebuild: false'));
   assert.ok(ebYml.includes('asar: false'));
-  assert.ok(ebYml.includes('signAndEditExecutable: false'));
+  assert.ok(ebYml.includes('warningsAsErrors: false'));
+  assert.ok(ebYml.includes('differentialPackage: false'));
+  assert.ok(!ebYml.includes('signAndEditExecutable: false'));
   assert.ok(ebYml.includes('assets/icons/icon.ico'));
 
   const winWf = fs.readFileSync(path.resolve('.github/workflows/windows-build.yml'), 'utf8');
+  assert.ok(winWf.includes('CSC_IDENTITY_AUTO_DISCOVERY: "false"'));
   assert.ok(winWf.includes('electron@35.7.5'));
   assert.ok(winWf.includes('CAD-Master-Setup.exe'));
   assert.ok(winWf.includes('CAD-Master-Portable.exe'));
   assert.ok(winWf.includes('dist/wasm/libredwg-web.wasm'));
+
+  const androidGradle = fs.readFileSync(path.resolve('android/app/build.gradle'), 'utf8');
+  assert.ok(androidGradle.includes('abortOnError false'));
+  assert.ok(androidGradle.includes('checkReleaseBuilds false'));
 
   // Verify LibreDWG WASM binary requests compact initial memory (<= 32 MB) instead of 1 GB upfront
   const wasmBuf = fs.readFileSync(path.resolve('public/wasm/libredwg-web.wasm'));
