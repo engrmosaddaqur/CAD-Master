@@ -90,7 +90,7 @@ interface TopChromeProps {
   ) => void;
   onEditAction: (action: 'undo' | 'redo' | 'cut_clip' | 'copy_clip' | 'paste_clip' | 'select_all' | 'deselect') => void;
   onSetActiveLayer: (layerId: string) => void;
-  onOpenModal: (modal: 'dimstyle' | 'print' | 'settings' | 'templates' | 'dwg_notice' | 'tool_guide' | 'about') => void;
+  onOpenModal: (modal: 'dimstyle' | 'units' | 'print' | 'settings' | 'templates' | 'dwg_notice' | 'tool_guide' | 'about') => void;
   onTogglePanelTab: (tab: 'layers' | 'properties' | 'blocks' | 'design' | 'explorer') => void;
   onCreateBlock: () => void;
   showRightPanels: boolean;
@@ -245,7 +245,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     Format: [
       { label: 'Layer...', shortcut: 'LA', icon: <Layers size={13} />, action: () => onTogglePanelTab('layers') },
       { label: 'Dimension Style...', shortcut: 'D', icon: <Ruler size={13} />, action: () => onOpenModal('dimstyle') },
-      { label: 'Units & Drawing Setup...', divider: true, icon: <Compass size={13} />, action: () => onTogglePanelTab('design') },
+      { label: 'Drawing Units...', shortcut: 'UN', divider: true, icon: <Compass size={13} />, action: () => onOpenModal('units') },
+      { label: 'Design & Grid Setup...', icon: <Grid size={13} />, action: () => onTogglePanelTab('design') },
       { label: 'Drafting & Snap Settings...', icon: <Settings size={13} />, action: () => onOpenModal('settings') },
     ],
     Tools: [
@@ -655,6 +656,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               { label: 'Select Similar Objects', action: () => onExecuteCommand('SELECTSIMILAR') },
               { label: 'Measure Distance (DI)', action: () => onExecuteCommand('DIST') },
               { label: 'Measure Area (AA)', action: () => onExecuteCommand('AREA') },
+              { label: 'Drawing Units & Converter (UN)...', action: () => onOpenModal('units') },
               { label: 'Dimension Style Manager...', action: () => onOpenModal('dimstyle') },
               { label: 'Drafting & OSNAP Settings...', action: () => onOpenModal('settings') },
               { label: 'Switch to Desktop Workspace', action: () => onChangePlatformMode('desktop') },

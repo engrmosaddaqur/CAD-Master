@@ -16,6 +16,7 @@ import {
 } from './dxf';
 import { createId, radToDeg } from './math';
 import { createBlankMetricDocument } from './templates';
+import { aunitsToFormat, lunitsToFormat } from './units';
 import type {
   BlockDefinition,
   CadEntity,
@@ -1130,8 +1131,29 @@ export function mapDwgDatabaseToDocument(
   // AutoCAD defaults LWDISPLAY = 0 (OFF) so walls and hatches draw crisp 1px instead of thick tubes
   doc.settings.lineweightDisplay = false;
 
+  const hdr = db.header as Record<string, unknown> | undefined;
   const units = insunitsToUnitName(db.header?.INSUNITS);
-  if (units) doc.settings.units = units;
+  if (units) {
+    doc.settings.units = units;
+    doc.settings.measurementSystem = units === 'in' || units === 'ft' || units === 'yd' || units === 'mi' ? 'imperial' : 'metric';
+  }
+  if (typeof hdr?.LUNITS === 'number') {
+    const fmt = lunitsToFormat(hdr.LUNITS);
+    if (fmt) doc.settings.linearUnitFormat = fmt;
+  }
+  if (typeof hdr?.LUPREC === 'number' && hdr.LUPREC >= 0 && hdr.LUPREC <= 8) {
+    doc.settings.precision = hdr.LUPREC;
+  }
+  if (typeof hdr?.AUNITS === 'number') {
+    const afmt = aunitsToFormat(hdr.AUNITS);
+    if (afmt) doc.settings.angularUnitFormat = afmt;
+  }
+  if (typeof hdr?.AUPREC === 'number' && hdr.AUPREC >= 0 && hdr.AUPREC <= 8) {
+    doc.settings.angularPrecision = hdr.AUPREC;
+  }
+  if (typeof hdr?.MEASUREMENT === 'number') {
+    doc.settings.measurementSystem = hdr.MEASUREMENT === 0 ? 'imperial' : 'metric';
+  }
   if (db.header?.ACADVER || dwgVersion) {
     doc.metadata.description = `Imported from ${filename} (${dwgVersion || db.header?.ACADVER || 'DWG'})`;
   }

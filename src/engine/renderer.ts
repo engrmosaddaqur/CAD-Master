@@ -20,11 +20,13 @@ import {
 } from './math';
 import { PAPER_DIMENSIONS_MM } from './pdfPrint';
 import type { CadCursorMode } from './commands';
+import { formatAngleValue, formatLinearValue } from './units';
 import type {
   BBox,
   CadEntity,
   DimensionEntity,
   DimensionStyle,
+  DraftingSettings,
   DrawingDocument,
   Layer,
   LinetypeName,
@@ -308,7 +310,7 @@ export function renderCadViewport(
         transient.cursorScreen,
         transient.snapResult ? transient.snapResult.point : transient.cursorWorld,
         transient.basePoint,
-        doc.settings.precision,
+        doc.settings,
         width,
         height,
         transient.snapResult?.label
@@ -929,7 +931,7 @@ function drawEntity(
     }
     case 'dimension': {
       const style = dimMap.get(ent.styleId) || doc.dimStyles[0];
-      drawDimensionEntity(ctx, ent, style, color, isSelected, camera, doc.settings.backgroundColor);
+      drawDimensionEntity(ctx, ent, style, color, isSelected, camera, doc.settings.backgroundColor, doc.settings);
       break;
     }
     case 'leader': {
@@ -988,14 +990,15 @@ function drawDimensionEntity(
   color: string,
   isSelected: boolean,
   camera: ViewportCamera,
-  bgColor: string
+  bgColor: string,
+  settings?: DraftingSettings
 ) {
   const dimColor = isSelected
     ? color
     : dim.color && dim.color !== 'BYLAYER'
       ? dim.color
       : style.color || color;
-  const label = formatDimensionText(dim, style);
+  const label = formatDimensionText(dim, style, settings?.units, settings);
   const rawArrowPx = style.arrowSize * camera.zoom;
   const arrowPx = Math.max(1.5, Math.min(16, rawArrowPx));
   const rawTextPx = style.textHeight * camera.zoom;
@@ -1854,19 +1857,23 @@ function drawDynamicHud(
   cursorScreen: Point2D,
   worldPt: Point2D,
   basePoint: Point2D | null | undefined,
-  precision: number,
+  settings: DraftingSettings,
   viewW: number,
   viewH: number,
   snapLabel?: string
 ) {
-  const p = Math.min(4, Math.max(0, precision));
-  let text = `${worldPt.x.toFixed(p)}, ${worldPt.y.toFixed(p)}`;
+  const fmtOpts = { ...settings, includeUnitSuffix: false };
+  const fx = formatLinearValue(worldPt.x, fmtOpts);
+  const fy = formatLinearValue(worldPt.y, fmtOpts);
+  let text = `${fx}, ${fy}`;
   if (basePoint) {
     const d = dist(basePoint, worldPt);
     const a = ((Math.atan2(worldPt.y - basePoint.y, worldPt.x - basePoint.x) * 180) / Math.PI + 360) % 360;
-    text = `L:${d.toFixed(p)}  ∠${a.toFixed(1)}°`;
+    const lenStr = formatLinearValue(d, { ...settings, includeUnitSuffix: settings.units !== 'unitless' });
+    const angStr = formatAngleValue(a, settings);
+    text = `L:${lenStr}  ∠${angStr}`;
   } else if (snapLabel && snapLabel !== 'Grid Snap') {
-    text = `${snapLabel}  (${worldPt.x.toFixed(p)}, ${worldPt.y.toFixed(p)})`;
+    text = `${snapLabel}  (${fx}, ${fy})`;
   }
 
   ctx.save();

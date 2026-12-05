@@ -226,7 +226,7 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
       }
       case 'dimension': {
         const style = dimStyleMap.get(ent.styleId) || doc.dimStyles[0];
-        const label = formatDimensionText(ent, style);
+        const label = formatDimensionText(ent, style, doc.settings.units, doc.settings);
         const geom = getDimensionGeometry(ent);
         const fontPt = Math.max(6, Math.min(14, style.textHeight * scalePtPerUnit));
         if ((ent.subtype === 'linear' || ent.subtype === 'aligned') && geom.d1 && geom.d2) {

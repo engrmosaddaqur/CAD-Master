@@ -7,6 +7,7 @@ import type {
   CircleEntity,
   DimensionEntity,
   DimensionStyle,
+  DraftingSettings,
   EllipseEntity,
   HatchPatternName,
   LineEntity,
@@ -17,9 +18,11 @@ import type {
   RayEntity,
   RectEntity,
   SplineEntity,
+  UnitName,
   ViewportCamera,
   XLineEntity,
 } from './types';
+import { formatAngleValue, formatLinearValue } from './units';
 
 export const EPSILON = 1e-7;
 
@@ -1485,14 +1488,15 @@ export function rotateEntity<T extends CadEntity>(entity: T, base: Point2D, angl
 }
 
 export function scaleEntity<T extends CadEntity>(entity: T, base: Point2D, factor: number): T {
-  const f = Math.max(0.0001, factor);
+  const f = Math.max(1e-12, factor);
   const sc = (p: Point2D) => scalePoint(p, base, f);
   switch (entity.type) {
     case 'line':
       return { ...entity, p1: sc(entity.p1), p2: sc(entity.p2) };
     case 'polyline':
-    case 'leader':
       return { ...entity, points: entity.points.map(sc) };
+    case 'leader':
+      return { ...entity, points: entity.points.map(sc), textHeight: entity.textHeight * f };
     case 'mline':
       return { ...entity, points: entity.points.map(sc), offset: entity.offset * f };
     case 'xline':
@@ -1517,7 +1521,12 @@ export function scaleEntity<T extends CadEntity>(entity: T, base: Point2D, facto
     case 'blockref':
       return { ...entity, position: sc(entity.position), scaleX: entity.scaleX * f, scaleY: entity.scaleY * f };
     case 'hatch':
-      return { ...entity, boundary: entity.boundary.map(sc), scale: entity.scale * f };
+      return {
+        ...entity,
+        boundary: entity.boundary.map(sc),
+        holes: entity.holes ? entity.holes.map((h) => h.map(sc)) : undefined,
+        scale: entity.scale * f,
+      };
     case 'dimension':
       return {
         ...entity,
@@ -3225,23 +3234,66 @@ export function getDimensionGeometry(dim: DimensionEntity): DimensionGeometry {
   };
 }
 
-export function formatDimensionText(dim: DimensionEntity, style: DimensionStyle): string {
+export function formatDimensionText(
+  dim: DimensionEntity,
+  style: DimensionStyle,
+  docUnits: UnitName = 'mm',
+  settings?: Partial<DraftingSettings>
+): string {
   if (dim.overrideText === ' ') {
     return '';
   }
   if (dim.overrideText !== undefined && dim.overrideText.trim() !== '') {
     return dim.overrideText;
   }
-  const raw = computeDimensionMeasurement(dim) * (dim.subtype === 'angular' ? 1 : style.scaleFactor);
-  let numStr = raw.toFixed(style.precision);
-  if (style.decimalSeparator === ',') {
-    numStr = numStr.replace('.', ',');
+  const rawMeas = computeDimensionMeasurement(dim);
+  if (dim.subtype === 'angular') {
+    if (settings?.angularUnitFormat && settings.angularUnitFormat !== 'DecimalDegrees') {
+      return formatAngleValue(rawMeas, {
+        angularUnitFormat: settings.angularUnitFormat,
+        angularPrecision: style.precision,
+      });
+    }
+    let angStr = rawMeas.toFixed(style.precision);
+    if (style.decimalSeparator === ',') angStr = angStr.replace('.', ',');
+    return `${angStr}°`;
   }
-  if (dim.subtype === 'radius') return `R${numStr}${style.unitSuffix}`;
-  if (dim.subtype === 'diameter') return `Ø${numStr}${style.unitSuffix}`;
-  if (dim.subtype === 'angular') return `${numStr}°`;
-  if (dim.subtype === 'arcLength') return `⌒${numStr}${style.unitSuffix}`;
-  return `${numStr}${style.unitSuffix}`;
+
+  const raw = rawMeas * style.scaleFactor;
+  const effectiveUnits: UnitName = docUnits === 'mm' || docUnits === 'cm' || docUnits === 'm' || docUnits === 'km' || docUnits === 'um'
+    ? docUnits
+    : docUnits;
+
+  let numStr = formatLinearValue(raw, {
+    units: effectiveUnits,
+    linearUnitFormat: style.unitFormat,
+    precision: style.precision,
+    fractionPrecision: settings?.fractionPrecision ?? 16,
+    decimalSeparator: style.decimalSeparator,
+    includeUnitSuffix: false,
+  });
+
+  const suffix =
+    (style.unitFormat === 'Architectural' || style.unitFormat === 'Engineering') &&
+    style.unitSuffix.trim() === ''
+      ? ''
+      : style.unitSuffix;
+
+  let primary = `${numStr}${suffix}`;
+  if (dim.subtype === 'radius') primary = `R${primary}`;
+  else if (dim.subtype === 'diameter') primary = `Ø${primary}`;
+  else if (dim.subtype === 'arcLength') primary = `⌒${primary}`;
+
+  if (style.alternateUnits) {
+    const altMult = style.alternateMultiplier ?? (docUnits === 'in' || docUnits === 'ft' ? 25.4 : 0.0393700787);
+    const altPrec = style.alternatePrecision ?? 2;
+    const altSuffix = style.alternateSuffix ?? (docUnits === 'in' || docUnits === 'ft' ? ' mm' : '"');
+    let altStr = (raw * altMult).toFixed(altPrec);
+    if (style.decimalSeparator === ',') altStr = altStr.replace('.', ',');
+    return `${primary} [${altStr}${altSuffix}]`;
+  }
+
+  return primary;
 }
 
 export function syncAssociativeDimensions(entities: CadEntity[]): CadEntity[] {

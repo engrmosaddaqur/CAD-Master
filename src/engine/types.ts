@@ -20,7 +20,13 @@ export type HatchPatternName =
   | 'DOTS'
   | 'BRICK';
 
-export type UnitName = 'mm' | 'cm' | 'm' | 'in' | 'ft';
+export type UnitName = 'mm' | 'cm' | 'm' | 'km' | 'um' | 'in' | 'ft' | 'yd' | 'mi' | 'unitless';
+
+export type LinearUnitFormat = 'Decimal' | 'Architectural' | 'Engineering' | 'Fractional' | 'Scientific';
+
+export type AngularUnitFormat = 'DecimalDegrees' | 'DegMinSec' | 'Grads' | 'Radians' | 'Surveyor';
+
+export type AngleBaseDirection = 'east' | 'north' | 'west' | 'south';
 
 export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0';
 
@@ -292,11 +298,15 @@ export interface DimensionStyle {
   dimLineGap: number;
   precision: number;
   decimalSeparator: '.' | ',';
-  unitFormat: 'Decimal' | 'Architectural' | 'Engineering';
+  unitFormat: LinearUnitFormat;
   unitSuffix: string;
   scaleFactor: number;
   color: string;
   textPlacement: 'above' | 'centered';
+  alternateUnits?: boolean;
+  alternateMultiplier?: number;
+  alternateSuffix?: string;
+  alternatePrecision?: number;
 }
 
 export interface TextStyle {
@@ -361,6 +371,15 @@ export interface DraftingSettings {
   selectionColor: string;
   units: UnitName;
   precision: number;
+  linearUnitFormat?: LinearUnitFormat;
+  fractionPrecision?: number; // denominator power 1,2,4,8,16,32,64
+  angularUnitFormat?: AngularUnitFormat;
+  angularPrecision?: number;
+  angleClockwise?: boolean;
+  angleBaseDirection?: AngleBaseDirection;
+  dualUnits?: boolean;
+  dualUnitTarget?: UnitName;
+  measurementSystem?: 'metric' | 'imperial';
   ucsOrigin: Point2D;
   ucsAngle: number; // degrees
 }

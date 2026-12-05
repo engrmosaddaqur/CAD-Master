@@ -1,6 +1,14 @@
 import { aciIndexToHex, hexToNearestAci } from './aciPalette';
 import { createId, degToRad, getDocumentBBox, getEntitySegments, radToDeg } from './math';
 import { createBlankMetricDocument } from './templates';
+import {
+  aunitsToFormat,
+  formatToAunits,
+  formatToLunits,
+  insunitsToUnitName as insunitsToUnitNameShared,
+  lunitsToFormat,
+  unitNameToInsunits,
+} from './units';
 import type {
   BlockDefinition,
   CadEntity,
@@ -121,20 +129,7 @@ export function tessellateBulgePolyline(
 }
 
 export function insunitsToUnitName(insunits?: number): DrawingDocument['settings']['units'] | null {
-  switch (insunits) {
-    case 1:
-      return 'in';
-    case 2:
-      return 'ft';
-    case 4:
-      return 'mm';
-    case 5:
-      return 'cm';
-    case 6:
-      return 'm';
-    default:
-      return null;
-  }
+  return insunitsToUnitNameShared(insunits);
 }
 
 export function serializeNativeDocument(doc: DrawingDocument): string {
@@ -172,8 +167,17 @@ export function exportToDxf(doc: DrawingDocument): DxfConversionReport {
   pair(9, '$ACADVER');
   pair(1, 'AC1015'); // AutoCAD 2000/2004/2007 compatible DXF
   pair(9, '$INSUNITS');
-  const unitCode = doc.settings.units === 'mm' ? 4 : doc.settings.units === 'cm' ? 5 : doc.settings.units === 'm' ? 6 : doc.settings.units === 'in' ? 1 : 2;
-  pair(70, unitCode);
+  pair(70, unitNameToInsunits(doc.settings.units));
+  pair(9, '$LUNITS');
+  pair(70, formatToLunits(doc.settings.linearUnitFormat));
+  pair(9, '$LUPREC');
+  pair(70, Math.max(0, Math.min(8, doc.settings.precision ?? 2)));
+  pair(9, '$AUNITS');
+  pair(70, formatToAunits(doc.settings.angularUnitFormat));
+  pair(9, '$AUPREC');
+  pair(70, Math.max(0, Math.min(8, doc.settings.angularPrecision ?? 2)));
+  pair(9, '$MEASUREMENT');
+  pair(70, doc.settings.measurementSystem === 'imperial' || doc.settings.units === 'in' || doc.settings.units === 'ft' ? 0 : 1);
   pair(9, '$EXTMIN');
   pair(10, ext.minX.toFixed(6));
   pair(20, ext.minY.toFixed(6));
@@ -838,11 +842,41 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
       continue;
     }
 
-    if (section === 'HEADER' && p.code === 9 && p.value === '$INSUNITS') {
+    if (section === 'HEADER' && p.code === 9) {
       const nextPair = pairs[idx + 1];
-      if (nextPair && nextPair.code === 70) {
+      if (p.value === '$INSUNITS' && nextPair && nextPair.code === 70) {
         const unit = insunitsToUnitName(parseInt(nextPair.value, 10));
         if (unit) doc.settings.units = unit;
+        idx += 2;
+        continue;
+      }
+      if (p.value === '$LUNITS' && nextPair && nextPair.code === 70) {
+        const fmt = lunitsToFormat(parseInt(nextPair.value, 10));
+        if (fmt) doc.settings.linearUnitFormat = fmt;
+        idx += 2;
+        continue;
+      }
+      if (p.value === '$LUPREC' && nextPair && nextPair.code === 70) {
+        const pr = parseInt(nextPair.value, 10);
+        if (Number.isFinite(pr) && pr >= 0 && pr <= 8) doc.settings.precision = pr;
+        idx += 2;
+        continue;
+      }
+      if (p.value === '$AUNITS' && nextPair && nextPair.code === 70) {
+        const afmt = aunitsToFormat(parseInt(nextPair.value, 10));
+        if (afmt) doc.settings.angularUnitFormat = afmt;
+        idx += 2;
+        continue;
+      }
+      if (p.value === '$AUPREC' && nextPair && nextPair.code === 70) {
+        const apr = parseInt(nextPair.value, 10);
+        if (Number.isFinite(apr) && apr >= 0 && apr <= 8) doc.settings.angularPrecision = apr;
+        idx += 2;
+        continue;
+      }
+      if (p.value === '$MEASUREMENT' && nextPair && nextPair.code === 70) {
+        const meas = parseInt(nextPair.value, 10);
+        doc.settings.measurementSystem = meas === 0 ? 'imperial' : 'metric';
         idx += 2;
         continue;
       }

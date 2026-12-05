@@ -29,11 +29,22 @@ import {
   dist,
 } from '../engine/math';
 import { PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
+import {
+  UNIT_LIST,
+  formatAngleValue,
+  formatDualArea,
+  formatDualLength,
+  formatLinearValue,
+  getUnitDefinition,
+} from '../engine/units';
 import type {
+  AngularUnitFormat,
   CadEntity,
+  DraftingSettings,
   DrawingDocument,
   HatchPatternName,
   Layer,
+  LinearUnitFormat,
   LinetypeName,
   PaperSizeName,
   Point2D,
@@ -57,6 +68,7 @@ interface RightPanelsProps {
   onToggleMultiSelect?: () => void;
   onSelectSimilar?: () => void;
   onJoinSelection?: () => void;
+  onOpenUnits?: () => void;
 }
 
 const LINETYPES: LinetypeName[] = ['Continuous', 'Dashed', 'Center', 'Hidden', 'Phantom', 'DashDot'];
@@ -88,6 +100,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   onToggleMultiSelect,
   onSelectSimilar,
   onJoinSelection,
+  onOpenUnits,
 }) => {
   const [newLayerName, setNewLayerName] = useState('');
   const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
@@ -646,32 +659,32 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       SELECTION GEOMETRY &amp; AREA
                     </div>
                     <div className="space-y-1 text-[11px]">
-                      <div className="flex justify-between text-[#94a3b8]">
+                      <div className="flex justify-between text-[#94a3b8] gap-2">
                         <span>Total Length / Perim.</span>
-                        <span className="text-[#38bdf8] font-mono-cad tabular-nums">
-                          {selectionGeo.totalLength.toFixed(doc.settings.precision)} {doc.settings.units}
+                        <span className="text-[#38bdf8] font-mono-cad tabular-nums text-right">
+                          {formatDualLength(selectionGeo.totalLength, doc.settings)}
                         </span>
                       </div>
                       {selectionGeo.directArea > 0 && (
-                        <div className="flex justify-between text-[#94a3b8]">
+                        <div className="flex justify-between text-[#94a3b8] gap-2">
                           <span>Closed Objects Area</span>
-                          <span className="text-[#4ade80] font-mono-cad tabular-nums">
-                            {selectionGeo.directArea.toFixed(doc.settings.precision)} {doc.settings.units}²
+                          <span className="text-[#4ade80] font-mono-cad tabular-nums text-right">
+                            {formatDualArea(selectionGeo.directArea, doc.settings)}
                           </span>
                         </div>
                       )}
                       {selectionGeo.bbox && (
                         <>
-                          <div className="flex justify-between text-[#94a3b8]">
+                          <div className="flex justify-between text-[#94a3b8] gap-2">
                             <span>Bounding Size (W×H)</span>
-                            <span className="text-[#e2e8f0] font-mono-cad tabular-nums">
-                              {(selectionGeo.bbox.maxX - selectionGeo.bbox.minX).toFixed(doc.settings.precision)} ×{' '}
-                              {(selectionGeo.bbox.maxY - selectionGeo.bbox.minY).toFixed(doc.settings.precision)}
+                            <span className="text-[#e2e8f0] font-mono-cad tabular-nums text-right">
+                              {formatLinearValue(selectionGeo.bbox.maxX - selectionGeo.bbox.minX, { ...doc.settings, includeUnitSuffix: false })} ×{' '}
+                              {formatLinearValue(selectionGeo.bbox.maxY - selectionGeo.bbox.minY, { ...doc.settings, includeUnitSuffix: false })}
                             </span>
                           </div>
-                          <div className="flex justify-between text-[#94a3b8] text-[10px]">
+                          <div className="flex justify-between text-[#94a3b8] text-[10px] gap-2">
                             <span>Bounds Min → Max</span>
-                            <span className="text-[#cbd5e1] font-mono-cad tabular-nums">
+                            <span className="text-[#cbd5e1] font-mono-cad tabular-nums text-right">
                               ({selectionGeo.bbox.minX.toFixed(1)}, {selectionGeo.bbox.minY.toFixed(1)}) → (
                               {selectionGeo.bbox.maxX.toFixed(1)}, {selectionGeo.bbox.maxY.toFixed(1)})
                             </span>
@@ -695,25 +708,25 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                             {loop.vertices.length} corners
                           </span>
                         </div>
-                        <div className="flex justify-between text-[#bbf7d0]">
+                        <div className="flex justify-between text-[#bbf7d0] gap-2">
                           <span>Enclosed Area</span>
-                          <span className="font-bold text-white font-mono-cad tabular-nums">
-                            {loop.area.toFixed(doc.settings.precision)} {doc.settings.units}²
+                          <span className="font-bold text-white font-mono-cad tabular-nums text-right">
+                            {formatDualArea(loop.area, doc.settings)}
                           </span>
                         </div>
                         {loop.isRectangle && loop.rectWidth !== undefined && loop.rectHeight !== undefined && (
-                          <div className="flex justify-between text-[#bbf7d0]">
+                          <div className="flex justify-between text-[#bbf7d0] gap-2">
                             <span>Loop Width × Height</span>
-                            <span className="font-mono-cad tabular-nums text-white">
-                              {loop.rectWidth.toFixed(doc.settings.precision)} ×{' '}
-                              {loop.rectHeight.toFixed(doc.settings.precision)}
+                            <span className="font-mono-cad tabular-nums text-white text-right">
+                              {formatLinearValue(loop.rectWidth, { ...doc.settings, includeUnitSuffix: false })} ×{' '}
+                              {formatLinearValue(loop.rectHeight, { ...doc.settings, includeUnitSuffix: false })}
                             </span>
                           </div>
                         )}
-                        <div className="flex justify-between text-[#bbf7d0]">
+                        <div className="flex justify-between text-[#bbf7d0] gap-2">
                           <span>Loop Perimeter</span>
-                          <span className="font-mono-cad tabular-nums">
-                            {loop.perimeter.toFixed(doc.settings.precision)} {doc.settings.units}
+                          <span className="font-mono-cad tabular-nums text-right">
+                            {formatDualLength(loop.perimeter, doc.settings)}
                           </span>
                         </div>
                       </div>
@@ -739,6 +752,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     blocks={doc.blocks}
                     units={doc.settings.units}
                     precision={doc.settings.precision}
+                    settings={doc.settings}
                     onChange={(nextEnt) =>
                       onUpdateDocument(
                         (prev) => ({
@@ -769,7 +783,9 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   </div>
                   <div className="flex justify-between">
                     <span>Drawing Units:</span>
-                    <span className="text-white">{doc.settings.units}</span>
+                    <span className="text-white">
+                      {getUnitDefinition(doc.settings.units).name} ({doc.settings.linearUnitFormat || 'Decimal'})
+                    </span>
                   </div>
                 </div>
               </div>
@@ -838,7 +854,18 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
         {activeTab === 'design' && (
           <div className="space-y-2.5">
             <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
-              <div className="text-[10px] font-semibold text-[#94a3b8]">DRAWING UNITS & GRID</div>
+              <div className="flex items-center justify-between">
+                <div className="text-[10px] font-semibold text-[#94a3b8]">DRAWING UNITS &amp; GRID</div>
+                {onOpenUnits && (
+                  <button
+                    type="button"
+                    onClick={onOpenUnits}
+                    className="text-[10px] text-[#38bdf8] hover:underline font-medium"
+                  >
+                    Convert / Manager...
+                  </button>
+                )}
+              </div>
               <PropRow label="Units">
                 <select
                   value={doc.settings.units}
@@ -853,11 +880,59 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   }
                   className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
                 >
-                  <option value="mm">Millimeters (mm)</option>
-                  <option value="cm">Centimeters (cm)</option>
-                  <option value="m">Meters (m)</option>
-                  <option value="in">Inches (in)</option>
-                  <option value="ft">Feet (ft)</option>
+                  {UNIT_LIST.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} ({u.shortLabel})
+                    </option>
+                  ))}
+                </select>
+              </PropRow>
+              <PropRow label="Linear Fmt">
+                <select
+                  value={doc.settings.linearUnitFormat || 'Decimal'}
+                  onChange={(e) =>
+                    onUpdateDocument(
+                      (prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          linearUnitFormat: e.target.value as LinearUnitFormat,
+                        },
+                      }),
+                      false
+                    )
+                  }
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                >
+                  <option value="Decimal">Decimal</option>
+                  <option value="Architectural">Architectural (ft-in)</option>
+                  <option value="Engineering">Engineering (ft-dec)</option>
+                  <option value="Fractional">Fractional</option>
+                  <option value="Scientific">Scientific</option>
+                </select>
+              </PropRow>
+              <PropRow label="Angle Fmt">
+                <select
+                  value={doc.settings.angularUnitFormat || 'DecimalDegrees'}
+                  onChange={(e) =>
+                    onUpdateDocument(
+                      (prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          angularUnitFormat: e.target.value as AngularUnitFormat,
+                        },
+                      }),
+                      false
+                    )
+                  }
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                >
+                  <option value="DecimalDegrees">Decimal Degrees</option>
+                  <option value="DegMinSec">Deg / Min / Sec</option>
+                  <option value="Grads">Grads (g)</option>
+                  <option value="Radians">Radians (r)</option>
+                  <option value="Surveyor">Surveyor Bearing</option>
                 </select>
               </PropRow>
               <PropRow label="Precision">
@@ -881,10 +956,30 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
                 />
               </PropRow>
+              <PropRow label="Dual Units">
+                <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(doc.settings.dualUnits)}
+                    onChange={(e) =>
+                      onUpdateDocument(
+                        (prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, dualUnits: e.target.checked },
+                        }),
+                        false
+                      )
+                    }
+                    className="accent-[#38bdf8]"
+                  />
+                  <span>Metric ↔ Imperial</span>
+                </label>
+              </PropRow>
               <PropRow label="Grid Step">
                 <input
                   type="number"
-                  min={1}
+                  min={0.001}
+                  step="any"
                   value={doc.settings.gridSpacing}
                   onChange={(e) =>
                     onUpdateDocument(
@@ -892,7 +987,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         ...prev,
                         settings: {
                           ...prev.settings,
-                          gridSpacing: Math.max(1, Number(e.target.value) || 100),
+                          gridSpacing: Math.max(0.001, Number(e.target.value) || 100),
                         },
                       }),
                       false
@@ -904,7 +999,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               <PropRow label="Snap Step">
                 <input
                   type="number"
-                  min={1}
+                  min={0.0005}
+                  step="any"
                   value={doc.settings.snapSpacing}
                   onChange={(e) =>
                     onUpdateDocument(
@@ -912,7 +1008,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         ...prev,
                         settings: {
                           ...prev.settings,
-                          snapSpacing: Math.max(1, Number(e.target.value) || 50),
+                          snapSpacing: Math.max(0.0005, Number(e.target.value) || 50),
                         },
                       }),
                       false
@@ -941,6 +1037,16 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   <option value={90}>90°</option>
                 </select>
               </PropRow>
+              {onOpenUnits && (
+                <button
+                  type="button"
+                  onClick={onOpenUnits}
+                  className="w-full mt-1 py-1.5 px-2 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Compass size={12} />
+                  Open Units &amp; Converter (UNITS)
+                </button>
+              )}
             </div>
 
             {activeLayout && !activeLayout.isModel && (
@@ -1295,8 +1401,9 @@ const GeometryInspector: React.FC<{
   blocks: DrawingDocument['blocks'];
   units: UnitName;
   precision: number;
+  settings: DraftingSettings;
   onChange: (next: CadEntity) => void;
-}> = ({ entity, blocks, units, precision, onChange }) => {
+}> = ({ entity, blocks, units, precision, settings, onChange }) => {
   const [vertexIdx, setVertexIdx] = useState(0);
   const summary = getEntityGeometricSummary(entity, blocks);
 
@@ -2036,34 +2143,35 @@ const GeometryInspector: React.FC<{
 
       <div className="pt-1.5 mt-1 border-t border-[#2f3643] space-y-1 text-[11px]">
         {summary.length !== undefined && (
-          <div className="flex justify-between text-[#94a3b8]">
+          <div className="flex justify-between text-[#94a3b8] gap-2">
             <span>Length / Perim.</span>
-            <span className="text-[#38bdf8] font-mono-cad tabular-nums">
-              {summary.length.toFixed(precision)} {units}
+            <span className="text-[#38bdf8] font-mono-cad tabular-nums text-right">
+              {formatDualLength(summary.length, settings)}
             </span>
           </div>
         )}
         {summary.area !== undefined && (
-          <div className="flex justify-between text-[#94a3b8]">
+          <div className="flex justify-between text-[#94a3b8] gap-2">
             <span>Area</span>
-            <span className="text-[#4ade80] font-mono-cad tabular-nums">
-              {summary.area.toFixed(precision)} {units}²
+            <span className="text-[#4ade80] font-mono-cad tabular-nums text-right">
+              {formatDualArea(summary.area, settings)}
             </span>
           </div>
         )}
         {summary.angleDeg !== undefined && (
-          <div className="flex justify-between text-[#94a3b8]">
+          <div className="flex justify-between text-[#94a3b8] gap-2">
             <span>Angle / Rotation</span>
-            <span className="text-[#facc15] font-mono-cad tabular-nums">
-              {summary.angleDeg.toFixed(1)}°
+            <span className="text-[#facc15] font-mono-cad tabular-nums text-right">
+              {formatAngleValue(summary.angleDeg, settings)}
             </span>
           </div>
         )}
         {summary.width !== undefined && summary.height !== undefined && (
-          <div className="flex justify-between text-[#94a3b8]">
+          <div className="flex justify-between text-[#94a3b8] gap-2">
             <span>Bounds (W × H)</span>
-            <span className="text-[#e2e8f0] font-mono-cad tabular-nums">
-              {summary.width.toFixed(precision)} × {summary.height.toFixed(precision)}
+            <span className="text-[#e2e8f0] font-mono-cad tabular-nums text-right">
+              {formatLinearValue(summary.width, { ...settings, includeUnitSuffix: false })} ×{' '}
+              {formatLinearValue(summary.height, { ...settings, includeUnitSuffix: false })} {units !== 'unitless' ? getUnitDefinition(units).shortLabel : ''}
             </span>
           </div>
         )}

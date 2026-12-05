@@ -1,5 +1,6 @@
 import { add, degToRad, normalize, polarPoint, sub } from './math';
-import type { Point2D } from './types';
+import { parseUnitAngle, parseUnitLength } from './units';
+import type { DraftingSettings, Point2D } from './types';
 
 export type CadCommandId =
   // Draw (18)
@@ -70,6 +71,7 @@ export type CadCommandId =
   | 'REDO'
   | 'LAYER'
   | 'PROPERTIES'
+  | 'UNITS'
   | 'NEW'
   | 'OPEN'
   | 'SAVE'
@@ -810,6 +812,17 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     ],
   },
   {
+    id: 'UNITS',
+    aliases: ['UN', 'DWGUNITS', 'DDUNITS'],
+    category: 'manage',
+    label: 'Drawing Units & Converter',
+    description: 'Configures linear/angular unit formats, precision, dual metric/imperial readouts, and converts drawing geometry between units',
+    steps: [
+      'Choose Length format (Decimal, Architectural, Engineering, Fractional, Scientific) & Angle format (Degrees, DMS, Grads, Radians, Surveyor).',
+      'Pick a target Insertion Scale (mm, cm, m, in, ft, etc.) and optionally scale existing drawing geometry & styles accurately.',
+    ],
+  },
+  {
     id: 'NEW',
     aliases: ['NEW', 'NEWDWG'],
     category: 'file',
@@ -924,46 +937,58 @@ export function getCommandSuggestions(prefix: string): CommandDefinition[] {
 }
 
 /**
- * Parses CAD coordinate input:
- * - "100,200" -> absolute Cartesian
- * - "@50,0" -> relative Cartesian from lastPoint
- * - "@100<45" -> relative Polar from lastPoint
+ * Parses CAD coordinate input with full unit & angle format awareness:
+ * - "100,200" or "10'-6\",5'" or "2.5m,1.2m" -> absolute Cartesian
+ * - "@50,0" or "@2.5m,0" -> relative Cartesian from lastPoint
+ * - "@100<45", "@10'-6\"<45d30'", "@2.5m<N45E", "@50<50g" -> relative Polar from lastPoint
  * - "100<45" -> absolute Polar from origin
- * - "500" (single number) -> direct distance along cursorWorld from lastPoint
+ * - "500" or "10'6\"" or "2.5m" -> direct distance along cursorWorld from lastPoint
  */
 export function parseCoordinateInput(
   raw: string,
   lastPoint: Point2D | null,
-  cursorWorld: Point2D | null
+  cursorWorld: Point2D | null,
+  settings?: Partial<DraftingSettings>
 ): Point2D | null {
   const s = raw.trim();
   if (!s) return null;
 
+  const activeUnit = settings?.units || 'mm';
   const isRel = s.startsWith('@');
   const body = isRel ? s.slice(1).trim() : s;
   const origin = isRel && lastPoint ? lastPoint : { x: 0, y: 0 };
 
-  // Polar: dist<angle
-  const polarMatch = /^(-?\d+(?:\.\d+)?)\s*<\s*(-?\d+(?:\.\d+)?)$/.exec(body);
-  if (polarMatch) {
-    const r = parseFloat(polarMatch[1]);
-    const deg = parseFloat(polarMatch[2]);
-    return polarPoint(origin, r, degToRad(deg));
+  // Polar: dist<angle (supports unit-suffixed/feet-inch distance & DMS/Surveyor/Grad/Rad angle)
+  const ltIdx = body.indexOf('<');
+  if (ltIdx > 0) {
+    const distPart = body.slice(0, ltIdx).trim();
+    const angPart = body.slice(ltIdx + 1).trim();
+    const r = parseUnitLength(distPart, activeUnit);
+    const deg = parseUnitAngle(angPart, settings);
+    if (r !== null && deg !== null) {
+      return polarPoint(origin, r, degToRad(deg));
+    }
   }
 
-  // Cartesian: x,y
-  const cartMatch = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(body);
-  if (cartMatch) {
-    const x = parseFloat(cartMatch[1]);
-    const y = parseFloat(cartMatch[2]);
-    return add(origin, { x, y });
+  // Cartesian: x,y (supports unit-suffixed / architectural x and y)
+  const commaIdx = body.indexOf(',');
+  if (commaIdx > 0 && body.indexOf(',', commaIdx + 1) === -1) {
+    const xPart = body.slice(0, commaIdx).trim();
+    const yPart = body.slice(commaIdx + 1).trim();
+    const x = parseUnitLength(xPart, activeUnit);
+    const y = parseUnitLength(yPart, activeUnit);
+    if (x !== null && y !== null) {
+      return add(origin, { x, y });
+    }
   }
 
-  // Direct distance entry (single number) along current cursor direction
-  if (!isRel && /^-?\d+(?:\.\d+)?$/.test(body) && lastPoint) {
-    const d = parseFloat(body);
-    const dir = cursorWorld ? normalize(sub(cursorWorld, lastPoint)) : { x: 1, y: 0 };
-    return add(lastPoint, { x: dir.x * d, y: dir.y * d });
+  // Direct distance entry (number, feet-inch like 10'6", or unit-suffixed like 2.5m) along cursor direction
+  if (!isRel && lastPoint) {
+    const d = parseUnitLength(body, activeUnit);
+    if (d !== null) {
+      const dir = cursorWorld ? normalize(sub(cursorWorld, lastPoint)) : { x: 1, y: 0 };
+      return add(lastPoint, { x: dir.x * d, y: dir.y * d });
+    }
   }
 
   return null;

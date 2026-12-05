@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Settings, ChevronUp, ChevronDown, HelpCircle } from 'lucide-react';
 import { getCommandSuggestions, resolveCommandInput } from '../engine/commands';
+import { formatLinearValue, getUnitDefinition } from '../engine/units';
 import type { CadCommandId, CommandDefinition } from '../engine/commands';
 import type { DraftingSettings, Point2D } from '../engine/types';
 
@@ -25,6 +26,7 @@ interface CommandAndStatusProps {
   onToggleModelPaper: () => void;
   zoom: number;
   onOpenSettings: () => void;
+  onOpenUnits?: () => void;
   compact?: boolean;
   directTypeEnabled?: boolean;
   multiSelectMode?: boolean;
@@ -50,6 +52,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   onToggleModelPaper,
   zoom,
   onOpenSettings,
+  onOpenUnits,
   compact = false,
   directTypeEnabled = true,
   multiSelectMode = false,
@@ -189,7 +192,20 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
     setInput(nextVal);
   };
 
-  const p = settings.precision;
+  const fmtOpts = { ...settings, includeUnitSuffix: false };
+  const unitBadgeFormat =
+    settings.linearUnitFormat === 'Architectural'
+      ? 'Arch'
+      : settings.linearUnitFormat === 'Engineering'
+        ? 'Eng'
+        : settings.linearUnitFormat === 'Fractional'
+          ? 'Frac'
+          : settings.linearUnitFormat === 'Scientific'
+            ? 'Sci'
+            : 'Dec';
+  const unitBadgeText = `${getUnitDefinition(settings.units).shortLabel} · ${unitBadgeFormat}${
+    settings.dualUnits ? ' [Dual]' : ''
+  }`;
 
   const statusButtons: Array<{
     key: keyof Pick<DraftingSettings, 'snap' | 'grid' | 'ortho' | 'polar' | 'osnap' | 'otrack' | 'dynInput' | 'lineweightDisplay'>;
@@ -340,8 +356,8 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-[#1e222a] text-[11px] overflow-x-auto cad-scroll">
         {/* Live Coordinates */}
         <div className="flex items-center gap-3 shrink-0">
-          <div className="font-mono-cad tabular-nums text-[#cbd5e1] min-w-[155px]">
-            {cursorWorld.x.toFixed(p)}, {cursorWorld.y.toFixed(p)}, 0.00
+          <div className="font-mono-cad tabular-nums text-[#cbd5e1] min-w-[165px]">
+            {formatLinearValue(cursorWorld.x, fmtOpts)}, {formatLinearValue(cursorWorld.y, fmtOpts)}, 0
           </div>
 
           <div className="flex items-center gap-1">
@@ -408,6 +424,20 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
 
         {/* Right Status Controls */}
         <div className="flex items-center gap-2 shrink-0">
+          {onOpenUnits && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenUnits();
+              }}
+              title="Drawing Units, Formats & Conversion (UNITS)"
+              className="px-2 py-0.5 rounded text-[10px] font-mono-cad font-semibold bg-[#182230] hover:bg-[#38bdf8] text-[#7dd3fc] hover:text-[#0f172a] border border-[#38bdf8]/40 whitespace-nowrap transition-colors"
+            >
+              {unitBadgeText}
+            </button>
+          )}
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}

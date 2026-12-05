@@ -238,7 +238,7 @@ export function exportToSvg(
         const dimStroke = style?.color || stroke;
         const dimColor = bg === 'light' && dimStroke.toLowerCase() === '#ffffff' ? '#0f172a' : dimStroke;
         const geom = getDimensionGeometry(ent);
-        const label = formatDimensionText(ent, style);
+        const label = formatDimensionText(ent, style, doc.settings.units, doc.settings);
         const th = style?.textHeight || Math.max(10, span * 0.015);
         if ((ent.subtype === 'linear' || ent.subtype === 'aligned') && geom.d1 && geom.d2) {
           out.push(

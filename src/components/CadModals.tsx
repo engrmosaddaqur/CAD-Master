@@ -1,22 +1,39 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { X, Download, Printer, Check, FileCode, Layers, Search, Play } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft } from 'lucide-react';
 import { generateVectorPdf, PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
 import { renderCadViewport } from '../engine/renderer';
-import { getDocumentBBox } from '../engine/math';
+import { formatDimensionText, getDocumentBBox } from '../engine/math';
+import {
+  UNIT_LIST,
+  UNIT_PRESETS,
+  convertAreaValue,
+  convertUnitValue,
+  formatAngleValue,
+  formatDualLength,
+  formatLinearValue,
+  getUnitDefinition,
+  getUnitScaleFactor,
+} from '../engine/units';
 import { COMMAND_REGISTRY, type CadCommandId, type CommandDefinition } from '../engine/commands';
 import { CadToolIcon } from './CadIcons';
 import type { RecentFileEntry } from '../engine/storage';
 import type {
+  AngleBaseDirection,
+  AngularUnitFormat,
   DimensionStyle,
+  DraftingSettings,
   DrawingDocument,
+  LinearUnitFormat,
   OSnapMode,
   PageSetup,
   PaperSizeName,
+  UnitName,
 } from '../engine/types';
 
 export type ActiveModalType =
   | null
   | 'dimstyle'
+  | 'units'
   | 'print'
   | 'settings'
   | 'templates'
@@ -26,6 +43,14 @@ export type ActiveModalType =
   | 'text_prompt'
   | 'array_prompt'
   | 'about';
+
+export interface ApplyUnitSystemPayload {
+  targetUnit: UnitName;
+  settingsPatch: Partial<DraftingSettings>;
+  scaleGeometry: boolean;
+  scaleAnnotationStyles: boolean;
+  rescaleGridAndSnap: boolean;
+}
 
 export const DimStyleModal: React.FC<{
   doc: DrawingDocument;
@@ -136,8 +161,10 @@ export const DimStyleModal: React.FC<{
               className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white"
             >
               <option value="Decimal">Decimal</option>
-              <option value="Architectural">Architectural</option>
-              <option value="Engineering">Engineering</option>
+              <option value="Architectural">Architectural (ft-in)</option>
+              <option value="Engineering">Engineering (ft-dec in)</option>
+              <option value="Fractional">Fractional</option>
+              <option value="Scientific">Scientific</option>
             </select>
           </Field>
           <Field label="Decimal Separator">
@@ -177,6 +204,561 @@ export const DimStyleModal: React.FC<{
               className="w-full h-7 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
             />
           </Field>
+          <div className="col-span-2 mt-1 pt-2.5 border-t border-[#333a47] space-y-2">
+            <label className="flex items-center justify-between gap-2 cursor-pointer">
+              <span className="font-semibold text-[#e2e8f0]">Display Alternate Units [Dual]</span>
+              <input
+                type="checkbox"
+                checked={Boolean(style.alternateUnits)}
+                onChange={(e) => {
+                  const enabled = e.target.checked;
+                  const def = getUnitDefinition(doc.settings.units);
+                  const secDef = getUnitDefinition(def.secondaryUnit);
+                  updateStyle({
+                    alternateUnits: enabled,
+                    alternateMultiplier:
+                      style.alternateMultiplier ?? getUnitScaleFactor(doc.settings.units, secDef.id),
+                    alternateSuffix: style.alternateSuffix ?? ` ${secDef.shortLabel}`,
+                    alternatePrecision: style.alternatePrecision ?? 2,
+                  });
+                }}
+                className="accent-[#38bdf8]"
+              />
+            </label>
+            {style.alternateUnits && (
+              <div className="grid grid-cols-3 gap-2">
+                <Field label="Alt Multiplier">
+                  <input
+                    type="number"
+                    step="any"
+                    value={style.alternateMultiplier ?? 0.03937}
+                    onChange={(e) =>
+                      updateStyle({
+                        alternateMultiplier: Math.max(1e-9, parseFloat(e.target.value) || 1),
+                      })
+                    }
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
+                  />
+                </Field>
+                <Field label="Alt Precision">
+                  <input
+                    type="number"
+                    min={0}
+                    max={6}
+                    value={style.alternatePrecision ?? 2}
+                    onChange={(e) =>
+                      updateStyle({
+                        alternatePrecision: Math.max(0, Math.min(6, parseInt(e.target.value, 10) || 0)),
+                      })
+                    }
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
+                  />
+                </Field>
+                <Field label="Alt Suffix">
+                  <input
+                    type="text"
+                    value={style.alternateSuffix ?? ''}
+                    onChange={(e) => updateStyle({ alternateSuffix: e.target.value })}
+                    placeholder="e.g. in"
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white"
+                  />
+                </Field>
+              </div>
+            )}
+            <div className="px-2.5 py-1.5 rounded bg-[#141820] border border-[#2d3442] flex items-center justify-between text-[11px]">
+              <span className="text-[#94a3b8]">Sample Dimension Preview:</span>
+              <span className="font-mono-cad font-semibold text-[#38bdf8]">
+                {formatDimensionText(
+                  {
+                    id: '_preview',
+                    type: 'dimension',
+                    layerId: '0',
+                    color: 'BYLAYER',
+                    linetype: 'Continuous',
+                    lineweight: -1,
+                    transparency: 0,
+                    subtype: 'linear',
+                    styleId: style.id,
+                    p1: { x: 0, y: 0 },
+                    p2: { x: 1000, y: 0 },
+                    textPos: { x: 500, y: 100 },
+                  },
+                  style,
+                  doc.settings.units,
+                  doc.settings
+                )}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </ModalShell>
+  );
+};
+
+export const DrawingUnitsModal: React.FC<{
+  doc: DrawingDocument;
+  onApply: (payload: ApplyUnitSystemPayload) => void;
+  onClose: () => void;
+}> = ({ doc, onApply, onClose }) => {
+  const s = doc.settings;
+  const [targetUnit, setTargetUnit] = useState<UnitName>(s.units || 'mm');
+  const [linearFormat, setLinearFormat] = useState<LinearUnitFormat>(s.linearUnitFormat || 'Decimal');
+  const [precision, setPrecision] = useState<number>(s.precision ?? 2);
+  const [fractionPrecision, setFractionPrecision] = useState<number>(s.fractionPrecision ?? 16);
+  const [angularFormat, setAngularFormat] = useState<AngularUnitFormat>(s.angularUnitFormat || 'DecimalDegrees');
+  const [angularPrecision, setAngularPrecision] = useState<number>(s.angularPrecision ?? 2);
+  const [angleClockwise, setAngleClockwise] = useState<boolean>(Boolean(s.angleClockwise));
+  const [angleBaseDirection, setAngleBaseDirection] = useState<AngleBaseDirection>(s.angleBaseDirection || 'east');
+  const [dualUnits, setDualUnits] = useState<boolean>(Boolean(s.dualUnits));
+  const [dualUnitTarget, setDualUnitTarget] = useState<UnitName | 'auto'>(s.dualUnitTarget || 'auto');
+
+  const [scaleGeometry, setScaleGeometry] = useState<boolean>(true);
+  const [scaleAnnotationStyles, setScaleAnnotationStyles] = useState<boolean>(true);
+  const [rescaleGridAndSnap, setRescaleGridAndSnap] = useState<boolean>(true);
+
+  const [calcValue, setCalcValue] = useState<string>('1000');
+  const [calcFrom, setCalcFrom] = useState<UnitName>(s.units || 'mm');
+  const [calcTo, setCalcTo] = useState<UnitName>(getUnitDefinition(s.units).secondaryUnit);
+
+  const currentUnit = s.units || 'mm';
+  const unitChanged = targetUnit !== currentUnit;
+  const conversionFactor = getUnitScaleFactor(currentUnit, targetUnit);
+
+  const docBBox = useMemo(() => getDocumentBBox(doc.entities, doc.blocks), [doc.entities, doc.blocks]);
+
+  const draftPreviewSettings: DraftingSettings = {
+    ...s,
+    units: targetUnit,
+    linearUnitFormat: linearFormat,
+    precision,
+    fractionPrecision,
+    angularUnitFormat: angularFormat,
+    angularPrecision,
+    angleClockwise,
+    angleBaseDirection,
+    dualUnits,
+    dualUnitTarget: dualUnitTarget === 'auto' ? undefined : dualUnitTarget,
+  };
+
+  const sampleLinearValue =
+    targetUnit === 'km' || targetUnit === 'mi'
+      ? 1.25
+      : targetUnit === 'm' || targetUnit === 'yd'
+        ? 4.375
+        : targetUnit === 'in'
+          ? 18.625
+          : targetUnit === 'ft'
+            ? 12.54
+            : 1524.5;
+
+  const sampleLinearText = formatDualLength(sampleLinearValue, draftPreviewSettings);
+  const sampleAngleText = formatAngleValue(42.5875, draftPreviewSettings);
+
+  const calcNumeric = parseFloat(calcValue);
+  const calcValid = Number.isFinite(calcNumeric);
+  const calcLinearResult = calcValid ? convertUnitValue(calcNumeric, calcFrom, calcTo) : 0;
+  const calcAreaResult = calcValid ? convertAreaValue(calcNumeric, calcFrom, calcTo) : 0;
+  const calcFromDef = getUnitDefinition(calcFrom);
+  const calcToDef = getUnitDefinition(calcTo);
+
+  const applyPreset = (presetPatch: Partial<DraftingSettings>) => {
+    if (presetPatch.units) setTargetUnit(presetPatch.units);
+    if (presetPatch.linearUnitFormat) setLinearFormat(presetPatch.linearUnitFormat);
+    if (presetPatch.precision !== undefined) setPrecision(presetPatch.precision);
+    if (presetPatch.fractionPrecision !== undefined) setFractionPrecision(presetPatch.fractionPrecision);
+    if (presetPatch.angularUnitFormat) setAngularFormat(presetPatch.angularUnitFormat);
+    if (presetPatch.angularPrecision !== undefined) setAngularPrecision(presetPatch.angularPrecision);
+    if (presetPatch.angleClockwise !== undefined) setAngleClockwise(presetPatch.angleClockwise);
+    if (presetPatch.angleBaseDirection) setAngleBaseDirection(presetPatch.angleBaseDirection);
+    if (presetPatch.dualUnits !== undefined) setDualUnits(presetPatch.dualUnits);
+    if (presetPatch.dualUnitTarget) setDualUnitTarget(presetPatch.dualUnitTarget);
+    else setDualUnitTarget('auto');
+  };
+
+  const handleSubmit = () => {
+    onApply({
+      targetUnit,
+      settingsPatch: {
+        linearUnitFormat: linearFormat,
+        precision,
+        fractionPrecision,
+        angularUnitFormat: angularFormat,
+        angularPrecision,
+        angleClockwise,
+        angleBaseDirection,
+        dualUnits,
+        dualUnitTarget: dualUnitTarget === 'auto' ? undefined : dualUnitTarget,
+      },
+      scaleGeometry: unitChanged && scaleGeometry,
+      scaleAnnotationStyles: unitChanged && scaleAnnotationStyles,
+      rescaleGridAndSnap: unitChanged && rescaleGridAndSnap,
+    });
+    onClose();
+  };
+
+  return (
+    <ModalShell title="Drawing Units & Unit System Manager (UNITS)" onClose={onClose} width="max-w-3xl">
+      <div className="space-y-3.5 text-xs max-h-[82vh] overflow-y-auto cad-scroll pr-1">
+        {/* Quick Industry Presets */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94a3b8]">
+              Quick CAD Standards &amp; Presets
+            </span>
+            <span className="text-[10px] text-[#64748b]">
+              INSUNITS = {getUnitDefinition(targetUnit).insunits}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+            {UNIT_PRESETS.map((preset) => {
+              const active =
+                preset.patch.units === targetUnit &&
+                preset.patch.linearUnitFormat === linearFormat &&
+                preset.patch.angularUnitFormat === angularFormat;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => applyPreset(preset.patch)}
+                  className={`text-left px-2.5 py-1.5 rounded border transition-colors ${
+                    active
+                      ? 'bg-[#38bdf8]/15 border-[#38bdf8] text-white'
+                      : 'bg-[#171b23] border-[#313847] text-[#cbd5e1] hover:border-[#4b566b]'
+                  }`}
+                >
+                  <div className="font-semibold text-[11px] flex items-center justify-between gap-1">
+                    <span className="truncate">{preset.label}</span>
+                    {active && <Check size={11} className="text-[#38bdf8] shrink-0" />}
+                  </div>
+                  <div className="text-[10px] text-[#94a3b8] truncate">{preset.subtitle}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Length & Angle Grids */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {/* Length Panel */}
+          <div className="bg-[#181c24] border border-[#313847] rounded p-3 space-y-2.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#38bdf8] flex items-center gap-1.5">
+              <Compass size={12} />
+              Length Format
+            </div>
+            <Field label="Linear Type">
+              <select
+                value={linearFormat}
+                onChange={(e) => setLinearFormat(e.target.value as LinearUnitFormat)}
+                className="w-full bg-[#12151b] border border-[#343b48] rounded px-2 py-1.5 text-white"
+              >
+                <option value="Decimal">Decimal (1524.50)</option>
+                <option value="Architectural">Architectural (5&apos;-0 1/2&quot;)</option>
+                <option value="Engineering">Engineering (5&apos;-0.50&quot;)</option>
+                <option value="Fractional">Fractional (15 1/2)</option>
+                <option value="Scientific">Scientific (1.52E+3)</option>
+              </select>
+            </Field>
+            {linearFormat === 'Architectural' || linearFormat === 'Fractional' ? (
+              <Field label="Fraction Precision">
+                <select
+                  value={fractionPrecision}
+                  onChange={(e) => setFractionPrecision(Number(e.target.value))}
+                  className="w-full bg-[#12151b] border border-[#343b48] rounded px-2 py-1.5 text-white tabular-nums"
+                >
+                  {[1, 2, 4, 8, 16, 32, 64].map((d) => (
+                    <option key={d} value={d}>
+                      {d === 1 ? '0 (Whole)' : `1/${d}`}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : (
+              <Field label="Decimal Precision">
+                <select
+                  value={precision}
+                  onChange={(e) => setPrecision(Number(e.target.value))}
+                  className="w-full bg-[#12151b] border border-[#343b48] rounded px-2 py-1.5 text-white tabular-nums"
+                >
+                  {[0, 1, 2, 3, 4, 5, 6].map((p) => (
+                    <option key={p} value={p}>
+                      {p === 0 ? '0' : `0.${'0'.repeat(p)}`} ({p} decimal{p === 1 ? '' : 's'})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <div className="px-2 py-1.5 rounded bg-[#12151b] border border-[#2a303d] flex items-center justify-between text-[11px]">
+              <span className="text-[#94a3b8]">Sample Output:</span>
+              <span className="font-mono-cad font-semibold text-white">{sampleLinearText}</span>
+            </div>
+          </div>
+
+          {/* Angle Panel */}
+          <div className="bg-[#181c24] border border-[#313847] rounded p-3 space-y-2.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#38bdf8]">
+              Angle Format &amp; Direction
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Angle Type">
+                <select
+                  value={angularFormat}
+                  onChange={(e) => setAngularFormat(e.target.value as AngularUnitFormat)}
+                  className="w-full bg-[#12151b] border border-[#343b48] rounded px-2 py-1.5 text-white"
+                >
+                  <option value="DecimalDegrees">Decimal Degrees</option>
+                  <option value="DegMinSec">Deg / Min / Sec</option>
+                  <option value="Grads">Grads (g)</option>
+                  <option value="Radians">Radians (r)</option>
+                  <option value="Surveyor">Surveyor&apos;s Units</option>
+                </select>
+              </Field>
+              <Field label="Angle Precision">
+                <select
+                  value={angularPrecision}
+                  onChange={(e) => setAngularPrecision(Number(e.target.value))}
+                  className="w-full bg-[#12151b] border border-[#343b48] rounded px-2 py-1.5 text-white tabular-nums"
+                >
+                  {[0, 1, 2, 3, 4, 5, 6].map((p) => (
+                    <option key={p} value={p}>
+                      {p} {angularFormat === 'DegMinSec' ? '(sec)' : 'dec'}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-2 items-end">
+              <Field label="Base Angle (0°)">
+                <select
+                  value={angleBaseDirection}
+                  onChange={(e) => setAngleBaseDirection(e.target.value as AngleBaseDirection)}
+                  disabled={angularFormat === 'Surveyor'}
+                  className="w-full bg-[#12151b] border border-[#343b48] rounded px-2 py-1.5 text-white disabled:opacity-50"
+                >
+                  <option value="east">East (0° Right)</option>
+                  <option value="north">North (90° Up)</option>
+                  <option value="west">West (180° Left)</option>
+                  <option value="south">South (270° Down)</option>
+                </select>
+              </Field>
+              <label className="flex items-center gap-2 px-2 py-1.5 rounded bg-[#12151b] border border-[#343b48] cursor-pointer text-[11px] text-[#e2e8f0]">
+                <input
+                  type="checkbox"
+                  checked={angleClockwise}
+                  onChange={(e) => setAngleClockwise(e.target.checked)}
+                  disabled={angularFormat === 'Surveyor'}
+                  className="accent-[#38bdf8]"
+                />
+                <span>Clockwise</span>
+              </label>
+            </div>
+            <div className="px-2 py-1.5 rounded bg-[#12151b] border border-[#2a303d] flex items-center justify-between text-[11px]">
+              <span className="text-[#94a3b8]">Sample Angle:</span>
+              <span className="font-mono-cad font-semibold text-white">{sampleAngleText}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Insertion Scale & Dual Units */}
+        <div className="bg-[#181c24] border border-[#313847] rounded p-3 space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+            <Field label="Drawing &amp; Insertion Scale Units ($INSUNITS)">
+              <select
+                value={targetUnit}
+                onChange={(e) => {
+                  const next = e.target.value as UnitName;
+                  setTargetUnit(next);
+                  setCalcFrom(next);
+                  setCalcTo(getUnitDefinition(next).secondaryUnit);
+                }}
+                className="w-full bg-[#12151b] border border-[#343b48] rounded px-2 py-1.5 text-white"
+              >
+                {UNIT_LIST.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name} ({u.shortLabel}) — DXF #{u.insunits}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="space-y-1.5">
+              <label className="flex items-center justify-between gap-2 text-[11px] text-[#e2e8f0] cursor-pointer pt-0.5">
+                <span>Dual / Alternate Unit Readout (Metric ↔ Imperial)</span>
+                <input
+                  type="checkbox"
+                  checked={dualUnits}
+                  onChange={(e) => setDualUnits(e.target.checked)}
+                  className="accent-[#38bdf8]"
+                />
+              </label>
+              <select
+                value={dualUnitTarget}
+                onChange={(e) => setDualUnitTarget(e.target.value as UnitName | 'auto')}
+                disabled={!dualUnits}
+                className="w-full bg-[#12151b] border border-[#343b48] rounded px-2 py-1.5 text-white disabled:opacity-45"
+              >
+                <option value="auto">
+                  Auto Secondary ({getUnitDefinition(getUnitDefinition(targetUnit).secondaryUnit).name})
+                </option>
+                {UNIT_LIST.filter((u) => u.id !== targetUnit && u.id !== 'unitless').map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name} ({u.shortLabel})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {unitChanged && (
+            <div className="mt-1 p-2.5 rounded bg-[#0f2336]/70 border border-[#38bdf8]/45 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-[#7dd3fc]">
+                  Unit Conversion: {getUnitDefinition(currentUnit).name} → {getUnitDefinition(targetUnit).name}
+                </span>
+                <span className="font-mono-cad text-[#fde68a]">
+                  Scale Factor: ×{Number(conversionFactor.toPrecision(7))}
+                </span>
+              </div>
+              {docBBox && (
+                <div className="text-[10.5px] font-mono-cad text-[#cbd5e1] flex flex-wrap gap-x-4 gap-y-1">
+                  <span>
+                    Current Extent: {(docBBox.maxX - docBBox.minX).toFixed(2)} × {(docBBox.maxY - docBBox.minY).toFixed(2)}{' '}
+                    {getUnitDefinition(currentUnit).shortLabel}
+                  </span>
+                  <span>
+                    After Conversion:{' '}
+                    {formatLinearValue(
+                      (docBBox.maxX - docBBox.minX) * (scaleGeometry ? conversionFactor : 1),
+                      { units: targetUnit, linearUnitFormat: linearFormat, precision, fractionPrecision }
+                    )}{' '}
+                    ×{' '}
+                    {formatLinearValue(
+                      (docBBox.maxY - docBBox.minY) * (scaleGeometry ? conversionFactor : 1),
+                      { units: targetUnit, linearUnitFormat: linearFormat, precision, fractionPrecision }
+                    )}{' '}
+                    {getUnitDefinition(targetUnit).shortLabel}
+                  </span>
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5 text-[11px] text-[#e2e8f0]">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={scaleGeometry}
+                    onChange={(e) => setScaleGeometry(e.target.checked)}
+                    className="accent-[#38bdf8]"
+                  />
+                  <span>Scale Objects &amp; Blocks</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={scaleAnnotationStyles}
+                    onChange={(e) => setScaleAnnotationStyles(e.target.checked)}
+                    className="accent-[#38bdf8]"
+                  />
+                  <span>Scale Text &amp; Dim Styles</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rescaleGridAndSnap}
+                    onChange={(e) => setRescaleGridAndSnap(e.target.checked)}
+                    className="accent-[#38bdf8]"
+                  />
+                  <span>Rescale Grid &amp; Snap</span>
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Built-in Unit Conversion Calculator */}
+        <div className="bg-[#161a21] border border-[#2d3442] rounded p-2.5 space-y-2">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#94a3b8] flex items-center gap-1.5">
+            <ArrowRightLeft size={11} className="text-[#38bdf8]" />
+            Quick Engineering Unit Converter Calculator
+          </div>
+          <div className="grid grid-cols-[1fr_1fr_auto_1fr] gap-2 items-center">
+            <input
+              type="number"
+              step="any"
+              value={calcValue}
+              onChange={(e) => setCalcValue(e.target.value)}
+              className="bg-[#12151b] border border-[#343b48] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
+              placeholder="Value"
+            />
+            <select
+              value={calcFrom}
+              onChange={(e) => setCalcFrom(e.target.value as UnitName)}
+              className="bg-[#12151b] border border-[#343b48] rounded px-2 py-1 text-white"
+            >
+              {UNIT_LIST.filter((u) => u.id !== 'unitless').map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} ({u.shortLabel})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                setCalcFrom(calcTo);
+                setCalcTo(calcFrom);
+              }}
+              title="Swap Units"
+              className="px-2 py-1 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] transition-colors"
+            >
+              ⇄
+            </button>
+            <select
+              value={calcTo}
+              onChange={(e) => setCalcTo(e.target.value as UnitName)}
+              className="bg-[#12151b] border border-[#343b48] rounded px-2 py-1 text-white"
+            >
+              {UNIT_LIST.filter((u) => u.id !== 'unitless').map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} ({u.shortLabel})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono-cad">
+            <div className="px-2 py-1 rounded bg-[#12151b] border border-[#2a303d] flex justify-between gap-2">
+              <span className="text-[#94a3b8]">Length:</span>
+              <span className="text-[#38bdf8] font-semibold tabular-nums">
+                {calcValid
+                  ? `${Number(calcLinearResult.toPrecision(7))} ${calcToDef.shortLabel}${
+                      calcTo === 'in'
+                        ? ` (${formatLinearValue(calcLinearResult, { units: 'in', linearUnitFormat: 'Architectural', fractionPrecision: 16 })})`
+                        : ''
+                    }`
+                  : '—'}
+              </span>
+            </div>
+            <div className="px-2 py-1 rounded bg-[#12151b] border border-[#2a303d] flex justify-between gap-2">
+              <span className="text-[#94a3b8]">Area ({calcFromDef.shortLabel}² → {calcToDef.shortLabel}²):</span>
+              <span className="text-[#4ade80] font-semibold tabular-nums">
+                {calcValid ? `${Number(calcAreaResult.toPrecision(7))} ${calcToDef.shortLabel}²` : '—'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="flex items-center justify-end gap-2 pt-1 border-t border-[#313847]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3.5 py-1.5 rounded bg-[#252c38] hover:bg-[#313a4a] text-[#cbd5e1] border border-[#3a4354]"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold transition-colors"
+          >
+            {unitChanged && scaleGeometry ? 'Convert & Apply Units' : 'Apply Unit Settings'}
+          </button>
         </div>
       </div>
     </ModalShell>

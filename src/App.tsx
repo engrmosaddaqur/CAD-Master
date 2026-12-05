@@ -106,6 +106,14 @@ import {
   saveAutoRecoverySnapshot,
   saveRecentFile,
 } from './engine/storage';
+import {
+  convertDocumentUnits,
+  formatAngleValue,
+  formatDualArea,
+  formatDualLength,
+  formatLinearValue,
+  getUnitDefinition,
+} from './engine/units';
 import { getCommandCursorSpec, getCommandDefinition, parseCoordinateInput, resolveCommandInput } from './engine/commands';
 import type { CadCommandId } from './engine/commands';
 import type {
@@ -132,6 +140,7 @@ import { CommandAndStatus, type CommandLogEntry } from './components/CommandAndS
 import {
   AboutModal,
   DimStyleModal,
+  DrawingUnitsModal,
   DwgCompatibilityModal,
   PrintPlotModal,
   SaveAsModal,
@@ -139,6 +148,7 @@ import {
   ToolGuideModal,
   WorkspaceSettingsModal,
   type ActiveModalType,
+  type ApplyUnitSystemPayload,
   type SaveAsFormat,
 } from './components/CadModals';
 import { MobileBottomDock, type MobileSheetMode } from './components/MobileDrawer';
@@ -583,6 +593,47 @@ function CadMasterApp() {
       }
     },
     []
+  );
+
+  const handleApplyUnitSystem = useCallback(
+    (payload: ApplyUnitSystemPayload) => {
+      const current = docRef.current;
+      const fromUnit = current.settings.units || 'mm';
+      const result = convertDocumentUnits(current, payload.targetUnit, {
+        scaleGeometry: payload.scaleGeometry,
+        scaleAnnotationStyles: payload.scaleAnnotationStyles,
+        rescaleGridAndSnap: payload.rescaleGridAndSnap,
+        settingsPatch: payload.settingsPatch,
+      });
+      const recordUndo =
+        (payload.scaleGeometry || payload.scaleAnnotationStyles) &&
+        Math.abs(result.scaleFactor - 1) > 1e-12;
+      updateDocument(() => result.document, recordUndo);
+
+      if (payload.scaleGeometry && Math.abs(result.scaleFactor - 1) > 1e-12) {
+        setCamera((cam) => ({
+          ...cam,
+          zoom: cam.zoom / result.scaleFactor,
+        }));
+      }
+
+      const fromDef = getUnitDefinition(fromUnit);
+      const toDef = getUnitDefinition(payload.targetUnit);
+      if (fromUnit !== payload.targetUnit) {
+        appendLog(
+          `UNITS: ${fromDef.name} → ${toDef.name} (${payload.settingsPatch.linearUnitFormat || result.document.settings.linearUnitFormat || 'Decimal'})${
+            payload.scaleGeometry ? ` · Scaled ${result.entitiesConverted} entity/entities (×${Number(result.scaleFactor.toPrecision(6))})` : ''
+          }.`,
+          'info'
+        );
+      } else {
+        appendLog(
+          `UNITS: Updated formatting to ${toDef.name} (${payload.settingsPatch.linearUnitFormat || 'Decimal'}, ${payload.settingsPatch.angularUnitFormat || 'DecimalDegrees'}).`,
+          'info'
+        );
+      }
+    },
+    [appendLog, updateDocument]
   );
 
   const cycleBackgroundColor = useCallback(() => {
@@ -1069,7 +1120,7 @@ function CadMasterApp() {
           setRightTab('properties');
           setShowRightPanels(true);
           appendLog(
-            `AREA (${chosen.length} selected): Area = ${totalArea.toFixed(currentDoc.settings.precision)} ${currentDoc.settings.units}² | Perimeter = ${totalPerim.toFixed(currentDoc.settings.precision)} ${currentDoc.settings.units}.`,
+            `AREA (${chosen.length} selected): Area = ${formatDualArea(totalArea, currentDoc.settings)} | Perimeter = ${formatDualLength(totalPerim, currentDoc.settings)}.`,
             'info'
           );
           return;
@@ -1107,6 +1158,10 @@ function CadMasterApp() {
       }
       if (cmdId === 'DIMSTYLE') {
         setActiveModal('dimstyle');
+        return;
+      }
+      if (cmdId === 'UNITS') {
+        setActiveModal('units');
         return;
       }
       if (cmdId === 'PRINT') {
@@ -3105,18 +3160,21 @@ function CadMasterApp() {
             const dx = pt.x - p0.x;
             const dy = pt.y - p0.y;
             const ang = radToDeg(Math.atan2(dy, dx));
-            const pr = doc.settings.precision;
-            const u = doc.settings.units;
-            const summaryText = `Distance = ${d.toFixed(pr)} ${u} | ΔX = ${dx.toFixed(pr)} | ΔY = ${dy.toFixed(pr)} | Angle = ${ang.toFixed(1)}°`;
+            const s = doc.settings;
+            const distStr = formatDualLength(d, s);
+            const dxStr = formatLinearValue(dx, { ...s, includeUnitSuffix: s.units !== 'unitless' });
+            const dyStr = formatLinearValue(dy, { ...s, includeUnitSuffix: s.units !== 'unitless' });
+            const angStr = formatAngleValue(ang, s);
+            const summaryText = `Distance = ${distStr} | ΔX = ${dxStr} | ΔY = ${dyStr} | Angle = ${angStr}`;
             appendLog(`DIST: ${summaryText}`, 'info');
             setMeasureCopied(false);
             setMeasureResult({
               title: 'Measure Distance',
               metrics: [
-                { label: 'Distance', value: `${d.toFixed(pr)} ${u}` },
-                { label: 'ΔX', value: `${dx.toFixed(pr)} ${u}` },
-                { label: 'ΔY', value: `${dy.toFixed(pr)} ${u}` },
-                { label: 'Angle', value: `${ang.toFixed(1)}°` },
+                { label: 'Distance', value: distStr },
+                { label: 'ΔX', value: dxStr },
+                { label: 'ΔY', value: dyStr },
+                { label: 'Angle', value: angStr },
               ],
               copyText: summaryText,
             });
@@ -3131,18 +3189,20 @@ function CadMasterApp() {
         }
 
         case 'ID': {
-          const pr = doc.settings.precision;
-          const u = doc.settings.units;
+          const s = doc.settings;
           setSearchHighlightWorld(pt);
-          const idSummary = `X = ${pt.x.toFixed(pr)}, Y = ${pt.y.toFixed(pr)}, Z = ${(0).toFixed(pr)} (${u})`;
+          const xStr = formatLinearValue(pt.x, { ...s, includeUnitSuffix: s.units !== 'unitless' });
+          const yStr = formatLinearValue(pt.y, { ...s, includeUnitSuffix: s.units !== 'unitless' });
+          const zStr = formatLinearValue(0, { ...s, includeUnitSuffix: s.units !== 'unitless' });
+          const idSummary = `X = ${xStr}, Y = ${yStr}, Z = ${zStr}`;
           appendLog(`ID: ${idSummary}`, 'info');
           setMeasureCopied(false);
           setMeasureResult({
             title: 'Identify Coordinate (ID)',
             metrics: [
-              { label: 'X', value: `${pt.x.toFixed(pr)} ${u}` },
-              { label: 'Y', value: `${pt.y.toFixed(pr)} ${u}` },
-              { label: 'Z', value: `${(0).toFixed(pr)} ${u}` },
+              { label: 'X', value: xStr },
+              { label: 'Y', value: yStr },
+              { label: 'Z', value: zStr },
             ],
             copyText: idSummary,
           });
@@ -3160,8 +3220,7 @@ function CadMasterApp() {
       doc.activeDimStyleId,
       doc.blocks,
       doc.entities,
-      doc.settings.precision,
-      doc.settings.units,
+      doc.settings,
       isLayerLocked,
       lastLinearDim,
       openEditTextForEntity,
@@ -3347,16 +3406,16 @@ function CadMasterApp() {
         for (let i = 0; i < c.points.length; i++) {
           perim += dist(c.points[i], c.points[(i + 1) % c.points.length]);
         }
-        const pr = doc.settings.precision;
-        const u = doc.settings.units;
-        const areaSummary = `Area = ${area.toFixed(pr)} ${u}² | Perimeter = ${perim.toFixed(pr)} ${u} | Vertices = ${c.points.length}`;
+        const areaStr = formatDualArea(area, doc.settings);
+        const perimStr = formatDualLength(perim, doc.settings);
+        const areaSummary = `Area = ${areaStr} | Perimeter = ${perimStr} | Vertices = ${c.points.length}`;
         appendLog(`AREA: ${areaSummary}`, 'info');
         setMeasureCopied(false);
         setMeasureResult({
           title: 'Measure Area & Perimeter',
           metrics: [
-            { label: 'Area', value: `${area.toFixed(pr)} ${u}²` },
-            { label: 'Perimeter', value: `${perim.toFixed(pr)} ${u}` },
+            { label: 'Area', value: areaStr },
+            { label: 'Perimeter', value: perimStr },
             { label: 'Vertices', value: String(c.points.length) },
           ],
           copyText: areaSummary,
@@ -3366,7 +3425,7 @@ function CadMasterApp() {
       }
       setActiveCommand(null);
     },
-    [activeCommand, appendLog, baseEntityProps, confirmSelectionStep, doc.settings.precision, doc.settings.units, isLayerLocked, updateDocument]
+    [activeCommand, appendLog, baseEntityProps, confirmSelectionStep, doc.settings, isLayerLocked, updateDocument]
   );
 
   // Command Line text submission
@@ -3565,7 +3624,7 @@ function CadMasterApp() {
           ? activeCommand.points[activeCommand.points.length - 1]
           : null;
       const effectiveCursor = snapResult ? snapResult.point : cursorWorld;
-      const parsedPt = parseCoordinateInput(trimmed, lastPt, effectiveCursor);
+      const parsedPt = parseCoordinateInput(trimmed, lastPt, effectiveCursor, doc.settings);
       if (parsedPt) {
         handleCommandPoint(parsedPt, null);
       } else {
@@ -3578,6 +3637,7 @@ function CadMasterApp() {
       baseEntityProps,
       confirmSelectionStep,
       cursorWorld,
+      doc.settings,
       finishMultiPointCommand,
       handleCommandPoint,
       isLayerLocked,
@@ -5109,7 +5169,9 @@ function CadMasterApp() {
         }
       } else if (ent.type === 'dimension') {
         const style = doc.dimStyles.find((s) => s.id === ent.styleId) || doc.dimStyles[0];
-        const display = style ? formatDimensionText(ent, style) : (ent.overrideText || '');
+        const display = style
+          ? formatDimensionText(ent, style, doc.settings.units, doc.settings)
+          : (ent.overrideText || '');
         if (display.toLowerCase().includes(q)) {
           const geom = getDimensionGeometry(ent);
           results.push({ entityId: ent.id, label: display, worldPos: geom.textCenter || ent.textPos });
@@ -5130,7 +5192,7 @@ function CadMasterApp() {
       }
     }
     return results;
-  }, [doc.blocks, doc.dimStyles, findQuery, visibleEntities]);
+  }, [doc.blocks, doc.dimStyles, doc.settings, findQuery, visibleEntities]);
 
   const jumpToFindMatch = useCallback(
     (index: number) => {
@@ -5500,7 +5562,7 @@ function CadMasterApp() {
                 </span>
                 {selectionHudSummary.totalEffectiveArea > 0 && (
                   <span className="font-mono-cad text-[11px] text-[#4ade80] bg-[#1e293b] px-1.5 py-0.5 rounded whitespace-nowrap">
-                    Area {selectionHudSummary.totalEffectiveArea.toFixed(doc.settings.precision)} {doc.settings.units}²
+                    Area {formatDualArea(selectionHudSummary.totalEffectiveArea, doc.settings)}
                   </span>
                 )}
                 <button
@@ -6342,6 +6404,7 @@ function CadMasterApp() {
               onSelectSimilar={() => startCommand('SELECTSIMILAR')}
               onJoinSelection={() => runJoinForIds(Array.from(selectedIds))}
               onZoomToEntity={zoomToEntity}
+              onOpenUnits={() => setActiveModal('units')}
             />
           </div>
         )}
@@ -6377,6 +6440,7 @@ function CadMasterApp() {
         }}
         zoom={camera.zoom}
         onOpenSettings={() => setActiveModal('settings')}
+        onOpenUnits={() => setActiveModal('units')}
         compact={resolvedPlatform === 'phone'}
         directTypeEnabled={!activeModal && !textModalPrompt && !arrayModalOpen && !findBarOpen}
         multiSelectMode={multiSelectMode}
@@ -6464,6 +6528,9 @@ function CadMasterApp() {
       {/* MODALS */}
       {activeModal === 'dimstyle' && (
         <DimStyleModal doc={doc} onUpdate={updateDocument} onClose={() => setActiveModal(null)} />
+      )}
+      {activeModal === 'units' && (
+        <DrawingUnitsModal doc={doc} onApply={handleApplyUnitSystem} onClose={() => setActiveModal(null)} />
       )}
       {activeModal === 'print' && (
         <PrintPlotModal doc={doc} onClose={() => setActiveModal(null)} />
