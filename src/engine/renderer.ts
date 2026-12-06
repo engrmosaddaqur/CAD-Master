@@ -560,7 +560,9 @@ export function renderCadViewport(
   }
 
   // Object Grips for selected entities in active space (Model, MSPACE, or PSPACE paperEntities)
-  if (transient.selectedIds.size > 0 && transient.selectedIds.size <= 35) {
+  if (doc.settings.showGrips !== false && transient.selectedIds.size > 0 && transient.selectedIds.size <= 35) {
+    const gripSize = Math.max(4, Math.min(16, doc.settings.gripSize ?? 8));
+    const gripHalf = gripSize / 2;
     for (const ent of overlayEntities) {
       if (!transient.selectedIds.has(ent.id)) continue;
       const grips = getEntityGrips(ent);
@@ -569,11 +571,11 @@ export function renderCadViewport(
         const isHot =
           transient.hotGrip?.entityId === ent.id && transient.hotGrip?.gripIndex === idx;
         ctx.save();
-        ctx.fillStyle = isHot ? '#ef4444' : '#38bdf8';
+        ctx.fillStyle = isHot ? '#ef4444' : '#2563eb';
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1;
-        ctx.fillRect(gs.x - 4, gs.y - 4, 8, 8);
-        ctx.strokeRect(gs.x - 4, gs.y - 4, 8, 8);
+        ctx.fillRect(gs.x - gripHalf, gs.y - gripHalf, gripSize, gripSize);
+        ctx.strokeRect(gs.x - gripHalf, gs.y - gripHalf, gripSize, gripSize);
         ctx.restore();
       });
     }
@@ -708,7 +710,8 @@ export function renderCadViewport(
       transient.cursorMode || 'default',
       transient.activeCommandId || null,
       Boolean(transient.hoveredId),
-      lightBg
+      lightBg,
+      doc.settings.pickboxSize ?? 10
     );
     if ((doc.settings.dynInput || transient.activePrompt) && transient.cursorWorld) {
       drawDynamicHud(
@@ -994,7 +997,7 @@ function drawEntity(
         if (isSelected || isHovered) ctx.stroke();
         break;
       }
-      if (ent.filled && ent.closed) {
+      if (ent.filled && ent.closed && doc.settings.applySolidFill !== false) {
         ctx.fill();
       }
       ctx.stroke();
@@ -1170,9 +1173,13 @@ function drawEntity(
       }
 
       if (ent.pattern === 'SOLID') {
-        ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.35);
-        ctx.fill('evenodd');
-        if (isSelected || isHovered) ctx.stroke();
+        if (doc.settings.applySolidFill !== false) {
+          ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.35);
+          ctx.fill('evenodd');
+          if (isSelected || isHovered) ctx.stroke();
+        } else {
+          ctx.stroke();
+        }
         ctx.restore();
         break;
       }
@@ -2205,9 +2212,11 @@ function drawCrosshair(
   cursorMode: CadCursorMode = 'default',
   activeCommandId: string | null = null,
   hovered = false,
-  lightBg = false
+  lightBg = false,
+  pickboxSize = 10
 ) {
   const half = sizePct >= 95 ? Math.max(width, height) : Math.max(20, sizePct * 1.4);
+  const pickHalf = Math.max(2.5, Math.min(14, pickboxSize / 2));
   ctx.save();
 
   const isErase = activeCommandId === 'ERASE';
@@ -2221,7 +2230,7 @@ function drawCrosshair(
 
   if (cursorMode === 'pickbox' || (cursorMode === 'text' && activeCommandId === 'TEXTEDIT')) {
     // AutoCAD Selection / Modify Pickbox Aperture ONLY (no full crosshair lines)
-    const r = 6.5;
+    const r = pickHalf + 1.5;
     ctx.strokeStyle = strokeCol;
     ctx.lineWidth = hovered || isErase ? 1.8 : 1.35;
     ctx.strokeRect(cursor.x - r, cursor.y - r, r * 2, r * 2);
@@ -2254,7 +2263,7 @@ function drawCrosshair(
     ctx.stroke();
   } else if (cursorMode === 'default') {
     // AutoCAD Idle Cursor: Crosshair + Center Pickbox Aperture
-    const gap = 4.5;
+    const gap = pickHalf;
     ctx.strokeStyle = strokeCol;
     ctx.lineWidth = 1;
     ctx.beginPath();

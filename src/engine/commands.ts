@@ -88,7 +88,8 @@ export type CadCommandId =
   | 'SVGOUT'
   | 'PNGOUT'
   | 'DWG'
-  | 'PRINT';
+  | 'PRINT'
+  | 'OPTIONS';
 
 export interface CommandDefinition {
   id: CadCommandId;
@@ -985,6 +986,17 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     steps: [
       'Select paper size (A0–A4), orientation, plot scale, and color mode.',
       'Click Export Vector PDF or Print.',
+    ],
+  },
+  {
+    id: 'OPTIONS',
+    aliases: ['OP', 'PREF', 'PREFERENCES', 'SETTINGS'],
+    category: 'manage',
+    label: 'Options',
+    description: 'Configures AutoCAD workspace display, solid fill, crosshair, pickbox, grips, selection modes, and drafting snap settings',
+    steps: [
+      'Switch between Files, Display, Open & Save, Drafting, and Selection tabs.',
+      'Adjust settings and click Apply or OK.',
     ],
   },
 ];

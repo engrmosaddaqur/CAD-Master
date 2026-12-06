@@ -1020,7 +1020,52 @@ export const WorkspaceSettingsModal: React.FC<{
   doc: DrawingDocument;
   onUpdate: (updater: (prev: DrawingDocument) => DrawingDocument) => void;
   onClose: () => void;
-}> = ({ doc, onUpdate, onClose }) => {
+  workspacePreset?: 'drafting' | 'classic';
+  onChangeWorkspacePreset?: (preset: 'drafting' | 'classic') => void;
+  showFileTabs?: boolean;
+  onToggleFileTabs?: (next: boolean) => void;
+  showLayoutTabs?: boolean;
+  onToggleLayoutTabs?: (next: boolean) => void;
+  multiSelectMode?: boolean;
+  onToggleMultiSelect?: (next: boolean) => void;
+  linkedFileLabel?: string | null;
+  onOpenFile?: () => void;
+  onOpenSaveAs?: () => void;
+  onOpenToolbars?: () => void;
+  onOpenGuide?: () => void;
+}> = ({
+  doc,
+  onUpdate,
+  onClose,
+  workspacePreset = 'drafting',
+  onChangeWorkspacePreset,
+  showFileTabs = true,
+  onToggleFileTabs,
+  showLayoutTabs = true,
+  onToggleLayoutTabs,
+  multiSelectMode = true,
+  onToggleMultiSelect,
+  linkedFileLabel = null,
+  onOpenFile,
+  onOpenSaveAs,
+  onOpenToolbars,
+  onOpenGuide,
+}) => {
+  type OptionsTab = 'Files' | 'Display' | 'Open and Save' | 'Drafting' | 'Selection';
+  const [activeTab, setActiveTab] = useState<OptionsTab>('Display');
+  const [draftSettings, setDraftSettings] = useState<DraftingSettings>(() => ({
+    ...doc.settings,
+    osnapModes: { ...doc.settings.osnapModes },
+    pickboxSize: doc.settings.pickboxSize ?? 10,
+    gripSize: doc.settings.gripSize ?? 8,
+    showGrips: doc.settings.showGrips !== false,
+    applySolidFill: doc.settings.applySolidFill !== false,
+  }));
+  const [draftPreset, setDraftPreset] = useState<'drafting' | 'classic'>(workspacePreset);
+  const [draftFileTabs, setDraftFileTabs] = useState<boolean>(showFileTabs);
+  const [draftLayoutTabs, setDraftLayoutTabs] = useState<boolean>(showLayoutTabs);
+  const [draftMultiSelect, setDraftMultiSelect] = useState<boolean>(multiSelectMode);
+
   const osnapList: Array<{ key: OSnapMode; label: string }> = [
     { key: 'endpoint', label: 'Endpoint' },
     { key: 'midpoint', label: 'Midpoint' },
@@ -1035,69 +1080,578 @@ export const WorkspaceSettingsModal: React.FC<{
     { key: 'parallel', label: 'Parallel' },
   ];
 
-  const updateSettings = (patch: Partial<DrawingDocument['settings']>) => {
-    onUpdate((prev) => ({ ...prev, settings: { ...prev.settings, ...patch } }));
+  const patchDraft = (patch: Partial<DraftingSettings>) => {
+    setDraftSettings((prev) => ({ ...prev, ...patch }));
   };
 
+  const applyChanges = () => {
+    onUpdate((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        ...draftSettings,
+        osnapModes: { ...draftSettings.osnapModes },
+      },
+    }));
+    if (onChangeWorkspacePreset && draftPreset !== workspacePreset) {
+      onChangeWorkspacePreset(draftPreset);
+    }
+    if (onToggleFileTabs && draftFileTabs !== showFileTabs) {
+      onToggleFileTabs(draftFileTabs);
+    }
+    if (onToggleLayoutTabs && draftLayoutTabs !== showLayoutTabs) {
+      onToggleLayoutTabs(draftLayoutTabs);
+    }
+    if (onToggleMultiSelect && draftMultiSelect !== multiSelectMode) {
+      onToggleMultiSelect(draftMultiSelect);
+    }
+  };
+
+  const pickboxPx = Math.max(4, Math.min(24, draftSettings.pickboxSize ?? 10));
+  const gripPx = Math.max(4, Math.min(18, draftSettings.gripSize ?? 8));
+  const tabs: OptionsTab[] = ['Files', 'Display', 'Open and Save', 'Drafting', 'Selection'];
+
   return (
-    <ModalShell title="Drafting & Workspace Settings" onClose={onClose} width="max-w-xl">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-        <div className="space-y-2.5">
-          <div className="text-[11px] font-semibold text-[#94a3b8]">OBJECT SNAP MODES (F3)</div>
-          <div className="grid grid-cols-2 gap-1.5 bg-[#161920] border border-[#2f3643] rounded p-2.5">
-            {osnapList.map((item) => (
-              <label key={item.key} className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1]">
-                <input
-                  type="checkbox"
-                  checked={doc.settings.osnapModes[item.key]}
-                  onChange={(e) =>
-                    updateSettings({
-                      osnapModes: { ...doc.settings.osnapModes, [item.key]: e.target.checked },
-                    })
-                  }
-                />
-                <span>{item.label}</span>
-              </label>
-            ))}
-          </div>
+    <ModalShell title="Options — AutoCAD Workspace & Drafting" onClose={onClose} width="max-w-2xl">
+      <div className="space-y-3 text-xs text-[#cbd5e1]">
+        {/* Current Profile Header */}
+        <div className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[#161a21] border border-[#2f3643] text-[11px]">
+          <span className="text-[#94a3b8]">
+            Active Drawing: <strong className="text-white">{doc.metadata.filename}</strong>
+          </span>
+          <span className="text-[#38bdf8] font-mono-cad">
+            Profile: {draftPreset === 'drafting' ? 'Drafting & Annotation' : 'CAD Classic'}
+          </span>
         </div>
 
-        <div className="space-y-2.5">
-          <div className="text-[11px] font-semibold text-[#94a3b8]">DISPLAY & CURSOR</div>
-          <Field label="Model Space Background">
-            <input
-              type="color"
-              value={doc.settings.backgroundColor}
-              onChange={(e) => updateSettings({ backgroundColor: e.target.value })}
-              className="w-full h-7 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
-            />
-          </Field>
-          <Field label="Crosshair Color">
-            <input
-              type="color"
-              value={doc.settings.crosshairColor}
-              onChange={(e) => updateSettings({ crosshairColor: e.target.value })}
-              className="w-full h-7 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
-            />
-          </Field>
-          <Field label="Selection Color">
-            <input
-              type="color"
-              value={doc.settings.selectionColor}
-              onChange={(e) => updateSettings({ selectionColor: e.target.value })}
-              className="w-full h-7 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
-            />
-          </Field>
-          <Field label={`Crosshair Size (${doc.settings.crosshairSize}%)`}>
-            <input
-              type="range"
-              min={10}
-              max={100}
-              value={doc.settings.crosshairSize}
-              onChange={(e) => updateSettings({ crosshairSize: Number(e.target.value) })}
-              className="w-full"
-            />
-          </Field>
+        {/* AutoCAD Options Horizontal Tabs */}
+        <div className="flex items-center gap-0.5 border-b border-[#343b48] overflow-x-auto cad-scroll">
+          {tabs.map((tab) => {
+            const active = activeTab === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setActiveTab(tab)}
+                className={`px-3 py-1.5 text-[11.5px] font-medium rounded-t border border-b-0 transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-[#2a303c] border-[#454f62] text-white'
+                    : 'bg-[#191d25] border-transparent text-[#94a3b8] hover:text-[#e2e8f0]'
+                }`}
+              >
+                {tab}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Tab Body */}
+        <div className="min-h-[290px] bg-[#1a1e26] border border-[#323947] rounded p-3.5">
+          {activeTab === 'Files' && (
+            <div className="space-y-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#94a3b8]">
+                Search Paths, File Target &amp; Workspace Support
+              </div>
+              <div className="space-y-2 bg-[#14171d] border border-[#2c3340] rounded p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#94a3b8]">Linked Local Disk Target</span>
+                  <span className="font-mono-cad text-[#38bdf8] truncate max-w-[320px]">
+                    {linkedFileLabel || 'Not linked yet (Ctrl+S prompts Save As)'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#94a3b8]">Browser Auto-Recovery &amp; Recent Store</span>
+                  <span className="font-mono-cad text-[#e2e8f0]">Local Indexed Snapshot (Active)</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#94a3b8]">Supported CAD Interop</span>
+                  <span className="font-mono-cad text-[#cbd5e1]">.DWG (LibreDWG), .DXF, .CADMASTER, .SVG, .PDF</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                {onOpenFile && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenFile();
+                    }}
+                    className="px-3 py-1.5 rounded bg-[#252b36] hover:bg-[#313847] border border-[#3d4657] text-[#e2e8f0]"
+                  >
+                    Open Drawing (.DWG / .DXF)...
+                  </button>
+                )}
+                {onOpenSaveAs && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenSaveAs();
+                    }}
+                    className="px-3 py-1.5 rounded bg-[#252b36] hover:bg-[#313847] border border-[#3d4657] text-[#e2e8f0]"
+                  >
+                    Change Save Location (Save As)...
+                  </button>
+                )}
+                {onOpenToolbars && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenToolbars();
+                    }}
+                    className="px-3 py-1.5 rounded bg-[#252b36] hover:bg-[#313847] border border-[#3d4657] text-[#e2e8f0]"
+                  >
+                    Customize Classic Toolbars...
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'Display' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-3">
+                <div className="border border-[#2e3543] rounded p-2.5 space-y-2 bg-[#151820]">
+                  <div className="text-[11px] font-semibold text-[#94a3b8]">Window Elements</div>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftPreset === 'drafting'}
+                      onChange={(e) => setDraftPreset(e.target.checked ? 'drafting' : 'classic')}
+                    />
+                    <span>Show AutoCAD Ribbon (Drafting &amp; Annotation)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftFileTabs}
+                      onChange={(e) => setDraftFileTabs(e.target.checked)}
+                    />
+                    <span>Display file tabs</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftLayoutTabs}
+                      onChange={(e) => setDraftLayoutTabs(e.target.checked)}
+                    />
+                    <span>Display Layout and Model tabs</span>
+                  </label>
+                </div>
+
+                <div className="border border-[#2e3543] rounded p-2.5 space-y-2 bg-[#151820]">
+                  <div className="text-[11px] font-semibold text-[#94a3b8]">Display Performance</div>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.applySolidFill !== false}
+                      onChange={(e) => patchDraft({ applySolidFill: e.target.checked })}
+                    />
+                    <span>Apply solid fill (Hatches &amp; Wide Polylines)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.lineweightDisplay}
+                      onChange={(e) => patchDraft({ lineweightDisplay: e.target.checked })}
+                    />
+                    <span>Display object lineweights (LWT)</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="border border-[#2e3543] rounded p-2.5 space-y-2.5 bg-[#151820]">
+                  <div className="text-[11px] font-semibold text-[#94a3b8]">Colors &amp; Crosshair Size</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label="Model Space BG">
+                      <input
+                        type="color"
+                        value={draftSettings.backgroundColor}
+                        onChange={(e) => patchDraft({ backgroundColor: e.target.value })}
+                        className="w-full h-7 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
+                      />
+                    </Field>
+                    <Field label="Crosshair Color">
+                      <input
+                        type="color"
+                        value={draftSettings.crosshairColor}
+                        onChange={(e) => patchDraft({ crosshairColor: e.target.value })}
+                        className="w-full h-7 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
+                      />
+                    </Field>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => patchDraft({ backgroundColor: '#000000', crosshairColor: '#ffffff' })}
+                      className="px-2 py-1 rounded bg-[#222833] border border-[#384152] text-[10.5px] hover:text-white"
+                    >
+                      AutoCAD Black
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => patchDraft({ backgroundColor: '#1b2029', crosshairColor: '#e2e8f0' })}
+                      className="px-2 py-1 rounded bg-[#222833] border border-[#384152] text-[10.5px] hover:text-white"
+                    >
+                      Dark Slate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => patchDraft({ backgroundColor: '#f8fafc', crosshairColor: '#0f172a' })}
+                      className="px-2 py-1 rounded bg-[#222833] border border-[#384152] text-[10.5px] hover:text-white"
+                    >
+                      Paper White
+                    </button>
+                  </div>
+
+                  <Field label={`Crosshair size: ${draftSettings.crosshairSize}%`}>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        min={5}
+                        max={100}
+                        value={draftSettings.crosshairSize}
+                        onChange={(e) => patchDraft({ crosshairSize: Number(e.target.value) })}
+                        className="flex-1"
+                      />
+                      <input
+                        type="number"
+                        min={5}
+                        max={100}
+                        value={draftSettings.crosshairSize}
+                        onChange={(e) =>
+                          patchDraft({ crosshairSize: Math.max(5, Math.min(100, Number(e.target.value) || 5)) })
+                        }
+                        className="w-14 px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#343b48] text-white font-mono-cad text-right"
+                      />
+                    </div>
+                  </Field>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'Open and Save' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="border border-[#2e3543] rounded p-3 space-y-2.5 bg-[#151820]">
+                <div className="text-[11px] font-semibold text-[#94a3b8]">File Save Behavior</div>
+                <p className="text-[11px] text-[#94a3b8] leading-relaxed">
+                  CAD MASTER links your drawing directly to the file chosen in <strong>Save</strong> or <strong>Save As</strong>. Pressing <strong>Ctrl+S</strong> overwrites that exact file cleanly in-place without prompting or duplicating files.
+                </p>
+                <div className="px-2.5 py-2 rounded bg-[#11141a] border border-[#2a303c] text-[11px]">
+                  <span className="text-[#94a3b8] block">Current Linked Target:</span>
+                  <span className="font-mono-cad text-[#38bdf8] break-all">
+                    {linkedFileLabel || 'Unlinked drawing (first Ctrl+S opens folder picker)'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="border border-[#2e3543] rounded p-3 space-y-2.5 bg-[#151820]">
+                <div className="text-[11px] font-semibold text-[#94a3b8]">Default Export &amp; Recovery</div>
+                <div className="space-y-1.5 text-[11px] text-[#cbd5e1]">
+                  <div>• <strong>CAD MASTER (.cadmaster)</strong>: Full lossless styles, layouts &amp; viewports.</div>
+                  <div>• <strong>AutoCAD DXF (.dxf)</strong>: AC1015 ASCII exchange format.</div>
+                  <div>• <strong>Auto-Recovery</strong>: Periodically snapshots active workspace locally.</div>
+                </div>
+                {onOpenSaveAs && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenSaveAs();
+                    }}
+                    className="mt-2 px-3 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold"
+                  >
+                    Save As / Relink File...
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'Drafting' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="border border-[#2e3543] rounded p-2.5 space-y-2 bg-[#151820]">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-[#94a3b8]">Object Snap Modes (F3)</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allOn = Object.fromEntries(osnapList.map((i) => [i.key, true])) as Record<OSnapMode, boolean>;
+                        patchDraft({ osnapModes: allOn });
+                      }}
+                      className="text-[10px] text-[#38bdf8] hover:underline"
+                    >
+                      Select All
+                    </button>
+                    <span className="text-[#475569]">|</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allOff = Object.fromEntries(osnapList.map((i) => [i.key, false])) as Record<OSnapMode, boolean>;
+                        patchDraft({ osnapModes: allOff });
+                      }}
+                      className="text-[10px] text-[#94a3b8] hover:text-white"
+                    >
+                      Clear All
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  {osnapList.map((item) => (
+                    <label key={item.key} className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1]">
+                      <input
+                        type="checkbox"
+                        checked={draftSettings.osnapModes[item.key]}
+                        onChange={(e) =>
+                          patchDraft({
+                            osnapModes: { ...draftSettings.osnapModes, [item.key]: e.target.checked },
+                          })
+                        }
+                      />
+                      <span>{item.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="border border-[#2e3543] rounded p-2.5 space-y-2.5 bg-[#151820]">
+                <div className="text-[11px] font-semibold text-[#94a3b8]">Drafting Aids &amp; Spacing</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.osnap}
+                      onChange={(e) => patchDraft({ osnap: e.target.checked })}
+                    />
+                    <span>OSNAP (F3)</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.grid}
+                      onChange={(e) => patchDraft({ grid: e.target.checked })}
+                    />
+                    <span>Grid (F7)</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.ortho}
+                      onChange={(e) => patchDraft({ ortho: e.target.checked })}
+                    />
+                    <span>Ortho (F8)</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.snap}
+                      onChange={(e) => patchDraft({ snap: e.target.checked })}
+                    />
+                    <span>Grid Snap (F9)</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.polar}
+                      onChange={(e) => patchDraft({ polar: e.target.checked })}
+                    />
+                    <span>Polar (F10)</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.otrack}
+                      onChange={(e) => patchDraft({ otrack: e.target.checked })}
+                    />
+                    <span>OTRACK (F11)</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer col-span-2">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.dynInput}
+                      onChange={(e) => patchDraft({ dynInput: e.target.checked })}
+                    />
+                    <span>Dynamic Input HUD (F12)</span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  <Field label="Grid Step">
+                    <input
+                      type="number"
+                      min={1}
+                      value={draftSettings.gridSpacing}
+                      onChange={(e) => patchDraft({ gridSpacing: Math.max(1, Number(e.target.value) || 100) })}
+                      className="w-full px-1.5 py-1 rounded bg-[#0f1318] border border-[#343b48] text-white font-mono-cad"
+                    />
+                  </Field>
+                  <Field label="Snap Step">
+                    <input
+                      type="number"
+                      min={1}
+                      value={draftSettings.snapSpacing}
+                      onChange={(e) => patchDraft({ snapSpacing: Math.max(1, Number(e.target.value) || 10) })}
+                      className="w-full px-1.5 py-1 rounded bg-[#0f1318] border border-[#343b48] text-white font-mono-cad"
+                    />
+                  </Field>
+                  <Field label="Polar °">
+                    <select
+                      value={draftSettings.polarAngle}
+                      onChange={(e) => patchDraft({ polarAngle: Number(e.target.value) })}
+                      className="w-full px-1.5 py-1 rounded bg-[#0f1318] border border-[#343b48] text-white font-mono-cad"
+                    >
+                      {[15, 30, 45, 90].map((deg) => (
+                        <option key={deg} value={deg}>
+                          {deg}°
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'Selection' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Pickbox size with live black preview tile */}
+              <div className="border border-[#2e3543] rounded p-2.5 space-y-3 bg-[#151820]">
+                <div className="text-[11px] font-semibold text-[#94a3b8]">Pickbox size</div>
+                <div className="flex items-center gap-3">
+                  <div className="w-16 h-16 bg-black border border-[#475569] flex items-center justify-center shrink-0">
+                    <div
+                      style={{ width: pickboxPx, height: pickboxPx }}
+                      className="border border-white"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-1.5">
+                    <input
+                      type="range"
+                      min={4}
+                      max={24}
+                      value={pickboxPx}
+                      onChange={(e) => patchDraft({ pickboxSize: Number(e.target.value) })}
+                      className="w-full"
+                    />
+                    <div className="text-[10.5px] text-[#94a3b8] font-mono-cad">
+                      {pickboxPx} px hit aperture
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-[#29303d] space-y-1.5">
+                  <div className="text-[11px] font-semibold text-[#94a3b8]">Selection modes</div>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftMultiSelect}
+                      onChange={(e) => setDraftMultiSelect(e.target.checked)}
+                    />
+                    <span>Use Shift to add disabled (Auto Multi-Select ON)</span>
+                  </label>
+                  <div className="text-[10.5px] text-[#7e8b9f]">
+                    Left-to-Right box selects fully enclosed objects (Window); Right-to-Left selects intersecting objects (Crossing).
+                  </div>
+                </div>
+              </div>
+
+              {/* Grip size with live blue square preview tile */}
+              <div className="border border-[#2e3543] rounded p-2.5 space-y-3 bg-[#151820]">
+                <div className="text-[11px] font-semibold text-[#94a3b8]">Grip size</div>
+                <div className="flex items-center gap-3">
+                  <div className="w-16 h-16 bg-black border border-[#475569] flex items-center justify-center shrink-0">
+                    <div
+                      style={{ width: gripPx, height: gripPx }}
+                      className="bg-[#2563eb] border border-white/80"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-1.5">
+                    <input
+                      type="range"
+                      min={4}
+                      max={18}
+                      value={gripPx}
+                      onChange={(e) => patchDraft({ gripSize: Number(e.target.value) })}
+                      className="w-full"
+                    />
+                    <div className="text-[10.5px] text-[#94a3b8] font-mono-cad">
+                      {gripPx} px grip handle
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-[#29303d] space-y-2">
+                  <div className="text-[11px] font-semibold text-[#94a3b8]">Grips &amp; Highlight</div>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.showGrips !== false}
+                      onChange={(e) => patchDraft({ showGrips: e.target.checked })}
+                    />
+                    <span>Show grips on selected objects</span>
+                  </label>
+                  <Field label="Selection Highlight Color">
+                    <input
+                      type="color"
+                      value={draftSettings.selectionColor}
+                      onChange={(e) => patchDraft({ selectionColor: e.target.value })}
+                      className="w-full h-7 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
+                    />
+                  </Field>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* AutoCAD Bottom Dialog Action Bar (OK / Cancel / Apply / Help) */}
+        <div className="flex items-center justify-between pt-1">
+          <div>
+            {onOpenGuide && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenGuide();
+                }}
+                className="px-3 py-1.5 rounded bg-[#232833] border border-[#384050] text-[#cbd5e1] hover:text-white"
+              >
+                Help
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                applyChanges();
+                onClose();
+              }}
+              className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold"
+            >
+              OK
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-1.5 rounded bg-[#232833] border border-[#384050] text-[#cbd5e1] hover:text-white"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={applyChanges}
+              className="px-3.5 py-1.5 rounded bg-[#232833] border border-[#384050] text-[#cbd5e1] hover:text-white"
+            >
+              Apply
+            </button>
+          </div>
         </div>
       </div>
     </ModalShell>

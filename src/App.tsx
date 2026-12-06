@@ -76,6 +76,12 @@ import {
   ChevronDown,
   Copy,
   Check,
+  EyeOff,
+  Lock,
+  Unlock,
+  Snowflake,
+  Hand,
+  ScanSearch,
 } from 'lucide-react';
 import { resolveSnapPoint } from './engine/snapping';
 import {
@@ -167,7 +173,8 @@ import type {
   SnapResult,
   ViewportCamera,
 } from './engine/types';
-import { TopChrome, type WorkspacePlatformMode } from './components/TopChrome';
+import { TopChrome, type WorkspacePlatformMode, type WorkspacePreset } from './components/TopChrome';
+import type { RibbonTabId } from './components/CadRibbon';
 import {
   DIMENSION_TOOLS,
   DRAW_TOOLS,
@@ -1052,6 +1059,13 @@ function CadMasterApp() {
     typeof window !== 'undefined' ? window.innerWidth >= 900 : true
   );
   const [workspaceMode, setWorkspaceMode] = useState<'edit' | 'fastview'>('edit');
+  const [workspacePreset, setWorkspacePreset] = useState<WorkspacePreset>('drafting');
+  const [ribbonTab, setRibbonTab] = useState<RibbonTabId>('Home');
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
+  const [showFileTabs, setShowFileTabs] = useState(true);
+  const [showLayoutTabs, setShowLayoutTabs] = useState(true);
+  const [showCommandLine, setShowCommandLine] = useState(true);
+  const [cleanScreen, setCleanScreen] = useState(false);
   const [findBarOpen, setFindBarOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findMatchIndex, setFindMatchIndex] = useState(0);
@@ -2699,6 +2713,10 @@ function CadMasterApp() {
       }
       if (cmdId === 'PRINT') {
         setActiveModal('print');
+        return;
+      }
+      if (cmdId === 'OPTIONS') {
+        setActiveModal('settings');
         return;
       }
       if (workspaceMode === 'fastview' && isModelDraftingCommand(cmdId) && !['DIST', 'AREA', 'ZOOM_WINDOW'].includes(cmdId)) {
@@ -5079,6 +5097,16 @@ function CadMasterApp() {
         setActiveModal('print');
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key === '0') {
+        e.preventDefault();
+        setCleanScreen((v) => !v);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === '9') {
+        e.preventDefault();
+        setShowCommandLine((v) => !v);
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !inInput) {
         e.preventDefault();
         setSelectedIds(new Set(visibleEntities.map((ent) => ent.id)));
@@ -5211,8 +5239,9 @@ function CadMasterApp() {
     return { x: targetX, y: targetY };
   };
 
-  const updatePointerAndSnap = (scr: Point2D, hitPx = 10) => {
+  const updatePointerAndSnap = (scr: Point2D, hitPx?: number) => {
     const currentDoc = docRef.current;
+    const resolvedHitPx = hitPx ?? currentDoc.settings.pickboxSize ?? 10;
     const effCam = getEffectiveCamera(currentDoc, cameraRef.current, activeViewportIdRef.current);
     cursorScreenRef.current = scr;
     const w = screenToWorld(scr, effCam);
@@ -5226,7 +5255,7 @@ function CadMasterApp() {
           w,
           visibleEntities,
           currentDoc.settings,
-          Math.max(14, hitPx + 4) / effCam.zoom,
+          Math.max(14, resolvedHitPx + 4) / effCam.zoom,
           lastPt,
           [],
           currentDoc.blocks
@@ -5236,7 +5265,7 @@ function CadMasterApp() {
     updateCoordDom(snap ? snap.point : w, currentDoc.settings);
 
     if (!cmd || isSelectionPhase(cmd) || PICK_TARGET_COMMANDS.has(cmd.id)) {
-      const hit = hitTestEntities(w, visibleEntities, hitPx / effCam.zoom, currentDoc.blocks);
+      const hit = hitTestEntities(w, visibleEntities, resolvedHitPx / effCam.zoom, currentDoc.blocks);
       hoveredIdRef.current = hit?.id || null;
     } else {
       hoveredIdRef.current = null;
@@ -5365,7 +5394,8 @@ function CadMasterApp() {
 
     // If in object-selection phase of a Modify/Block/Join/Array command, click object OR click empty to start Window/Crossing box
     if (activeCommand && isSelectionPhase(activeCommand)) {
-      const hit = hitTestEntities(w, visibleEntities, 11 / effCam.zoom, currentDoc.blocks);
+      const pickPx = currentDoc.settings.pickboxSize ?? 10;
+      const hit = hitTestEntities(w, visibleEntities, (pickPx + 1) / effCam.zoom, currentDoc.blocks);
       if (hit) {
         const next = new Set(selectedIdsRef.current);
         if (next.has(hit.id)) next.delete(hit.id);
@@ -5420,13 +5450,14 @@ function CadMasterApp() {
 
     // Check if clicking an Object Grip on currently selected entities (disabled in FastView mode to protect geometry)
     const spaceEnts = getSpaceEntities(currentDoc);
-    if (workspaceMode !== 'fastview' && selectedIds.size > 0 && selectedIds.size <= 35) {
+    const gripHitPx = Math.max(6, currentDoc.settings.gripSize ?? 8);
+    if (workspaceMode !== 'fastview' && currentDoc.settings.showGrips !== false && selectedIds.size > 0 && selectedIds.size <= 35) {
       for (const ent of spaceEnts) {
         if (!selectedIds.has(ent.id) || isLayerLocked(ent.layerId)) continue;
         const grips = getEntityGrips(ent);
         for (let gi = 0; gi < grips.length; gi++) {
           const gs = worldToScreen(grips[gi], effCam);
-          if (Math.hypot(gs.x - scr.x, gs.y - scr.y) <= 8) {
+          if (Math.hypot(gs.x - scr.x, gs.y - scr.y) <= gripHitPx) {
             gripDragRef.current = { active: true, entityId: ent.id, gripIndex: gi, snapshotDoc: currentDoc };
             hotGripRef.current = { entityId: ent.id, gripIndex: gi };
             scheduleCanvasRender();
@@ -5437,7 +5468,8 @@ function CadMasterApp() {
     }
 
     // Otherwise hit-test entity, Paper Viewport border, or start AutoCAD two-click Window / Crossing selection box
-    const hit = hitTestEntities(w, visibleEntities, 10 / effCam.zoom, currentDoc.blocks);
+    const pickPx = currentDoc.settings.pickboxSize ?? 10;
+    const hit = hitTestEntities(w, visibleEntities, pickPx / effCam.zoom, currentDoc.blocks);
     if (hit) {
       if (selectedViewportIdRef.current) {
         selectedViewportIdRef.current = null;
@@ -5617,15 +5649,16 @@ function CadMasterApp() {
       gripHoverChanged = true;
     }
 
-    if (!activeCommand && !selectionBoxRef.current && workspaceMode !== 'fastview' && selectedIds.size > 0 && selectedIds.size <= 35) {
+    if (!activeCommand && !selectionBoxRef.current && workspaceMode !== 'fastview' && currentDoc.settings.showGrips !== false && selectedIds.size > 0 && selectedIds.size <= 35) {
       let foundGrip: { entityId: string; gripIndex: number } | null = null;
       const spaceEnts = getSpaceEntities(currentDoc);
+      const gripHoverPx = Math.max(6, currentDoc.settings.gripSize ?? 8);
       for (const ent of spaceEnts) {
         if (!selectedIds.has(ent.id) || isLayerLocked(ent.layerId)) continue;
         const grips = getEntityGrips(ent);
         for (let gi = 0; gi < grips.length; gi++) {
           const gs = worldToScreen(grips[gi], effCam);
-          if (Math.hypot(gs.x - scr.x, gs.y - scr.y) <= 8) {
+          if (Math.hypot(gs.x - scr.x, gs.y - scr.y) <= gripHoverPx) {
             foundGrip = { entityId: ent.id, gripIndex: gi };
             break;
           }
@@ -6367,6 +6400,17 @@ function CadMasterApp() {
         onSetActiveLayer={(layerId) =>
           updateDocument((prev) => ({ ...prev, activeLayerId: layerId }), false)
         }
+        onToggleActiveLayerProp={(prop) =>
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              layers: prev.layers.map((l) =>
+                l.id === prev.activeLayerId ? { ...l, [prop]: !l[prop] } : l
+              ),
+            }),
+            false
+          )
+        }
         onOpenModal={(m) => setActiveModal(m)}
         onTogglePanelTab={(tab) => {
           setRightTab(tab);
@@ -6374,12 +6418,28 @@ function CadMasterApp() {
         }}
         onCreateBlock={() => startCommand('BLOCK')}
         showRightPanels={showRightPanels}
+        activeRightTab={rightTab}
         onToggleRightPanels={() => setShowRightPanels((v) => !v)}
         multiSelectMode={multiSelectMode}
         selectedCount={selectedIds.size}
         onToggleMultiSelect={() => setMultiSelectMode((v) => !v)}
         workspaceMode={workspaceMode}
         onToggleWorkspaceMode={toggleWorkspaceMode}
+        onSetWorkspaceMode={setWorkspaceMode}
+        workspacePreset={workspacePreset}
+        onChangeWorkspacePreset={setWorkspacePreset}
+        ribbonTab={ribbonTab}
+        onChangeRibbonTab={setRibbonTab}
+        ribbonCollapsed={ribbonCollapsed}
+        onToggleRibbonCollapsed={() => setRibbonCollapsed((v) => !v)}
+        showFileTabs={showFileTabs}
+        onToggleFileTabs={() => setShowFileTabs((v) => !v)}
+        showLayoutTabs={showLayoutTabs}
+        onToggleLayoutTabs={() => setShowLayoutTabs((v) => !v)}
+        showCommandLine={showCommandLine}
+        onToggleCommandLine={() => setShowCommandLine((v) => !v)}
+        cleanScreen={cleanScreen}
+        onToggleCleanScreen={() => setCleanScreen((v) => !v)}
         onOpenFind={() => startCommand('FIND')}
         onCycleBgColor={cycleBackgroundColor}
         isModelSpace={isModelSpace}
@@ -6410,6 +6470,7 @@ function CadMasterApp() {
       />
 
       {/* DWG FastView Multi-Drawing Tabs Strip */}
+      {showFileTabs && !cleanScreen && (
       <div className="flex items-center justify-between gap-1 px-1.5 h-7 bg-[#151820] border-b border-[#2b313d] shrink-0 overflow-x-auto cad-scroll">
         <div className="flex items-center gap-1 min-w-0">
           {tabs.map((tab) => {
@@ -6478,11 +6539,98 @@ function CadMasterApp() {
           <span>{workspaceMode === 'fastview' ? 'DWG FastView Mode' : 'CAD Edit Mode'}</span>
         </button>
       </div>
+      )}
+
+      {/* Quick Layer & Properties Strip (shown on Desktop when Classic Workspace or Collapsed Ribbon) */}
+      {resolvedPlatform === 'desktop' && !cleanScreen && workspaceMode !== 'fastview' && (workspacePreset === 'classic' || ribbonCollapsed) && (() => {
+        const curLay = doc.layers.find((l) => l.id === doc.activeLayerId) || doc.layers[0];
+        return (
+          <div className="flex items-center gap-2 px-2.5 h-6.5 bg-[#242933] border-b border-[#1c2026] text-[11px] shrink-0 overflow-x-auto cad-scroll">
+            <div className="flex items-center gap-1 bg-[#181c24] border border-[#353d4c] rounded-xs px-1.5 h-5">
+              <span className="w-2.5 h-2.5 rounded-xs shrink-0" style={{ backgroundColor: curLay?.color || '#ffffff' }} />
+              <select
+                value={doc.activeLayerId}
+                onChange={(e) => updateDocument((prev) => ({ ...prev, activeLayerId: e.target.value }), false)}
+                title="Active Layer"
+                className="bg-transparent text-[11px] text-white focus:outline-none max-w-[140px]"
+              >
+                {doc.layers.map((l) => (
+                  <option key={l.id} value={l.id} className="bg-[#1b1f27] text-white">
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => updateDocument((prev) => ({ ...prev, layers: prev.layers.map((l) => l.id === prev.activeLayerId ? { ...l, visible: !l.visible } : l) }), false)}
+                title="Layer On / Off"
+                className="p-0.5 text-[#cbd5e1] hover:text-white"
+              >
+                {curLay?.visible ? <Eye size={11} className="text-[#facc15]" /> : <EyeOff size={11} className="text-[#64748b]" />}
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => updateDocument((prev) => ({ ...prev, layers: prev.layers.map((l) => l.id === prev.activeLayerId ? { ...l, frozen: !l.frozen } : l) }), false)}
+                title="Layer Freeze / Thaw"
+                className="p-0.5 text-[#cbd5e1] hover:text-white"
+              >
+                <Snowflake size={11} className={curLay?.frozen ? 'text-[#38bdf8]' : 'text-[#64748b]'} />
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => updateDocument((prev) => ({ ...prev, layers: prev.layers.map((l) => l.id === prev.activeLayerId ? { ...l, locked: !l.locked } : l) }), false)}
+                title="Layer Lock / Unlock"
+                className="p-0.5 text-[#cbd5e1] hover:text-white"
+              >
+                {curLay?.locked ? <Lock size={11} className="text-[#f59e0b]" /> : <Unlock size={11} className="text-[#64748b]" />}
+              </button>
+            </div>
+            <div className="w-px h-3.5 bg-[#374050]" />
+            <span className="text-[#94a3b8]">Color:</span>
+            <span className="text-[#e2e8f0] font-mono-cad">ByLayer</span>
+            <span className="text-[#94a3b8] ml-1">Linetype:</span>
+            <span className="text-[#e2e8f0] font-mono-cad">{curLay?.linetype || 'Continuous'}</span>
+            <span className="text-[#94a3b8] ml-1">LWT:</span>
+            <span className="text-[#e2e8f0] font-mono-cad">{curLay?.lineweight ?? 0.25}mm</span>
+            <div className="flex-1" />
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => startCommand('PAN')}
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded-xs hover:bg-[#313847] text-[#cbd5e1]"
+            >
+              <Hand size={11} />
+              <span>Pan</span>
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => startCommand('ZOOM_EXTENTS')}
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded-xs hover:bg-[#313847] text-[#cbd5e1]"
+            >
+              <Maximize2 size={11} />
+              <span>Extents</span>
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => startCommand('ZOOM_WINDOW')}
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded-xs hover:bg-[#313847] text-[#cbd5e1]"
+            >
+              <ScanSearch size={11} />
+              <span>Window</span>
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Main CAD Workspace Area */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* LEFT-SIDE CUSTOMIZABLE VERTICAL TOOLBARS (Desktop & Tablet in CAD Edit Mode) */}
-        {resolvedPlatform !== 'phone' && workspaceMode !== 'fastview' && (
+        {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' && (
           <div className="flex shrink-0">
             {(['draw', 'modify', 'dimension'] as ToolbarId[])
               .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'left')
@@ -6523,7 +6671,7 @@ function CadMasterApp() {
             }
           }}
         >
-          {resolvedPlatform !== 'phone' && workspaceMode !== 'fastview' &&
+          {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
             (['draw', 'modify', 'dimension'] as ToolbarId[])
               .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'top')
               .map((id) => (
@@ -7452,6 +7600,7 @@ function CadMasterApp() {
           </div>
 
           {/* Model / Layout1 / Layout2 Tabs */}
+          {showLayoutTabs && !cleanScreen && (
           <div className="flex items-center justify-between px-2 h-6 bg-[#171a21] border-t border-[#2e3440] text-[11px] shrink-0">
             <div className="flex items-center gap-0.5 overflow-x-auto cad-scroll">
               {doc.layouts.map((lay) => {
@@ -7548,10 +7697,11 @@ function CadMasterApp() {
                   : `Paper Space · ${activeLayout?.name} · ${activeLayout?.paperSize} ${activeLayout?.orientation} (${activeLayout?.viewports.length || 0} VP)`}
             </div>
           </div>
+          )}
         </div>
 
         {/* RIGHT-SIDE CUSTOMIZABLE VERTICAL TOOLBARS (Desktop & Tablet in CAD Edit Mode) */}
-        {resolvedPlatform !== 'phone' && workspaceMode !== 'fastview' && (
+        {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' && (
           <div className="flex shrink-0">
             {(['draw', 'modify', 'dimension'] as ToolbarId[])
               .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'right')
@@ -7573,8 +7723,8 @@ function CadMasterApp() {
           </div>
         )}
 
-        {/* RIGHT-SIDE DOCKING PANELS (Layers, Properties, Blocks, Design, Explorer) */}
-        {resolvedPlatform !== 'phone' && showRightPanels && (
+        {/* RIGHT-SIDE DOCKING PANELS (Layers, Properties, Blocks, Design, Explorer) + SLIM ROTATED EDGE STRIP */}
+        {resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && (
           <div className={`${resolvedPlatform === 'tablet' ? 'w-64' : 'w-72'} shrink-0 h-full overflow-hidden`}>
             <RightPanels
               doc={doc}
@@ -7620,6 +7770,48 @@ function CadMasterApp() {
                 setActiveViewportId(vpId);
               }}
             />
+          </div>
+        )}
+        {resolvedPlatform !== 'phone' && !cleanScreen && (
+          <div
+            aria-label="Docking Palette Tabs"
+            className="w-[22px] bg-[#1a1e26] border-l border-[#2d3340] flex flex-col items-center py-1.5 gap-1 shrink-0 select-none"
+          >
+            {(
+              [
+                { id: 'layers' as const, label: 'Layers' },
+                { id: 'properties' as const, label: 'Properties' },
+                { id: 'blocks' as const, label: 'Blocks' },
+                { id: 'design' as const, label: 'Design' },
+                { id: 'explorer' as const, label: 'Explorer' },
+              ]
+            ).map((tab) => {
+              const active = showRightPanels && rightTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    if (active) {
+                      setShowRightPanels(false);
+                    } else {
+                      setRightTab(tab.id);
+                      setShowRightPanels(true);
+                    }
+                  }}
+                  title={`${tab.label} Palette`}
+                  style={{ writingMode: 'vertical-rl' }}
+                  className={`w-[18px] py-2 px-0.5 text-[10px] font-medium tracking-wide rounded-xs border transition-colors ${
+                    active
+                      ? 'bg-[#2a3444] border-[#38bdf8]/60 text-[#38bdf8]'
+                      : 'bg-transparent border-transparent text-[#8b96a8] hover:text-white hover:bg-[#242a35]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
@@ -7678,6 +7870,9 @@ function CadMasterApp() {
         touchCrosshairMode={touchCrosshairMode}
         onToggleTouchCrosshair={() => setTouchCrosshairMode((v) => !v)}
         onOpenGuide={() => setActiveModal('tool_guide')}
+        showCommandLine={showCommandLine && !cleanScreen}
+        cleanScreen={cleanScreen}
+        onToggleCleanScreen={() => setCleanScreen((v) => !v)}
       />
 
       {/* ANDROID PHONE TOUCH BOTTOM DOCK & DRAWERS */}
@@ -7765,7 +7960,27 @@ function CadMasterApp() {
         <PrintPlotModal doc={doc} onClose={() => setActiveModal(null)} />
       )}
       {activeModal === 'settings' && (
-        <WorkspaceSettingsModal doc={doc} onUpdate={updateDocument} onClose={() => setActiveModal(null)} />
+        <WorkspaceSettingsModal
+          doc={doc}
+          onUpdate={updateDocument}
+          onClose={() => setActiveModal(null)}
+          workspacePreset={workspacePreset}
+          onChangeWorkspacePreset={setWorkspacePreset}
+          showFileTabs={showFileTabs}
+          onToggleFileTabs={setShowFileTabs}
+          showLayoutTabs={showLayoutTabs}
+          onToggleLayoutTabs={setShowLayoutTabs}
+          multiSelectMode={multiSelectMode}
+          onToggleMultiSelect={setMultiSelectMode}
+          linkedFileLabel={(() => {
+            const t = tabFileTargetsRef.current.get(activeTabId);
+            return t ? (t.kind === 'electron' ? t.filePath : t.fileName) : null;
+          })()}
+          onOpenFile={() => startCommand('OPEN')}
+          onOpenSaveAs={() => setActiveModal('save_as')}
+          onOpenToolbars={() => openCustomizeToolbar('draw')}
+          onOpenGuide={() => setActiveModal('tool_guide')}
+        />
       )}
       {activeModal === 'templates' && (
         <TemplatesModal

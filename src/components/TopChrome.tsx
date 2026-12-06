@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FilePlus,
   FolderOpen,
@@ -45,18 +45,26 @@ import {
   FileText,
   SlidersHorizontal,
   Sparkles,
+  Check,
+  Terminal,
+  Maximize,
 } from 'lucide-react';
 import { CadBrandLogo, CadToolIcon } from './CadIcons';
-import type { CadCommandId } from '../engine/commands';
+import { CadRibbon, type RibbonTabId } from './CadRibbon';
+import { getCommandSuggestions, type CadCommandId } from '../engine/commands';
 import type { DrawingDocument } from '../engine/types';
+import type { RightPanelTab } from './RightPanels';
 
 export type WorkspacePlatformMode = 'auto' | 'desktop' | 'tablet' | 'phone';
+export type WorkspacePreset = 'drafting' | 'classic';
 
 export interface MenuItemDef {
   label: string;
   shortcut?: string;
   divider?: boolean;
   disabled?: boolean;
+  checked?: boolean;
+  isCadIcon?: boolean;
   icon?: React.ReactNode;
   action?: () => void;
   submenu?: MenuItemDef[];
@@ -92,13 +100,30 @@ interface TopChromeProps {
   ) => void;
   onEditAction: (action: 'undo' | 'redo' | 'cut_clip' | 'copy_clip' | 'paste_clip' | 'select_all' | 'deselect') => void;
   onSetActiveLayer: (layerId: string) => void;
+  onToggleActiveLayerProp?: (prop: 'visible' | 'frozen' | 'locked') => void;
   onOpenModal: (modal: 'dimstyle' | 'units' | 'print' | 'settings' | 'templates' | 'dwg_notice' | 'tool_guide' | 'about' | 'toolbar_customize') => void;
-  onTogglePanelTab: (tab: 'layers' | 'properties' | 'blocks' | 'design' | 'explorer') => void;
+  onTogglePanelTab: (tab: RightPanelTab) => void;
   onCreateBlock: () => void;
   showRightPanels: boolean;
+  activeRightTab?: RightPanelTab;
   onToggleRightPanels: () => void;
   workspaceMode: 'edit' | 'fastview';
   onToggleWorkspaceMode: () => void;
+  onSetWorkspaceMode?: (mode: 'edit' | 'fastview') => void;
+  workspacePreset?: WorkspacePreset;
+  onChangeWorkspacePreset?: (preset: WorkspacePreset) => void;
+  ribbonTab?: RibbonTabId;
+  onChangeRibbonTab?: (tab: RibbonTabId) => void;
+  ribbonCollapsed?: boolean;
+  onToggleRibbonCollapsed?: () => void;
+  showFileTabs?: boolean;
+  onToggleFileTabs?: () => void;
+  showLayoutTabs?: boolean;
+  onToggleLayoutTabs?: () => void;
+  showCommandLine?: boolean;
+  onToggleCommandLine?: () => void;
+  cleanScreen?: boolean;
+  onToggleCleanScreen?: () => void;
   onOpenFind: () => void;
   onCycleBgColor: () => void;
   isModelSpace?: boolean;
@@ -109,6 +134,21 @@ interface TopChromeProps {
   onShowAllToolbars?: () => void;
   onResetToolbars?: () => void;
 }
+
+const renderLightMenuIcon = (item: MenuItemDef) => {
+  if (item.checked) {
+    return <Check size={12} className="text-[#0284c7] stroke-[2.6]" />;
+  }
+  if (!item.icon) return null;
+  if (item.isCadIcon) {
+    return (
+      <span className="w-4 h-4 rounded-xs bg-[#222833] flex items-center justify-center shrink-0">
+        {item.icon}
+      </span>
+    );
+  }
+  return item.icon;
+};
 
 export const TopChrome: React.FC<TopChromeProps> = ({
   doc,
@@ -126,13 +166,30 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   onFileAction,
   onEditAction,
   onSetActiveLayer,
+  onToggleActiveLayerProp,
   onOpenModal,
   onTogglePanelTab,
   onCreateBlock,
   showRightPanels,
+  activeRightTab = 'layers',
   onToggleRightPanels,
   workspaceMode,
   onToggleWorkspaceMode,
+  onSetWorkspaceMode,
+  workspacePreset = 'drafting',
+  onChangeWorkspacePreset,
+  ribbonTab = 'Home',
+  onChangeRibbonTab,
+  ribbonCollapsed = false,
+  onToggleRibbonCollapsed,
+  showFileTabs = true,
+  onToggleFileTabs,
+  showLayoutTabs = true,
+  onToggleLayoutTabs,
+  showCommandLine = true,
+  onToggleCommandLine,
+  cleanScreen = false,
+  onToggleCleanScreen,
   onOpenFind,
   onCycleBgColor,
   isModelSpace = true,
@@ -146,7 +203,21 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   const [openMenu, setOpenMenu] = useState<{ name: string; left: number; top: number } | null>(null);
   const [openSubIdx, setOpenSubIdx] = useState<number | null>(null);
   const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
+  const [toolSearch, setToolSearch] = useState('');
+  const [toolSearchFocused, setToolSearchFocused] = useState(false);
+  const [toolSearchIdx, setToolSearchIdx] = useState(0);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const searchWrapRef = useRef<HTMLDivElement | null>(null);
+
+  const searchResults = useMemo(() => {
+    const q = toolSearch.trim();
+    if (!q) return [];
+    return getCommandSuggestions(q).slice(0, 8);
+  }, [toolSearch]);
+
+  useEffect(() => {
+    setToolSearchIdx(0);
+  }, [toolSearch]);
 
   useEffect(() => {
     const close = (e: MouseEvent) => {
@@ -155,12 +226,16 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         setOpenSubIdx(null);
         setPhoneMenuOpen(false);
       }
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) {
+        setToolSearchFocused(false);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOpenMenu(null);
         setOpenSubIdx(null);
         setPhoneMenuOpen(false);
+        setToolSearchFocused(false);
       }
     };
     window.addEventListener('mousedown', close);
@@ -173,7 +248,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
 
   const openMenuAtButton = (menuName: string, btn: HTMLButtonElement) => {
     const rect = btn.getBoundingClientRect();
-    const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 248 : rect.left;
+    const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 252 : rect.left;
     setOpenMenu({
       name: menuName,
       left: Math.max(4, Math.min(rect.left, maxLeft)),
@@ -184,11 +259,11 @@ export const TopChrome: React.FC<TopChromeProps> = ({
 
   const menus: Record<string, MenuItemDef[]> = {
     File: [
-      { label: 'New Drawing', shortcut: 'Ctrl+N', icon: <FilePlus size={13} />, action: () => onFileAction('new_dwg') },
+      { label: 'New...', shortcut: 'Ctrl+N', icon: <FilePlus size={13} />, action: () => onFileAction('new_dwg') },
       { label: 'New Blank Metric', icon: <FileText size={13} />, action: () => onFileAction('new') },
       { label: 'New from Template...', icon: <Grid size={13} />, action: () => onFileAction('templates') },
       { label: 'Open...', shortcut: 'Ctrl+O', icon: <FolderOpen size={13} />, action: () => onFileAction('open') },
-      { label: 'Close Drawing', shortcut: 'Ctrl+W', icon: <X size={13} />, action: () => onFileAction('close_tab') },
+      { label: 'Close', shortcut: 'Ctrl+W', icon: <X size={13} />, action: () => onFileAction('close_tab') },
       { label: 'Save', shortcut: 'Ctrl+S', divider: true, icon: <Save size={13} />, action: () => onFileAction('save') },
       { label: 'Save As...', shortcut: 'Ctrl+Shift+S', icon: <SaveAll size={13} />, action: () => onFileAction('saveas') },
       {
@@ -201,7 +276,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         ],
       },
       { label: 'DWG Converter & Formats...', icon: <RefreshCw size={13} />, action: () => onFileAction('dwg_info') },
-      { label: 'Plot / Vector PDF...', shortcut: 'Ctrl+P', divider: true, icon: <Printer size={13} />, action: () => onFileAction('print') },
+      { label: 'Plot...', shortcut: 'Ctrl+P', divider: true, icon: <Printer size={13} />, action: () => onFileAction('print') },
     ],
     Edit: [
       { label: 'Undo', shortcut: 'Ctrl+Z', disabled: !canUndo, icon: <Undo2 size={13} />, action: () => onEditAction('undo') },
@@ -217,12 +292,13 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Quick Select...', shortcut: 'QS', icon: <Sliders size={13} />, action: () => onExecuteCommand('QSELECT') },
       { label: 'Deselect All', shortcut: 'Esc', action: () => onEditAction('deselect') },
       {
-        label: multiSelectMode ? 'Auto Multi-Select: ON' : 'Auto Multi-Select: OFF',
+        label: 'Auto Multi-Select',
         divider: true,
+        checked: multiSelectMode,
         icon: <CheckSquare size={13} />,
         action: onToggleMultiSelect,
       },
-      { label: 'Find Text...', shortcut: 'Ctrl+F', icon: <Search size={13} />, action: onOpenFind },
+      { label: 'Find...', shortcut: 'Ctrl+F', icon: <Search size={13} />, action: onOpenFind },
     ],
     View: [
       { label: 'Regen / Fit Extents', shortcut: 'ZE', icon: <RefreshCw size={13} />, action: () => onExecuteCommand('ZOOM_EXTENTS') },
@@ -237,45 +313,111 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           { label: 'Zoom Out', icon: <ZoomOut size={13} />, action: () => onExecuteCommand('ZOOM_OUT') },
         ],
       },
-      { label: 'Pan Realtime', shortcut: 'P', icon: <Hand size={13} />, action: () => onExecuteCommand('PAN') },
+      { label: 'Pan', shortcut: 'P', icon: <Hand size={13} />, action: () => onExecuteCommand('PAN') },
       {
-        label: isModelSpace ? 'Switch to Paper Space (Layout)' : 'Switch to Model Space',
+        label: 'Clean Screen',
+        shortcut: 'Ctrl+0',
         divider: true,
+        checked: cleanScreen,
+        icon: <Maximize size={13} />,
+        action: () => onToggleCleanScreen?.(),
+      },
+      {
+        label: isModelSpace ? 'Switch to Layout (Paper Space)' : 'Switch to Model Space',
         icon: <Monitor size={13} />,
         action: () => onToggleModelPaper?.(),
       },
       {
-        label: workspaceMode === 'fastview' ? 'Clean Screen: FastView ON' : 'DWG FastView Mode',
+        label: 'Ribbon (Drafting & Annotation)',
+        divider: true,
+        checked: workspacePreset === 'drafting' && workspaceMode !== 'fastview',
+        icon: <Layers size={13} />,
+        action: () => {
+          onSetWorkspaceMode?.('edit');
+          onChangeWorkspacePreset?.(workspacePreset === 'drafting' ? 'classic' : 'drafting');
+        },
+      },
+      {
+        label: 'File Tabs',
+        checked: showFileTabs,
+        icon: <FileText size={13} />,
+        action: () => onToggleFileTabs?.(),
+      },
+      {
+        label: 'Layout Tabs',
+        checked: showLayoutTabs,
+        icon: <Monitor size={13} />,
+        action: () => onToggleLayoutTabs?.(),
+      },
+      {
+        label: 'Command Line',
+        shortcut: 'Ctrl+9',
+        checked: showCommandLine,
+        icon: <Terminal size={13} />,
+        action: () => onToggleCommandLine?.(),
+      },
+      {
+        label: 'DWG FastView Mode',
+        checked: workspaceMode === 'fastview',
         icon: <Eye size={13} />,
         action: onToggleWorkspaceMode,
       },
-      { label: 'Cycle Background Theme', icon: <Palette size={13} />, action: onCycleBgColor },
-      { label: 'Find Text in Drawing...', shortcut: 'Ctrl+F', divider: true, icon: <Search size={13} />, action: onOpenFind },
-      { label: 'Customize Toolbars (Draw / Modify / Dim)...', icon: <Wrench size={13} />, action: () => onOpenModal('toolbar_customize') },
-      { label: showRightPanels ? 'Hide Docking Palettes' : 'Show Docking Palettes', icon: <Sliders size={13} />, action: onToggleRightPanels },
+      { label: 'Cycle Background Theme', divider: true, icon: <Palette size={13} />, action: onCycleBgColor },
+      { label: 'Find Text in Drawing...', shortcut: 'Ctrl+F', icon: <Search size={13} />, action: onOpenFind },
+      { label: 'Customize Toolbars...', icon: <Wrench size={13} />, action: () => onOpenModal('toolbar_customize') },
+      { label: 'Docking Palettes', checked: showRightPanels, icon: <Sliders size={13} />, action: onToggleRightPanels },
     ],
     Insert: [
       { label: 'Block...', shortcut: 'I', icon: <Box size={13} />, action: () => onTogglePanelTab('blocks') },
-      { label: 'Create Block...', shortcut: 'B', icon: <CadToolIcon command="BLOCK" size={13} />, action: onCreateBlock },
+      { label: 'Create Block...', shortcut: 'B', isCadIcon: true, icon: <CadToolIcon command="BLOCK" size={13} />, action: onCreateBlock },
       { label: 'Import .DWG / .DXF / .SVG...', divider: true, icon: <FolderOpen size={13} />, action: () => onFileAction('open') },
     ],
     Format: [
       { label: 'Layer...', shortcut: 'LA', icon: <Layers size={13} />, action: () => onTogglePanelTab('layers') },
       { label: 'Dimension Style...', shortcut: 'D', icon: <Ruler size={13} />, action: () => onOpenModal('dimstyle') },
-      { label: 'Drawing Units...', shortcut: 'UN', divider: true, icon: <Compass size={13} />, action: () => onOpenModal('units') },
-      { label: 'Design & Grid Setup...', icon: <Grid size={13} />, action: () => onTogglePanelTab('design') },
-      { label: 'Drafting & Snap Settings...', icon: <Settings size={13} />, action: () => onOpenModal('settings') },
+      { label: 'Units...', shortcut: 'UN', divider: true, icon: <Compass size={13} />, action: () => onOpenModal('units') },
+      { label: 'Grid & Limits Setup...', icon: <Grid size={13} />, action: () => onTogglePanelTab('design') },
+      { label: 'Options / Drafting Settings...', shortcut: 'OP', icon: <Settings size={13} />, action: () => onOpenModal('settings') },
     ],
     Tools: [
+      {
+        label: 'Workspaces',
+        icon: <Monitor size={13} />,
+        submenu: [
+          {
+            label: 'Drafting & Annotation (Ribbon)',
+            checked: workspacePreset === 'drafting' && workspaceMode === 'edit',
+            action: () => {
+              onSetWorkspaceMode?.('edit');
+              onChangeWorkspacePreset?.('drafting');
+            },
+          },
+          {
+            label: 'CAD Classic (Menu + Toolbars)',
+            checked: workspacePreset === 'classic' && workspaceMode === 'edit',
+            action: () => {
+              onSetWorkspaceMode?.('edit');
+              onChangeWorkspacePreset?.('classic');
+            },
+          },
+          {
+            label: 'DWG FastView (Inspect)',
+            checked: workspaceMode === 'fastview',
+            action: () => onSetWorkspaceMode?.('fastview'),
+          },
+        ],
+      },
       {
         label: 'Palettes',
         icon: <Sliders size={13} />,
         submenu: [
+          { label: 'Ribbon', checked: workspacePreset === 'drafting' && !ribbonCollapsed, action: () => onToggleRibbonCollapsed?.() },
           { label: 'Properties', shortcut: 'PR', icon: <Sliders size={13} />, action: () => onTogglePanelTab('properties') },
           { label: 'Layer Properties Manager', shortcut: 'LA', icon: <Layers size={13} />, action: () => onTogglePanelTab('layers') },
           { label: 'Blocks Palette', shortcut: 'I', icon: <Box size={13} />, action: () => onTogglePanelTab('blocks') },
           { label: 'Design & Units', icon: <Compass size={13} />, action: () => onTogglePanelTab('design') },
           { label: 'Drawing Explorer', icon: <Search size={13} />, action: () => onTogglePanelTab('explorer') },
+          { label: 'Command Line', shortcut: 'Ctrl+9', checked: showCommandLine, action: () => onToggleCommandLine?.() },
         ],
       },
       {
@@ -284,76 +426,96 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         icon: <Ruler size={13} />,
         submenu: [
           { label: 'Distance', shortcut: 'DI', icon: <Ruler size={13} />, action: () => onExecuteCommand('DIST') },
-          { label: 'Area', shortcut: 'AA', icon: <CadToolIcon command="BOUNDARY" size={13} />, action: () => onExecuteCommand('AREA') },
+          { label: 'Area', shortcut: 'AA', isCadIcon: true, icon: <CadToolIcon command="BOUNDARY" size={13} />, action: () => onExecuteCommand('AREA') },
           { label: 'ID Point', shortcut: 'ID', icon: <LocateFixed size={13} />, action: () => onExecuteCommand('ID') },
         ],
       },
-      { label: 'Find & Replace Text...', shortcut: 'Ctrl+F', divider: true, icon: <Search size={13} />, action: onOpenFind },
-      { label: 'Customize Toolbars (Draw / Modify / Dim)...', icon: <Wrench size={13} />, action: () => onOpenModal('toolbar_customize') },
-      { label: 'Drafting Settings (OSNAP / Grid)...', icon: <Settings size={13} />, action: () => onOpenModal('settings') },
+      { label: 'Find and Replace...', shortcut: 'Ctrl+F', divider: true, icon: <Search size={13} />, action: onOpenFind },
+      { label: 'Customize Toolbars...', icon: <Wrench size={13} />, action: () => onOpenModal('toolbar_customize') },
+      { label: 'Options...', shortcut: 'OP', divider: true, icon: <Settings size={13} />, action: () => onOpenModal('settings') },
     ],
     Draw: [
-      { label: 'Line', shortcut: 'L', icon: <CadToolIcon command="LINE" size={13} />, action: () => onExecuteCommand('LINE') },
-      { label: 'Ray', icon: <CadToolIcon command="RAY" size={13} />, action: () => onExecuteCommand('RAY') },
-      { label: 'Construction Line', shortcut: 'XL', icon: <CadToolIcon command="XLINE" size={13} />, action: () => onExecuteCommand('XLINE') },
-      { label: 'Multiline', shortcut: 'ML', icon: <CadToolIcon command="MLINE" size={13} />, action: () => onExecuteCommand('MLINE') },
-      { label: 'Polyline', shortcut: 'PL', icon: <CadToolIcon command="PLINE" size={13} />, action: () => onExecuteCommand('PLINE') },
-      { label: 'Polygon', shortcut: 'POL', divider: true, icon: <CadToolIcon command="POLYGON" size={13} />, action: () => onExecuteCommand('POLYGON') },
-      { label: 'Rectangle', shortcut: 'REC', icon: <CadToolIcon command="RECTANG" size={13} />, action: () => onExecuteCommand('RECTANG') },
-      { label: 'Arc', shortcut: 'A', icon: <CadToolIcon command="ARC" size={13} />, action: () => onExecuteCommand('ARC') },
-      { label: 'Circle', shortcut: 'C', icon: <CadToolIcon command="CIRCLE" size={13} />, action: () => onExecuteCommand('CIRCLE') },
-      { label: 'Spline', shortcut: 'SPL', icon: <CadToolIcon command="SPLINE" size={13} />, action: () => onExecuteCommand('SPLINE') },
-      { label: 'Ellipse', shortcut: 'EL', icon: <CadToolIcon command="ELLIPSE" size={13} />, action: () => onExecuteCommand('ELLIPSE') },
+      { label: 'Line', shortcut: 'L', isCadIcon: true, icon: <CadToolIcon command="LINE" size={13} />, action: () => onExecuteCommand('LINE') },
+      { label: 'Ray', isCadIcon: true, icon: <CadToolIcon command="RAY" size={13} />, action: () => onExecuteCommand('RAY') },
+      { label: 'Construction Line', shortcut: 'XL', isCadIcon: true, icon: <CadToolIcon command="XLINE" size={13} />, action: () => onExecuteCommand('XLINE') },
+      { label: 'Multiline', shortcut: 'ML', isCadIcon: true, icon: <CadToolIcon command="MLINE" size={13} />, action: () => onExecuteCommand('MLINE') },
+      { label: 'Polyline', shortcut: 'PL', isCadIcon: true, icon: <CadToolIcon command="PLINE" size={13} />, action: () => onExecuteCommand('PLINE') },
+      { label: 'Polygon', shortcut: 'POL', divider: true, isCadIcon: true, icon: <CadToolIcon command="POLYGON" size={13} />, action: () => onExecuteCommand('POLYGON') },
+      { label: 'Rectangle', shortcut: 'REC', isCadIcon: true, icon: <CadToolIcon command="RECTANG" size={13} />, action: () => onExecuteCommand('RECTANG') },
+      { label: 'Arc', shortcut: 'A', isCadIcon: true, icon: <CadToolIcon command="ARC" size={13} />, action: () => onExecuteCommand('ARC') },
+      { label: 'Circle', shortcut: 'C', isCadIcon: true, icon: <CadToolIcon command="CIRCLE" size={13} />, action: () => onExecuteCommand('CIRCLE') },
+      { label: 'Spline', shortcut: 'SPL', isCadIcon: true, icon: <CadToolIcon command="SPLINE" size={13} />, action: () => onExecuteCommand('SPLINE') },
+      { label: 'Ellipse', shortcut: 'EL', isCadIcon: true, icon: <CadToolIcon command="ELLIPSE" size={13} />, action: () => onExecuteCommand('ELLIPSE') },
       {
         label: 'Block',
         divider: true,
         icon: <Box size={13} />,
         submenu: [
-          { label: 'Make Block...', shortcut: 'B', icon: <CadToolIcon command="BLOCK" size={13} />, action: onCreateBlock },
+          { label: 'Make Block...', shortcut: 'B', isCadIcon: true, icon: <CadToolIcon command="BLOCK" size={13} />, action: onCreateBlock },
           { label: 'Insert Block...', shortcut: 'I', icon: <Box size={13} />, action: () => onTogglePanelTab('blocks') },
         ],
       },
-      { label: 'Point', shortcut: 'PO', icon: <CadToolIcon command="POINT" size={13} />, action: () => onExecuteCommand('POINT') },
-      { label: 'Hatch...', shortcut: 'H', icon: <CadToolIcon command="HATCH" size={13} />, action: () => onExecuteCommand('HATCH') },
-      { label: 'Boundary...', shortcut: 'BO', icon: <CadToolIcon command="BOUNDARY" size={13} />, action: () => onExecuteCommand('BOUNDARY') },
-      { label: 'Single Line Text', shortcut: 'T', divider: true, icon: <CadToolIcon command="TEXT" size={13} />, action: () => onExecuteCommand('TEXT') },
-      { label: 'Multiline Text', shortcut: 'MT', icon: <CadToolIcon command="MTEXT" size={13} />, action: () => onExecuteCommand('MTEXT') },
+      { label: 'Point', shortcut: 'PO', isCadIcon: true, icon: <CadToolIcon command="POINT" size={13} />, action: () => onExecuteCommand('POINT') },
+      { label: 'Hatch...', shortcut: 'H', isCadIcon: true, icon: <CadToolIcon command="HATCH" size={13} />, action: () => onExecuteCommand('HATCH') },
+      { label: 'Boundary...', shortcut: 'BO', isCadIcon: true, icon: <CadToolIcon command="BOUNDARY" size={13} />, action: () => onExecuteCommand('BOUNDARY') },
+      {
+        label: 'Text',
+        divider: true,
+        icon: <Edit3 size={13} />,
+        submenu: [
+          { label: 'Multiline Text...', shortcut: 'MT', isCadIcon: true, icon: <CadToolIcon command="MTEXT" size={13} />, action: () => onExecuteCommand('MTEXT') },
+          { label: 'Single Line Text...', shortcut: 'T', isCadIcon: true, icon: <CadToolIcon command="TEXT" size={13} />, action: () => onExecuteCommand('TEXT') },
+        ],
+      },
     ],
     Dimension: [
-      { label: 'Linear', shortcut: 'DLI', icon: <CadToolIcon command="DIMLINEAR" size={13} />, action: () => onExecuteCommand('DIMLINEAR') },
-      { label: 'Aligned', shortcut: 'DAL', icon: <CadToolIcon command="DIMALIGNED" size={13} />, action: () => onExecuteCommand('DIMALIGNED') },
-      { label: 'Arc Length', shortcut: 'DAR', icon: <CadToolIcon command="DIMARC" size={13} />, action: () => onExecuteCommand('DIMARC') },
-      { label: 'Ordinate', shortcut: 'DOR', icon: <CadToolIcon command="DIMORDINATE" size={13} />, action: () => onExecuteCommand('DIMORDINATE') },
-      { label: 'Radius', shortcut: 'DRA', divider: true, icon: <CadToolIcon command="DIMRADIUS" size={13} />, action: () => onExecuteCommand('DIMRADIUS') },
-      { label: 'Diameter', shortcut: 'DDI', icon: <CadToolIcon command="DIMDIAMETER" size={13} />, action: () => onExecuteCommand('DIMDIAMETER') },
-      { label: 'Angular', shortcut: 'DAN', icon: <CadToolIcon command="DIMANGULAR" size={13} />, action: () => onExecuteCommand('DIMANGULAR') },
-      { label: 'Baseline', shortcut: 'DBA', divider: true, icon: <CadToolIcon command="DIMBASELINE" size={13} />, action: () => onExecuteCommand('DIMBASELINE') },
-      { label: 'Continue', shortcut: 'DCO', icon: <CadToolIcon command="DIMCONTINUE" size={13} />, action: () => onExecuteCommand('DIMCONTINUE') },
-      { label: 'Leader', shortcut: 'LE', divider: true, icon: <CadToolIcon command="LEADER" size={13} />, action: () => onExecuteCommand('LEADER') },
-      { label: 'Multileader', shortcut: 'MLE', icon: <CadToolIcon command="MLEADER" size={13} />, action: () => onExecuteCommand('MLEADER') },
+      { label: 'Linear', shortcut: 'DLI', isCadIcon: true, icon: <CadToolIcon command="DIMLINEAR" size={13} />, action: () => onExecuteCommand('DIMLINEAR') },
+      { label: 'Aligned', shortcut: 'DAL', isCadIcon: true, icon: <CadToolIcon command="DIMALIGNED" size={13} />, action: () => onExecuteCommand('DIMALIGNED') },
+      { label: 'Arc Length', shortcut: 'DAR', isCadIcon: true, icon: <CadToolIcon command="DIMARC" size={13} />, action: () => onExecuteCommand('DIMARC') },
+      { label: 'Ordinate', shortcut: 'DOR', isCadIcon: true, icon: <CadToolIcon command="DIMORDINATE" size={13} />, action: () => onExecuteCommand('DIMORDINATE') },
+      { label: 'Radius', shortcut: 'DRA', divider: true, isCadIcon: true, icon: <CadToolIcon command="DIMRADIUS" size={13} />, action: () => onExecuteCommand('DIMRADIUS') },
+      { label: 'Diameter', shortcut: 'DDI', isCadIcon: true, icon: <CadToolIcon command="DIMDIAMETER" size={13} />, action: () => onExecuteCommand('DIMDIAMETER') },
+      { label: 'Angular', shortcut: 'DAN', isCadIcon: true, icon: <CadToolIcon command="DIMANGULAR" size={13} />, action: () => onExecuteCommand('DIMANGULAR') },
+      { label: 'Baseline', shortcut: 'DBA', divider: true, isCadIcon: true, icon: <CadToolIcon command="DIMBASELINE" size={13} />, action: () => onExecuteCommand('DIMBASELINE') },
+      { label: 'Continue', shortcut: 'DCO', isCadIcon: true, icon: <CadToolIcon command="DIMCONTINUE" size={13} />, action: () => onExecuteCommand('DIMCONTINUE') },
+      { label: 'Leader', shortcut: 'LE', divider: true, isCadIcon: true, icon: <CadToolIcon command="LEADER" size={13} />, action: () => onExecuteCommand('LEADER') },
+      { label: 'Multileader', shortcut: 'MLE', isCadIcon: true, icon: <CadToolIcon command="MLEADER" size={13} />, action: () => onExecuteCommand('MLEADER') },
       { label: 'Dimension Style...', shortcut: 'D', divider: true, icon: <Ruler size={13} />, action: () => onOpenModal('dimstyle') },
     ],
     Modify: [
       { label: 'Properties', shortcut: 'PR', icon: <Sliders size={13} />, action: () => onTogglePanelTab('properties') },
-      { label: 'Erase', shortcut: 'E', divider: true, icon: <CadToolIcon command="ERASE" size={13} />, action: () => onExecuteCommand('ERASE') },
-      { label: 'Copy', shortcut: 'CO', icon: <CadToolIcon command="COPY" size={13} />, action: () => onExecuteCommand('COPY') },
-      { label: 'Mirror', shortcut: 'MI', icon: <CadToolIcon command="MIRROR" size={13} />, action: () => onExecuteCommand('MIRROR') },
-      { label: 'Offset', shortcut: 'O', icon: <CadToolIcon command="OFFSET" size={13} />, action: () => onExecuteCommand('OFFSET') },
-      { label: 'Array...', shortcut: 'AR', icon: <CadToolIcon command="ARRAY" size={13} />, action: () => onExecuteCommand('ARRAY') },
-      { label: 'Move', shortcut: 'M', divider: true, icon: <CadToolIcon command="MOVE" size={13} />, action: () => onExecuteCommand('MOVE') },
-      { label: 'Rotate', shortcut: 'RO', icon: <CadToolIcon command="ROTATE" size={13} />, action: () => onExecuteCommand('ROTATE') },
-      { label: 'Scale', shortcut: 'SC', icon: <CadToolIcon command="SCALE" size={13} />, action: () => onExecuteCommand('SCALE') },
-      { label: 'Stretch', shortcut: 'S', icon: <CadToolIcon command="STRETCH" size={13} />, action: () => onExecuteCommand('STRETCH') },
-      { label: 'Lengthen', shortcut: 'LEN', icon: <CadToolIcon command="LENGTHEN" size={13} />, action: () => onExecuteCommand('LENGTHEN') },
-      { label: 'Trim', shortcut: 'TR', divider: true, icon: <CadToolIcon command="TRIM" size={13} />, action: () => onExecuteCommand('TRIM') },
-      { label: 'Extend', shortcut: 'EX', icon: <CadToolIcon command="EXTEND" size={13} />, action: () => onExecuteCommand('EXTEND') },
-      { label: 'Break', shortcut: 'BR', icon: <CadToolIcon command="BREAK" size={13} />, action: () => onExecuteCommand('BREAK') },
-      { label: 'Join', shortcut: 'J', icon: <CadToolIcon command="JOIN" size={13} />, action: () => onExecuteCommand('JOIN') },
-      { label: 'Chamfer', shortcut: 'CHA', icon: <CadToolIcon command="CHAMFER" size={13} />, action: () => onExecuteCommand('CHAMFER') },
-      { label: 'Fillet', shortcut: 'F', icon: <CadToolIcon command="FILLET" size={13} />, action: () => onExecuteCommand('FILLET') },
-      { label: 'Align', shortcut: 'AL', icon: <CadToolIcon command="ALIGN" size={13} />, action: () => onExecuteCommand('ALIGN') },
+      { label: 'Erase', shortcut: 'E', divider: true, isCadIcon: true, icon: <CadToolIcon command="ERASE" size={13} />, action: () => onExecuteCommand('ERASE') },
+      { label: 'Copy', shortcut: 'CO', isCadIcon: true, icon: <CadToolIcon command="COPY" size={13} />, action: () => onExecuteCommand('COPY') },
+      { label: 'Mirror', shortcut: 'MI', isCadIcon: true, icon: <CadToolIcon command="MIRROR" size={13} />, action: () => onExecuteCommand('MIRROR') },
+      { label: 'Offset', shortcut: 'O', isCadIcon: true, icon: <CadToolIcon command="OFFSET" size={13} />, action: () => onExecuteCommand('OFFSET') },
+      { label: 'Array...', shortcut: 'AR', isCadIcon: true, icon: <CadToolIcon command="ARRAY" size={13} />, action: () => onExecuteCommand('ARRAY') },
+      { label: 'Move', shortcut: 'M', divider: true, isCadIcon: true, icon: <CadToolIcon command="MOVE" size={13} />, action: () => onExecuteCommand('MOVE') },
+      { label: 'Rotate', shortcut: 'RO', isCadIcon: true, icon: <CadToolIcon command="ROTATE" size={13} />, action: () => onExecuteCommand('ROTATE') },
+      { label: 'Scale', shortcut: 'SC', isCadIcon: true, icon: <CadToolIcon command="SCALE" size={13} />, action: () => onExecuteCommand('SCALE') },
+      { label: 'Stretch', shortcut: 'S', isCadIcon: true, icon: <CadToolIcon command="STRETCH" size={13} />, action: () => onExecuteCommand('STRETCH') },
+      { label: 'Lengthen', shortcut: 'LEN', isCadIcon: true, icon: <CadToolIcon command="LENGTHEN" size={13} />, action: () => onExecuteCommand('LENGTHEN') },
+      { label: 'Trim', shortcut: 'TR', divider: true, isCadIcon: true, icon: <CadToolIcon command="TRIM" size={13} />, action: () => onExecuteCommand('TRIM') },
+      { label: 'Extend', shortcut: 'EX', isCadIcon: true, icon: <CadToolIcon command="EXTEND" size={13} />, action: () => onExecuteCommand('EXTEND') },
+      { label: 'Break', shortcut: 'BR', isCadIcon: true, icon: <CadToolIcon command="BREAK" size={13} />, action: () => onExecuteCommand('BREAK') },
+      { label: 'Join', shortcut: 'J', isCadIcon: true, icon: <CadToolIcon command="JOIN" size={13} />, action: () => onExecuteCommand('JOIN') },
+      { label: 'Chamfer', shortcut: 'CHA', isCadIcon: true, icon: <CadToolIcon command="CHAMFER" size={13} />, action: () => onExecuteCommand('CHAMFER') },
+      { label: 'Fillet', shortcut: 'F', isCadIcon: true, icon: <CadToolIcon command="FILLET" size={13} />, action: () => onExecuteCommand('FILLET') },
+      { label: 'Align', shortcut: 'AL', isCadIcon: true, icon: <CadToolIcon command="ALIGN" size={13} />, action: () => onExecuteCommand('ALIGN') },
       { label: 'Edit Text / Dimension...', shortcut: 'ED', divider: true, icon: <Edit3 size={13} />, action: () => onExecuteCommand('TEXTEDIT') },
-      { label: 'Explode', shortcut: 'X', icon: <CadToolIcon command="EXPLODE" size={13} />, action: () => onExecuteCommand('EXPLODE') },
+      { label: 'Explode', shortcut: 'X', isCadIcon: true, icon: <CadToolIcon command="EXPLODE" size={13} />, action: () => onExecuteCommand('EXPLODE') },
+    ],
+    Window: [
+      { label: 'Close', shortcut: 'Ctrl+W', icon: <X size={13} />, action: () => onFileAction('close_tab') },
+      { label: 'Desktop Interface', divider: true, checked: resolvedPlatform === 'desktop', icon: <Monitor size={13} />, action: () => onChangePlatformMode('desktop') },
+      { label: 'Tablet Interface', checked: resolvedPlatform === 'tablet', icon: <Tablet size={13} />, action: () => onChangePlatformMode('tablet') },
+      { label: 'Phone Interface', checked: resolvedPlatform === 'phone', icon: <Smartphone size={13} />, action: () => onChangePlatformMode('phone') },
+      { label: 'Auto-Detect Device', divider: true, checked: platformMode === 'auto', icon: <Wrench size={13} />, action: () => onChangePlatformMode('auto') },
+    ],
+    Help: [
+      { label: 'CAD Tool & Command Guide...', shortcut: 'F1', icon: <HelpCircle size={13} />, action: () => onOpenModal('tool_guide') },
+      { label: 'Engineering Templates', divider: true, icon: <PenTool size={13} />, action: () => onOpenModal('templates') },
+      { label: 'DWG / DXF Compatibility', icon: <Info size={13} />, action: () => onOpenModal('dwg_notice') },
+      { label: 'About CAD MASTER', icon: <Info size={13} />, action: () => onOpenModal('about') },
     ],
     Express: [
       {
@@ -362,38 +524,23 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         action: () => (onCustomizeToolbar ? onCustomizeToolbar('draw') : onOpenModal('toolbar_customize')),
       },
       {
-        label: 'Customize Draw Toolbar...',
-        icon: <CadToolIcon command="LINE" size={13} />,
-        action: () => (onCustomizeToolbar ? onCustomizeToolbar('draw') : onOpenModal('toolbar_customize')),
-      },
-      {
-        label: 'Customize Modify Toolbar...',
-        icon: <CadToolIcon command="MOVE" size={13} />,
-        action: () => (onCustomizeToolbar ? onCustomizeToolbar('modify') : onOpenModal('toolbar_customize')),
-      },
-      {
-        label: 'Customize Dimension Toolbar...',
-        icon: <CadToolIcon command="DIMLINEAR" size={13} />,
-        action: () => (onCustomizeToolbar ? onCustomizeToolbar('dimension') : onOpenModal('toolbar_customize')),
-      },
-      {
         label: 'Toolbars (Show / Hide / Reset)',
         divider: true,
         icon: <Wrench size={13} />,
         submenu: [
           {
-            label: `Draw Toolbar: ${toolbarVisibility?.draw === false ? 'OFF' : 'ON'}`,
-            icon: <CadToolIcon command="LINE" size={13} />,
+            label: 'Draw Toolbar',
+            checked: toolbarVisibility?.draw !== false,
             action: () => onToggleToolbarVisibility?.('draw'),
           },
           {
-            label: `Modify Toolbar: ${toolbarVisibility?.modify === false ? 'OFF' : 'ON'}`,
-            icon: <CadToolIcon command="MOVE" size={13} />,
+            label: 'Modify Toolbar',
+            checked: toolbarVisibility?.modify !== false,
             action: () => onToggleToolbarVisibility?.('modify'),
           },
           {
-            label: `Dimension Toolbar: ${toolbarVisibility?.dimension === false ? 'OFF' : 'ON'}`,
-            icon: <CadToolIcon command="DIMLINEAR" size={13} />,
+            label: 'Dimension Toolbar',
+            checked: toolbarVisibility?.dimension !== false,
             action: () => onToggleToolbarVisibility?.('dimension'),
           },
           {
@@ -424,38 +571,25 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         ],
       },
       {
-        label: 'Text & Annotation',
+        label: 'Text',
         icon: <Edit3 size={13} />,
         submenu: [
           { label: 'Find & Replace Text...', shortcut: 'Ctrl+F', icon: <Search size={13} />, action: onOpenFind },
-          { label: 'Single Line Text', shortcut: 'T', icon: <CadToolIcon command="TEXT" size={13} />, action: () => onExecuteCommand('TEXT') },
-          { label: 'Multiline Text', shortcut: 'MT', icon: <CadToolIcon command="MTEXT" size={13} />, action: () => onExecuteCommand('MTEXT') },
+          { label: 'Single Line Text', shortcut: 'T', isCadIcon: true, icon: <CadToolIcon command="TEXT" size={13} />, action: () => onExecuteCommand('TEXT') },
+          { label: 'Multiline Text', shortcut: 'MT', isCadIcon: true, icon: <CadToolIcon command="MTEXT" size={13} />, action: () => onExecuteCommand('MTEXT') },
         ],
       },
       {
         label: 'Blocks & Layout Utilities',
         icon: <Box size={13} />,
         submenu: [
-          { label: 'Create Block...', shortcut: 'B', icon: <CadToolIcon command="BLOCK" size={13} />, action: onCreateBlock },
+          { label: 'Create Block...', shortcut: 'B', isCadIcon: true, icon: <CadToolIcon command="BLOCK" size={13} />, action: onCreateBlock },
           { label: 'Insert Block...', shortcut: 'I', icon: <Box size={13} />, action: () => onTogglePanelTab('blocks') },
-          { label: 'Explode Selected', shortcut: 'X', icon: <CadToolIcon command="EXPLODE" size={13} />, action: () => onExecuteCommand('EXPLODE') },
-          { label: 'Join Segments', shortcut: 'J', icon: <CadToolIcon command="JOIN" size={13} />, action: () => onExecuteCommand('JOIN') },
+          { label: 'Explode Selected', shortcut: 'X', isCadIcon: true, icon: <CadToolIcon command="EXPLODE" size={13} />, action: () => onExecuteCommand('EXPLODE') },
+          { label: 'Join Segments', shortcut: 'J', isCadIcon: true, icon: <CadToolIcon command="JOIN" size={13} />, action: () => onExecuteCommand('JOIN') },
           { label: 'Drawing Units & Converter...', shortcut: 'UN', icon: <Compass size={13} />, action: () => onOpenModal('units') },
         ],
       },
-    ],
-    Window: [
-      { label: 'Close Active Drawing', shortcut: 'Ctrl+W', icon: <X size={13} />, action: () => onFileAction('close_tab') },
-      { label: 'Desktop Classic Workspace', divider: true, icon: <Monitor size={13} />, action: () => onChangePlatformMode('desktop') },
-      { label: 'Android Tablet Workspace', icon: <Tablet size={13} />, action: () => onChangePlatformMode('tablet') },
-      { label: 'Android Phone Workspace', icon: <Smartphone size={13} />, action: () => onChangePlatformMode('phone') },
-      { label: 'Auto-Detect Device', divider: true, icon: <Wrench size={13} />, action: () => onChangePlatformMode('auto') },
-    ],
-    Help: [
-      { label: 'CAD Tool & Command Guide...', shortcut: 'F1', icon: <HelpCircle size={13} />, action: () => onOpenModal('tool_guide') },
-      { label: 'Engineering Templates', divider: true, icon: <PenTool size={13} />, action: () => onOpenModal('templates') },
-      { label: 'DWG / DXF Compatibility', icon: <Info size={13} />, action: () => onOpenModal('dwg_notice') },
-      { label: 'About CAD MASTER', icon: <Info size={13} />, action: () => onOpenModal('about') },
     ],
   };
 
@@ -483,27 +617,28 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     setPhoneMenuOpen(false);
   };
 
+  // Light classic AutoCAD 2018 dropdown menus (#f4f5f7 surface, #d6e7fb hover)
   const renderMenuDropdown = () => {
     if (!openMenu || !menus[openMenu.name]) return null;
     const items = menus[openMenu.name];
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-    const dropdownWidth = 244;
+    const dropdownWidth = 252;
     const clampedLeft = Math.max(4, Math.min(openMenu.left, vw - dropdownWidth - 4));
     const activeSubItem = openSubIdx !== null ? items[openSubIdx] : null;
-    const flipSubLeft = clampedLeft + dropdownWidth + 196 > vw;
+    const flipSubLeft = clampedLeft + dropdownWidth + 204 > vw;
 
     return (
       <div
         style={{ left: clampedLeft, top: Math.min(openMenu.top, vh - 180), width: dropdownWidth }}
-        className="fixed z-50 bg-[#232833] border border-[#465063] rounded-xs shadow-2xl py-1 max-h-[78vh] overflow-y-auto cad-scroll"
+        className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 max-h-[80vh] overflow-y-auto text-[#1e242d]"
       >
         {items.map((item, idx) => {
           const hasSub = Boolean(item.submenu && item.submenu.length > 0);
           const isSubOpen = openSubIdx === idx && hasSub;
           return (
             <React.Fragment key={`${item.label}_${idx}`}>
-              {item.divider && <div className="my-1 mx-2 border-t border-[#363f50]" />}
+              {item.divider && <div className="my-1 mx-2 border-t border-[#d8dde6]" />}
               <button
                 type="button"
                 disabled={item.disabled}
@@ -520,29 +655,28 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                   closeAllMenus();
                   item.action?.();
                 }}
-                className={`w-full px-2 py-1 text-left text-[11.5px] flex items-center gap-2 transition-colors ${
+                className={`w-full px-2.5 py-[4px] text-left text-[11.5px] flex items-center gap-2 transition-colors ${
                   isSubOpen
-                    ? 'bg-[#324056] text-white'
-                    : 'text-[#e2e8f0] hover:bg-[#324056] hover:text-white'
+                    ? 'bg-[#cfe2fa] text-[#0f172a]'
+                    : 'text-[#1e242d] hover:bg-[#d6e7fb] hover:text-[#0f172a]'
                 } disabled:opacity-40 disabled:pointer-events-none`}
               >
-                <span className="w-4 h-4 flex items-center justify-center text-[#94a3b8] shrink-0">
-                  {item.icon}
+                <span className="w-4 h-4 flex items-center justify-center text-[#334155] shrink-0">
+                  {renderLightMenuIcon(item)}
                 </span>
                 <span className="flex-1 truncate">{item.label}</span>
                 {hasSub ? (
-                  <ChevronRight size={12} className="text-[#94a3b8] shrink-0" />
+                  <ChevronRight size={12} className="text-[#475569] shrink-0" />
                 ) : item.shortcut ? (
-                  <span className="text-[10px] font-mono-cad text-[#7c899e] shrink-0">
+                  <span className="text-[10px] font-mono-cad text-[#64748b] shrink-0">
                     {item.shortcut}
                   </span>
                 ) : null}
               </button>
 
-              {/* Inline expanded submenu on touch/narrow viewports, or flyout on desktop */}
               {isSubOpen && activeSubItem?.submenu && (
                 isPhone ? (
-                  <div className="bg-[#1b2029] border-y border-[#343d4d] py-0.5 pl-6 pr-1">
+                  <div className="bg-[#e8ecf2] border-y border-[#cbd5e1] py-0.5 pl-6 pr-1">
                     {activeSubItem.submenu.map((sub, sIdx) => (
                       <button
                         key={`${sub.label}_${sIdx}`}
@@ -552,16 +686,16 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                           closeAllMenus();
                           sub.action?.();
                         }}
-                        className="w-full px-2 py-1.5 text-left text-[11px] text-[#cbd5e1] hover:bg-[#324056] hover:text-white flex items-center justify-between gap-2"
+                        className="w-full px-2 py-1.5 text-left text-[11px] text-[#1e242d] hover:bg-[#cfe2fa] flex items-center justify-between gap-2"
                       >
                         <span className="flex items-center gap-2 truncate">
-                          <span className="w-3.5 h-3.5 flex items-center justify-center text-[#94a3b8] shrink-0">
-                            {sub.icon}
+                          <span className="w-4 h-4 flex items-center justify-center text-[#334155] shrink-0">
+                            {renderLightMenuIcon(sub)}
                           </span>
                           <span className="truncate">{sub.label}</span>
                         </span>
                         {sub.shortcut && (
-                          <span className="text-[10px] font-mono-cad text-[#7c899e] shrink-0">
+                          <span className="text-[10px] font-mono-cad text-[#64748b] shrink-0">
                             {sub.shortcut}
                           </span>
                         )}
@@ -571,34 +705,36 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                 ) : (
                   <div
                     style={{
-                      left: flipSubLeft ? Math.max(4, clampedLeft - 196) : clampedLeft + dropdownWidth - 2,
-                      top: Math.min(openMenu.top + Math.min(idx * 24, 240), vh - 180),
-                      width: 196,
+                      left: flipSubLeft ? Math.max(4, clampedLeft - 208) : clampedLeft + dropdownWidth - 2,
+                      top: Math.min(openMenu.top + Math.min(idx * 25, 280), vh - 180),
+                      width: 208,
                     }}
-                    className="fixed z-50 bg-[#232833] border border-[#465063] rounded-xs shadow-2xl py-1"
+                    className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 text-[#1e242d]"
                   >
                     {activeSubItem.submenu.map((sub, sIdx) => (
-                      <button
-                        key={`${sub.label}_${sIdx}`}
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={(e) => {
-                          e.currentTarget.blur();
-                          closeAllMenus();
-                          sub.action?.();
-                        }}
-                        className="w-full px-2.5 py-1 text-left text-[11.5px] text-[#e2e8f0] hover:bg-[#324056] hover:text-white flex items-center gap-2"
-                      >
-                        <span className="w-4 h-4 flex items-center justify-center text-[#94a3b8] shrink-0">
-                          {sub.icon}
-                        </span>
-                        <span className="flex-1 truncate">{sub.label}</span>
-                        {sub.shortcut && (
-                          <span className="text-[10px] font-mono-cad text-[#7c899e] shrink-0">
-                            {sub.shortcut}
+                      <React.Fragment key={`${sub.label}_${sIdx}`}>
+                        {sub.divider && <div className="my-1 mx-2 border-t border-[#d8dde6]" />}
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            closeAllMenus();
+                            sub.action?.();
+                          }}
+                          className="w-full px-2.5 py-[4px] text-left text-[11.5px] text-[#1e242d] hover:bg-[#d6e7fb] hover:text-[#0f172a] flex items-center gap-2"
+                        >
+                          <span className="w-4 h-4 flex items-center justify-center text-[#334155] shrink-0">
+                            {renderLightMenuIcon(sub)}
                           </span>
-                        )}
-                      </button>
+                          <span className="flex-1 truncate">{sub.label}</span>
+                          {sub.shortcut && (
+                            <span className="text-[10px] font-mono-cad text-[#64748b] shrink-0">
+                              {sub.shortcut}
+                            </span>
+                          )}
+                        </button>
+                      </React.Fragment>
                     ))}
                   </div>
                 )
@@ -613,41 +749,54 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   const renderMenuBarStrip = (compactPhone = false) => (
     <nav
       aria-label="AutoCAD Classic Menu Bar"
-      className={`flex items-center gap-0.5 px-1.5 bg-[#20242d] border-b border-[#323947] overflow-x-auto cad-scroll shrink-0 ${
-        compactPhone ? 'h-7 text-[11.5px]' : 'h-6 text-[11.5px]'
+      className={`flex items-center justify-between gap-2 px-1.5 bg-[#20242c] border-b border-[#303643] overflow-x-auto cad-scroll shrink-0 ${
+        compactPhone ? 'h-7 text-[11.5px]' : 'h-[23px] text-[11.5px]'
       }`}
     >
-      {Object.keys(menus).map((menuName) => {
-        const isOpen = openMenu?.name === menuName;
-        return (
-          <button
-            key={menuName}
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              setPhoneMenuOpen(false);
-              if (isOpen) {
-                setOpenMenu(null);
-                setOpenSubIdx(null);
-              } else {
-                openMenuAtButton(menuName, e.currentTarget);
-              }
-            }}
-            onMouseEnter={(e) => {
-              if (openMenu && openMenu.name !== menuName) {
-                openMenuAtButton(menuName, e.currentTarget);
-              }
-            }}
-            className={`px-2 py-0.5 rounded-xs border transition-colors whitespace-nowrap shrink-0 ${
-              isOpen
-                ? 'bg-[#324056] border-[#4e607c] text-white'
-                : 'border-transparent text-[#d5dae3] hover:bg-[#2d3442] hover:border-[#424c60] hover:text-white'
-            }`}
-          >
-            {menuName}
-          </button>
-        );
-      })}
+      <div className="flex items-center gap-0.5 min-w-0">
+        {Object.keys(menus).map((menuName) => {
+          const isOpen = openMenu?.name === menuName;
+          return (
+            <button
+              key={menuName}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                setPhoneMenuOpen(false);
+                if (isOpen) {
+                  setOpenMenu(null);
+                  setOpenSubIdx(null);
+                } else {
+                  openMenuAtButton(menuName, e.currentTarget);
+                }
+              }}
+              onMouseEnter={(e) => {
+                if (openMenu && openMenu.name !== menuName) {
+                  openMenuAtButton(menuName, e.currentTarget);
+                }
+              }}
+              className={`px-2 py-0.5 rounded-xs border transition-colors whitespace-nowrap shrink-0 ${
+                isOpen
+                  ? 'bg-[#364153] border-[#52627c] text-white'
+                  : 'border-transparent text-[#d5dae3] hover:bg-[#2d3340] hover:border-[#424b5e] hover:text-white'
+              }`}
+            >
+              {menuName}
+            </button>
+          );
+        })}
+      </div>
+
+      {!compactPhone && cleanScreen && onToggleCleanScreen && (
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={onToggleCleanScreen}
+          className="px-2 py-0.5 rounded-xs text-[10.5px] bg-[#38bdf8]/20 border border-[#38bdf8]/50 text-[#7dd3fc] hover:text-white whitespace-nowrap shrink-0"
+        >
+          Exit Clean Screen (Ctrl+0)
+        </button>
+      )}
     </nav>
   );
 
@@ -735,7 +884,6 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           </div>
         </header>
 
-        {/* AutoCAD Classic Menu Bar (File, Edit, View, Insert, Format, Tools, Draw, Dimension, Modify, Window, Help) */}
         {renderMenuBarStrip(true)}
         {renderMenuDropdown()}
 
@@ -757,16 +905,16 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               },
               { label: 'Find Text in Drawing (FIND)', action: onOpenFind },
               { label: 'Identify Point Coordinates (ID)', action: () => onExecuteCommand('ID') },
-              { label: 'Cycle Background (Black / Slate / White)', action: onCycleBgColor },
+              { label: 'Cycle Background Theme', action: onCycleBgColor },
               { label: 'Customize Toolbars (Express)...', action: () => onOpenModal('toolbar_customize') },
               { label: 'Toolbar & Command Guide...', action: () => onOpenModal('tool_guide') },
-              { label: multiSelectMode ? 'Multi-Select: ON (Tap to Disable)' : 'Multi-Select: OFF (Tap to Enable)', action: onToggleMultiSelect },
+              { label: multiSelectMode ? 'Auto Multi-Select: ON' : 'Auto Multi-Select: OFF', action: onToggleMultiSelect },
               { label: 'Select Similar Objects', action: () => onExecuteCommand('SELECTSIMILAR') },
               { label: 'Measure Distance (DI)', action: () => onExecuteCommand('DIST') },
               { label: 'Measure Area (AA)', action: () => onExecuteCommand('AREA') },
               { label: 'Drawing Units & Converter (UN)...', action: () => onOpenModal('units') },
               { label: 'Dimension Style Manager...', action: () => onOpenModal('dimstyle') },
-              { label: 'Drafting & OSNAP Settings...', action: () => onOpenModal('settings') },
+              { label: 'Options / Drafting Settings...', action: () => onOpenModal('settings') },
               { label: 'Switch to Desktop Workspace', action: () => onChangePlatformMode('desktop') },
             ].map((item, idx) => (
               <button
@@ -788,23 +936,135 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     );
   }
 
+  const workspaceSelectValue =
+    workspaceMode === 'fastview' ? 'fastview' : workspacePreset === 'classic' ? 'classic' : 'drafting';
+
+  const runToolSearch = (cmdId: CadCommandId) => {
+    setToolSearch('');
+    setToolSearchFocused(false);
+    onExecuteCommand(cmdId);
+  };
+
   return (
-    <div className="bg-[#21252e] border-b border-[#343b48] select-none shrink-0" ref={menuRef}>
-      {/* A. Top Title Bar */}
-      <div className="flex items-center justify-between px-2.5 h-7 bg-[#171a21] border-b border-[#2c323e] text-xs">
-        <div className="flex items-center gap-2 min-w-0">
-          <CadBrandLogo size={17} />
-          <span className="font-bold tracking-tight text-white whitespace-nowrap">CAD MASTER</span>
-          <span className="text-[#475569]">|</span>
-          <span className="text-[#cbd5e1] truncate font-medium">
+    <div className="bg-[#20242c] border-b border-[#1c2026] select-none shrink-0" ref={menuRef}>
+      {/* A. AutoCAD 2018 Title Bar + Quick Access Toolbar (QAT) + Workspace Switcher + Command Search */}
+      <div className="flex items-center justify-between gap-2 px-2 h-8 bg-[#181b22] border-b border-[#2a303b] text-xs">
+        {/* Left: Emblem + QAT Icons + Workspace Switcher */}
+        <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+          <div
+            title="CAD MASTER Application Menu"
+            onClick={(e) => openMenuAtButton('File', e.currentTarget as unknown as HTMLButtonElement)}
+            className="w-6 h-6 rounded-xs bg-gradient-to-b from-[#d9303e] to-[#a91c28] border border-[#f26b76]/40 flex items-center justify-center shadow-inner cursor-pointer shrink-0"
+          >
+            <span className="text-[13px] font-black text-white leading-none tracking-tighter">A</span>
+          </div>
+
+          <div className="hidden md:flex items-center gap-0.5 pl-1 border-l border-[#2e3542]">
+            <QatBtn icon={<FilePlus size={13} />} title="New Drawing (Ctrl+N)" onClick={() => onFileAction('new_dwg')} />
+            <QatBtn icon={<FolderOpen size={13} />} title="Open (Ctrl+O)" onClick={() => onFileAction('open')} />
+            <QatBtn icon={<Save size={13} />} title="Save (Ctrl+S)" onClick={() => onFileAction('save')} />
+            <QatBtn icon={<SaveAll size={13} />} title="Save As (Ctrl+Shift+S)" onClick={() => onFileAction('saveas')} />
+            <QatBtn icon={<Printer size={13} />} title="Plot / Vector PDF (Ctrl+P)" onClick={() => onFileAction('print')} />
+            <div className="w-px h-3.5 bg-[#323947] mx-0.5" />
+            <QatBtn icon={<Undo2 size={13} />} title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => onEditAction('undo')} />
+            <QatBtn icon={<Redo2 size={13} />} title="Redo (Ctrl+Y)" disabled={!canRedo} onClick={() => onEditAction('redo')} />
+          </div>
+
+          <select
+            value={workspaceSelectValue}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === 'fastview') {
+                onSetWorkspaceMode?.('fastview');
+              } else {
+                onSetWorkspaceMode?.('edit');
+                onChangeWorkspacePreset?.(val === 'classic' ? 'classic' : 'drafting');
+              }
+            }}
+            title="Switch CAD Workspace (Drafting & Annotation Ribbon, CAD Classic, or DWG FastView)"
+            className="h-5.5 px-1.5 rounded-xs bg-[#242a35] border border-[#394252] text-[11px] text-[#e2e8f0] focus:outline-none hover:border-[#4c586d] max-w-[165px]"
+          >
+            <option value="drafting" className="bg-[#1b1f27] text-white">Drafting &amp; Annotation</option>
+            <option value="classic" className="bg-[#1b1f27] text-white">CAD Classic</option>
+            <option value="fastview" className="bg-[#1b1f27] text-white">DWG FastView</option>
+          </select>
+        </div>
+
+        {/* Center: Active Drawing Filename */}
+        <div className="flex items-center justify-center gap-1.5 min-w-0 flex-1 px-2">
+          <CadBrandLogo size={15} />
+          <span className="font-semibold tracking-tight text-[#cbd5e1] hidden xl:inline whitespace-nowrap">
+            CAD MASTER
+          </span>
+          <span className="text-[#475569] hidden xl:inline">—</span>
+          <span className="text-[#f1f5f9] truncate font-medium text-[11.5px]">
             {doc.metadata.filename}
             {isDirty ? ' *' : ''}
           </span>
         </div>
 
-        {/* Platform Preview Switcher + Desktop Window Controls */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden sm:flex items-center bg-[#1e232c] border border-[#323947] rounded p-0.5 gap-0.5">
+        {/* Right: Command / Tool Search + Device Mode + Options + Guide + Window Controls */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* AutoCAD 2018-style InfoCenter / Command Search */}
+          <div ref={searchWrapRef} className="relative hidden lg:block">
+            <div className="flex items-center bg-[#252b35] border border-[#3a4252] focus-within:border-[#38bdf8] rounded-xs px-1.5 h-5.5 w-44 xl:w-52">
+              <Search size={11} className="text-[#94a3b8] mr-1.5 shrink-0" />
+              <input
+                type="text"
+                value={toolSearch}
+                onFocus={() => setToolSearchFocused(true)}
+                onChange={(e) => {
+                  setToolSearch(e.target.value);
+                  setToolSearchFocused(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown' && searchResults.length > 0) {
+                    e.preventDefault();
+                    setToolSearchIdx((i) => (i + 1) % searchResults.length);
+                  } else if (e.key === 'ArrowUp' && searchResults.length > 0) {
+                    e.preventDefault();
+                    setToolSearchIdx((i) => (i - 1 + searchResults.length) % searchResults.length);
+                  } else if (e.key === 'Enter' && searchResults.length > 0) {
+                    e.preventDefault();
+                    const picked = searchResults[Math.min(toolSearchIdx, searchResults.length - 1)];
+                    if (picked) runToolSearch(picked.id);
+                  } else if (e.key === 'Escape') {
+                    setToolSearch('');
+                    setToolSearchFocused(false);
+                    (e.currentTarget as HTMLInputElement).blur();
+                  }
+                }}
+                placeholder="Type a command or tool..."
+                className="w-full bg-transparent text-[11px] text-white placeholder-[#7d889c] focus:outline-none"
+              />
+            </div>
+
+            {toolSearchFocused && searchResults.length > 0 && (
+              <div className="absolute right-0 top-full mt-1 z-50 w-64 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-2xl py-1 text-[#1e242d]">
+                {searchResults.map((cmd, idx) => (
+                  <button
+                    key={cmd.id}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => runToolSearch(cmd.id)}
+                    className={`w-full px-2.5 py-1 text-left text-[11px] flex items-center justify-between gap-2 ${
+                      idx === toolSearchIdx ? 'bg-[#cfe2fa] text-[#0f172a]' : 'hover:bg-[#d6e7fb]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 truncate">
+                      <span className="font-semibold text-[#0284c7]">{cmd.id}</span>
+                      <span className="text-[#334155] truncate">{cmd.label}</span>
+                    </span>
+                    <span className="text-[10px] font-mono-cad text-[#64748b] shrink-0">
+                      {cmd.aliases[0]}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="hidden sm:flex items-center bg-[#20252f] border border-[#323947] rounded-xs p-0.5 gap-0.5">
             {(
               [
                 { mode: 'desktop' as const, icon: <Monitor size={11} />, label: 'Desktop' },
@@ -817,38 +1077,54 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               return (
                 <button
                   key={item.mode}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onChangePlatformMode(item.mode)}
                   title={`${item.label} Interface Mode`}
-                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] transition-colors ${
+                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded-xs text-[10px] transition-colors ${
                     active ? 'bg-[#38bdf8]/20 text-[#38bdf8]' : 'text-[#94a3b8] hover:text-white'
                   }`}
                 >
                   {item.icon}
-                  <span className="hidden lg:inline">{item.label}</span>
+                  <span className="hidden xl:inline">{item.label}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="flex items-center gap-0.5">
+          <QatBtn
+            icon={<Settings size={13} />}
+            title="Options (OP)"
+            onClick={() => onOpenModal('settings')}
+          />
+          <QatBtn
+            icon={<HelpCircle size={13} />}
+            title="CAD Tool & Command Guide (F1)"
+            onClick={() => onOpenModal('tool_guide')}
+          />
+
+          <div className="flex items-center gap-0.5 pl-0.5 border-l border-[#2c3340]">
             <button
+              type="button"
               onClick={() => handleWindowControl('minimize')}
               title="Minimize"
-              className="w-6 h-5 flex items-center justify-center rounded hover:bg-[#2c3340] text-[#94a3b8]"
+              className="w-6 h-5 flex items-center justify-center rounded-xs hover:bg-[#2c3340] text-[#94a3b8]"
             >
               <Minus size={12} />
             </button>
             <button
+              type="button"
               onClick={() => handleWindowControl('maximize')}
               title="Maximize / Fullscreen"
-              className="w-6 h-5 flex items-center justify-center rounded hover:bg-[#2c3340] text-[#94a3b8]"
+              className="w-6 h-5 flex items-center justify-center rounded-xs hover:bg-[#2c3340] text-[#94a3b8]"
             >
               <Square size={10} />
             </button>
             <button
+              type="button"
               onClick={() => handleWindowControl('close')}
               title="Close Window"
-              className="w-6 h-5 flex items-center justify-center rounded hover:bg-[#dc2626] text-[#94a3b8] hover:text-white"
+              className="w-6 h-5 flex items-center justify-center rounded-xs hover:bg-[#dc2626] text-[#94a3b8] hover:text-white"
             >
               <X size={12} />
             </button>
@@ -856,176 +1132,145 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         </div>
       </div>
 
-      {/* B. AutoCAD Classic Menu Bar */}
+      {/* B. AutoCAD Classic Menu Bar (Light Dropdown Menus) */}
       {renderMenuBarStrip(false)}
       {renderMenuDropdown()}
 
-      {/* C. Standard Toolbar */}
-      <div className="flex items-center gap-1 px-2 py-1 bg-[#222731] overflow-x-auto cad-scroll">
-        <StdBtn icon={<FilePlus size={14} />} title="New Drawing (Ctrl+N)" onClick={() => onFileAction('new_dwg')} />
-        <StdBtn icon={<FolderOpen size={14} />} title="Open (.dwg, .dxf, .svg, .cadmaster)" onClick={() => onFileAction('open')} />
-        <StdBtn icon={<Save size={14} />} title="Save Drawing (Ctrl+S)" onClick={() => onFileAction('save')} />
-        <StdBtn icon={<SaveAll size={14} />} title="Save As (.DXF, .CADMASTER, .SVG, .PDF, .PNG)" onClick={() => onFileAction('saveas')} />
-        <StdBtn icon={<Printer size={14} />} title="Plot / Vector PDF Export" onClick={() => onFileAction('print')} />
-
-        <div className="w-px h-4 bg-[#363e4d] mx-1 shrink-0" />
-
-        <StdBtn
-          icon={<Undo2 size={14} />}
-          title="Undo (Ctrl+Z)"
-          disabled={!canUndo}
-          onClick={() => onEditAction('undo')}
+      {/* C. AutoCAD 2018 Ribbon (Drafting & Annotation) OR Classic Standard Toolbar */}
+      {!cleanScreen && workspacePreset === 'drafting' && workspaceMode !== 'fastview' ? (
+        <CadRibbon
+          doc={doc}
+          activeTab={ribbonTab}
+          collapsed={ribbonCollapsed}
+          onChangeTab={(tab) => onChangeRibbonTab?.(tab)}
+          onToggleCollapsed={() => onToggleRibbonCollapsed?.()}
+          activeCommand={activeCommand}
+          selectedCount={selectedCount}
+          showRightPanels={showRightPanels}
+          activeRightTab={activeRightTab}
+          showFileTabs={showFileTabs}
+          showLayoutTabs={showLayoutTabs}
+          isModelSpace={isModelSpace}
+          onExecuteCommand={onExecuteCommand}
+          onFileAction={(a) => onFileAction(a)}
+          onEditAction={(a) => onEditAction(a)}
+          onSetActiveLayer={onSetActiveLayer}
+          onToggleActiveLayerProp={(prop) => onToggleActiveLayerProp?.(prop)}
+          onTogglePanelTab={onTogglePanelTab}
+          onOpenModal={(m) => onOpenModal(m)}
+          onOpenFind={onOpenFind}
+          onCycleBgColor={onCycleBgColor}
+          onToggleFileTabs={() => onToggleFileTabs?.()}
+          onToggleLayoutTabs={() => onToggleLayoutTabs?.()}
+          onToggleModelPaper={() => onToggleModelPaper?.()}
         />
-        <StdBtn
-          icon={<Redo2 size={14} />}
-          title="Redo (Ctrl+Y)"
-          disabled={!canRedo}
-          onClick={() => onEditAction('redo')}
-        />
+      ) : !cleanScreen ? (
+        <div className="flex items-center gap-1 px-2 py-1 bg-[#262b34] border-b border-[#1c2026] overflow-x-auto cad-scroll">
+          <StdBtn icon={<FilePlus size={14} />} title="New Drawing (Ctrl+N)" onClick={() => onFileAction('new_dwg')} />
+          <StdBtn icon={<FolderOpen size={14} />} title="Open (.dwg, .dxf, .svg)" onClick={() => onFileAction('open')} />
+          <StdBtn icon={<Save size={14} />} title="Save Drawing (Ctrl+S)" onClick={() => onFileAction('save')} />
+          <StdBtn icon={<SaveAll size={14} />} title="Save As..." onClick={() => onFileAction('saveas')} />
+          <StdBtn icon={<Printer size={14} />} title="Plot / Vector PDF (Ctrl+P)" onClick={() => onFileAction('print')} />
 
-        <div className="w-px h-4 bg-[#363e4d] mx-1 shrink-0" />
+          <div className="w-px h-4 bg-[#394150] mx-1 shrink-0" />
 
-        <StdBtn
-          icon={<Hand size={14} />}
-          title="Pan (P)"
-          active={activeCommand === 'PAN'}
-          onClick={() => onExecuteCommand('PAN')}
-        />
-        <StdBtn icon={<ZoomIn size={14} />} title="Zoom In" onClick={() => onExecuteCommand('ZOOM_IN')} />
-        <StdBtn icon={<ZoomOut size={14} />} title="Zoom Out" onClick={() => onExecuteCommand('ZOOM_OUT')} />
-        <StdBtn icon={<Maximize2 size={14} />} title="Zoom Extents (ZE)" onClick={() => onExecuteCommand('ZOOM_EXTENTS')} />
-        <StdBtn
-          icon={<ScanSearch size={14} />}
-          title="Zoom Window (ZW)"
-          active={activeCommand === 'ZOOM_WINDOW'}
-          onClick={() => onExecuteCommand('ZOOM_WINDOW')}
-        />
+          <StdBtn icon={<Undo2 size={14} />} title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => onEditAction('undo')} />
+          <StdBtn icon={<Redo2 size={14} />} title="Redo (Ctrl+Y)" disabled={!canRedo} onClick={() => onEditAction('redo')} />
 
-        <div className="w-px h-4 bg-[#363e4d] mx-1 shrink-0" />
+          <div className="w-px h-4 bg-[#394150] mx-1 shrink-0" />
 
-        {/* Multi-Select Mode & Measure Quick Tools */}
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleMultiSelect();
-          }}
-          title="Auto Multi-Select Mode (ON: Click or box multiple objects to add/remove automatically)"
-          className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border transition-colors whitespace-nowrap shrink-0 ${
-            multiSelectMode
-              ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8] font-semibold'
-              : 'bg-[#181b22] border-[#343b48] text-[#cbd5e1] hover:text-white'
-          }`}
-        >
-          <CheckSquare size={12} />
-          <span>Multi{selectedCount > 0 ? ` (${selectedCount})` : ''}</span>
-        </button>
+          <StdBtn icon={<Hand size={14} />} title="Pan (P)" active={activeCommand === 'PAN'} onClick={() => onExecuteCommand('PAN')} />
+          <StdBtn icon={<ZoomIn size={14} />} title="Zoom In" onClick={() => onExecuteCommand('ZOOM_IN')} />
+          <StdBtn icon={<ZoomOut size={14} />} title="Zoom Out" onClick={() => onExecuteCommand('ZOOM_OUT')} />
+          <StdBtn icon={<Maximize2 size={14} />} title="Zoom Extents (ZE)" onClick={() => onExecuteCommand('ZOOM_EXTENTS')} />
+          <StdBtn icon={<ScanSearch size={14} />} title="Zoom Window (ZW)" active={activeCommand === 'ZOOM_WINDOW'} onClick={() => onExecuteCommand('ZOOM_WINDOW')} />
 
-        <StdBtn
-          icon={<Ruler size={14} />}
-          title="Measure Distance & Angle (DI)"
-          active={activeCommand === 'DIST'}
-          onClick={() => onExecuteCommand('DIST')}
-        />
-        <StdBtn
-          icon={<LocateFixed size={14} />}
-          title="Identify Point Coordinates (ID)"
-          active={activeCommand === 'ID'}
-          onClick={() => onExecuteCommand('ID')}
-        />
-        <StdBtn
-          icon={<Search size={14} />}
-          title="Find Text in Drawing (Ctrl+F)"
-          onClick={onOpenFind}
-        />
-        <StdBtn
-          icon={<Palette size={14} />}
-          title="Cycle Background Theme (Black / Slate / White Paper)"
-          onClick={onCycleBgColor}
-        />
+          <div className="w-px h-4 bg-[#394150] mx-1 shrink-0" />
 
-        <div className="w-px h-4 bg-[#363e4d] mx-1 shrink-0" />
-
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleWorkspaceMode();
-          }}
-          title="Switch between DWG FastView (maximize canvas & inspect) and CAD Edit (full drafting)"
-          className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border transition-colors whitespace-nowrap shrink-0 ${
-            workspaceMode === 'fastview'
-              ? 'bg-[#22c55e]/20 border-[#22c55e] text-[#4ade80] font-semibold'
-              : 'bg-[#38bdf8]/15 border-[#38bdf8]/50 text-[#38bdf8] font-medium'
-          }`}
-        >
-          {workspaceMode === 'fastview' ? <Eye size={12} /> : <Edit3 size={12} />}
-          <span>{workspaceMode === 'fastview' ? 'FastView' : 'CAD Edit'}</span>
-        </button>
-
-        <div className="w-px h-4 bg-[#363e4d] mx-1 shrink-0" />
-
-        {/* Quick Layer Selector */}
-        <div className="flex items-center gap-1.5 bg-[#161a21] border border-[#343b48] rounded px-2 py-0.5 shrink-0">
-          <span
-            className="w-2.5 h-2.5 rounded-xs shrink-0"
-            style={{ backgroundColor: activeLayer?.color || '#ffffff' }}
-          />
-          <select
-            value={doc.activeLayerId}
-            onChange={(e) => onSetActiveLayer(e.target.value)}
-            title="Current Layer"
-            className="bg-transparent text-[11px] text-[#e2e8f0] focus:outline-none max-w-[130px]"
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleMultiSelect();
+            }}
+            title="Auto Multi-Select Mode"
+            className={`flex items-center gap-1 px-2 py-0.5 rounded-xs text-[11px] border transition-colors whitespace-nowrap shrink-0 ${
+              multiSelectMode
+                ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8] font-semibold'
+                : 'bg-[#1a1f28] border-[#343b48] text-[#cbd5e1] hover:text-white'
+            }`}
           >
-            {doc.layers.map((l) => (
-              <option key={l.id} value={l.id} className="bg-[#1b1f27] text-white">
-                {l.name}
-              </option>
-            ))}
-          </select>
+            <CheckSquare size={12} />
+            <span>Multi{selectedCount > 0 ? ` (${selectedCount})` : ''}</span>
+          </button>
+
+          <StdBtn icon={<Ruler size={14} />} title="Measure Distance (DI)" active={activeCommand === 'DIST'} onClick={() => onExecuteCommand('DIST')} />
+          <StdBtn icon={<LocateFixed size={14} />} title="ID Point (ID)" active={activeCommand === 'ID'} onClick={() => onExecuteCommand('ID')} />
+          <StdBtn icon={<Search size={14} />} title="Find Text (Ctrl+F)" onClick={onOpenFind} />
+          <StdBtn icon={<Palette size={14} />} title="Cycle Background Theme" onClick={onCycleBgColor} />
+
+          <div className="w-px h-4 bg-[#394150] mx-1 shrink-0" />
+
+          <div className="flex items-center gap-1.5 bg-[#181c24] border border-[#363e4d] rounded-xs px-2 py-0.5 shrink-0">
+            <span
+              className="w-2.5 h-2.5 rounded-xs shrink-0"
+              style={{ backgroundColor: activeLayer?.color || '#ffffff' }}
+            />
+            <select
+              value={doc.activeLayerId}
+              onChange={(e) => onSetActiveLayer(e.target.value)}
+              title="Current Layer"
+              className="bg-transparent text-[11px] text-[#e2e8f0] focus:outline-none max-w-[130px]"
+            >
+              {doc.layers.map((l) => (
+                <option key={l.id} value={l.id} className="bg-[#1b1f27] text-white">
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex-1" />
+
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onToggleRightPanels}
+            className={`px-2 py-0.5 rounded-xs text-[11px] border transition-colors whitespace-nowrap shrink-0 ${
+              showRightPanels
+                ? 'bg-[#38bdf8]/15 border-[#38bdf8]/50 text-[#38bdf8]'
+                : 'bg-[#1a1f28] border-[#343b48] text-[#94a3b8]'
+            }`}
+          >
+            Palettes
+          </button>
         </div>
-
-        <div className="flex-1" />
-
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onOpenModal('tool_guide');
-          }}
-          title="Toolbar & Command Usage Guide (F1)"
-          className="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border bg-[#181b22] border-[#343b48] text-[#fde68a] hover:border-[#f59e0b] whitespace-nowrap shrink-0"
-        >
-          <HelpCircle size={12} />
-          <span>Guide</span>
-        </button>
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleRightPanels();
-          }}
-          className={`px-2 py-0.5 rounded text-[11px] border transition-colors whitespace-nowrap shrink-0 ${
-            showRightPanels
-              ? 'bg-[#38bdf8]/15 border-[#38bdf8]/50 text-[#38bdf8]'
-              : 'bg-[#181b22] border-[#343b48] text-[#94a3b8]'
-          }`}
-        >
-          Panels
-        </button>
-        <StdBtn
-          icon={<Settings size={14} />}
-          title="Workspace & Drafting Settings"
-          onClick={() => onOpenModal('settings')}
-        />
-      </div>
+      ) : null}
     </div>
   );
 };
+
+const QatBtn: React.FC<{
+  icon: React.ReactNode;
+  title: string;
+  onClick: () => void;
+  disabled?: boolean;
+}> = ({ icon, title, onClick, disabled }) => (
+  <button
+    type="button"
+    onMouseDown={(e) => e.preventDefault()}
+    onClick={(e) => {
+      e.currentTarget.blur();
+      onClick();
+    }}
+    disabled={disabled}
+    title={title}
+    className="w-6 h-5.5 flex items-center justify-center rounded-xs border border-transparent hover:bg-[#2a313e] hover:border-[#3c4556] text-[#cbd5e1] hover:text-white disabled:opacity-35 disabled:pointer-events-none shrink-0"
+  >
+    {icon}
+  </button>
+);
 
 const StdBtn: React.FC<{
   icon: React.ReactNode;
@@ -1043,10 +1288,10 @@ const StdBtn: React.FC<{
     }}
     disabled={disabled}
     title={title}
-    className={`w-6 h-6 flex items-center justify-center rounded-sm border transition-colors shrink-0 ${
+    className={`w-6 h-6 flex items-center justify-center rounded-xs border transition-colors shrink-0 ${
       active
         ? 'bg-[#38bdf8]/25 border-[#38bdf8] text-[#38bdf8]'
-        : 'border-transparent hover:bg-[#313846] hover:border-[#434d60] text-[#cbd5e1]'
+        : 'border-transparent hover:bg-[#343c4b] hover:border-[#495469] text-[#cbd5e1]'
     } disabled:opacity-35 disabled:pointer-events-none`}
   >
     {icon}

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Settings, HelpCircle } from 'lucide-react';
+import { Settings, HelpCircle, ChevronUp, ChevronDown, Maximize } from 'lucide-react';
 import { getCommandSuggestions, resolveCommandInput } from '../engine/commands';
 import { formatLinearValue, getUnitDefinition } from '../engine/units';
 import type { CadCommandId, CommandDefinition } from '../engine/commands';
@@ -37,6 +37,9 @@ interface CommandAndStatusProps {
   onOpenGuide?: () => void;
   spaceBadgeLabel?: string;
   coordReadoutRef?: React.RefObject<HTMLDivElement | null>;
+  showCommandLine?: boolean;
+  cleanScreen?: boolean;
+  onToggleCleanScreen?: () => void;
 }
 
 export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
@@ -65,10 +68,14 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   onOpenGuide,
   spaceBadgeLabel,
   coordReadoutRef,
+  showCommandLine = true,
+  cleanScreen = false,
+  onToggleCleanScreen,
 }) => {
   const [input, setInput] = useState('');
   const [historyIdx, setHistoryIdx] = useState(-1);
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
+  const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
   const [selectedSuggestionIdx, setSelectedSuggestionIdx] = useState(0);
   const [suggestionNavigated, setSuggestionNavigated] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -224,8 +231,30 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
 
   return (
     <div className="bg-[#1b1f27] border-t border-[#343b48] select-none shrink-0 relative">
+      {/* Expandable Command History Log Drawer (AutoCAD F2 / chevron style) */}
+      {showCommandLine && historyDrawerOpen && (
+        <div className="absolute bottom-full left-0 right-0 z-30 max-h-44 overflow-y-auto cad-scroll bg-[#171b22]/96 border-t border-[#3d4657] shadow-2xl px-3 py-1.5 font-mono-cad text-[11px] space-y-0.5">
+          {logs.slice(-14).map((entry) => (
+            <div
+              key={entry.id}
+              className={
+                entry.kind === 'error'
+                  ? 'text-[#f87171]'
+                  : entry.kind === 'command'
+                    ? 'text-[#38bdf8]'
+                    : entry.kind === 'prompt'
+                      ? 'text-[#fde68a]'
+                      : 'text-[#cbd5e1]'
+              }
+            >
+              {entry.text}
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Autocomplete Popup */}
-      {suggestions.length > 0 && (
+      {showCommandLine && suggestions.length > 0 && (
         <div className="absolute bottom-full left-2 mb-1 z-40 w-72 bg-[#1e232d] border border-[#3d4657] rounded shadow-xl overflow-hidden">
           {suggestions.map((cmd, idx) => {
             const isActiveRow = idx === activeSuggestionIdx;
@@ -264,56 +293,73 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       )}
 
       {/* Active Command Input Bar */}
-      <div
-        onClick={() => inputRef.current?.focus()}
-        className="flex items-center gap-2 px-2.5 py-1 bg-[#171b22] border-b border-[#2d3340] cursor-text"
-      >
-        <span className="font-mono-cad text-[11px] font-semibold text-[#38bdf8] whitespace-nowrap shrink-0">
-          Command:
-        </span>
-        {activeCommand && (
-          <span className="text-[11px] text-[#e2e8f0] truncate max-w-[38vw]">
-            {activePrompt}
+      {showCommandLine && (
+        <div
+          onClick={() => inputRef.current?.focus()}
+          className="flex items-center gap-2 px-2.5 py-1 bg-[#171b22] border-b border-[#2d3340] cursor-text"
+        >
+          <span className="px-1.5 py-0.5 rounded-xs bg-[#232935] border border-[#384152] font-mono-cad text-[10px] font-bold text-[#38bdf8] shrink-0">
+            &gt;_
           </span>
-        )}
-        {promptOptions && promptOptions.length > 0 && (
-          <div className="flex items-center gap-1 shrink-0">
-            {promptOptions.map((opt) => (
-              <button
-                key={opt.value + opt.label}
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  e.currentTarget.blur();
-                  onSubmitInput(opt.value);
-                }}
-                className="px-1.5 py-0.5 text-[10px] font-medium bg-[#2a313e] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#fde68a] border border-[#3e4758] rounded transition-colors whitespace-nowrap"
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        )}
-        <input
-          ref={inputRef}
-          type="text"
-          value={input}
-          onChange={handleInputChange}
-          onKeyDown={handleKeyDown}
-          placeholder={
-            activeCommand
-              ? 'Type coordinate (500,200 or @300<45), distance, or press Space/Enter to finish'
-              : 'Type command (LINE, L, CIRCLE, MOVE, DLI, Z...) + Space or Enter'
-          }
-          className="flex-1 min-w-0 bg-transparent text-xs font-mono-cad text-white placeholder-[#64748b] focus:outline-none"
-        />
-        {!compact && latestLog && !activeCommand && latestLog.kind === 'error' && (
-          <span className="text-[10.5px] font-mono-cad text-[#f87171] truncate max-w-[32vw] shrink-0">
-            {latestLog.text}
+          <span className="font-mono-cad text-[11px] font-semibold text-[#cbd5e1] whitespace-nowrap shrink-0">
+            {activeCommand ? `${activeCommand}:` : 'Type a command'}
           </span>
-        )}
-      </div>
+          {activeCommand && (
+            <span className="text-[11px] text-[#e2e8f0] truncate max-w-[36vw]">
+              {activePrompt}
+            </span>
+          )}
+          {promptOptions && promptOptions.length > 0 && (
+            <div className="flex items-center gap-1 shrink-0">
+              {promptOptions.map((opt) => (
+                <button
+                  key={opt.value + opt.label}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    e.currentTarget.blur();
+                    onSubmitInput(opt.value);
+                  }}
+                  className="px-1.5 py-0.5 text-[10px] font-medium bg-[#2a313e] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#fde68a] border border-[#3e4758] rounded transition-colors whitespace-nowrap"
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <input
+            ref={inputRef}
+            type="text"
+            value={input}
+            onChange={handleInputChange}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              activeCommand
+                ? 'Coordinate (500,200 or @300<45), distance, or Enter'
+                : 'LINE, L, CIRCLE, MOVE, DLI, OP, Z...'
+            }
+            className="flex-1 min-w-0 bg-transparent text-xs font-mono-cad text-white placeholder-[#64748b] focus:outline-none"
+          />
+          {!compact && latestLog && !activeCommand && latestLog.kind === 'error' && (
+            <span className="text-[10.5px] font-mono-cad text-[#f87171] truncate max-w-[30vw] shrink-0">
+              {latestLog.text}
+            </span>
+          )}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setHistoryDrawerOpen((v) => !v);
+            }}
+            title={historyDrawerOpen ? 'Hide Command History' : 'Expand Command History'}
+            className="p-0.5 rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#2a313e] shrink-0"
+          >
+            {historyDrawerOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+          </button>
+        </div>
+      )}
 
       {/* Bottom Status Bar */}
       <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-[#1e222a] text-[11px] overflow-x-auto cad-scroll">
@@ -447,11 +493,29 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               e.currentTarget.blur();
               onOpenSettings();
             }}
-            title="Workspace & Drafting Settings"
+            title="Options & Drafting Settings (OP)"
             className="p-1 rounded text-[#94a3b8] hover:text-white hover:bg-[#2c3340]"
           >
             <Settings size={13} />
           </button>
+          {onToggleCleanScreen && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleCleanScreen();
+              }}
+              title="Clean Screen (Ctrl+0)"
+              className={`p-1 rounded transition-colors ${
+                cleanScreen
+                  ? 'bg-[#38bdf8]/20 text-[#38bdf8]'
+                  : 'text-[#94a3b8] hover:text-white hover:bg-[#2c3340]'
+              }`}
+            >
+              <Maximize size={13} />
+            </button>
+          )}
         </div>
       </div>
     </div>

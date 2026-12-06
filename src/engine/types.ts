@@ -426,7 +426,11 @@ export interface DraftingSettings {
   osnapModes: Record<OSnapMode, boolean>;
   backgroundColor: string;
   crosshairColor: string;
-  crosshairSize: number; // 10..100 (% or px)
+  crosshairSize: number; // 5..100 (% or px)
+  pickboxSize?: number; // 4..24 px
+  gripSize?: number; // 4..16 px
+  showGrips?: boolean;
+  applySolidFill?: boolean;
   selectionColor: string;
   units: UnitName;
   precision: number;

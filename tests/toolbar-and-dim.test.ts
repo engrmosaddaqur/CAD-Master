@@ -17,6 +17,8 @@ import {
   formatDimensionText,
   resolveEffectiveDimStyle,
 } from '../src/engine/math';
+import { resolveCommandInput } from '../src/engine/commands';
+import { DEFAULT_SETTINGS } from '../src/engine/templates';
 import type { DimensionEntity, DimensionStyle } from '../src/engine/types';
 
 const BASE_DIM_STYLE: DimensionStyle = {
@@ -282,3 +284,14 @@ test('formatDimensionText handles <> token, prefix/suffix, scaleFactor, precisio
   });
   assert.equal(formatDimensionText(dual, BASE_DIM_STYLE, 'mm'), '25.4 [1.00"]');
 });
+
+test('OPTIONS / OP command resolves cleanly and DEFAULT_SETTINGS includes AutoCAD selection & display defaults', () => {
+  assert.equal(resolveCommandInput('OP')?.id, 'OPTIONS');
+  assert.equal(resolveCommandInput('OPTIONS')?.id, 'OPTIONS');
+  assert.equal(resolveCommandInput('PREFERENCES')?.id, 'OPTIONS');
+  assert.equal(DEFAULT_SETTINGS.pickboxSize, 10);
+  assert.equal(DEFAULT_SETTINGS.gripSize, 8);
+  assert.equal(DEFAULT_SETTINGS.showGrips, true);
+  assert.equal(DEFAULT_SETTINGS.applySolidFill, true);
+});
+
