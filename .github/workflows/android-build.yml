@@ -49,7 +49,7 @@ jobs:
           printf "\n8403addf88ab4874007e1c1e80a0025de2550a37\n" > "$SDK_DIR/licenses/android-sdk-arm-dbt-license"
           printf "\n33b6a2b64607f11b759f320ef9dff4ae5c47d97a\n" > "$SDK_DIR/licenses/google-gdk-license"
 
-          SDKMANAGER="$(find "$SDK_DIR" -path "*cmdline-tools*" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          SDKMANAGER="$(find "$SDK_DIR" -path "*cmdline-tools*" -name sdkmanager \( -type f -o -type l \) 2>/dev/null | head -n 1 || true)"
           if [ -z "$SDKMANAGER" ]; then
             SDKMANAGER="$(command -v sdkmanager 2>/dev/null || true)"
           fi
@@ -85,20 +85,24 @@ jobs:
         env:
           CI: "true"
         run: |
+          set -e
           npm install --no-save --no-audit --no-fund --legacy-peer-deps @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
           if [ ! -d android ]; then
             npx cap add android
           fi
+          printf 'sdk.dir=%s\n' "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > android/local.properties
           npx cap sync android
+          test -f android/capacitor-cordova-android-plugins/cordova.variables.gradle
           if [ -f android/gradle.properties ]; then
-            grep -q "org.gradle.jvmargs" android/gradle.properties || echo "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8" >> android/gradle.properties
+            grep -q "org.gradle.jvmargs" android/gradle.properties || echo "org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" >> android/gradle.properties
           fi
 
       - name: Build Release APK & AAB
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
+          ./gradlew assembleRelease --no-daemon --stacktrace --max-workers=2
+          ./gradlew bundleRelease --no-daemon --stacktrace --max-workers=2
 
       - name: Sign & Package Installable Release APK & AAB
         env:

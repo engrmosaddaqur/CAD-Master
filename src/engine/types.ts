@@ -384,12 +384,16 @@ export interface TitleBlockInfo {
 
 export interface PaperViewport {
   id: string;
-  x: number; // mm on sheet
-  y: number;
+  name?: string;
+  x: number; // mm from sheet left
+  y: number; // mm from sheet top
   width: number;
   height: number;
   modelCenter: Point2D;
   modelScale: number; // paper mm per model unit
+  locked?: boolean;
+  showBorder?: boolean;
+  twistAngle?: number;
 }
 
 export interface LayoutTab {
@@ -401,6 +405,8 @@ export interface LayoutTab {
   titleBlock: TitleBlockInfo;
   viewports: PaperViewport[];
   paperEntities?: CadEntity[];
+  showTitleBlock?: boolean;
+  camera?: ViewportCamera;
 }
 
 export interface DraftingSettings {

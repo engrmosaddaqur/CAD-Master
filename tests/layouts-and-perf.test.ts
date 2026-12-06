@@ -1,0 +1,332 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { DwgDatabase } from '@mlightcad/libredwg-web';
+import { mapDwgDatabaseToDocument } from '../src/engine/dwg';
+import {
+  findViewportAtPaperWorldPoint,
+  getPaperSheetFitCamera,
+  getPaperSheetSizeMm,
+  getPaperViewportGrips,
+  getViewportModelCamera,
+  getViewportWorldBounds,
+  hitTestPaperViewportBorder,
+  updatePaperViewportGrip,
+} from '../src/engine/renderer';
+import {
+  boxMatchesBounds,
+  entityInsideBox,
+  entityIntersectsBox,
+  getCachedEntityBBox,
+  getEntitySegments,
+  screenToWorld,
+  syncAssociativeDimensions,
+  worldToScreen,
+} from '../src/engine/math';
+import { generateVectorPdf } from '../src/engine/pdfPrint';
+import { createBuildingPlanDocument } from '../src/engine/templates';
+import type { CadEntity, LayoutTab, PaperViewport } from '../src/engine/types';
+
+test('DWG import maps Paper Space VIEWPORTs and paper entities without skipping VIEWPORT', () => {
+  const fakeDb = {
+    header: { INSUNITS: 4, LTSCALE: 1 },
+    tables: {
+      LAYER: { entries: [{ name: '0', colorIndex: 7, lineType: 'Continuous' }] },
+      BLOCK_RECORD: { entries: [] },
+      LTYPE: { entries: [] },
+      DIMSTYLE: { entries: [] },
+      STYLE: { entries: [] },
+    },
+    entities: [
+      {
+        type: 'LINE',
+        layer: '0',
+        isInPaperSpace: false,
+        startPoint: { x: 0, y: 0 },
+        endPoint: { x: 2000, y: 0 },
+      },
+      {
+        type: 'LINE',
+        layer: '0',
+        isInPaperSpace: false,
+        startPoint: { x: 2000, y: 0 },
+        endPoint: { x: 2000, y: 1500 },
+      },
+      // Paper Space outer viewport (ID 1) must be skipped just like AutoCAD
+      {
+        type: 'VIEWPORT',
+        layer: '0',
+        isInPaperSpace: true,
+        viewportId: 1,
+        viewportCenter: { x: 210, y: 148.5 },
+        width: 420,
+        height: 297,
+        status: 1,
+      },
+      // Real Paper Space MVIEW viewport (ID 2)
+      {
+        type: 'VIEWPORT',
+        layer: '0',
+        isInPaperSpace: true,
+        viewportId: 2,
+        viewportCenter: { x: 200, y: 150 },
+        width: 300,
+        height: 200,
+        status: 1,
+        displayCenter: { x: 1000, y: 750 },
+        viewHeight: 2000,
+      },
+      // Paper Space border annotation line
+      {
+        type: 'LINE',
+        layer: '0',
+        isInPaperSpace: true,
+        startPoint: { x: 10, y: 10 },
+        endPoint: { x: 400, y: 10 },
+      },
+    ],
+    objects: {},
+  } as unknown as DwgDatabase;
+
+  const report = mapDwgDatabaseToDocument(fakeDb, 'Layouts_Check.dwg');
+  assert.ok(report.document);
+  assert.equal(report.skippedTypes['VIEWPORT'], undefined);
+
+  const paperLay = report.document.layouts.find((l) => !l.isModel);
+  assert.ok(paperLay, 'Expected a Paper Space layout to be populated');
+  assert.equal(paperLay.viewports.length, 1);
+  assert.equal(paperLay.paperEntities?.length, 1);
+  assert.ok(Math.abs(paperLay.viewports[0].modelCenter.x - 1000) < 1e-6);
+  assert.ok(Math.abs(paperLay.viewports[0].modelCenter.y - 750) < 1e-6);
+  assert.ok(paperLay.viewports[0].modelScale > 0);
+});
+
+test('Paper Space sheet dimensions, fit camera (+Y up), viewport camera, and 5-grip edits work accurately', () => {
+  const layout: LayoutTab = {
+    id: 'layout1',
+    name: 'Layout1',
+    isModel: false,
+    paperSize: 'A3',
+    orientation: 'landscape',
+    showTitleBlock: false,
+    titleBlock: {
+      projectTitle: 'Proj',
+      drawingTitle: 'Sheet',
+      drawingNo: 'A-101',
+      revision: 'A',
+      scaleLabel: '1:50',
+      drawnBy: 'Tester',
+      checkedBy: '',
+      date: '2026-01-01',
+    },
+    paperEntities: [],
+    viewports: [
+      {
+        id: 'vp1',
+        name: 'Viewport 1',
+        x: 30,
+        y: 25,
+        width: 360,
+        height: 220,
+        modelCenter: { x: 5000, y: 3000 },
+        modelScale: 0.02,
+        locked: false,
+        showBorder: true,
+      },
+    ],
+  };
+
+  const sizeA3 = getPaperSheetSizeMm(layout);
+  assert.deepEqual(sizeA3, { width: 420, height: 297 });
+
+  const paperCam = getPaperSheetFitCamera(layout, 1000, 700);
+  const bottomOriginScr = worldToScreen({ x: 0, y: 0 }, paperCam);
+  const topCornerScr = worldToScreen({ x: 420, y: 297 }, paperCam);
+  assert.ok(topCornerScr.y < bottomOriginScr.y, 'Paper Space Y axis points upward like Model Space');
+  assert.ok(bottomOriginScr.x > 0 && topCornerScr.x < 1000);
+
+  const vp = layout.viewports[0];
+  const vpModelCam = getViewportModelCamera(vp, sizeA3.height, paperCam);
+  const modelCenterScr = worldToScreen(vp.modelCenter, vpModelCam);
+  const vpPaperCenterScr = worldToScreen(
+    { x: vp.x + vp.width / 2, y: sizeA3.height - (vp.y + vp.height / 2) },
+    paperCam
+  );
+  assert.ok(Math.hypot(modelCenterScr.x - vpPaperCenterScr.x, modelCenterScr.y - vpPaperCenterScr.y) < 1e-4);
+
+  const grips = getPaperViewportGrips(vp, sizeA3.height);
+  assert.equal(grips.length, 5);
+
+  const movedVp: PaperViewport = updatePaperViewportGrip(vp, 4, { x: 250, y: 160 }, sizeA3.height);
+  assert.equal(movedVp.width, vp.width);
+  assert.equal(movedVp.height, vp.height);
+  assert.ok(Math.abs(movedVp.x + movedVp.width / 2 - 250) < 1e-6);
+
+  const resizedVp = updatePaperViewportGrip(vp, 1, { x: 350, y: 260 }, sizeA3.height);
+  assert.ok(Math.abs(resizedVp.x - vp.x) < 1e-6);
+  assert.ok(resizedVp.width < vp.width);
+
+  const inside = findViewportAtPaperWorldPoint({ x: 200, y: 150 }, layout, sizeA3.height);
+  assert.equal(inside?.id, 'vp1');
+  const outside = findViewportAtPaperWorldPoint({ x: 5, y: 5 }, layout, sizeA3.height);
+  assert.equal(outside, null);
+
+  const onBorder = hitTestPaperViewportBorder({ x: vp.x, y: 150 }, layout, sizeA3.height, 2);
+  assert.equal(onBorder?.id, 'vp1');
+
+  const roundTrip = screenToWorld(bottomOriginScr, paperCam);
+  assert.ok(Math.hypot(roundTrip.x, roundTrip.y) < 1e-6);
+});
+
+test('Vector PDF export renders active Paper Space layout with clipped viewport and paper entities', () => {
+  const doc = createBuildingPlanDocument();
+  const lay = doc.layouts.find((l) => !l.isModel);
+  assert.ok(lay);
+  doc.activeLayoutId = lay.id;
+  lay.paperEntities = [
+    {
+      id: 'ps_note',
+      type: 'text',
+      layerId: '0',
+      color: 'BYLAYER',
+      linetype: 'BYLAYER',
+      lineweight: -1,
+      transparency: 0,
+      position: { x: 25, y: 270 },
+      height: 5,
+      text: 'PAPER SPACE SHEET NOTE',
+      rotation: 0,
+      align: 'left',
+      styleId: 'txt_standard',
+    },
+  ];
+
+  const pdfBytes = generateVectorPdf(doc, {
+    paperSize: lay.paperSize,
+    orientation: lay.orientation,
+    plotArea: 'extents',
+    scaleMode: 'fit',
+    customScale: 1,
+    colorMode: 'color',
+    useLineweights: true,
+  });
+  const pdfText = new TextDecoder().decode(pdfBytes);
+  assert.ok(pdfText.startsWith('%PDF-1.4\n'));
+  assert.ok(pdfText.includes('re W n'));
+  assert.ok(pdfText.includes('PAPER SPACE SHEET NOTE'));
+  assert.ok(pdfText.trimEnd().endsWith('%%EOF'));
+});
+
+test('Engine segment/bbox WeakMap caches and syncAssociativeDimensions no-op path stay fast on large drawings', () => {
+  const entities: CadEntity[] = [];
+  for (let i = 0; i < 1500; i++) {
+    entities.push({
+      id: `l_${i}`,
+      type: 'line',
+      layerId: '0',
+      color: 'BYLAYER',
+      linetype: 'BYLAYER',
+      lineweight: -1,
+      transparency: 0,
+      p1: { x: i * 10, y: 0 },
+      p2: { x: i * 10 + 8, y: 100 },
+    });
+  }
+
+  // Exact array identity preserved when there are no associative dimensions
+  const synced = syncAssociativeDimensions(entities);
+  assert.strictEqual(synced, entities);
+
+  const sample = entities[42];
+  const segs1 = getEntitySegments(sample);
+  const segs2 = getEntitySegments(sample);
+  assert.strictEqual(segs1, segs2);
+
+  const box1 = getCachedEntityBBox(sample);
+  const box2 = getCachedEntityBBox(sample);
+  assert.strictEqual(box1, box2);
+
+  const t0 = performance.now();
+  for (const ent of entities) {
+    getCachedEntityBBox(ent);
+    getEntitySegments(ent);
+  }
+  const elapsedMs = performance.now() - t0;
+  assert.ok(elapsedMs < 500, `Expected cached lookup over 1500 entities under 500ms, took ${elapsedMs.toFixed(1)}ms`);
+});
+
+test('AutoCAD Window (Left->Right) vs Crossing (Right->Left) selection works for Model entities and Paper Space viewports', () => {
+  const insideLine: CadEntity = {
+    id: 'l_inside',
+    type: 'line',
+    layerId: '0',
+    color: 'BYLAYER',
+    linetype: 'BYLAYER',
+    lineweight: -1,
+    transparency: 0,
+    p1: { x: 20, y: 20 },
+    p2: { x: 80, y: 80 },
+  };
+  const crossingLine: CadEntity = {
+    id: 'l_cross',
+    type: 'line',
+    layerId: '0',
+    color: 'BYLAYER',
+    linetype: 'BYLAYER',
+    lineweight: -1,
+    transparency: 0,
+    p1: { x: 50, y: 50 },
+    p2: { x: 180, y: 50 },
+  };
+  const outsideLine: CadEntity = {
+    id: 'l_out',
+    type: 'line',
+    layerId: '0',
+    color: 'BYLAYER',
+    linetype: 'BYLAYER',
+    lineweight: -1,
+    transparency: 0,
+    p1: { x: 150, y: 150 },
+    p2: { x: 220, y: 220 },
+  };
+
+  const selBox = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+
+  // Window (Left -> Right): only completely enclosed entity matches
+  assert.equal(entityInsideBox(insideLine, selBox), true);
+  assert.equal(entityInsideBox(crossingLine, selBox), false);
+  assert.equal(entityInsideBox(outsideLine, selBox), false);
+
+  // Crossing (Right -> Left): enclosed and intersecting entities match
+  assert.equal(entityIntersectsBox(insideLine, selBox), true);
+  assert.equal(entityIntersectsBox(crossingLine, selBox), true);
+  assert.equal(entityIntersectsBox(outsideLine, selBox), false);
+
+  // Paper Space Viewport Window vs Crossing matching (+Y up sheet coordinates)
+  const vp: PaperViewport = {
+    id: 'vp_test',
+    name: 'VP1',
+    x: 50,
+    y: 50,
+    width: 200,
+    height: 150,
+    modelCenter: { x: 0, y: 0 },
+    modelScale: 1,
+    locked: false,
+    showBorder: true,
+  };
+  const sheetH = 297;
+  // vp world bounds: x in [50, 250], y in [297 - 200, 297 - 50] = [97, 247]
+  const vpBounds = getViewportWorldBounds(vp, sheetH);
+  assert.deepEqual(vpBounds, { minX: 50, minY: 97, maxX: 250, maxY: 247 });
+
+  const partialBox = { minX: 10, minY: 80, maxX: 120, maxY: 160 };
+  const enclosingBox = { minX: 40, minY: 90, maxX: 260, maxY: 260 };
+
+  // Window (isCrossing=false) ignores partially overlapped viewport, selects fully enclosed viewport
+  assert.equal(boxMatchesBounds(vpBounds, partialBox, false), false);
+  assert.equal(boxMatchesBounds(vpBounds, enclosingBox, false), true);
+
+  // Crossing (isCrossing=true) selects both partial and enclosed viewports
+  assert.equal(boxMatchesBounds(vpBounds, partialBox, true), true);
+  assert.equal(boxMatchesBounds(vpBounds, enclosingBox, true), true);
+});

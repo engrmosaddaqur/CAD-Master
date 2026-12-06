@@ -35,15 +35,37 @@ jobs:
           if (-not (Test-Path "dist/index.html")) { throw "Missing dist/index.html" }
           if (-not (Test-Path "dist/wasm/libredwg-web.wasm")) { throw "Missing dist/wasm/libredwg-web.wasm" }
           if (-not (Test-Path "assets/icons/icon.ico") -or ((Get-Item "assets/icons/icon.ico").Length -le 0)) { throw "Missing or empty assets/icons/icon.ico" }
+      - name: Enable Windows Developer Mode for Symlink Extraction
+        shell: pwsh
+        run: |
+          reg add "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v "AllowDevelopmentWithoutDevLicense" /d "1" | Out-Null
       - name: Install Electron & Builder
         shell: pwsh
         run: |
-          npm install --no-save --no-audit --no-fund --legacy-peer-deps electron@35.7.5 electron-builder@^25.1.8
+          npm install --no-save --no-audit --no-fund --legacy-peer-deps electron@35.7.5 electron-builder@25.1.8
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Pre-cache winCodeSign Without macOS Symlinks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $cacheRoot = Join-Path $env:LOCALAPPDATA "electron-builder\Cache\winCodeSign"
+          $targetDir = Join-Path $cacheRoot "winCodeSign-2.6.0"
+          if (-not (Test-Path (Join-Path $targetDir "rcedit-x64.exe"))) {
+            New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+            $archive = Join-Path $env:RUNNER_TEMP "winCodeSign-2.6.0.7z"
+            Invoke-WebRequest -Uri "https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z" -OutFile $archive
+            $sevenZip = Join-Path $PWD "node_modules\7zip-bin\win\x64\7za.exe"
+            if (-not (Test-Path $sevenZip)) { $sevenZip = "7z" }
+            & $sevenZip x $archive "-o$targetDir" "-xr!darwin" -y | Out-Null
+            if (-not (Test-Path (Join-Path $targetDir "rcedit-x64.exe"))) {
+              throw "winCodeSign cache extraction failed: missing rcedit-x64.exe"
+            }
+          }
       - name: Package Windows x64 Installer & Portable
         shell: pwsh
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: "true"
         run: |
           npx electron-builder --win --x64 --config electron-builder.yml --publish never
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

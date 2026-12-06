@@ -190,7 +190,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Open...', shortcut: 'Ctrl+O', icon: <FolderOpen size={13} />, action: () => onFileAction('open') },
       { label: 'Close Drawing', shortcut: 'Ctrl+W', icon: <X size={13} />, action: () => onFileAction('close_tab') },
       { label: 'Save', shortcut: 'Ctrl+S', divider: true, icon: <Save size={13} />, action: () => onFileAction('save') },
-      { label: 'Save As...', icon: <SaveAll size={13} />, action: () => onFileAction('saveas') },
+      { label: 'Save As...', shortcut: 'Ctrl+Shift+S', icon: <SaveAll size={13} />, action: () => onFileAction('saveas') },
       {
         label: 'Export',
         icon: <Download size={13} />,
@@ -211,9 +211,13 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Paste', shortcut: 'Ctrl+V', icon: <ClipboardPaste size={13} />, action: () => onEditAction('paste_clip') },
       { label: 'Select All', shortcut: 'Ctrl+A', divider: true, icon: <CheckSquare size={13} />, action: () => onEditAction('select_all') },
       { label: 'Select Similar', shortcut: 'SS', icon: <ScanSearch size={13} />, action: () => onExecuteCommand('SELECTSIMILAR') },
+      { label: 'Select Previous', shortcut: 'PREV', icon: <Undo2 size={13} />, action: () => onExecuteCommand('SELECTPREV') },
+      { label: 'Invert Selection', shortcut: 'INVERT', icon: <RefreshCw size={13} />, action: () => onExecuteCommand('INVERTSELECT') },
+      { label: 'Fence Select', shortcut: 'FS', icon: <Compass size={13} />, action: () => onExecuteCommand('FENCE') },
+      { label: 'Quick Select...', shortcut: 'QS', icon: <Sliders size={13} />, action: () => onExecuteCommand('QSELECT') },
       { label: 'Deselect All', shortcut: 'Esc', action: () => onEditAction('deselect') },
       {
-        label: multiSelectMode ? 'Multi-Select Mode: ON' : 'Multi-Select Mode: OFF',
+        label: multiSelectMode ? 'Auto Multi-Select: ON' : 'Auto Multi-Select: OFF',
         divider: true,
         icon: <CheckSquare size={13} />,
         action: onToggleMultiSelect,
@@ -410,7 +414,12 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         divider: true,
         icon: <Sparkles size={13} />,
         submenu: [
+          { label: 'Select All', shortcut: 'Ctrl+A', icon: <CheckSquare size={13} />, action: () => onExecuteCommand('SELECTALL') },
           { label: 'Select Similar Objects', shortcut: 'SS', icon: <ScanSearch size={13} />, action: () => onExecuteCommand('SELECTSIMILAR') },
+          { label: 'Select Previous', shortcut: 'PREV', icon: <Undo2 size={13} />, action: () => onExecuteCommand('SELECTPREV') },
+          { label: 'Invert Selection', shortcut: 'INVERT', icon: <RefreshCw size={13} />, action: () => onExecuteCommand('INVERTSELECT') },
+          { label: 'Fence Select', shortcut: 'FS', icon: <Compass size={13} />, action: () => onExecuteCommand('FENCE') },
+          { label: 'Quick Select...', shortcut: 'QS', divider: true, icon: <Sliders size={13} />, action: () => onExecuteCommand('QSELECT') },
           { label: 'Layer Properties Manager', shortcut: 'LA', icon: <Layers size={13} />, action: () => onTogglePanelTab('layers') },
         ],
       },
@@ -902,7 +911,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             e.currentTarget.blur();
             onToggleMultiSelect();
           }}
-          title="Multi-Select Mode (Click multiple objects to add/remove without holding Shift)"
+          title="Auto Multi-Select Mode (ON: Click or box multiple objects to add/remove automatically)"
           className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border transition-colors whitespace-nowrap shrink-0 ${
             multiSelectMode
               ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8] font-semibold'

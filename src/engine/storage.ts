@@ -18,6 +18,8 @@ export interface PersistedTabState {
   doc: DrawingDocument;
   isDirty: boolean;
   camera: ViewportCamera;
+  diskFilePath?: string;
+  diskFileFormat?: 'dxf' | 'cadmaster';
 }
 
 export interface PersistedWorkspaceState {

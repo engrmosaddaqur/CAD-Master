@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft, Trash2, ArrowUp, ArrowDown, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { generateVectorPdf, PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
-import { renderCadViewport } from '../engine/renderer';
-import { formatDimensionText, getDocumentBBox } from '../engine/math';
+import { getPaperSheetFitCamera, renderCadViewport } from '../engine/renderer';
+import { filterEntitiesForQuickSelect, formatDimensionText, getDocumentBBox } from '../engine/math';
 import {
   UNIT_LIST,
   UNIT_PRESETS,
@@ -32,9 +32,11 @@ import type { RecentFileEntry } from '../engine/storage';
 import type {
   AngleBaseDirection,
   AngularUnitFormat,
+  CadEntity,
   DimensionStyle,
   DraftingSettings,
   DrawingDocument,
+  Layer,
   LinearUnitFormat,
   OSnapMode,
   PageSetup,
@@ -53,6 +55,7 @@ export type ActiveModalType =
   | 'save_as'
   | 'tool_guide'
   | 'toolbar_customize'
+  | 'qselect'
   | 'text_prompt'
   | 'array_prompt'
   | 'about';
@@ -805,23 +808,21 @@ export const PrintPlotModal: React.FC<{
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, w, h);
 
-    const bbox = getDocumentBBox(doc.entities, doc.blocks) || { minX: 0, minY: 0, maxX: 1000, maxY: 1000 };
-    const worldW = Math.max(1, bbox.maxX - bbox.minX);
-    const worldH = Math.max(1, bbox.maxY - bbox.minY);
-    const zoom = Math.min((w - 36) / worldW, (h - 46) / worldH) * 0.9;
-    const cx = (bbox.minX + bbox.maxX) / 2;
-    const cy = (bbox.minY + bbox.maxY) / 2;
+    const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
+    const isPaperPreview = Boolean(activeLayout && !activeLayout.isModel);
 
     const monoDoc: DrawingDocument = {
       ...doc,
-      activeLayoutId: 'model',
+      activeLayoutId: isPaperPreview ? activeLayout.id : 'model',
       layers: doc.layers.map((l) => ({
         ...l,
         color:
           setup.colorMode === 'monochrome'
             ? '#111827'
             : l.color.toLowerCase() === '#ffffff'
-              ? '#0f172a'
+              ? isPaperPreview
+                ? '#ffffff'
+                : '#0f172a'
               : l.color,
       })),
       entities: doc.entities.map((e) => ({
@@ -830,16 +831,30 @@ export const PrintPlotModal: React.FC<{
           setup.colorMode === 'monochrome'
             ? '#111827'
             : e.color.toLowerCase() === '#ffffff'
-              ? '#0f172a'
+              ? isPaperPreview
+                ? '#ffffff'
+                : '#0f172a'
               : e.color,
       })),
       settings: {
         ...doc.settings,
-        backgroundColor: '#ffffff',
+        backgroundColor: isPaperPreview ? '#0a0d12' : '#ffffff',
         grid: false,
         lineweightDisplay: setup.useLineweights,
       },
     };
+
+    const previewCam = isPaperPreview
+      ? getPaperSheetFitCamera(activeLayout, w, h, 14)
+      : (() => {
+          const bbox = getDocumentBBox(doc.entities, doc.blocks) || { minX: 0, minY: 0, maxX: 1000, maxY: 1000 };
+          const worldW = Math.max(1, bbox.maxX - bbox.minX);
+          const worldH = Math.max(1, bbox.maxY - bbox.minY);
+          const zoom = Math.min((w - 36) / worldW, (h - 46) / worldH) * 0.9;
+          const cx = (bbox.minX + bbox.maxX) / 2;
+          const cy = (bbox.minY + bbox.maxY) / 2;
+          return { panX: w / 2 - cx * zoom, panY: h / 2 + cy * zoom, zoom };
+        })();
 
     renderCadViewport(
       ctx,
@@ -847,7 +862,7 @@ export const PrintPlotModal: React.FC<{
       h,
       1,
       monoDoc,
-      { panX: w / 2 - cx * zoom, panY: h / 2 + cy * zoom, zoom },
+      previewCam,
       {
         selectedIds: new Set(),
         hoveredId: null,
@@ -860,9 +875,11 @@ export const PrintPlotModal: React.FC<{
       }
     );
 
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(10, 10, w - 20, h - 20);
+    if (!isPaperPreview) {
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(10, 10, w - 20, h - 20);
+    }
   }, [doc, setup]);
 
   const handleExportPdf = () => {
@@ -1310,16 +1327,13 @@ export type SaveAsFormat = 'local' | 'dxf' | 'cadmaster' | 'svg' | 'pdf' | 'png'
 
 export const SaveAsModal: React.FC<{
   filename: string;
+  linkedFileLabel?: string | null;
   onSaveFormat: (format: SaveAsFormat, baseName: string, options: { background: 'dark' | 'light' }) => void;
   onConvertDwgToDxf: () => void;
   onClose: () => void;
-}> = ({ filename, onSaveFormat, onConvertDwgToDxf, onClose }) => {
+}> = ({ filename, linkedFileLabel, onSaveFormat, onConvertDwgToDxf, onClose }) => {
   const initialBase = filename.replace(/\.[^.]+$/, '') || 'Drawing';
-  const defaultFmt: SaveAsFormat = filename.toLowerCase().endsWith('.dxf')
-    ? 'dxf'
-    : filename.toLowerCase().endsWith('.dwg')
-      ? 'local'
-      : 'cadmaster';
+  const defaultFmt: SaveAsFormat = filename.toLowerCase().endsWith('.cadmaster') ? 'cadmaster' : 'dxf';
   const [baseName, setBaseName] = useState(initialBase);
   const [format, setFormat] = useState<SaveAsFormat>(defaultFmt);
   const [background, setBackground] = useState<'dark' | 'light'>('dark');
@@ -1332,24 +1346,18 @@ export const SaveAsModal: React.FC<{
     badge?: string;
   }> = [
     {
-      id: 'local',
-      ext: 'LOCAL',
-      title: 'Save to Browser Local Storage (.dwg / .cadmaster)',
-      desc: 'Saves instantaneously to your browser local storage & workspace tabs so drawings persist across reloads.',
-      badge: 'Instant Save',
-    },
-    {
       id: 'dxf',
       ext: '.DXF',
       title: 'AutoCAD Drawing Exchange (.dxf)',
-      desc: 'Universal AutoCAD AC1015 format preserving layers, blocks, arcs, hatches, text & dimensions.',
-      badge: 'AutoCAD Ready',
+      desc: 'Choose any folder on your device. Preserves layers, blocks, hatches, text & dimensions; future Ctrl+S updates this same file.',
+      badge: 'AutoCAD Standard',
     },
     {
       id: 'cadmaster',
       ext: '.CADMASTER',
       title: 'CAD MASTER Native Project (.cadmaster)',
-      desc: 'Lossless project archive with all dimension styles, associative refs, and paper layouts.',
+      desc: 'Choose any folder on your device. Lossless project archive with full dimension styles & layouts; future Ctrl+S updates this same file.',
+      badge: 'Lossless Native',
     },
     {
       id: 'svg',
@@ -1367,7 +1375,13 @@ export const SaveAsModal: React.FC<{
       id: 'png',
       ext: '.PNG',
       title: 'High-Res Blueprint Image (.png)',
-      desc: 'Crisp 2400×1600 raster drawing snapshot for reports, WhatsApp/email sharing, and previews.',
+      desc: 'Crisp 2400×1600 raster drawing snapshot for reports, email sharing, and previews.',
+    },
+    {
+      id: 'local',
+      ext: 'CACHE',
+      title: 'Browser Workspace Cache Only',
+      desc: 'Quickly saves inside browser storage only (does not write a file to your folders).',
     },
   ];
 
@@ -1381,6 +1395,15 @@ export const SaveAsModal: React.FC<{
   return (
     <ModalShell title="Save Drawing As" onClose={onClose} width="max-w-xl">
       <form onSubmit={handleConfirm} className="space-y-3.5 text-xs">
+        {linkedFileLabel && (
+          <div className="px-2.5 py-1.5 rounded bg-[#0f2936] border border-[#0284c7]/50 text-[#7dd3fc] text-[11px] flex items-center justify-between gap-2">
+            <span className="truncate">
+              Current file: <strong className="text-white">{linkedFileLabel}</strong>
+            </span>
+            <span className="text-[10px] text-[#38bdf8] shrink-0">Ctrl+S updates in-place</span>
+          </div>
+        )}
+
         <Field label="File Name">
           <div className="flex items-center gap-1.5">
             <input
@@ -1483,7 +1506,11 @@ export const SaveAsModal: React.FC<{
             className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold flex items-center gap-1.5"
           >
             <Download size={14} />
-            {format === 'pdf' ? 'Continue to Plot Setup' : `Save as .${format.toUpperCase()}`}
+            {format === 'pdf'
+              ? 'Continue to Plot Setup'
+              : format === 'local'
+                ? 'Save to Browser Cache'
+                : `Choose Location & Save .${format.toUpperCase()}`}
           </button>
         </div>
       </form>
@@ -1846,6 +1873,148 @@ export const ToolbarCustomizeModal: React.FC<{
             className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold"
           >
             Done
+          </button>
+        </div>
+      </div>
+    </ModalShell>
+  );
+};
+
+export const QSelectModal: React.FC<{
+  entities: CadEntity[];
+  layers: Layer[];
+  currentSelectedCount: number;
+  onApply: (matchedIds: string[], mode: 'replace' | 'add' | 'remove') => void;
+  onClose: () => void;
+}> = ({ entities, layers, currentSelectedCount, onApply, onClose }) => {
+  const [entityType, setEntityType] = useState<'ALL' | CadEntity['type']>('ALL');
+  const [layerId, setLayerId] = useState<'ALL' | string>('ALL');
+  const [color, setColor] = useState<'ALL' | string>('ALL');
+  const [mode, setMode] = useState<'replace' | 'add' | 'remove'>('replace');
+
+  const typeCounts = useMemo(() => {
+    const map = new Map<CadEntity['type'], number>();
+    for (const ent of entities) {
+      if (ent.type === 'point' && ent.isDefpoint) continue;
+      map.set(ent.type, (map.get(ent.type) || 0) + 1);
+    }
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [entities]);
+
+  const distinctColors = useMemo(() => {
+    const set = new Set<string>();
+    for (const ent of entities) {
+      if (ent.type === 'point' && ent.isDefpoint) continue;
+      set.add(ent.color.toUpperCase());
+    }
+    return Array.from(set).sort();
+  }, [entities]);
+
+  const matched = useMemo(
+    () => filterEntitiesForQuickSelect(entities, { entityType, layerId, color }),
+    [color, entities, entityType, layerId]
+  );
+
+  return (
+    <ModalShell title="Quick Select (QSELECT)" onClose={onClose} width="max-w-md">
+      <div className="space-y-3 text-xs text-[#cbd5e1]">
+        <Field label="Object Type">
+          <select
+            value={entityType}
+            onChange={(e) => setEntityType(e.target.value as 'ALL' | CadEntity['type'])}
+            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white"
+          >
+            <option value="ALL">Multiple / All Types ({entities.filter((e) => !(e.type === 'point' && e.isDefpoint)).length})</option>
+            {typeCounts.map(([t, cnt]) => (
+              <option key={t} value={t}>
+                {t.toUpperCase()} ({cnt})
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        <Field label="Layer">
+          <select
+            value={layerId}
+            onChange={(e) => setLayerId(e.target.value)}
+            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white"
+          >
+            <option value="ALL">All Layers</option>
+            {layers.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        <Field label="Color">
+          <select
+            value={color}
+            onChange={(e) => setColor(e.target.value)}
+            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white"
+          >
+            <option value="ALL">All Colors</option>
+            {distinctColors.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        <Field label="How to Apply">
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                { id: 'replace', label: 'New Set' },
+                { id: 'add', label: 'Add to Sel' },
+                { id: 'remove', label: 'Exclude' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={opt.id !== 'replace' && currentSelectedCount === 0}
+                onClick={() => setMode(opt.id)}
+                className={`py-1.5 px-2 rounded border text-[11px] font-medium transition-colors disabled:opacity-35 ${
+                  mode === opt.id
+                    ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                    : 'bg-[#171b23] border-[#343b48] text-[#cbd5e1] hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </Field>
+
+        <div className="flex items-center justify-between px-2.5 py-2 rounded bg-[#161b23] border border-[#2d3544] text-[11px]">
+          <span className="text-[#94a3b8]">Matching Objects in Active Space</span>
+          <span className="font-mono-cad font-semibold text-[#38bdf8]">{matched.length}</span>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 rounded bg-[#232833] border border-[#384050] text-[#cbd5e1] hover:text-white"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={matched.length === 0 && mode !== 'replace'}
+            onClick={() => {
+              onApply(
+                matched.map((m) => m.id),
+                mode
+              );
+              onClose();
+            }}
+            className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] disabled:opacity-40 text-[#0f172a] font-semibold"
+          >
+            OK ({matched.length})
           </button>
         </div>
       </div>

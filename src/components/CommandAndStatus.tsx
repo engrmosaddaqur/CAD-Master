@@ -35,6 +35,8 @@ interface CommandAndStatusProps {
   touchCrosshairMode?: boolean;
   onToggleTouchCrosshair?: () => void;
   onOpenGuide?: () => void;
+  spaceBadgeLabel?: string;
+  coordReadoutRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
@@ -61,6 +63,8 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   touchCrosshairMode = false,
   onToggleTouchCrosshair,
   onOpenGuide,
+  spaceBadgeLabel,
+  coordReadoutRef,
 }) => {
   const [input, setInput] = useState('');
   const [historyIdx, setHistoryIdx] = useState(-1);
@@ -315,7 +319,10 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-[#1e222a] text-[11px] overflow-x-auto cad-scroll">
         {/* Live Coordinates */}
         <div className="flex items-center gap-3 shrink-0">
-          <div className="font-mono-cad tabular-nums text-[#cbd5e1] min-w-[165px]">
+          <div
+            ref={coordReadoutRef}
+            className="font-mono-cad tabular-nums text-[#cbd5e1] min-w-[165px]"
+          >
             {formatLinearValue(cursorWorld.x, fmtOpts)}, {formatLinearValue(cursorWorld.y, fmtOpts)}, 0
           </div>
 
@@ -350,7 +357,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                   e.currentTarget.blur();
                   onToggleMultiSelect();
                 }}
-                title="Toggle Multi-Select Mode (tap/click objects to add/remove without holding Shift)"
+                title="Auto Multi-Select Mode (ON: Click or box multiple objects to add/remove automatically)"
                 className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
                   multiSelectMode
                     ? 'bg-[#38bdf8]/25 text-[#38bdf8] border-[#38bdf8]'
@@ -404,10 +411,14 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               e.currentTarget.blur();
               onToggleModelPaper();
             }}
-            title="Switch Model / Paper Space"
-            className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#282e39] hover:bg-[#333b49] text-[#e2e8f0] border border-[#3d4554] whitespace-nowrap"
+            title="Switch Model / Paper Space (or toggle active Viewport MSPACE/PSPACE)"
+            className={`px-2 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap transition-colors ${
+              spaceBadgeLabel?.includes('VP')
+                ? 'bg-[#38bdf8]/20 hover:bg-[#38bdf8]/30 text-[#38bdf8] border-[#38bdf8]/70'
+                : 'bg-[#282e39] hover:bg-[#333b49] text-[#e2e8f0] border-[#3d4554]'
+            }`}
           >
-            {isModelSpace ? 'MODEL' : 'PAPER'}
+            {spaceBadgeLabel || (isModelSpace ? 'MODEL' : 'PAPER')}
           </button>
           <span
             title="Current Viewport Magnification"

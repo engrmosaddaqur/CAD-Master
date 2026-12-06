@@ -58,6 +58,11 @@ export type CadCommandId =
   // Navigation & Utility
   | 'SELECT'
   | 'SELECTSIMILAR'
+  | 'FENCE'
+  | 'QSELECT'
+  | 'SELECTPREV'
+  | 'INVERTSELECT'
+  | 'SELECTALL'
   | 'DIST'
   | 'AREA'
   | 'ID'
@@ -67,6 +72,9 @@ export type CadCommandId =
   | 'ZOOM_OUT'
   | 'ZOOM_EXTENTS'
   | 'ZOOM_WINDOW'
+  | 'MVIEW'
+  | 'MSPACE'
+  | 'PSPACE'
   | 'UNDO'
   | 'REDO'
   | 'LAYER'
@@ -687,6 +695,58 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     ],
   },
   {
+    id: 'FENCE',
+    aliases: ['FS', 'FENCE'],
+    category: 'view',
+    label: 'Fence Select',
+    description: 'Draws a multi-segment fence line and selects every object it crosses',
+    steps: [
+      'Click first fence point on the canvas.',
+      'Click subsequent fence points across objects you want to select.',
+      'Press Space/Enter or click Finish to select all crossed objects.',
+    ],
+  },
+  {
+    id: 'QSELECT',
+    aliases: ['QS', 'QUICKSELECT'],
+    category: 'view',
+    label: 'Quick Select',
+    description: 'Selects objects filtered by Object Type, Layer, and Color criteria',
+    steps: [
+      'Choose Object Type, Layer, Color, and Selection Mode, then click Apply.',
+    ],
+  },
+  {
+    id: 'SELECTPREV',
+    aliases: ['PREV', 'PREVIOUS'],
+    category: 'view',
+    label: 'Select Previous',
+    description: 'Restores the most recent previous selection set',
+    steps: [
+      'Run PREV to immediately re-select your previous selection set.',
+    ],
+  },
+  {
+    id: 'INVERTSELECT',
+    aliases: ['INVERT', 'SEL_INVERT'],
+    category: 'view',
+    label: 'Invert Selection',
+    description: 'Swaps selected and unselected visible objects in the active space',
+    steps: [
+      'Run INVERT to select all currently unselected visible objects.',
+    ],
+  },
+  {
+    id: 'SELECTALL',
+    aliases: ['ALL', 'SEL_ALL'],
+    category: 'view',
+    label: 'Select All',
+    description: 'Selects all visible objects in the active Model or Paper Space',
+    steps: [
+      'Run ALL or press Ctrl+A to select every visible object.',
+    ],
+  },
+  {
     id: 'DIST',
     aliases: ['DI', 'MEASURE'],
     category: 'view',
@@ -773,6 +833,33 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
       'Click first corner of desired zoom area.',
       'Click opposite corner to zoom directly into that region.',
     ],
+  },
+  {
+    id: 'MVIEW',
+    aliases: ['MV', 'VPORTS'],
+    category: 'view',
+    label: 'Create Viewport',
+    description: 'Creates a rectangular Model Space viewport on the active Paper Space layout',
+    steps: [
+      'Switch to a Layout tab if in Model Space.',
+      'Click two opposite corners on the paper sheet to place the Model Space viewport.',
+    ],
+  },
+  {
+    id: 'MSPACE',
+    aliases: ['MS'],
+    category: 'view',
+    label: 'Model Space in Viewport',
+    description: 'Activates Model Space inside a Paper Space viewport so you can pan, zoom, and edit model geometry',
+    steps: ['Double-click inside any viewport (or run MSPACE) to activate Model Space inside it.'],
+  },
+  {
+    id: 'PSPACE',
+    aliases: ['PS'],
+    category: 'view',
+    label: 'Paper Space',
+    description: 'Exits the active viewport back to Paper Space sheet editing',
+    steps: ['Double-click outside the viewport (or run PSPACE) to return to Paper Space.'],
   },
   {
     id: 'UNDO',
@@ -1076,7 +1163,15 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   MLEADER: 'MLEADER',
   PAN: 'PAN',
   ZOOM_WINDOW: 'ZOOM',
+  MVIEW: 'MVIEW',
+  MSPACE: 'MSPACE',
+  PSPACE: 'PSPACE',
   SELECTSIMILAR: 'SIMILAR',
+  FENCE: 'FENCE',
+  QSELECT: 'QSELECT',
+  SELECTPREV: 'PREV',
+  INVERTSELECT: 'INVERT',
+  SELECTALL: 'ALL',
   DIST: 'DIST',
   AREA: 'AREA',
   ID: 'ID',
@@ -1121,4 +1216,321 @@ export function getCommandCursorSpec(
   }
   return { mode: 'crosshair', badge };
 }
+
+export interface CommandPromptState {
+  id: CadCommandId;
+  step: number;
+  pointsCount: number;
+  selectedCount: number;
+  targetCount: number;
+  numericParam: number;
+  numericParam2: number;
+  textParam: string;
+}
+
+export interface CommandStepPrompt {
+  prompt: string;
+  hudInstruction: string;
+  options?: Array<{ label: string; value: string }>;
+}
+
+const COMMAND_LABEL_MAP: Partial<Record<CadCommandId, string>> = Object.fromEntries(
+  COMMAND_REGISTRY.map((c) => [c.id, c.label])
+);
+
+function withHud(cmdId: CadCommandId, text: string, options?: Array<{ label: string; value: string }>): CommandStepPrompt {
+  const label = COMMAND_LABEL_MAP[cmdId] || cmdId;
+  return {
+    prompt: text,
+    hudInstruction: `${label}: ${text}`,
+    ...(options ? { options } : {}),
+  };
+}
+
+/**
+ * Returns the live step-by-step prompt (for command bar) and concise cursor HUD instruction for every CAD tool.
+ */
+export function getCommandStepPrompt(
+  c: CommandPromptState | null,
+  isTwoClickBoxSelecting = false,
+  hasLinearOrAlignedDim = false
+): CommandStepPrompt {
+  if (isTwoClickBoxSelecting && (!c || (c.step === 0 && SELECTION_COMMANDS.has(c.id)))) {
+    return {
+      prompt: 'Specify opposite corner (Left→Right: Window, Right→Left: Crossing):',
+      hudInstruction: 'Select opposite corner · L→R Window (inside) | R→L Crossing (touch)',
+    };
+  }
+  if (!c) {
+    return { prompt: '', hudInstruction: '' };
+  }
+
+  switch (c.id) {
+    case 'LINE':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify first point:')
+        : withHud(c.id, 'Specify next point or [Close/Undo]:', [
+            ...(c.pointsCount >= 3 ? [{ label: 'Close', value: 'C' }] : []),
+            { label: 'Undo', value: 'U' },
+            { label: 'Finish', value: '' },
+          ]);
+    case 'PLINE':
+    case 'MLINE':
+    case 'SPLINE':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify start point:')
+        : withHud(c.id, 'Specify next vertex:', [
+            ...(c.pointsCount >= 3 ? [{ label: 'Close', value: 'C' }] : []),
+            { label: 'Undo', value: 'U' },
+            { label: 'Finish', value: '' },
+          ]);
+    case 'XLINE':
+    case 'RAY':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify origin point:')
+        : withHud(c.id, 'Specify through point (direction):');
+    case 'CIRCLE':
+      return c.pointsCount === 0
+        ? withHud(
+            c.id,
+            `Specify center point (${c.textParam === 'D' ? 'Diameter' : 'Radius'} mode):`,
+            [{ label: c.textParam === 'D' ? 'Switch to Radius' : 'Switch to Diameter', value: 'D' }]
+          )
+        : withHud(
+            c.id,
+            c.textParam === 'D'
+              ? 'Specify diameter point (or type diameter):'
+              : 'Specify radius (click or type value, or type D for Diameter):',
+            [{ label: c.textParam === 'D' ? 'Use Radius' : 'Use Diameter', value: 'D' }]
+          );
+    case 'ARC':
+      if (c.textParam === '3P') {
+        if (c.pointsCount === 0) {
+          return withHud(c.id, 'Specify start point of 3-point arc:', [
+            { label: 'Center-Start-End Mode', value: 'CE' },
+          ]);
+        }
+        if (c.pointsCount === 1) return withHud(c.id, 'Specify second point on arc:');
+        return withHud(c.id, 'Specify end point of arc:');
+      }
+      if (c.pointsCount === 0) {
+        return withHud(c.id, 'Specify center point of arc (or switch to 3-Point):', [
+          { label: '3-Point Mode', value: '3P' },
+        ]);
+      }
+      if (c.pointsCount === 1) return withHud(c.id, 'Specify start point of arc:');
+      return withHud(c.id, 'Specify end angle point:');
+    case 'ELLIPSE':
+      if (c.pointsCount === 0) return withHud(c.id, 'Specify center of ellipse:');
+      if (c.pointsCount === 1) return withHud(c.id, 'Specify major axis endpoint:');
+      return withHud(c.id, 'Specify minor axis distance:');
+    case 'RECTANG':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify first corner point:')
+        : withHud(c.id, 'Specify other corner point:');
+    case 'POLYGON':
+      return c.pointsCount === 0
+        ? withHud(c.id, `Number of sides <${c.numericParam}> — Specify center point:`)
+        : withHud(c.id, 'Specify radius of circle:');
+    case 'POINT':
+      return withHud(c.id, 'Specify point location (ESC or Enter when done):');
+    case 'HATCH':
+      return withHud(c.id, 'Click inside a closed rectangle, polygon, circle, ellipse, or polyline:');
+    case 'BOUNDARY':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Click inside a closed shape or pick boundary vertices:')
+        : withHud(c.id, 'Specify next boundary vertex:', [
+            ...(c.pointsCount >= 3 ? [{ label: 'Close & Finish', value: '' }] : []),
+            { label: 'Undo', value: 'U' },
+          ]);
+    case 'TEXT':
+    case 'MTEXT':
+      return withHud(c.id, 'Specify insertion point for text:');
+    case 'BLOCK':
+      return withHud(
+        c.id,
+        `Select objects for block (${c.selectedCount} selected), then click Done:`,
+        [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
+      );
+    case 'INSERT':
+      return withHud(c.id, `Specify insertion point for block [${c.textParam}]:`);
+    case 'MOVE':
+    case 'COPY':
+      if (c.step === 0) {
+        return withHud(
+          c.id,
+          `Select objects (${c.selectedCount} selected), then click Done or press Enter:`,
+          [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
+        );
+      }
+      if (c.pointsCount === 0) return withHud(c.id, 'Specify base point:');
+      return withHud(
+        c.id,
+        c.id === 'COPY' ? 'Specify second point (Enter to finish):' : 'Specify second point of displacement:',
+        c.id === 'COPY' ? [{ label: 'Finish', value: '' }] : undefined
+      );
+    case 'ROTATE':
+      if (c.step === 0) {
+        return withHud(
+          c.id,
+          `Select objects (${c.selectedCount} selected), then click Done or press Enter:`,
+          [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
+        );
+      }
+      if (c.pointsCount === 0) return withHud(c.id, 'Specify base point:');
+      return withHud(c.id, 'Specify rotation angle (click or type degrees):');
+    case 'SCALE':
+      if (c.step === 0) {
+        return withHud(
+          c.id,
+          `Select objects (${c.selectedCount} selected), then click Done or press Enter:`,
+          [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
+        );
+      }
+      if (c.pointsCount === 0) return withHud(c.id, 'Specify base point:');
+      if (c.pointsCount === 1) return withHud(c.id, 'Type scale factor (e.g. 2 or 0.5) or click reference point:');
+      return withHud(c.id, 'Specify new target length point (or type target length):');
+    case 'MIRROR':
+      if (c.step === 0) {
+        return withHud(
+          c.id,
+          `Select objects (${c.selectedCount} selected), then click Done or press Enter:`,
+          [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
+        );
+      }
+      if (c.pointsCount === 0) return withHud(c.id, 'Specify first point of mirror line:');
+      return withHud(c.id, 'Specify second point of mirror line:');
+    case 'OFFSET':
+      if (c.step === 0) {
+        return withHud(c.id, `Specify offset distance <${c.numericParam}> or click object to offset:`);
+      }
+      return withHud(c.id, 'Specify point on side to offset (ESC to exit):');
+    case 'TRIM':
+      return withHud(c.id, 'Click line, arc, circle, ray, xline, or wall segment to trim (Enter/ESC to exit):');
+    case 'EXTEND':
+      return withHud(c.id, 'Click near line, arc, or open polyline end to extend to boundary (Enter/ESC to exit):');
+    case 'FILLET':
+      return c.targetCount === 0
+        ? withHud(c.id, `Select first edge (Radius=${c.numericParam}, type number to change):`)
+        : withHud(c.id, 'Select second edge to fillet:');
+    case 'CHAMFER':
+      return c.targetCount === 0
+        ? withHud(c.id, `Select first edge (D1=${c.numericParam}, D2=${c.numericParam2}):`)
+        : withHud(c.id, 'Select second edge to chamfer:');
+    case 'STRETCH':
+      if (c.pointsCount === 0) return withHud(c.id, 'Specify first corner of stretch window:');
+      if (c.pointsCount === 1) return withHud(c.id, 'Specify opposite corner of stretch window:');
+      if (c.pointsCount === 2) return withHud(c.id, 'Specify base point:');
+      return withHud(c.id, 'Specify second point of displacement:');
+    case 'BREAK':
+      return withHud(c.id, 'Click line, arc, circle, rect, or polyline at break point:');
+    case 'JOIN':
+      return withHud(
+        c.id,
+        `Select 2+ connected lines/polylines/arcs (${c.selectedCount} selected), then click Done:`,
+        [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
+      );
+    case 'EXPLODE':
+      return withHud(c.id, 'Click compound object (Block, Polyline, Rect, Hatch, Dim, Polygon) to explode:');
+    case 'ARRAY':
+      return withHud(
+        c.id,
+        `Select objects for Rectangular Array (${c.selectedCount} selected), then click Done:`,
+        [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
+      );
+    case 'ALIGN':
+      if (c.step === 0) {
+        return withHud(
+          c.id,
+          `Select objects to align (${c.selectedCount} selected), then click Done:`,
+          [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
+        );
+      }
+      if (c.pointsCount === 0) return withHud(c.id, 'Specify first source point:');
+      if (c.pointsCount === 1) return withHud(c.id, 'Specify first destination point:');
+      if (c.pointsCount === 2) {
+        return withHud(c.id, 'Specify second source point (or press Enter to Move using 1 pair):', [
+          { label: 'Move Only (Done)', value: '' },
+        ]);
+      }
+      return withHud(c.id, `Specify second destination point (${c.textParam === 'SCALE' ? 'Scale ON' : 'No Scale'}):`);
+    case 'LENGTHEN':
+      return withHud(
+        c.id,
+        `Click near line, arc, or open polyline end to adjust by ${c.numericParam >= 0 ? '+' : ''}${c.numericParam}:`
+      );
+    case 'TEXTEDIT':
+      return withHud(c.id, 'Click any text, multiline text, leader, or dimension to edit (ESC to exit):');
+    case 'ERASE':
+      return withHud(c.id, 'Click objects to erase (Enter/ESC to exit):');
+    case 'DIMLINEAR':
+    case 'DIMALIGNED':
+      if (c.pointsCount === 0) return withHud(c.id, 'Specify first extension line origin:');
+      if (c.pointsCount === 1) return withHud(c.id, 'Specify second extension line origin:');
+      return withHud(c.id, 'Specify dimension line location:');
+    case 'DIMANGULAR':
+      if (c.pointsCount === 0) return withHud(c.id, 'Specify angle vertex:');
+      if (c.pointsCount === 1) return withHud(c.id, 'Specify first angle ray point:');
+      if (c.pointsCount === 2) return withHud(c.id, 'Specify second angle ray point:');
+      return withHud(c.id, 'Specify dimension arc location:');
+    case 'DIMRADIUS':
+    case 'DIMDIAMETER':
+    case 'DIMARC':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Select circle or arc:')
+        : withHud(c.id, 'Specify dimension text location:');
+    case 'MVIEW':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify first corner of Paper Space viewport (mm):')
+        : withHud(c.id, 'Specify opposite corner of viewport:');
+    case 'DIMCONTINUE':
+    case 'DIMBASELINE':
+      return withHud(
+        c.id,
+        hasLinearOrAlignedDim
+          ? 'Specify next extension line origin (Enter/ESC to finish):'
+          : 'Create a Linear/Aligned dimension first.'
+      );
+    case 'DIMORDINATE':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify feature location:')
+        : withHud(c.id, 'Specify leader endpoint:');
+    case 'LEADER':
+    case 'MLEADER':
+      if (c.pointsCount === 0) return withHud(c.id, 'Specify leader arrow point:');
+      if (c.pointsCount === 1) return withHud(c.id, 'Specify leader landing point:');
+      return withHud(c.id, 'Specify next point or Finish:', [{ label: 'Enter Text & Finish', value: '' }]);
+    case 'PAN':
+      return withHud(c.id, 'Drag on canvas to Pan viewport (ESC to exit).');
+    case 'ZOOM_WINDOW':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify first corner of zoom window:')
+        : withHud(c.id, 'Specify opposite corner:');
+    case 'SELECTSIMILAR':
+      return withHud(c.id, 'Click an object to select all objects of same type & layer:');
+    case 'FENCE':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify first fence point:')
+        : withHud(c.id, 'Specify next fence point (Space/Enter to finish):', [
+            ...(c.pointsCount >= 2 ? [{ label: 'Select Crossed', value: '' }] : []),
+            { label: 'Undo', value: 'U' },
+          ]);
+    case 'DIST':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify first point to measure:')
+        : withHud(c.id, 'Specify second point to measure distance & angle:');
+    case 'AREA':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify first corner point of area boundary:')
+        : withHud(c.id, 'Specify next boundary vertex (Space/Enter when 3+ points):', [
+            ...(c.pointsCount >= 3 ? [{ label: 'Compute Area', value: '' }] : []),
+            { label: 'Undo', value: 'U' },
+          ]);
+    case 'ID':
+      return withHud(c.id, 'Specify point to identify exact X, Y, Z coordinates:');
+    default:
+      return withHud(c.id, 'Specify point:');
+  }
+}
+
 

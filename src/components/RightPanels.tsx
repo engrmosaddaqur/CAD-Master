@@ -54,10 +54,12 @@ import type {
   LinearUnitFormat,
   LinetypeName,
   PaperSizeName,
+  PaperViewport,
   Point2D,
   TextStyle,
   UnitName,
 } from '../engine/types';
+import { getDocumentBBox } from '../engine/math';
 
 export type RightPanelTab = 'layers' | 'properties' | 'blocks' | 'design' | 'explorer';
 
@@ -78,6 +80,10 @@ interface RightPanelsProps {
   onJoinSelection?: () => void;
   onOpenUnits?: () => void;
   onOpenDimStyle?: () => void;
+  activeViewportId?: string | null;
+  selectedViewportId?: string | null;
+  onSelectViewport?: (vpId: string | null) => void;
+  onEnterMspace?: (vpId: string) => void;
 }
 
 const LINETYPES: LinetypeName[] = ['Continuous', 'Dashed', 'Center', 'Hidden', 'Phantom', 'DashDot'];
@@ -111,6 +117,10 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   onJoinSelection,
   onOpenUnits,
   onOpenDimStyle,
+  activeViewportId = null,
+  selectedViewportId = null,
+  onSelectViewport,
+  onEnterMspace,
 }) => {
   const [newLayerName, setNewLayerName] = useState('');
   const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
@@ -119,8 +129,18 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   const [blockRot, setBlockRot] = useState(0);
   const [explorerFilter, setExplorerFilter] = useState('');
   const [explorerTypeFilter, setExplorerTypeFilter] = useState<string>('ALL');
+  const [designVpIdx, setDesignVpIdx] = useState(0);
 
-  const selectedEntities = doc.entities.filter((e) => selectedIds.has(e.id));
+  const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
+  const isPaperSpace = Boolean(activeLayout && !activeLayout.isModel);
+  const editingPaperSpace = isPaperSpace && !activeViewportId;
+  const activeSpaceEntities = editingPaperSpace ? activeLayout.paperEntities || [] : doc.entities;
+  const selectedViewport =
+    editingPaperSpace && selectedViewportId
+      ? activeLayout.viewports.find((vp) => vp.id === selectedViewportId) || null
+      : null;
+
+  const selectedEntities = activeSpaceEntities.filter((e) => selectedIds.has(e.id));
   const primaryEntity = selectedEntities.length === 1 ? selectedEntities[0] : null;
   const selectionGeo =
     selectedEntities.length > 0 ? getSelectionGeometricSummary(selectedEntities, doc.blocks) : null;
@@ -199,12 +219,58 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
   const updateSelectedEntities = (updater: (ent: CadEntity) => CadEntity) => {
     onUpdateDocument(
-      (prev) => ({
-        ...prev,
-        entities: prev.entities.map((e) => (selectedIds.has(e.id) ? updater(e) : e)),
-      }),
+      (prev) => {
+        if (editingPaperSpace && activeLayout) {
+          return {
+            ...prev,
+            layouts: prev.layouts.map((l) =>
+              l.id === activeLayout.id
+                ? {
+                    ...l,
+                    paperEntities: (l.paperEntities || []).map((e) =>
+                      selectedIds.has(e.id) ? updater(e) : e
+                    ),
+                  }
+                : l
+            ),
+          };
+        }
+        return {
+          ...prev,
+          entities: prev.entities.map((e) => (selectedIds.has(e.id) ? updater(e) : e)),
+        };
+      },
       true
     );
+  };
+
+  const updateViewportById = (layoutId: string, vpId: string, patch: Partial<PaperViewport>, recordUndo = true) => {
+    onUpdateDocument(
+      (prev) => ({
+        ...prev,
+        layouts: prev.layouts.map((l) =>
+          l.id === layoutId
+            ? {
+                ...l,
+                viewports: l.viewports.map((vp) => (vp.id === vpId ? { ...vp, ...patch } : vp)),
+              }
+            : l
+        ),
+      }),
+      recordUndo
+    );
+  };
+
+  const fitViewportToModelExtents = (layoutId: string, vp: PaperViewport) => {
+    const bbox = getDocumentBBox(doc.entities, doc.blocks);
+    if (!bbox) return;
+    const mw = Math.max(10, bbox.maxX - bbox.minX);
+    const mh = Math.max(10, bbox.maxY - bbox.minY);
+    const nextScale = Math.min((vp.width * 0.88) / mw, (vp.height * 0.88) / mh);
+    updateViewportById(layoutId, vp.id, {
+      modelCenter: { x: (bbox.minX + bbox.maxX) / 2, y: (bbox.minY + bbox.maxY) / 2 },
+      modelScale: Math.max(1e-6, nextScale),
+    });
   };
 
   const tabs: Array<{ id: RightPanelTab; label: string; icon: React.ReactNode }> = [
@@ -214,8 +280,6 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
     { id: 'design', label: 'Design', icon: <Compass size={13} /> },
     { id: 'explorer', label: 'Explore', icon: <FolderSearch size={13} /> },
   ];
-
-  const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
 
   return (
     <div className="flex flex-col h-full bg-[#22262f] border-l border-[#343b48] text-xs text-[#d6dbe4] select-none">
@@ -439,7 +503,9 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             <div className="flex items-center justify-between gap-1 border-b border-[#343b48] pb-1.5">
               <span className="font-semibold text-[#e2e8f0] truncate">
                 {selectedEntities.length === 0
-                  ? 'No Selection (Defaults)'
+                  ? selectedViewport
+                    ? `Viewport: ${selectedViewport.name || selectedViewport.id}`
+                    : 'No Selection (Defaults)'
                   : selectedEntities.length === 1
                     ? `Object: ${primaryEntity!.type.toUpperCase()}`
                     : `${selectedEntities.length} Objects Selected`}
@@ -786,20 +852,197 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     onOpenDimStyle={onOpenDimStyle}
                     onChange={(nextEnt) =>
                       onUpdateDocument(
-                        (prev) => ({
-                          ...prev,
-                          entities: prev.entities.map((e) => (e.id === nextEnt.id ? nextEnt : e)),
-                        }),
+                        (prev) => {
+                          if (editingPaperSpace && activeLayout) {
+                            return {
+                              ...prev,
+                              layouts: prev.layouts.map((l) =>
+                                l.id === activeLayout.id
+                                  ? {
+                                      ...l,
+                                      paperEntities: (l.paperEntities || []).map((e) =>
+                                        e.id === nextEnt.id ? nextEnt : e
+                                      ),
+                                    }
+                                  : l
+                              ),
+                            };
+                          }
+                          return {
+                            ...prev,
+                            entities: prev.entities.map((e) => (e.id === nextEnt.id ? nextEnt : e)),
+                          };
+                        },
                         true
                       )
                     }
                   />
                 )}
               </div>
+            ) : selectedViewport && activeLayout ? (
+              <div className="space-y-2">
+                <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold text-[#f59e0b]">PAPER VIEWPORT</span>
+                    <div className="flex items-center gap-1">
+                      {onEnterMspace && (
+                        <button
+                          type="button"
+                          onClick={() => onEnterMspace(selectedViewport.id)}
+                          className="px-1.5 py-0.5 rounded bg-[#38bdf8]/20 hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0f172a] border border-[#38bdf8]/50 text-[10px] font-semibold"
+                        >
+                          Enter MSPACE
+                        </button>
+                      )}
+                      {onSelectViewport && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectViewport(null)}
+                          className="text-[10px] text-[#94a3b8] hover:text-white px-1"
+                        >
+                          Deselect
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <PropRow label="Name">
+                    <input
+                      type="text"
+                      value={selectedViewport.name || 'Viewport'}
+                      onChange={(e) =>
+                        updateViewportById(activeLayout.id, selectedViewport.id, { name: e.target.value }, false)
+                      }
+                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                    />
+                  </PropRow>
+                  <PropRow label="Display Lock">
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#e2e8f0] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedViewport.locked)}
+                        onChange={(e) =>
+                          updateViewportById(activeLayout.id, selectedViewport.id, { locked: e.target.checked })
+                        }
+                        className="accent-[#38bdf8]"
+                      />
+                      <span>{selectedViewport.locked ? 'Locked (Yes)' : 'Unlocked (No)'}</span>
+                    </label>
+                  </PropRow>
+                  <PropRow label="Show Border">
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#e2e8f0] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedViewport.showBorder !== false}
+                        onChange={(e) =>
+                          updateViewportById(activeLayout.id, selectedViewport.id, { showBorder: e.target.checked })
+                        }
+                        className="accent-[#38bdf8]"
+                      />
+                      <span>{selectedViewport.showBorder !== false ? 'Visible' : 'Hidden'}</span>
+                    </label>
+                  </PropRow>
+                  <PropRow label="Scale Preset">
+                    <select
+                      value={String(selectedViewport.modelScale)}
+                      onChange={(e) =>
+                        updateViewportById(activeLayout.id, selectedViewport.id, {
+                          modelScale: parseFloat(e.target.value) || selectedViewport.modelScale,
+                        })
+                      }
+                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                    >
+                      {![0.1, 0.05, 0.04, 0.02, 0.01, 0.005, 0.002].includes(selectedViewport.modelScale) && (
+                        <option value={String(selectedViewport.modelScale)}>
+                          Custom (1:{Math.round(1 / Math.max(1e-6, selectedViewport.modelScale))})
+                        </option>
+                      )}
+                      <option value="0.1">1:10</option>
+                      <option value="0.05">1:20</option>
+                      <option value="0.04">1:25</option>
+                      <option value="0.02">1:50</option>
+                      <option value="0.01">1:100</option>
+                      <option value="0.005">1:200</option>
+                      <option value="0.002">1:500</option>
+                    </select>
+                  </PropRow>
+                  <PropRow label="Custom Scale">
+                    <NumInput
+                      value={selectedViewport.modelScale}
+                      precision={5}
+                      onCommit={(v) =>
+                        updateViewportById(activeLayout.id, selectedViewport.id, { modelScale: Math.max(1e-6, v) })
+                      }
+                    />
+                  </PropRow>
+                  <PropRow label="Sheet X / Y">
+                    <div className="grid grid-cols-2 gap-1">
+                      <NumInput
+                        value={selectedViewport.x}
+                        precision={1}
+                        onCommit={(x) => updateViewportById(activeLayout.id, selectedViewport.id, { x })}
+                      />
+                      <NumInput
+                        value={selectedViewport.y}
+                        precision={1}
+                        onCommit={(y) => updateViewportById(activeLayout.id, selectedViewport.id, { y })}
+                      />
+                    </div>
+                  </PropRow>
+                  <PropRow label="Size W / H">
+                    <div className="grid grid-cols-2 gap-1">
+                      <NumInput
+                        value={selectedViewport.width}
+                        precision={1}
+                        onCommit={(width) =>
+                          updateViewportById(activeLayout.id, selectedViewport.id, { width: Math.max(10, width) })
+                        }
+                      />
+                      <NumInput
+                        value={selectedViewport.height}
+                        precision={1}
+                        onCommit={(height) =>
+                          updateViewportById(activeLayout.id, selectedViewport.id, { height: Math.max(10, height) })
+                        }
+                      />
+                    </div>
+                  </PropRow>
+                  <PropRow label="View Center">
+                    <div className="grid grid-cols-2 gap-1">
+                      <NumInput
+                        value={selectedViewport.modelCenter.x}
+                        precision={2}
+                        onCommit={(cx) =>
+                          updateViewportById(activeLayout.id, selectedViewport.id, {
+                            modelCenter: { ...selectedViewport.modelCenter, x: cx },
+                          })
+                        }
+                      />
+                      <NumInput
+                        value={selectedViewport.modelCenter.y}
+                        precision={2}
+                        onCommit={(cy) =>
+                          updateViewportById(activeLayout.id, selectedViewport.id, {
+                            modelCenter: { ...selectedViewport.modelCenter, y: cy },
+                          })
+                        }
+                      />
+                    </div>
+                  </PropRow>
+                  <button
+                    type="button"
+                    onClick={() => fitViewportToModelExtents(activeLayout.id, selectedViewport)}
+                    className="w-full py-1 px-2 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] text-[11px] font-medium transition-colors"
+                  >
+                    Center &amp; Fit Model Extents
+                  </button>
+                </div>
+              </div>
             ) : (
               <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2.5 space-y-2 text-[#94a3b8]">
                 <p>
-                  Select any object in Model Space—or toggle <span className="text-[#38bdf8] font-semibold">+Multi</span> / hold <span className="text-white">Shift</span> to select multiple objects (e.g. 4 lines forming a rectangle to inspect total enclosed area).
+                  {editingPaperSpace
+                    ? 'Select a sheet annotation or click a Viewport border in Paper Space—or double-click inside a viewport to edit Model Space (MSPACE).'
+                    : <>Select any object in Model Space—or toggle <span className="text-[#38bdf8] font-semibold">+Multi</span> / hold <span className="text-white">Shift</span> to select multiple objects (e.g. 4 lines forming a rectangle to inspect total enclosed area).</>}
                 </p>
                 <div className="pt-2 border-t border-[#2f3643] space-y-1 text-[11px]">
                   <div className="flex justify-between">
@@ -810,7 +1053,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   </div>
                   <div className="flex justify-between">
                     <span>Total Entities:</span>
-                    <span className="text-white tabular-nums">{doc.entities.length}</span>
+                    <span className="text-white tabular-nums">{activeSpaceEntities.length}</span>
                   </div>
                   <div className="flex justify-between">
                     <span>Drawing Units:</span>
@@ -1083,10 +1326,60 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               )}
             </div>
 
-            {activeLayout && !activeLayout.isModel && (
+            {activeLayout && !activeLayout.isModel && (() => {
+              const clampedVpIdx =
+                activeLayout.viewports.length > 0
+                  ? Math.max(0, Math.min(designVpIdx, activeLayout.viewports.length - 1))
+                  : 0;
+              const targetVp = activeLayout.viewports[clampedVpIdx] || null;
+              return (
               <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
-                <div className="text-[10px] font-semibold text-[#94a3b8]">
-                  PAGE &amp; VIEWPORT SETUP ({activeLayout.name})
+                <div className="flex items-center justify-between gap-1">
+                  <div className="text-[10px] font-semibold text-[#94a3b8] truncate">
+                    PAGE &amp; VIEWPORT SETUP ({activeLayout.name})
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const dims = PAPER_DIMENSIONS_MM[activeLayout.paperSize];
+                      const sw = activeLayout.orientation === 'landscape' ? dims.height : dims.width;
+                      const sh = activeLayout.orientation === 'landscape' ? dims.width : dims.height;
+                      const bbox = getDocumentBBox(doc.entities, doc.blocks);
+                      const mw = bbox ? Math.max(10, bbox.maxX - bbox.minX) : 1000;
+                      const mh = bbox ? Math.max(10, bbox.maxY - bbox.minY) : 1000;
+                      const w = Math.max(40, Math.round(sw * 0.45));
+                      const h = Math.max(40, Math.round(sh * 0.45));
+                      const newVp: PaperViewport = {
+                        id: `vp_${Date.now().toString(36)}`,
+                        name: `Viewport ${activeLayout.viewports.length + 1}`,
+                        x: 20 + ((activeLayout.viewports.length * 16) % Math.max(20, sw - w - 30)),
+                        y: 20 + ((activeLayout.viewports.length * 16) % Math.max(20, sh - h - 30)),
+                        width: w,
+                        height: h,
+                        modelCenter: bbox
+                          ? { x: (bbox.minX + bbox.maxX) / 2, y: (bbox.minY + bbox.maxY) / 2 }
+                          : { x: 0, y: 0 },
+                        modelScale: Math.min((w * 0.85) / mw, (h * 0.85) / mh),
+                        showBorder: true,
+                      };
+                      const nextIdx = activeLayout.viewports.length;
+                      onUpdateDocument(
+                        (prev) => ({
+                          ...prev,
+                          layouts: prev.layouts.map((l) =>
+                            l.id === activeLayout.id ? { ...l, viewports: [...l.viewports, newVp] } : l
+                          ),
+                        }),
+                        true
+                      );
+                      setDesignVpIdx(nextIdx);
+                      onSelectViewport?.(newVp.id);
+                    }}
+                    className="px-1.5 py-0.5 rounded bg-[#2c3442] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10px] font-medium flex items-center gap-0.5 shrink-0 transition-colors"
+                  >
+                    <Plus size={10} />
+                    VP
+                  </button>
                 </div>
                 <PropRow label="Paper Size">
                   <select
@@ -1105,7 +1398,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                                   ...l,
                                   paperSize: nextSize,
                                   viewports: l.viewports.map((vp, idx) =>
-                                    idx === 0
+                                    idx === 0 && l.viewports.length === 1
                                       ? { ...vp, x: 18, y: 18, width: Math.max(80, sw - 36), height: Math.max(60, sh - 56) }
                                       : vp
                                   ),
@@ -1142,7 +1435,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                                   ...l,
                                   orientation: nextOri,
                                   viewports: l.viewports.map((vp, idx) =>
-                                    idx === 0
+                                    idx === 0 && l.viewports.length === 1
                                       ? { ...vp, x: 18, y: 18, width: Math.max(80, sw - 36), height: Math.max(60, sh - 56) }
                                       : vp
                                   ),
@@ -1159,44 +1452,136 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     <option value="portrait">Portrait</option>
                   </select>
                 </PropRow>
-                {activeLayout.viewports.length > 0 && (
-                  <PropRow label="VP Scale">
-                    <select
-                      value={activeLayout.viewports[0].modelScale}
-                      onChange={(e) => {
-                        const nextScale = parseFloat(e.target.value);
-                        const ratio = Math.round(1 / nextScale);
+                <PropRow label="Title Block">
+                  <label className="flex items-center gap-1.5 text-[11px] text-[#e2e8f0] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={activeLayout.showTitleBlock !== false}
+                      onChange={(e) =>
                         onUpdateDocument(
                           (prev) => ({
                             ...prev,
                             layouts: prev.layouts.map((l) =>
-                              l.id === activeLayout.id
-                                ? {
-                                    ...l,
-                                    titleBlock: { ...l.titleBlock, scaleLabel: `1:${ratio}` },
-                                    viewports: l.viewports.map((vp, idx) =>
-                                      idx === 0 ? { ...vp, modelScale: nextScale } : vp
-                                    ),
-                                  }
-                                : l
+                              l.id === activeLayout.id ? { ...l, showTitleBlock: e.target.checked } : l
                             ),
                           }),
                           false
-                        );
-                      }}
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
-                    >
-                      <option value={0.05}>1:20</option>
-                      <option value={0.04}>1:25</option>
-                      <option value={0.02}>1:50</option>
-                      <option value={0.01}>1:100</option>
-                      <option value={0.005}>1:200</option>
-                      <option value={0.002}>1:500</option>
-                    </select>
-                  </PropRow>
+                        )
+                      }
+                      className="accent-[#38bdf8]"
+                    />
+                    <span>Show AutoCAD Title Block</span>
+                  </label>
+                </PropRow>
+                {activeLayout.viewports.length > 0 && targetVp && (
+                  <>
+                    <PropRow label="Viewport">
+                      <div className="flex items-center gap-1">
+                        <select
+                          value={clampedVpIdx}
+                          onChange={(e) => {
+                            const idx = Number(e.target.value);
+                            setDesignVpIdx(idx);
+                            const picked = activeLayout.viewports[idx];
+                            if (picked) onSelectViewport?.(picked.id);
+                          }}
+                          className="flex-1 min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                        >
+                          {activeLayout.viewports.map((vp, idx) => (
+                            <option key={vp.id} value={idx}>
+                              {vp.name || `Viewport ${idx + 1}`}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateDocument(
+                              (prev) => ({
+                                ...prev,
+                                layouts: prev.layouts.map((l) =>
+                                  l.id === activeLayout.id
+                                    ? { ...l, viewports: l.viewports.filter((v) => v.id !== targetVp.id) }
+                                    : l
+                                ),
+                              }),
+                              true
+                            );
+                            setDesignVpIdx(0);
+                            if (selectedViewportId === targetVp.id) onSelectViewport?.(null);
+                          }}
+                          title="Delete Viewport"
+                          className="p-1 rounded bg-[#2a2225] hover:bg-[#ef4444]/25 text-[#f87171] border border-[#3c2d31] shrink-0"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    </PropRow>
+                    <PropRow label="VP Scale">
+                      <select
+                        value={String(targetVp.modelScale)}
+                        onChange={(e) => {
+                          const nextScale = parseFloat(e.target.value);
+                          const ratio = Math.round(1 / nextScale);
+                          onUpdateDocument(
+                            (prev) => ({
+                              ...prev,
+                              layouts: prev.layouts.map((l) =>
+                                l.id === activeLayout.id
+                                  ? {
+                                      ...l,
+                                      titleBlock: { ...l.titleBlock, scaleLabel: `1:${ratio}` },
+                                      viewports: l.viewports.map((vp) =>
+                                        vp.id === targetVp.id ? { ...vp, modelScale: nextScale } : vp
+                                      ),
+                                    }
+                                  : l
+                              ),
+                            }),
+                            false
+                          );
+                        }}
+                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                      >
+                        {![0.1, 0.05, 0.04, 0.02, 0.01, 0.005, 0.002].includes(targetVp.modelScale) && (
+                          <option value={String(targetVp.modelScale)}>
+                            Custom (1:{Math.round(1 / Math.max(1e-6, targetVp.modelScale))})
+                          </option>
+                        )}
+                        <option value="0.1">1:10</option>
+                        <option value="0.05">1:20</option>
+                        <option value="0.04">1:25</option>
+                        <option value="0.02">1:50</option>
+                        <option value="0.01">1:100</option>
+                        <option value="0.005">1:200</option>
+                        <option value="0.002">1:500</option>
+                      </select>
+                    </PropRow>
+                    <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px]">
+                      <label className="flex items-center gap-1 text-[#cbd5e1] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(targetVp.locked)}
+                          onChange={(e) =>
+                            updateViewportById(activeLayout.id, targetVp.id, { locked: e.target.checked })
+                          }
+                          className="accent-[#38bdf8]"
+                        />
+                        Lock Display
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => fitViewportToModelExtents(activeLayout.id, targetVp)}
+                        className="px-2 py-0.5 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] font-medium transition-colors"
+                      >
+                        Fit Model
+                      </button>
+                    </div>
+                  </>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             {activeLayout && (
               <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">

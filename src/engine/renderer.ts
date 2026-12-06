@@ -31,7 +31,9 @@ import type {
   DraftingSettings,
   DrawingDocument,
   Layer,
+  LayoutTab,
   LinetypeName,
+  PaperViewport,
   Point2D,
   SnapResult,
   ViewportCamera,
@@ -44,7 +46,7 @@ export interface RenderTransientState {
   cursorWorld: Point2D | null;
   cursorScreen: Point2D | null;
   snapResult: SnapResult | null;
-  selectionBox: { startScreen: Point2D; currentScreen: Point2D } | null;
+  selectionBox: { startScreen: Point2D; currentScreen: Point2D; subtract?: boolean } | null;
   previewEntities: CadEntity[];
   activePrompt?: string;
   basePoint?: Point2D | null;
@@ -56,7 +58,169 @@ export interface RenderTransientState {
   cursorMode?: CadCursorMode;
   activeCommandId?: string | null;
   cursorBadge?: string | null;
+  activeViewportId?: string | null;
+  selectedViewportId?: string | null;
+  hotViewportGrip?: { viewportId: string; gripIndex: number } | null;
+  isPanning?: boolean;
 }
+
+export function getPaperSheetSizeMm(layout: Pick<LayoutTab, 'paperSize' | 'orientation'>): {
+  width: number;
+  height: number;
+} {
+  const base = PAPER_DIMENSIONS_MM[layout.paperSize] || PAPER_DIMENSIONS_MM.A3;
+  return layout.orientation === 'landscape'
+    ? { width: base.height, height: base.width }
+    : { width: base.width, height: base.height };
+}
+
+export function getPaperSheetFitCamera(
+  layout: Pick<LayoutTab, 'paperSize' | 'orientation'>,
+  viewW: number,
+  viewH: number,
+  paddingPx = 28
+): ViewportCamera {
+  const { width: sheetW, height: sheetH } = getPaperSheetSizeMm(layout);
+  const availW = Math.max(40, viewW - paddingPx * 2);
+  const availH = Math.max(40, viewH - paddingPx * 2);
+  const zoom = Math.max(0.05, Math.min(availW / sheetW, availH / sheetH));
+  return {
+    zoom,
+    panX: (viewW - sheetW * zoom) / 2,
+    panY: (viewH + sheetH * zoom) / 2,
+  };
+}
+
+export function getViewportWorldBounds(vp: PaperViewport, sheetH: number): BBox {
+  return {
+    minX: vp.x,
+    maxX: vp.x + vp.width,
+    minY: sheetH - (vp.y + vp.height),
+    maxY: sheetH - vp.y,
+  };
+}
+
+export function getViewportScreenRect(
+  vp: PaperViewport,
+  sheetH: number,
+  paperCamera: ViewportCamera
+): { x: number; y: number; width: number; height: number } {
+  return {
+    x: paperCamera.panX + vp.x * paperCamera.zoom,
+    y: paperCamera.panY - (sheetH - vp.y) * paperCamera.zoom,
+    width: vp.width * paperCamera.zoom,
+    height: vp.height * paperCamera.zoom,
+  };
+}
+
+export function getViewportModelCamera(
+  vp: PaperViewport,
+  sheetH: number,
+  paperCamera: ViewportCamera
+): ViewportCamera {
+  const rect = getViewportScreenRect(vp, sheetH, paperCamera);
+  const zoom = Math.max(1e-6, vp.modelScale * paperCamera.zoom);
+  return {
+    zoom,
+    panX: rect.x + rect.width / 2 - vp.modelCenter.x * zoom,
+    panY: rect.y + rect.height / 2 + vp.modelCenter.y * zoom,
+  };
+}
+
+export function getPaperViewportGrips(vp: PaperViewport, sheetH: number): Point2D[] {
+  const b = getViewportWorldBounds(vp, sheetH);
+  return [
+    { x: b.minX, y: b.maxY }, // 0: Top-Left
+    { x: b.maxX, y: b.maxY }, // 1: Top-Right
+    { x: b.maxX, y: b.minY }, // 2: Bottom-Right
+    { x: b.minX, y: b.minY }, // 3: Bottom-Left
+    { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }, // 4: Center move
+  ];
+}
+
+export function updatePaperViewportGrip(
+  vp: PaperViewport,
+  gripIndex: number,
+  worldPt: Point2D,
+  sheetH: number
+): PaperViewport {
+  const minSize = 10;
+  if (gripIndex === 4) {
+    return {
+      ...vp,
+      x: worldPt.x - vp.width / 2,
+      y: sheetH - (worldPt.y + vp.height / 2),
+    };
+  }
+  const b = getViewportWorldBounds(vp, sheetH);
+  let minX = b.minX;
+  let maxX = b.maxX;
+  let minY = b.minY;
+  let maxY = b.maxY;
+  if (gripIndex === 0) {
+    minX = Math.min(worldPt.x, maxX - minSize);
+    maxY = Math.max(worldPt.y, minY + minSize);
+  } else if (gripIndex === 1) {
+    maxX = Math.max(worldPt.x, minX + minSize);
+    maxY = Math.max(worldPt.y, minY + minSize);
+  } else if (gripIndex === 2) {
+    maxX = Math.max(worldPt.x, minX + minSize);
+    minY = Math.min(worldPt.y, maxY - minSize);
+  } else if (gripIndex === 3) {
+    minX = Math.min(worldPt.x, maxX - minSize);
+    minY = Math.min(worldPt.y, maxY - minSize);
+  }
+  return {
+    ...vp,
+    x: minX,
+    y: sheetH - maxY,
+    width: Math.max(minSize, maxX - minX),
+    height: Math.max(minSize, maxY - minY),
+  };
+}
+
+export function findViewportAtPaperWorldPoint(
+  worldPt: Point2D,
+  layout: LayoutTab,
+  sheetH: number
+): PaperViewport | null {
+  for (let i = layout.viewports.length - 1; i >= 0; i--) {
+    const vp = layout.viewports[i];
+    const b = getViewportWorldBounds(vp, sheetH);
+    if (worldPt.x >= b.minX && worldPt.x <= b.maxX && worldPt.y >= b.minY && worldPt.y <= b.maxY) {
+      return vp;
+    }
+  }
+  return null;
+}
+
+export function hitTestPaperViewportBorder(
+  worldPt: Point2D,
+  layout: LayoutTab,
+  sheetH: number,
+  toleranceWorld: number
+): PaperViewport | null {
+  for (let i = layout.viewports.length - 1; i >= 0; i--) {
+    const vp = layout.viewports[i];
+    const b = getViewportWorldBounds(vp, sheetH);
+    const inXSpan = worldPt.x >= b.minX - toleranceWorld && worldPt.x <= b.maxX + toleranceWorld;
+    const inYSpan = worldPt.y >= b.minY - toleranceWorld && worldPt.y <= b.maxY + toleranceWorld;
+    const nearLeftRight = inYSpan && (Math.abs(worldPt.x - b.minX) <= toleranceWorld || Math.abs(worldPt.x - b.maxX) <= toleranceWorld);
+    const nearTopBot = inXSpan && (Math.abs(worldPt.y - b.minY) <= toleranceWorld || Math.abs(worldPt.y - b.maxY) <= toleranceWorld);
+    if (nearLeftRight || nearTopBot) {
+      return vp;
+    }
+  }
+  return null;
+}
+
+interface StaticRenderCacheEntry {
+  offscreen: HTMLCanvasElement;
+  key: string;
+  docRef: DrawingDocument;
+}
+
+const STATIC_SCENE_CACHE = new WeakMap<HTMLCanvasElement, StaticRenderCacheEntry>();
 
 function isLightHexColor(hex?: string): boolean {
   if (!hex || !hex.startsWith('#') || hex.length < 7) return false;
@@ -162,6 +326,45 @@ function resolveLineWidth(ent: CadEntity, layer: Layer | undefined, showLwt: boo
   return Math.max(0.75, Math.min(2.6, 0.7 + lw * 1.15 + (isSelected ? 0.65 : 0)));
 }
 
+function makePaperContrastDoc(doc: DrawingDocument, paperEntities: CadEntity[]): DrawingDocument {
+  const darkPaperLayers = doc.layers.map((l) =>
+    l.color.toLowerCase() === '#ffffff' ? { ...l, color: '#0f172a' } : l
+  );
+  const darkPaperEnts = paperEntities.map((pe) =>
+    pe.color.toLowerCase() === '#ffffff' ? { ...pe, color: '#0f172a' } : pe
+  );
+  return {
+    ...doc,
+    layers: darkPaperLayers,
+    entities: darkPaperEnts,
+    settings: { ...doc.settings, backgroundColor: '#ffffff' },
+  };
+}
+
+function drawHighlightedOverlayEntities(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  doc: DrawingDocument,
+  camera: ViewportCamera,
+  transient: RenderTransientState
+) {
+  const hoveredId = transient.hoveredId;
+  const hlIds = transient.highlightIds;
+  if (!hoveredId && (!hlIds || hlIds.size === 0)) return;
+  const layerMap = new Map(doc.layers.map((l) => [l.id, l]));
+  const dimMap = new Map(doc.dimStyles.map((s) => [s.id, s]));
+  const allowGlow = !transient.isPanning && doc.entities.length <= 2000;
+  for (const ent of doc.entities) {
+    const isHovered = hoveredId === ent.id || Boolean(hlIds?.has(ent.id));
+    if (!isHovered) continue;
+    const layer = layerMap.get(ent.layerId);
+    if (layer && (!layer.visible || layer.frozen)) continue;
+    const isSelected = transient.selectedIds.has(ent.id);
+    drawEntity(ctx, ent, doc, layerMap, dimMap, camera, isSelected, true, width, height, 0, undefined, allowGlow);
+  }
+}
+
 export function renderCadViewport(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -176,31 +379,149 @@ export function renderCadViewport(
 
   const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
   const isModel = !activeLayout || activeLayout.isModel;
+  const activeVp =
+    !isModel && transient.activeViewportId
+      ? activeLayout.viewports.find((vp) => vp.id === transient.activeViewportId) || null
+      : null;
 
   const bgColor = isModel ? doc.settings.backgroundColor || '#000000' : '#2b303a';
   const lightBg = isModel && isLightHexColor(bgColor);
 
-  // Background fill
-  ctx.fillStyle = bgColor;
-  ctx.fillRect(0, 0, width, height);
+  // Offscreen static scene cache (invalidates only on doc/camera/selection/settings change, never on cursor/hover/snap/preview)
+  const canUseCache =
+    typeof document !== 'undefined' &&
+    Boolean(ctx.canvas) &&
+    width > 0 &&
+    height > 0 &&
+    !transient.isPanning;
 
-  if (isModel) {
-    if (doc.settings.grid) {
-      drawGrid(ctx, width, height, doc.settings.gridSpacing, camera, lightBg);
+  const selectedKey =
+    transient.selectedIds.size === 0
+      ? ''
+      : transient.selectedIds.size <= 120
+        ? Array.from(transient.selectedIds).join(',')
+        : `N:${transient.selectedIds.size}`;
+  const staticKey = canUseCache
+    ? [
+        width,
+        height,
+        dpr,
+        doc.activeLayoutId,
+        activeVp?.id || '',
+        transient.selectedViewportId || '',
+        bgColor,
+        doc.settings.grid ? 1 : 0,
+        doc.settings.gridSpacing,
+        doc.settings.lineweightDisplay ? 1 : 0,
+        doc.settings.ltscale ?? 1,
+        doc.settings.pdmode ?? 0,
+        doc.settings.units,
+        doc.settings.precision,
+        doc.settings.linearUnitFormat || '',
+        doc.settings.selectionColor,
+        camera.zoom.toFixed(6),
+        camera.panX.toFixed(2),
+        camera.panY.toFixed(2),
+        doc.entities.length,
+        activeLayout?.viewports.length ?? 0,
+        activeLayout?.paperEntities?.length ?? 0,
+        selectedKey,
+      ].join('|')
+    : '';
+
+  const renderStaticInto = (targetCtx: CanvasRenderingContext2D, staticTransient: RenderTransientState) => {
+    targetCtx.fillStyle = bgColor;
+    targetCtx.fillRect(0, 0, width, height);
+    if (isModel) {
+      if (doc.settings.grid) {
+        drawGrid(targetCtx, width, height, doc.settings.gridSpacing, camera, lightBg);
+      }
+      drawUcsIcon(targetCtx, width, height, camera, lightBg);
+      drawDocumentEntities(targetCtx, width, height, doc, camera, staticTransient);
+    } else {
+      drawPaperSpaceLayout(targetCtx, width, height, doc, activeLayout, camera, staticTransient);
     }
-    drawUcsIcon(ctx, width, height, camera, lightBg);
-    drawDocumentEntities(ctx, width, height, doc, camera, transient);
+  };
+
+  if (canUseCache && ctx.canvas) {
+    let entry = STATIC_SCENE_CACHE.get(ctx.canvas);
+    const pw = Math.max(1, Math.round(width * dpr));
+    const ph = Math.max(1, Math.round(height * dpr));
+    if (!entry || entry.key !== staticKey || entry.docRef !== doc || entry.offscreen.width !== pw || entry.offscreen.height !== ph) {
+      const offscreen = entry?.offscreen || document.createElement('canvas');
+      offscreen.width = pw;
+      offscreen.height = ph;
+      const offCtx = offscreen.getContext('2d');
+      if (offCtx) {
+        offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        renderStaticInto(offCtx, {
+          ...transient,
+          hoveredId: null,
+          highlightIds: undefined,
+        });
+        entry = { offscreen, key: staticKey, docRef: doc };
+        STATIC_SCENE_CACHE.set(ctx.canvas, entry);
+      } else {
+        renderStaticInto(ctx, transient);
+        entry = undefined;
+      }
+    }
+    if (entry) {
+      ctx.drawImage(entry.offscreen, 0, 0, width, height);
+      // Draw only hovered/highlighted entity on top of static bitmap
+      if (isModel) {
+        drawHighlightedOverlayEntities(ctx, width, height, doc, camera, transient);
+      } else if (activeVp) {
+        const { height: sheetH } = getPaperSheetSizeMm(activeLayout);
+        const vpRect = getViewportScreenRect(activeVp, sheetH, camera);
+        const vpCam = getViewportModelCamera(activeVp, sheetH, camera);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(vpRect.x, vpRect.y, vpRect.width, vpRect.height);
+        ctx.clip();
+        drawHighlightedOverlayEntities(ctx, width, height, doc, vpCam, transient);
+        ctx.restore();
+      } else if (activeLayout.paperEntities && activeLayout.paperEntities.length > 0) {
+        const paperDoc = makePaperContrastDoc(doc, activeLayout.paperEntities);
+        drawHighlightedOverlayEntities(ctx, width, height, paperDoc, camera, transient);
+      }
+    }
   } else {
-    drawPaperSpaceLayout(ctx, width, height, doc, activeLayout, camera, transient);
+    renderStaticInto(ctx, transient);
+  }
+
+  // Active space camera & entity list for transient drafting overlays (Model, MSPACE viewport, or PSPACE sheet)
+  let overlayCamera = camera;
+  let overlayEntities: CadEntity[] = doc.entities;
+  let overlayLightBg = lightBg;
+  let clipRect: { x: number; y: number; width: number; height: number } | null = null;
+  if (!isModel) {
+    const { height: sheetH } = getPaperSheetSizeMm(activeLayout);
+    if (activeVp) {
+      overlayCamera = getViewportModelCamera(activeVp, sheetH, camera);
+      clipRect = getViewportScreenRect(activeVp, sheetH, camera);
+      overlayLightBg = false;
+    } else {
+      overlayEntities = activeLayout.paperEntities || [];
+      overlayLightBg = true;
+    }
+  }
+
+  ctx.save();
+  if (clipRect) {
+    ctx.beginPath();
+    ctx.rect(clipRect.x, clipRect.y, clipRect.width, clipRect.height);
+    ctx.clip();
   }
 
   // Rubber-band / command preview entities
   if (transient.previewEntities.length > 0) {
     ctx.save();
+    const previewDoc = overlayLightBg ? { ...doc, settings: { ...doc.settings, backgroundColor: '#ffffff' } } : doc;
     const layerMap = new Map(doc.layers.map((l) => [l.id, l]));
     const dimMap = new Map(doc.dimStyles.map((s) => [s.id, s]));
     for (const ent of transient.previewEntities) {
-      drawEntity(ctx, ent, doc, layerMap, dimMap, camera, false, false, width, height);
+      drawEntity(ctx, ent, previewDoc, layerMap, dimMap, overlayCamera, false, false, width, height);
     }
     ctx.restore();
   }
@@ -211,9 +532,9 @@ export function renderCadViewport(
     ctx.strokeStyle = '#22c55e';
     ctx.lineWidth = 1;
     ctx.setLineDash([5, 5]);
-    const snapScr = worldToScreen(transient.snapResult.point, camera);
+    const snapScr = worldToScreen(transient.snapResult.point, overlayCamera);
     for (const ref of transient.snapResult.trackingFrom) {
-      const refScr = worldToScreen(ref, camera);
+      const refScr = worldToScreen(ref, overlayCamera);
       ctx.beginPath();
       ctx.moveTo(refScr.x, refScr.y);
       ctx.lineTo(snapScr.x, snapScr.y);
@@ -224,11 +545,11 @@ export function renderCadViewport(
 
   // Rubber-band vector from basePoint to current snap/cursor
   if (transient.basePoint && transient.cursorWorld) {
-    const p1 = worldToScreen(transient.basePoint, camera);
+    const p1 = worldToScreen(transient.basePoint, overlayCamera);
     const targetWorld = transient.snapResult ? transient.snapResult.point : transient.cursorWorld;
-    const p2 = worldToScreen(targetWorld, camera);
+    const p2 = worldToScreen(targetWorld, overlayCamera);
     ctx.save();
-    ctx.strokeStyle = '#94a3b8';
+    ctx.strokeStyle = overlayLightBg ? '#475569' : '#94a3b8';
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
@@ -238,31 +559,13 @@ export function renderCadViewport(
     ctx.restore();
   }
 
-  // Selection Window / Crossing Box
-  if (transient.selectionBox) {
-    const { startScreen, currentScreen } = transient.selectionBox;
-    const x = Math.min(startScreen.x, currentScreen.x);
-    const y = Math.min(startScreen.y, currentScreen.y);
-    const w = Math.abs(currentScreen.x - startScreen.x);
-    const h = Math.abs(currentScreen.y - startScreen.y);
-    const isCrossing = currentScreen.x < startScreen.x;
-    ctx.save();
-    ctx.fillStyle = isCrossing ? 'rgba(34, 197, 94, 0.14)' : 'rgba(56, 189, 248, 0.14)';
-    ctx.strokeStyle = isCrossing ? '#22c55e' : '#38bdf8';
-    ctx.lineWidth = 1.25;
-    if (isCrossing) ctx.setLineDash([6, 4]);
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeRect(x, y, w, h);
-    ctx.restore();
-  }
-
-  // Object Grips for selected entities (when not actively box-selecting)
-  if (transient.selectedIds.size > 0 && transient.selectedIds.size <= 35 && isModel) {
-    for (const ent of doc.entities) {
+  // Object Grips for selected entities in active space (Model, MSPACE, or PSPACE paperEntities)
+  if (transient.selectedIds.size > 0 && transient.selectedIds.size <= 35) {
+    for (const ent of overlayEntities) {
       if (!transient.selectedIds.has(ent.id)) continue;
       const grips = getEntityGrips(ent);
       grips.forEach((g, idx) => {
-        const gs = worldToScreen(g, camera);
+        const gs = worldToScreen(g, overlayCamera);
         const isHot =
           transient.hotGrip?.entityId === ent.id && transient.hotGrip?.gripIndex === idx;
         ctx.save();
@@ -278,7 +581,64 @@ export function renderCadViewport(
 
   // OSNAP marker glyph
   if (transient.snapResult && transient.snapResult.mode !== 'grid') {
-    drawSnapGlyph(ctx, transient.snapResult, camera, width, height);
+    drawSnapGlyph(ctx, transient.snapResult, overlayCamera, width, height);
+  }
+
+  ctx.restore(); // end clipRect
+
+  // Selected PaperViewport 5-grip frame handles in PSPACE
+  if (!isModel && !activeVp && transient.selectedViewportId) {
+    const selVp = activeLayout.viewports.find((vp) => vp.id === transient.selectedViewportId);
+    if (selVp) {
+      const { height: sheetH } = getPaperSheetSizeMm(activeLayout);
+      const vpGrips = getPaperViewportGrips(selVp, sheetH);
+      vpGrips.forEach((g, idx) => {
+        const gs = worldToScreen(g, camera);
+        const isHot =
+          transient.hotViewportGrip?.viewportId === selVp.id && transient.hotViewportGrip?.gripIndex === idx;
+        ctx.save();
+        ctx.fillStyle = isHot ? '#ef4444' : idx === 4 ? '#f59e0b' : '#38bdf8';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.25;
+        ctx.fillRect(gs.x - 4.5, gs.y - 4.5, 9, 9);
+        ctx.strokeRect(gs.x - 4.5, gs.y - 4.5, 9, 9);
+        ctx.restore();
+      });
+    }
+  }
+
+  // Selection Window / Crossing Box (screen space: Left->Right = Window, Right->Left = Crossing)
+  if (transient.selectionBox) {
+    const { startScreen, currentScreen, subtract } = transient.selectionBox;
+    const x = Math.min(startScreen.x, currentScreen.x);
+    const y = Math.min(startScreen.y, currentScreen.y);
+    const w = Math.abs(currentScreen.x - startScreen.x);
+    const h = Math.abs(currentScreen.y - startScreen.y);
+    const isCrossing = currentScreen.x < startScreen.x;
+    ctx.save();
+    ctx.fillStyle = subtract
+      ? 'rgba(249, 115, 22, 0.14)'
+      : isCrossing
+        ? 'rgba(34, 197, 94, 0.14)'
+        : 'rgba(56, 189, 248, 0.14)';
+    ctx.strokeStyle = subtract ? '#f97316' : isCrossing ? '#22c55e' : '#38bdf8';
+    ctx.lineWidth = 1.25;
+    if (isCrossing) ctx.setLineDash([6, 4]);
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+    if (w >= 64 && h >= 20) {
+      ctx.setLineDash([]);
+      ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = subtract
+        ? 'rgba(251, 146, 60, 0.94)'
+        : isCrossing
+          ? 'rgba(74, 222, 128, 0.92)'
+          : 'rgba(125, 211, 252, 0.92)';
+      const label = isCrossing ? (subtract ? 'Crossing -' : 'Crossing') : subtract ? 'Window -' : 'Window';
+      ctx.fillText(label, x + 5, y + 4);
+    }
+    ctx.restore();
   }
 
   // Touch Finger Contact Ring & 1-inch Precision Offset Tether
@@ -286,7 +646,6 @@ export function renderCadViewport(
     const anchor = transient.touchAnchorScreen;
     const tip = transient.cursorScreen;
     ctx.save();
-    // Subtle fingertip halo
     ctx.beginPath();
     ctx.arc(anchor.x, anchor.y, 18, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
@@ -299,7 +658,6 @@ export function renderCadViewport(
     ctx.fillStyle = '#38bdf8';
     ctx.fill();
 
-    // Dashed tether line connecting fingertip to lifted precision crosshair (>= 1 inch away)
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
     ctx.lineWidth = 1.25;
     ctx.setLineDash([5, 4]);
@@ -308,7 +666,6 @@ export function renderCadViewport(
     ctx.lineTo(tip.x, tip.y);
     ctx.stroke();
 
-    // Precision target reticle around lifted pick point
     ctx.setLineDash([]);
     ctx.beginPath();
     ctx.arc(tip.x, tip.y, 14, 0, Math.PI * 2);
@@ -318,9 +675,9 @@ export function renderCadViewport(
     ctx.restore();
   }
 
-  // Find-Text Target Highlight Ring (DWG FastView Search)
-  if (transient.searchHighlightWorld && isModel) {
-    const hs = worldToScreen(transient.searchHighlightWorld, camera);
+  // Find-Text Target Highlight Ring
+  if (transient.searchHighlightWorld && (isModel || activeVp)) {
+    const hs = worldToScreen(transient.searchHighlightWorld, overlayCamera);
     ctx.save();
     ctx.beginPath();
     ctx.arc(hs.x, hs.y, 26, 0, Math.PI * 2);
@@ -350,11 +707,10 @@ export function renderCadViewport(
       doc.settings.crosshairSize,
       transient.cursorMode || 'default',
       transient.activeCommandId || null,
-      transient.cursorBadge || null,
       Boolean(transient.hoveredId),
       lightBg
     );
-    if (doc.settings.dynInput && transient.cursorWorld) {
+    if ((doc.settings.dynInput || transient.activePrompt) && transient.cursorWorld) {
       drawDynamicHud(
         ctx,
         transient.cursorScreen,
@@ -363,7 +719,10 @@ export function renderCadViewport(
         doc.settings,
         width,
         height,
-        transient.snapResult?.label
+        transient.snapResult?.label,
+        transient.activePrompt,
+        doc.settings.dynInput,
+        lightBg
       );
     }
   }
@@ -495,7 +854,8 @@ function drawDocumentEntities(
     maxX: Math.max(wTopLeft.x, wBotRight.x) + padWorld,
     maxY: Math.max(wTopLeft.y, wBotRight.y) + padWorld,
   };
-  const allowSelectionGlow = transient.selectedIds.size <= 150;
+  const allowSelectionGlow =
+    transient.selectedIds.size <= 100 && !transient.isPanning && doc.entities.length <= 2000;
 
   ctx.save();
   ctx.lineCap = 'butt';
@@ -1580,126 +1940,170 @@ function drawPaperSpaceLayout(
   camera: ViewportCamera,
   transient: RenderTransientState
 ) {
-  const base = PAPER_DIMENSIONS_MM[layout.paperSize];
-  const sheetW = layout.orientation === 'landscape' ? base.height : base.width;
-  const sheetH = layout.orientation === 'landscape' ? base.width : base.height;
-
-  // Map sheet mm (0..sheetW, 0..sheetH) into viewport via camera pan & zoom
-  const baseFit = Math.min((width - 60) / sheetW, (height - 60) / sheetH);
-  const scale = baseFit * Math.max(0.25, Math.min(6, camera.zoom * 14));
-  const panOffsetX = (camera.panX - width / 2) * 0.15;
-  const panOffsetY = (camera.panY - height / 2) * 0.15;
-  const originX = (width - sheetW * scale) / 2 + panOffsetX;
-  const originY = (height - sheetH * scale) / 2 + panOffsetY;
+  const { width: sheetW, height: sheetH } = getPaperSheetSizeMm(layout);
+  const scale = camera.zoom; // pixels per paper mm
+  const sheetTopLeft = worldToScreen({ x: 0, y: sheetH }, camera);
+  const originX = sheetTopLeft.x;
+  const originY = sheetTopLeft.y;
+  const sheetWpx = sheetW * scale;
+  const sheetHpx = sheetH * scale;
 
   ctx.save();
   // Sheet drop shadow & crisp white engineering paper
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.fillRect(originX + 6, originY + 6, sheetW * scale, sheetH * scale);
+  ctx.fillRect(originX + 6, originY + 6, sheetWpx, sheetHpx);
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(originX, originY, sheetW * scale, sheetH * scale);
+  ctx.fillRect(originX, originY, sheetWpx, sheetHpx);
 
-  // Outer sheet margin border
-  const margin = 10 * scale;
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(originX + margin, originY + margin, sheetW * scale - 2 * margin, sheetH * scale - 2 * margin);
-
-  // Imported DWG Paper Space geometry (title blocks, frames, notes)
-  if (layout.paperEntities && layout.paperEntities.length > 0) {
-    const psBBox = getDocumentBBox(layout.paperEntities, doc.blocks);
-    if (psBBox) {
-      const pw = Math.max(0.01, psBBox.maxX - psBBox.minX);
-      const ph = Math.max(0.01, psBBox.maxY - psBBox.minY);
-      const innerW = sheetW * scale - 2 * margin;
-      const innerH = sheetH * scale - 2 * margin;
-      const psZoom = Math.min((innerW * 0.94) / pw, (innerH * 0.94) / ph);
-      const psCx = (psBBox.minX + psBBox.maxX) / 2;
-      const psCy = (psBBox.minY + psBBox.maxY) / 2;
-      const psCam: ViewportCamera = {
-        zoom: psZoom,
-        panX: originX + (sheetW * scale) / 2 - psCx * psZoom,
-        panY: originY + (sheetH * scale) / 2 + psCy * psZoom,
-      };
-      const darkPaperLayers = doc.layers.map((l) =>
-        l.color.toLowerCase() === '#ffffff' ? { ...l, color: '#0f172a' } : l
-      );
-      const darkPaperEnts = layout.paperEntities.map((pe) =>
-        pe.color.toLowerCase() === '#ffffff' ? { ...pe, color: '#0f172a' } : pe
-      );
-      const paperDoc: DrawingDocument = {
-        ...doc,
-        layers: darkPaperLayers,
-        entities: darkPaperEnts,
-        settings: { ...doc.settings, backgroundColor: '#ffffff' },
-      };
-      ctx.save();
+  // Subtle 10mm Paper Space grid inside sheet when GRID is active
+  if (doc.settings.grid && scale >= 0.45) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(originX, originY, sheetWpx, sheetHpx);
+    ctx.clip();
+    const gridMm = scale * 10 < 12 ? 50 : 10;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.06)';
+    ctx.lineWidth = 1;
+    for (let xMm = gridMm; xMm < sheetW; xMm += gridMm) {
+      const sx = Math.round(originX + xMm * scale) + 0.5;
       ctx.beginPath();
-      ctx.rect(originX + margin, originY + margin, innerW, innerH);
-      ctx.clip();
-      drawDocumentEntities(ctx, width, height, paperDoc, psCam, {
-        ...transient,
-        selectedIds: new Set(),
-        hoveredId: null,
-      });
-      ctx.restore();
-      ctx.restore();
-      return;
+      ctx.moveTo(sx, originY);
+      ctx.lineTo(sx, originY + sheetHpx);
+      ctx.stroke();
     }
+    for (let yMm = gridMm; yMm < sheetH; yMm += gridMm) {
+      const sy = Math.round(originY + yMm * scale) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(originX, sy);
+      ctx.lineTo(originX + sheetWpx, sy);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
-  // Embedded Model Space Viewports
+  // Printable sheet margin border (dashed cyan/slate AutoCAD printable boundary)
+  const marginMm = 10;
+  const marginPx = marginMm * scale;
+  ctx.save();
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeRect(
+    originX + marginPx,
+    originY + marginPx,
+    Math.max(4, sheetWpx - 2 * marginPx),
+    Math.max(4, sheetHpx - 2 * marginPx)
+  );
+  ctx.restore();
+
+  // Sheet outer crisp border
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.25;
+  ctx.strokeRect(originX, originY, sheetWpx, sheetHpx);
+
+  // Embedded Model Space Viewports (rendered inside clipped Model Space cutouts)
+  const activeVpId = transient.activeViewportId || null;
+  const selectedVpId = transient.selectedViewportId || null;
   for (const vp of layout.viewports) {
-    const vx = originX + vp.x * scale;
-    const vy = originY + vp.y * scale;
-    const vw = vp.width * scale;
-    const vh = vp.height * scale;
+    const rect = getViewportScreenRect(vp, sheetH, camera);
+    const isActiveVp = activeVpId === vp.id;
+    const isSelectedVp = !isActiveVp && selectedVpId === vp.id;
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(vx, vy, vw, vh);
+    ctx.rect(rect.x, rect.y, rect.width, rect.height);
     ctx.clip();
-    ctx.fillStyle = '#0a0d12';
-    ctx.fillRect(vx, vy, vw, vh);
+    ctx.fillStyle = doc.settings.backgroundColor || '#0a0d12';
+    ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
 
-    const vpCam: ViewportCamera = {
-      panX: vx + vw / 2 - vp.modelCenter.x * vp.modelScale * scale,
-      panY: vy + vh / 2 + vp.modelCenter.y * vp.modelScale * scale,
-      zoom: vp.modelScale * scale,
-    };
+    const vpCam = getViewportModelCamera(vp, sheetH, camera);
     drawDocumentEntities(ctx, width, height, doc, vpCam, {
       ...transient,
-      selectedIds: new Set(),
-      hoveredId: null,
+      selectedIds: isActiveVp ? transient.selectedIds : new Set(),
+      hoveredId: isActiveVp ? transient.hoveredId : null,
+      highlightIds: isActiveVp ? transient.highlightIds : undefined,
     });
     ctx.restore();
 
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(vx, vy, vw, vh);
+    if (isActiveVp) {
+      ctx.save();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.4;
+      ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+      const badgeText = vp.locked ? 'MODEL (VP LOCKED)' : 'MODEL (VP ACTIVE)';
+      ctx.font = '600 10px "Plus Jakarta Sans", sans-serif';
+      const tw = ctx.measureText(badgeText).width;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fillRect(rect.x + 6, rect.y + 6, tw + 12, 18);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(rect.x + 6, rect.y + 6, tw + 12, 18);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText(badgeText, rect.x + 12, rect.y + 18);
+      ctx.restore();
+    } else if (isSelectedVp) {
+      ctx.save();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([6, 3]);
+      ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+      ctx.restore();
+    } else if (vp.showBorder !== false) {
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+    } else {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+      ctx.lineWidth = 0.8;
+      ctx.setLineDash([4, 4]);
+      ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+      ctx.restore();
+    }
   }
 
-  // Engineering Title Block (bottom right)
-  const tbW = Math.min(180 * scale, sheetW * scale - 2 * margin);
-  const tbH = 26 * scale;
-  const tbX = originX + sheetW * scale - margin - tbW;
-  const tbY = originY + sheetH * scale - margin - tbH;
-  ctx.strokeStyle = '#0f172a';
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(tbX, tbY, tbW, tbH);
-  ctx.strokeRect(tbX, tbY, tbW, tbH);
+  // Paper Space geometry (title blocks, frames, sheet notes & dims drawn in paper mm ON TOP of viewports)
+  if (layout.paperEntities && layout.paperEntities.length > 0) {
+    const paperDoc = makePaperContrastDoc(doc, layout.paperEntities);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(originX, originY, sheetWpx, sheetHpx);
+    ctx.clip();
+    drawDocumentEntities(ctx, width, height, paperDoc, camera, {
+      ...transient,
+      selectedIds: activeVpId ? new Set() : transient.selectedIds,
+      hoveredId: activeVpId ? null : transient.hoveredId,
+      highlightIds: activeVpId ? undefined : transient.highlightIds,
+    });
+    ctx.restore();
+  }
 
-  ctx.fillStyle = '#0f172a';
-  ctx.font = `700 ${Math.max(8, 3.6 * scale)}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText(layout.titleBlock.projectTitle, tbX + 4 * scale, tbY + 6.5 * scale);
-  ctx.font = `600 ${Math.max(7, 3 * scale)}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText(layout.titleBlock.drawingTitle, tbX + 4 * scale, tbY + 13 * scale);
-  ctx.font = `400 ${Math.max(6, 2.5 * scale)}px "JetBrains Mono", monospace`;
-  ctx.fillText(
-    `DWG: ${layout.titleBlock.drawingNo}  |  REV: ${layout.titleBlock.revision}  |  SCALE: ${layout.titleBlock.scaleLabel}  |  ${layout.paperSize}`,
-    tbX + 4 * scale,
-    tbY + 20 * scale
-  );
+  // Engineering Title Block (bottom right) when enabled
+  if (layout.showTitleBlock !== false) {
+    const tbW = Math.min(180 * scale, Math.max(40, sheetWpx - 2 * marginPx));
+    const tbH = 26 * scale;
+    const tbX = originX + sheetWpx - marginPx - tbW;
+    const tbY = originY + sheetHpx - marginPx - tbH;
+    ctx.strokeStyle = '#0f172a';
+    ctx.fillStyle = '#f8fafc';
+    ctx.lineWidth = 1;
+    ctx.fillRect(tbX, tbY, tbW, tbH);
+    ctx.strokeRect(tbX, tbY, tbW, tbH);
+
+    if (scale >= 0.35) {
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `700 ${Math.max(7, 3.6 * scale)}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText(layout.titleBlock.projectTitle, tbX + 4 * scale, tbY + 6.5 * scale);
+      ctx.font = `600 ${Math.max(6.5, 3 * scale)}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText(layout.titleBlock.drawingTitle, tbX + 4 * scale, tbY + 13 * scale);
+      ctx.font = `400 ${Math.max(5.5, 2.5 * scale)}px "JetBrains Mono", monospace`;
+      ctx.fillText(
+        `DWG: ${layout.titleBlock.drawingNo}  |  REV: ${layout.titleBlock.revision}  |  SCALE: ${layout.titleBlock.scaleLabel}  |  ${layout.paperSize}`,
+        tbX + 4 * scale,
+        tbY + 20 * scale
+      );
+    }
+  }
 
   ctx.restore();
 }
@@ -1800,7 +2204,6 @@ function drawCrosshair(
   sizePct: number,
   cursorMode: CadCursorMode = 'default',
   activeCommandId: string | null = null,
-  badge: string | null = null,
   hovered = false,
   lightBg = false
 ) {
@@ -1906,346 +2309,6 @@ function drawCrosshair(
     }
   }
 
-  // Contextual AutoCAD Tool Icon Badge beside cursor whenever a command is active
-  if (activeCommandId && badge) {
-    drawCursorCommandBadge(ctx, cursor, width, height, activeCommandId, badge, lightBg);
-  }
-
-  ctx.restore();
-}
-
-function drawCursorCommandBadge(
-  ctx: CanvasRenderingContext2D,
-  cursor: Point2D,
-  viewW: number,
-  viewH: number,
-  cmdId: string,
-  _label: string,
-  lightBg: boolean
-) {
-  ctx.save();
-  const iconBox = 14;
-  const pad = 3;
-  const boxW = iconBox + pad * 2;
-  const boxH = iconBox + pad * 2;
-
-  // Top-left quadrant avoids OSNAP tooltips (top-right) and Dynamic Input HUD (bottom-right)
-  let bx = cursor.x - boxW - 10;
-  let by = cursor.y - boxH - 10;
-  if (bx < 6) bx = Math.min(viewW - boxW - 6, cursor.x + 12);
-  if (by < 6) by = Math.min(viewH - boxH - 6, cursor.y + 14);
-
-  const isDanger = cmdId === 'ERASE';
-  const accent = isDanger ? '#ef4444' : cmdId === 'ZOOM_WINDOW' ? '#facc15' : '#38bdf8';
-  ctx.fillStyle = lightBg ? 'rgba(248, 250, 252, 0.94)' : 'rgba(15, 20, 28, 0.9)';
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.roundRect(bx, by, boxW, boxH, 3);
-  ctx.fill();
-  ctx.stroke();
-
-  // Crisp vector glyph centered inside compact icon-only badge (no command name text)
-  const ix = bx + pad;
-  const iy = by + pad;
-  const cx = ix + iconBox / 2;
-  const cy = iy + iconBox / 2;
-  ctx.strokeStyle = accent;
-  ctx.fillStyle = accent;
-  ctx.lineWidth = 1.35;
-  ctx.beginPath();
-
-  switch (cmdId) {
-    case 'LINE':
-    case 'XLINE':
-    case 'RAY':
-      ctx.moveTo(ix + 2, iy + 11);
-      ctx.lineTo(ix + 12, iy + 3);
-      ctx.stroke();
-      ctx.fillRect(ix + 1, iy + 10, 2.5, 2.5);
-      ctx.fillRect(ix + 10.5, iy + 1.5, 2.5, 2.5);
-      break;
-    case 'PLINE':
-    case 'SPLINE':
-    case 'MLINE':
-      ctx.moveTo(ix + 1.5, iy + 11);
-      ctx.lineTo(ix + 5.5, iy + 3);
-      ctx.lineTo(ix + 9.5, iy + 10);
-      ctx.lineTo(ix + 12.5, iy + 4);
-      ctx.stroke();
-      break;
-    case 'CIRCLE':
-      ctx.arc(cx, cy, 5, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillRect(cx - 1, cy - 1, 2, 2);
-      break;
-    case 'ARC':
-      ctx.arc(cx, cy + 2, 5.5, Math.PI * 1.1, Math.PI * 1.9);
-      ctx.stroke();
-      break;
-    case 'ELLIPSE':
-      ctx.ellipse(cx, cy, 5.5, 3.3, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      break;
-    case 'RECTANG':
-    case 'BOUNDARY':
-      ctx.strokeRect(ix + 2, iy + 3, 10, 8);
-      break;
-    case 'POLYGON':
-      for (let k = 0; k <= 6; k++) {
-        const a = (k * Math.PI) / 3;
-        const px = cx + Math.cos(a) * 5.2;
-        const py = cy + Math.sin(a) * 5.2;
-        if (k === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-      break;
-    case 'HATCH':
-      ctx.strokeRect(ix + 2, iy + 2.5, 10, 9);
-      ctx.moveTo(ix + 2, iy + 7);
-      ctx.lineTo(ix + 6.5, iy + 2.5);
-      ctx.moveTo(ix + 2, iy + 11.5);
-      ctx.lineTo(ix + 11, iy + 2.5);
-      ctx.moveTo(ix + 6.5, iy + 11.5);
-      ctx.lineTo(ix + 12, iy + 6);
-      ctx.stroke();
-      break;
-    case 'ERASE':
-      ctx.moveTo(ix + 3, iy + 3);
-      ctx.lineTo(ix + 11, iy + 11);
-      ctx.moveTo(ix + 11, iy + 3);
-      ctx.lineTo(ix + 3, iy + 11);
-      ctx.stroke();
-      break;
-    case 'TRIM':
-      ctx.moveTo(ix + 2, iy + 11);
-      ctx.lineTo(ix + 12, iy + 3);
-      ctx.moveTo(ix + 4, iy + 3);
-      ctx.lineTo(ix + 10, iy + 11);
-      ctx.stroke();
-      break;
-    case 'EXTEND':
-      ctx.moveTo(ix + 11.5, iy + 2.5);
-      ctx.lineTo(ix + 11.5, iy + 11.5);
-      ctx.moveTo(ix + 2, iy + 7);
-      ctx.lineTo(ix + 10, iy + 7);
-      ctx.lineTo(ix + 7.5, iy + 4.5);
-      ctx.moveTo(ix + 10, iy + 7);
-      ctx.lineTo(ix + 7.5, iy + 9.5);
-      ctx.stroke();
-      break;
-    case 'FILLET':
-      ctx.moveTo(ix + 2.5, iy + 11.5);
-      ctx.lineTo(ix + 2.5, iy + 7);
-      ctx.arcTo(ix + 2.5, iy + 2.5, ix + 7, iy + 2.5, 4.5);
-      ctx.lineTo(ix + 11.5, iy + 2.5);
-      ctx.stroke();
-      break;
-    case 'CHAMFER':
-      ctx.moveTo(ix + 2.5, iy + 11.5);
-      ctx.lineTo(ix + 2.5, iy + 6.5);
-      ctx.lineTo(ix + 6.5, iy + 2.5);
-      ctx.lineTo(ix + 11.5, iy + 2.5);
-      ctx.stroke();
-      break;
-    case 'BREAK':
-      ctx.moveTo(ix + 1.5, iy + 7);
-      ctx.lineTo(ix + 5, iy + 7);
-      ctx.moveTo(ix + 9, iy + 7);
-      ctx.lineTo(ix + 12.5, iy + 7);
-      ctx.stroke();
-      break;
-    case 'OFFSET':
-      ctx.moveTo(ix + 2, iy + 10);
-      ctx.lineTo(ix + 10, iy + 2);
-      ctx.moveTo(ix + 4.5, iy + 12);
-      ctx.lineTo(ix + 12.5, iy + 4);
-      ctx.stroke();
-      break;
-    case 'MOVE':
-      ctx.moveTo(cx - 5, cy);
-      ctx.lineTo(cx + 5, cy);
-      ctx.moveTo(cx, cy - 5);
-      ctx.lineTo(cx, cy + 5);
-      ctx.stroke();
-      break;
-    case 'COPY':
-      ctx.strokeRect(ix + 2, iy + 5, 6.5, 6.5);
-      ctx.strokeRect(ix + 5.5, iy + 2.5, 6.5, 6.5);
-      break;
-    case 'ROTATE':
-      ctx.arc(cx, cy, 4.5, 0.3, Math.PI * 1.75);
-      ctx.stroke();
-      break;
-    case 'SCALE':
-      ctx.strokeRect(ix + 2, iy + 6, 5.5, 5.5);
-      ctx.strokeRect(ix + 2, iy + 2.5, 10, 9);
-      break;
-    case 'MIRROR':
-      ctx.moveTo(cx, iy + 2);
-      ctx.lineTo(cx, iy + 12);
-      ctx.stroke();
-      ctx.strokeRect(ix + 2, iy + 4.5, 3, 5);
-      ctx.strokeRect(ix + 9, iy + 4.5, 3, 5);
-      break;
-    case 'ZOOM_WINDOW':
-      ctx.arc(cx - 1.5, cy - 1.5, 4, 0, Math.PI * 2);
-      ctx.moveTo(cx + 1.5, cy + 1.5);
-      ctx.lineTo(ix + 12, iy + 12);
-      ctx.stroke();
-      break;
-    case 'TEXT':
-    case 'MTEXT':
-    case 'TEXTEDIT':
-      ctx.moveTo(ix + 3, iy + 3);
-      ctx.lineTo(ix + 11, iy + 3);
-      ctx.moveTo(cx, iy + 3);
-      ctx.lineTo(cx, iy + 11.5);
-      ctx.stroke();
-      break;
-    case 'DIST':
-    case 'LENGTHEN':
-      ctx.moveTo(ix + 2, cy);
-      ctx.lineTo(ix + 12, cy);
-      ctx.moveTo(ix + 2, cy - 3);
-      ctx.lineTo(ix + 2, cy + 3);
-      ctx.moveTo(ix + 12, cy - 3);
-      ctx.lineTo(ix + 12, cy + 3);
-      ctx.stroke();
-      break;
-    case 'AREA':
-      ctx.moveTo(ix + 2, iy + 11);
-      ctx.lineTo(ix + 7, iy + 2.5);
-      ctx.lineTo(ix + 12, iy + 11);
-      ctx.closePath();
-      ctx.fillStyle = isDanger ? 'rgba(239,68,68,0.28)' : 'rgba(56,189,248,0.28)';
-      ctx.fill();
-      ctx.stroke();
-      break;
-    case 'ID':
-      ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(cx - 6, cy);
-      ctx.lineTo(cx + 6, cy);
-      ctx.moveTo(cx, cy - 6);
-      ctx.lineTo(cx, cy + 6);
-      ctx.stroke();
-      break;
-    case 'POINT':
-      ctx.moveTo(cx - 4.5, cy - 4.5);
-      ctx.lineTo(cx + 4.5, cy + 4.5);
-      ctx.moveTo(cx + 4.5, cy - 4.5);
-      ctx.lineTo(cx - 4.5, cy + 4.5);
-      ctx.stroke();
-      ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
-      break;
-    case 'BLOCK':
-    case 'INSERT':
-      ctx.strokeRect(ix + 2.5, iy + 2.5, 9, 9);
-      ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
-      break;
-    case 'ARRAY':
-      ctx.fillRect(ix + 2, iy + 2.5, 4, 4);
-      ctx.fillRect(ix + 8, iy + 2.5, 4, 4);
-      ctx.fillRect(ix + 2, iy + 8, 4, 4);
-      ctx.fillRect(ix + 8, iy + 8, 4, 4);
-      break;
-    case 'STRETCH':
-      ctx.strokeRect(ix + 2, iy + 3.5, 6, 7);
-      ctx.moveTo(ix + 8, cy);
-      ctx.lineTo(ix + 12.5, cy);
-      ctx.lineTo(ix + 10.5, cy - 2.2);
-      ctx.moveTo(ix + 12.5, cy);
-      ctx.lineTo(ix + 10.5, cy + 2.2);
-      ctx.stroke();
-      break;
-    case 'JOIN':
-      ctx.moveTo(ix + 1.5, cy);
-      ctx.lineTo(ix + 5.5, cy);
-      ctx.moveTo(ix + 8.5, cy);
-      ctx.lineTo(ix + 12.5, cy);
-      ctx.stroke();
-      ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
-      break;
-    case 'EXPLODE':
-      ctx.moveTo(ix + 2, iy + 2);
-      ctx.lineTo(ix + 5, iy + 5);
-      ctx.moveTo(ix + 12, iy + 2);
-      ctx.lineTo(ix + 9, iy + 5);
-      ctx.moveTo(ix + 2, iy + 12);
-      ctx.lineTo(ix + 5, iy + 9);
-      ctx.moveTo(ix + 12, iy + 12);
-      ctx.lineTo(ix + 9, iy + 9);
-      ctx.stroke();
-      break;
-    case 'ALIGN':
-      ctx.moveTo(ix + 2, iy + 11);
-      ctx.lineTo(ix + 11.5, iy + 3);
-      ctx.moveTo(ix + 4.5, iy + 11.5);
-      ctx.lineTo(ix + 12, iy + 6);
-      ctx.stroke();
-      break;
-    case 'SELECTSIMILAR':
-      ctx.strokeRect(ix + 2, iy + 5, 6, 6);
-      ctx.strokeRect(ix + 6, iy + 2.5, 6, 6);
-      break;
-    case 'PAN':
-      ctx.moveTo(cx - 5, cy);
-      ctx.lineTo(cx + 5, cy);
-      ctx.moveTo(cx, cy - 5);
-      ctx.lineTo(cx, cy + 5);
-      ctx.stroke();
-      break;
-    case 'DIMLINEAR':
-    case 'DIMALIGNED':
-    case 'DIMCONTINUE':
-    case 'DIMBASELINE':
-    case 'DIMORDINATE':
-      ctx.moveTo(ix + 2, iy + 11);
-      ctx.lineTo(ix + 2, iy + 3);
-      ctx.moveTo(ix + 12, iy + 11);
-      ctx.lineTo(ix + 12, iy + 3);
-      ctx.moveTo(ix + 2, iy + 5.5);
-      ctx.lineTo(ix + 12, iy + 5.5);
-      ctx.stroke();
-      break;
-    case 'DIMANGULAR':
-      ctx.moveTo(ix + 2, iy + 11);
-      ctx.lineTo(ix + 12, iy + 11);
-      ctx.moveTo(ix + 2, iy + 11);
-      ctx.lineTo(ix + 10, iy + 3);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(ix + 2, iy + 11, 6, -Math.PI / 4, 0);
-      ctx.stroke();
-      break;
-    case 'DIMRADIUS':
-    case 'DIMDIAMETER':
-    case 'DIMARC':
-      ctx.arc(cx, cy, 4.8, 0, Math.PI * 2);
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + 3.8, cy - 3);
-      ctx.stroke();
-      break;
-    case 'LEADER':
-    case 'MLEADER':
-      ctx.moveTo(ix + 2, iy + 11);
-      ctx.lineTo(ix + 7, iy + 4.5);
-      ctx.lineTo(ix + 12.5, iy + 4.5);
-      ctx.stroke();
-      break;
-    default:
-      ctx.moveTo(cx - 4.5, cy);
-      ctx.lineTo(cx + 4.5, cy);
-      ctx.moveTo(cx, cy - 4.5);
-      ctx.lineTo(cx, cy + 4.5);
-      ctx.stroke();
-      ctx.strokeRect(cx - 2.5, cy - 2.5, 5, 5);
-      break;
-  }
-
   ctx.restore();
 }
 
@@ -2257,35 +2320,85 @@ function drawDynamicHud(
   settings: DraftingSettings,
   viewW: number,
   viewH: number,
-  snapLabel?: string
+  snapLabel?: string,
+  instruction?: string,
+  showCoords = true,
+  lightBg = false
 ) {
   const fmtOpts = { ...settings, includeUnitSuffix: false };
   const fx = formatLinearValue(worldPt.x, fmtOpts);
   const fy = formatLinearValue(worldPt.y, fmtOpts);
-  let text = `${fx}, ${fy}`;
-  if (basePoint) {
-    const d = dist(basePoint, worldPt);
-    const a = ((Math.atan2(worldPt.y - basePoint.y, worldPt.x - basePoint.x) * 180) / Math.PI + 360) % 360;
-    const lenStr = formatLinearValue(d, { ...settings, includeUnitSuffix: settings.units !== 'unitless' });
-    const angStr = formatAngleValue(a, settings);
-    text = `L:${lenStr}  ∠${angStr}`;
-  } else if (snapLabel && snapLabel !== 'Grid Snap') {
-    text = `${snapLabel}  (${fx}, ${fy})`;
+  let coordText = '';
+  if (showCoords) {
+    coordText = `${fx}, ${fy}`;
+    if (basePoint) {
+      const d = dist(basePoint, worldPt);
+      const a = ((Math.atan2(worldPt.y - basePoint.y, worldPt.x - basePoint.x) * 180) / Math.PI + 360) % 360;
+      const lenStr = formatLinearValue(d, { ...settings, includeUnitSuffix: settings.units !== 'unitless' });
+      const angStr = formatAngleValue(a, settings);
+      coordText = `L:${lenStr}  ∠${angStr}`;
+    } else if (snapLabel && snapLabel !== 'Grid Snap') {
+      coordText = `${snapLabel}  (${fx}, ${fy})`;
+    }
   }
 
+  const trimmedInstr = instruction ? instruction.trim() : '';
+  if (!trimmedInstr && !coordText) return;
+
   ctx.save();
-  ctx.font = '500 10.5px "JetBrains Mono", monospace';
-  const tw = ctx.measureText(text).width;
-  const boxW = tw + 12;
-  const boxH = 18;
+  const instrFont = '500 11px "Inter", "Segoe UI", system-ui, sans-serif';
+  const coordFont = '500 10.5px "JetBrains Mono", monospace';
+  const maxBoxW = Math.max(180, viewW - 16);
+
+  let instrLine = trimmedInstr;
+  let instrW = 0;
+  if (instrLine) {
+    ctx.font = instrFont;
+    instrW = ctx.measureText(instrLine).width;
+    if (instrW + 14 > maxBoxW) {
+      while (instrLine.length > 8 && ctx.measureText(`${instrLine}…`).width + 14 > maxBoxW) {
+        instrLine = instrLine.slice(0, -1);
+      }
+      instrLine = `${instrLine}…`;
+      instrW = ctx.measureText(instrLine).width;
+    }
+  }
+
+  let coordW = 0;
+  if (coordText) {
+    ctx.font = coordFont;
+    coordW = ctx.measureText(coordText).width;
+  }
+
+  const boxW = Math.min(maxBoxW, Math.max(instrW, coordW) + 14);
+  const hasTwoLines = Boolean(instrLine && coordText);
+  const boxH = hasTwoLines ? 34 : 19;
+
   const bx = Math.max(4, Math.min(viewW - boxW - 4, cursorScreen.x + 14));
-  const by = Math.max(4, Math.min(viewH - boxH - 4, cursorScreen.y + 14));
-  ctx.fillStyle = 'rgba(20, 24, 32, 0.9)';
-  ctx.fillRect(bx, by, boxW, boxH);
-  ctx.strokeStyle = '#334155';
+  let by = cursorScreen.y + 14;
+  if (by + boxH > viewH - 4) {
+    by = Math.max(4, cursorScreen.y - boxH - 12);
+  }
+
+  ctx.fillStyle = lightBg ? 'rgba(255, 255, 255, 0.95)' : 'rgba(17, 22, 31, 0.93)';
+  ctx.strokeStyle = instrLine
+    ? (lightBg ? 'rgba(2, 132, 199, 0.7)' : 'rgba(56, 189, 248, 0.55)')
+    : (lightBg ? '#cbd5e1' : '#334155');
   ctx.lineWidth = 1;
-  ctx.strokeRect(bx, by, boxW, boxH);
-  ctx.fillStyle = '#e2e8f0';
-  ctx.fillText(text, bx + 6, by + 12.5);
+  ctx.beginPath();
+  ctx.roundRect(bx, by, boxW, boxH, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  if (instrLine) {
+    ctx.font = instrFont;
+    ctx.fillStyle = lightBg ? '#0369a1' : '#7dd3fc';
+    ctx.fillText(instrLine, bx + 7, by + 13);
+  }
+  if (coordText) {
+    ctx.font = coordFont;
+    ctx.fillStyle = lightBg ? '#1e293b' : '#e2e8f0';
+    ctx.fillText(coordText, bx + 7, hasTwoLines ? by + 28 : by + 13);
+  }
   ctx.restore();
 }

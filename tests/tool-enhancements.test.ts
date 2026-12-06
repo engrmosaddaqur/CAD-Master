@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applySelectionMode,
   arcAnglesFrom3Points,
   breakEntityAtPoint,
   chamferLines,
@@ -8,13 +9,16 @@ import {
   degToRad,
   dist,
   entityIntersectsBox,
+  entityIntersectsFence,
   explodeEntity,
   extendArcToBoundary,
   extendLineToBoundary,
   filletLines,
+  filterEntitiesForQuickSelect,
   findSmallestEnclosingBoundary,
   getDimensionGeometry,
   getEntityGrips,
+  hitTestAllEntities,
   joinEntitiesWithReport,
   lengthenEntityByDelta,
   mirrorEntity,
@@ -27,7 +31,12 @@ import {
   trimXLineOrRayAtPick,
   updateEntityGrip,
 } from '../src/engine/math';
-import { getCommandCursorSpec, parseCoordinateInput } from '../src/engine/commands';
+import {
+  getCommandCursorSpec,
+  getCommandStepPrompt,
+  parseCoordinateInput,
+  resolveCommandInput,
+} from '../src/engine/commands';
 import { resolveSnapPoint } from '../src/engine/snapping';
 import { DEFAULT_SETTINGS } from '../src/engine/templates';
 import type {
@@ -543,5 +552,137 @@ test('getCommandCursorSpec returns AutoCAD-style cursor modes and badges per com
   assert.deepEqual(getCommandCursorSpec('ZOOM_WINDOW', 0, 0), { mode: 'zoom', badge: 'ZOOM' });
   assert.deepEqual(getCommandCursorSpec('PAN', 0, 0), { mode: 'pan', badge: 'PAN' });
 });
+
+test('getCommandStepPrompt provides concise cursor HUD instructions for each CAD tool and two-click selection', () => {
+  // Idle without box selecting -> empty HUD instruction
+  const idle = getCommandStepPrompt(null, false);
+  assert.equal(idle.prompt, '');
+  assert.equal(idle.hudInstruction, '');
+
+  // Two-click Window/Crossing box selecting -> displays L->R vs R->L guidance at cursor
+  const box = getCommandStepPrompt(null, true);
+  assert.match(box.hudInstruction, /Window.*Crossing/i);
+
+  // Draw, Modify, Dimension, and Inquiry tools all include clear tool label + step instruction
+  const base = {
+    step: 0,
+    pointsCount: 0,
+    selectedCount: 0,
+    targetCount: 0,
+    numericParam: 200,
+    numericParam2: 200,
+    textParam: '',
+  };
+
+  const lineStart = getCommandStepPrompt({ ...base, id: 'LINE' });
+  assert.match(lineStart.hudInstruction, /^Line: Specify first point/i);
+  const lineNext = getCommandStepPrompt({ ...base, id: 'LINE', pointsCount: 2 });
+  assert.match(lineNext.hudInstruction, /^Line: Specify next point/i);
+
+  const moveSel = getCommandStepPrompt({ ...base, id: 'MOVE', selectedCount: 3 });
+  assert.match(moveSel.hudInstruction, /^Move: Select objects \(3 selected\)/i);
+  const moveBase = getCommandStepPrompt({ ...base, id: 'MOVE', step: 1 });
+  assert.match(moveBase.hudInstruction, /^Move: Specify base point/i);
+
+  const dim1 = getCommandStepPrompt({ ...base, id: 'DIMLINEAR', pointsCount: 1 });
+  assert.match(dim1.hudInstruction, /second extension line/i);
+
+  const trim = getCommandStepPrompt({ ...base, id: 'TRIM' });
+  assert.match(trim.hudInstruction, /^Trim: Click/i);
+
+  const erase = getCommandStepPrompt({ ...base, id: 'ERASE' });
+  assert.match(erase.hudInstruction, /^Erase: Click objects/i);
+});
+
+test('Enhanced selection tools support Fence crossing, overlapping hit cycling, Quick Select criteria, and aliases', () => {
+  // 1. entityIntersectsFence across lines, circles, rects, polylines, and misses
+  const wallLine: LineEntity = { ...base, id: 'fl1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 0, y: 200 } };
+  const colCircle: CircleEntity = { ...base, id: 'fc1', type: 'circle', center: { x: 150, y: 100 }, radius: 40 };
+  const roomRect: RectEntity = { ...base, id: 'fr1', type: 'rect', p1: { x: 250, y: 50 }, p2: { x: 350, y: 150 } };
+  const farPoly: PolylineEntity = {
+    ...base,
+    id: 'fp1',
+    type: 'polyline',
+    points: [
+      { x: 500, y: 500 },
+      { x: 600, y: 500 },
+      { x: 600, y: 600 },
+    ],
+    closed: false,
+  };
+  const fencePts = [
+    { x: -50, y: 100 },
+    { x: 150, y: 100 },
+    { x: 300, y: 100 },
+  ];
+  assert.equal(entityIntersectsFence(wallLine, fencePts), true);
+  assert.equal(entityIntersectsFence(colCircle, fencePts), true);
+  assert.equal(entityIntersectsFence(roomRect, fencePts), true);
+  assert.equal(entityIntersectsFence(farPoly, fencePts), false);
+
+  // 2. hitTestAllEntities orders closest / newest overlapping entities for Tab selection cycling
+  const overlapA: LineEntity = { ...base, id: 'oa', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } };
+  const overlapB: LineEntity = { ...base, id: 'ob', type: 'line', p1: { x: 50, y: -50 }, p2: { x: 50, y: 50 } };
+  const overlapC: CircleEntity = { ...base, id: 'oc', type: 'circle', center: { x: 50, y: 0 }, radius: 4 };
+  const hits = hitTestAllEntities({ x: 50, y: 0 }, [overlapA, overlapB, overlapC], 10);
+  assert.deepEqual(
+    hits.map((e) => e.id),
+    ['ob', 'oa', 'oc']
+  );
+
+  // 3. Quick Select filtering by type, layer, color + replace/add/remove set application
+  const e1: LineEntity = { ...base, id: 'qs1', layerId: 'WALL', color: '#ff0000', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } };
+  const e2: LineEntity = { ...base, id: 'qs2', layerId: 'DOOR', color: '#00ff00', type: 'line', p1: { x: 0, y: 10 }, p2: { x: 10, y: 10 } };
+  const e3: CircleEntity = { ...base, id: 'qs3', layerId: 'WALL', color: '#ff0000', type: 'circle', center: { x: 20, y: 20 }, radius: 5 };
+  const wallLines = filterEntitiesForQuickSelect([e1, e2, e3], { entityType: 'line', layerId: 'WALL', color: '#FF0000' });
+  assert.deepEqual(
+    wallLines.map((e) => e.id),
+    ['qs1']
+  );
+  const allWallRed = filterEntitiesForQuickSelect([e1, e2, e3], { entityType: 'ALL', layerId: 'WALL', color: '#ff0000' });
+  assert.deepEqual(
+    allWallRed.map((e) => e.id),
+    ['qs1', 'qs3']
+  );
+
+  const initialSel = new Set(['qs2']);
+  const addedSel = applySelectionMode(initialSel, ['qs1', 'qs3'], 'add');
+  assert.deepEqual([...addedSel].sort(), ['qs1', 'qs2', 'qs3']);
+  const removedSel = applySelectionMode(addedSel, ['qs2', 'qs3'], 'remove');
+  assert.deepEqual([...removedSel], ['qs1']);
+  const replacedSel = applySelectionMode(removedSel, ['qs3'], 'replace');
+  assert.deepEqual([...replacedSel], ['qs3']);
+
+  // 4. Command aliases and HUD step prompt for new selection commands
+  assert.equal(resolveCommandInput('FS')?.id, 'FENCE');
+  assert.equal(resolveCommandInput('QS')?.id, 'QSELECT');
+  assert.equal(resolveCommandInput('PREV')?.id, 'SELECTPREV');
+  assert.equal(resolveCommandInput('INVERT')?.id, 'INVERTSELECT');
+  assert.equal(resolveCommandInput('ALL')?.id, 'SELECTALL');
+
+  const fencePrompt0 = getCommandStepPrompt({
+    id: 'FENCE',
+    step: 0,
+    pointsCount: 0,
+    selectedCount: 0,
+    targetCount: 0,
+    numericParam: 0,
+    numericParam2: 0,
+    textParam: '',
+  });
+  assert.match(fencePrompt0.hudInstruction, /^Fence Select: Specify first fence point/i);
+  const fencePrompt2 = getCommandStepPrompt({
+    id: 'FENCE',
+    step: 0,
+    pointsCount: 2,
+    selectedCount: 0,
+    targetCount: 0,
+    numericParam: 0,
+    numericParam2: 0,
+    textParam: '',
+  });
+  assert.match(fencePrompt2.hudInstruction, /^Fence Select: Specify next fence point/i);
+});
+
 
 

@@ -497,7 +497,25 @@ export function getMLineEdges(mline: MLineEntity): [Point2D[], Point2D[]] {
   return [left, right];
 }
 
+const ENTITY_SEGMENTS_CACHE = new WeakMap<CadEntity, Array<[Point2D, Point2D]>>();
+
 export function getEntitySegments(
+  entity: CadEntity,
+  blocks?: Record<string, BlockDefinition>,
+  depth = 0
+): Array<[Point2D, Point2D]> {
+  if (!blocks && depth === 0) {
+    const cached = ENTITY_SEGMENTS_CACHE.get(entity);
+    if (cached) return cached;
+  }
+  const segs = computeEntitySegmentsUncached(entity, blocks, depth);
+  if (!blocks && depth === 0) {
+    ENTITY_SEGMENTS_CACHE.set(entity, segs);
+  }
+  return segs;
+}
+
+function computeEntitySegmentsUncached(
   entity: CadEntity,
   blocks?: Record<string, BlockDefinition>,
   depth = 0
@@ -1144,6 +1162,53 @@ export function hitTestEntities(
   return best;
 }
 
+export function hitTestAllEntities(
+  p: Point2D,
+  entities: CadEntity[],
+  toleranceWorld: number,
+  blocks?: Record<string, BlockDefinition>
+): CadEntity[] {
+  const hits: Array<{ ent: CadEntity; d: number; order: number }> = [];
+  for (let i = entities.length - 1; i >= 0; i--) {
+    const ent = entities[i];
+    if (ent.type === 'point' && ent.isDefpoint) continue;
+    if (ent.type !== 'xline' && ent.type !== 'ray') {
+      const b = getCachedEntityBBox(ent, blocks);
+      if (
+        b.maxX < p.x - toleranceWorld ||
+        b.minX > p.x + toleranceWorld ||
+        b.maxY < p.y - toleranceWorld ||
+        b.minY > p.y + toleranceWorld
+      ) {
+        continue;
+      }
+    }
+    const d = distanceToEntity(p, ent, blocks);
+    if (d <= toleranceWorld) {
+      hits.push({ ent, d, order: i });
+    }
+  }
+  hits.sort((a, b) => (Math.abs(a.d - b.d) > 1e-6 ? a.d - b.d : b.order - a.order));
+  return hits.map((h) => h.ent);
+}
+
+export function boxMatchesBounds(target: BBox, box: BBox, isCrossing: boolean): boolean {
+  if (!isCrossing) {
+    return (
+      target.minX >= box.minX &&
+      target.maxX <= box.maxX &&
+      target.minY >= box.minY &&
+      target.maxY <= box.maxY
+    );
+  }
+  return !(
+    target.maxX < box.minX ||
+    target.minX > box.maxX ||
+    target.maxY < box.minY ||
+    target.minY > box.maxY
+  );
+}
+
 export function entityInsideBox(entity: CadEntity, box: BBox, blocks?: Record<string, BlockDefinition>): boolean {
   if (entity.type === 'xline' || entity.type === 'ray') return false;
   const b = getEntityBBox(entity, blocks);
@@ -1261,6 +1326,175 @@ export function entityIntersectsBox(entity: CadEntity, box: BBox, blocks?: Recor
     );
   }
   return true;
+}
+
+export function entityIntersectsFence(
+  entity: CadEntity,
+  fencePoints: Point2D[],
+  blocks?: Record<string, BlockDefinition>,
+  depth = 0
+): boolean {
+  if (fencePoints.length < 2) return false;
+  if (entity.type === 'point' && entity.isDefpoint) return false;
+
+  const fenceEdges: Array<[Point2D, Point2D]> = [];
+  let fMinX = Infinity;
+  let fMinY = Infinity;
+  let fMaxX = -Infinity;
+  let fMaxY = -Infinity;
+  for (let i = 0; i < fencePoints.length; i++) {
+    const pt = fencePoints[i];
+    if (pt.x < fMinX) fMinX = pt.x;
+    if (pt.y < fMinY) fMinY = pt.y;
+    if (pt.x > fMaxX) fMaxX = pt.x;
+    if (pt.y > fMaxY) fMaxY = pt.y;
+    if (i > 0) fenceEdges.push([fencePoints[i - 1], pt]);
+  }
+
+  if (entity.type !== 'xline' && entity.type !== 'ray') {
+    const b = getCachedEntityBBox(entity, blocks);
+    if (b.maxX < fMinX || b.minX > fMaxX || b.maxY < fMinY || b.minY > fMaxY) {
+      return false;
+    }
+  }
+
+  if (entity.type === 'blockref') {
+    const def = blocks?.[entity.blockName];
+    if (!def || depth >= 8) return false;
+    return def.entities.some((child) =>
+      entityIntersectsFence(transformEntityForBlock(child, entity, def.basePoint), fencePoints, blocks, depth + 1)
+    );
+  }
+
+  const segs = getEntitySegments(entity);
+  if (segs.length > 0) {
+    for (const [a, c] of segs) {
+      for (const [fa, fb] of fenceEdges) {
+        if (segmentIntersection(a, c, fa, fb)) return true;
+      }
+    }
+    return false;
+  }
+
+  if (entity.type === 'circle') {
+    for (const [fa, fb] of fenceEdges) {
+      const d = closestPointOnSegment(entity.center, fa, fb).distance;
+      const da = dist(entity.center, fa);
+      const db = dist(entity.center, fb);
+      if (d <= entity.radius && !(da < entity.radius && db < entity.radius)) return true;
+    }
+    return false;
+  }
+
+  if (entity.type === 'arc') {
+    const sweep = arcSweep(entity.startAngle, entity.endAngle);
+    const steps = 28;
+    let prevPt = polarPoint(entity.center, entity.radius, entity.startAngle);
+    for (let i = 1; i <= steps; i++) {
+      const pt = polarPoint(entity.center, entity.radius, entity.startAngle + (sweep * i) / steps);
+      for (const [fa, fb] of fenceEdges) {
+        if (segmentIntersection(prevPt, pt, fa, fb)) return true;
+      }
+      prevPt = pt;
+    }
+    return false;
+  }
+
+  if (entity.type === 'ellipse') {
+    const pts = getEllipsePoints(entity, 36);
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const c = pts[(i + 1) % pts.length];
+      for (const [fa, fb] of fenceEdges) {
+        if (segmentIntersection(a, c, fa, fb)) return true;
+      }
+    }
+    return false;
+  }
+
+  if (entity.type === 'hatch') {
+    for (let i = 0; i < entity.boundary.length; i++) {
+      const a = entity.boundary[i];
+      const c = entity.boundary[(i + 1) % entity.boundary.length];
+      for (const [fa, fb] of fenceEdges) {
+        if (segmentIntersection(a, c, fa, fb)) return true;
+      }
+    }
+    return fencePoints.some((pt) => pointInPolygon(pt, entity.boundary));
+  }
+
+  if (entity.type === 'dimension') {
+    const geom = getDimensionGeometry(entity);
+    for (const [a, c] of geom.segments) {
+      for (const [fa, fb] of fenceEdges) {
+        if (segmentIntersection(a, c, fa, fb)) return true;
+      }
+    }
+    return false;
+  }
+
+  if (entity.type === 'xline' || entity.type === 'ray') {
+    const pStart =
+      entity.type === 'xline'
+        ? sub(entity.origin, scaleVec(entity.direction, 1e6))
+        : entity.origin;
+    const pEnd = add(entity.origin, scaleVec(entity.direction, 1e6));
+    return fenceEdges.some(([fa, fb]) => Boolean(segmentIntersection(pStart, pEnd, fa, fb)));
+  }
+
+  const b = getCachedEntityBBox(entity, blocks);
+  const boxEdges: Array<[Point2D, Point2D]> = [
+    [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.minY }],
+    [{ x: b.maxX, y: b.minY }, { x: b.maxX, y: b.maxY }],
+    [{ x: b.maxX, y: b.maxY }, { x: b.minX, y: b.maxY }],
+    [{ x: b.minX, y: b.maxY }, { x: b.minX, y: b.minY }],
+  ];
+  for (const [fa, fb] of fenceEdges) {
+    if (
+      (fa.x >= b.minX && fa.x <= b.maxX && fa.y >= b.minY && fa.y <= b.maxY) ||
+      (fb.x >= b.minX && fb.x <= b.maxX && fb.y >= b.minY && fb.y <= b.maxY)
+    ) {
+      return true;
+    }
+    for (const [ba, bb] of boxEdges) {
+      if (segmentIntersection(fa, fb, ba, bb)) return true;
+    }
+  }
+  return false;
+}
+
+export interface QuickSelectCriteria {
+  entityType: 'ALL' | CadEntity['type'];
+  layerId: 'ALL' | string;
+  color: 'ALL' | string;
+}
+
+export function filterEntitiesForQuickSelect(
+  entities: CadEntity[],
+  criteria: QuickSelectCriteria
+): CadEntity[] {
+  return entities.filter((ent) => {
+    if (ent.type === 'point' && ent.isDefpoint) return false;
+    if (criteria.entityType !== 'ALL' && ent.type !== criteria.entityType) return false;
+    if (criteria.layerId !== 'ALL' && ent.layerId !== criteria.layerId) return false;
+    if (criteria.color !== 'ALL' && ent.color.toUpperCase() !== criteria.color.toUpperCase()) return false;
+    return true;
+  });
+}
+
+export function applySelectionMode(
+  currentIds: ReadonlySet<string>,
+  matchedIds: readonly string[],
+  mode: 'replace' | 'add' | 'remove'
+): Set<string> {
+  if (mode === 'replace') return new Set(matchedIds);
+  const next = new Set(currentIds);
+  if (mode === 'add') {
+    for (const id of matchedIds) next.add(id);
+  } else {
+    for (const id of matchedIds) next.delete(id);
+  }
+  return next;
 }
 
 export function getEntityGrips(entity: CadEntity): Point2D[] {
@@ -3506,6 +3740,16 @@ export function formatDimensionText(
 }
 
 export function syncAssociativeDimensions(entities: CadEntity[]): CadEntity[] {
+  let hasAssoc = false;
+  for (let i = 0; i < entities.length; i++) {
+    const e = entities[i];
+    if (e.type === 'dimension' && e.associativeRefs && e.associativeRefs.length > 0) {
+      hasAssoc = true;
+      break;
+    }
+  }
+  if (!hasAssoc) return entities;
+
   const byId = new Map<string, CadEntity>();
   for (const e of entities) byId.set(e.id, e);
 

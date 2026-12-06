@@ -76,263 +76,345 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
     return !l || (l.visible && !l.frozen);
   });
 
-  const bbox =
-    setup.plotArea === 'window' && setup.windowMin && setup.windowMax
-      ? {
-          minX: Math.min(setup.windowMin.x, setup.windowMax.x),
-          minY: Math.min(setup.windowMin.y, setup.windowMax.y),
-          maxX: Math.max(setup.windowMin.x, setup.windowMax.x),
-          maxY: Math.max(setup.windowMin.y, setup.windowMax.y),
-        }
-      : getDocumentBBox(visibleEntities, doc.blocks) || { minX: 0, minY: 0, maxX: 1000, maxY: 1000 };
-
-  const worldW = Math.max(1, bbox.maxX - bbox.minX);
-  const worldH = Math.max(1, bbox.maxY - bbox.minY);
-
-  const scalePtPerUnit =
-    setup.scaleMode === 'fit'
-      ? Math.min(availW / worldW, availH / worldH) * 0.94
-      : setup.customScale * MM_TO_PT;
-
-  const cxWorld = (bbox.minX + bbox.maxX) / 2;
-  const cyWorld = (bbox.minY + bbox.maxY) / 2;
-  const cxPt = (drawLeftPt + drawRightPt) / 2;
-  const cyPt = (drawBottomPt + drawTopPt) / 2;
-
-  const toPdf = (p: Point2D): [number, number] => [
-    cxPt + (p.x - cxWorld) * scalePtPerUnit,
-    cyPt + (p.y - cyWorld) * scalePtPerUnit,
-  ];
-
+  const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
   const ops: string[] = [];
 
-  // Border & Title Block
-  ops.push('0.15 0.15 0.15 RG 0.8 w');
-  ops.push(
-    `${(marginMm * MM_TO_PT).toFixed(2)} ${(marginMm * MM_TO_PT).toFixed(2)} ${((pageWmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} ${((pageHmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} re S`
-  );
-  // Title block bar at bottom
-  const tbY = marginMm * MM_TO_PT;
-  const tbH = titleBlockH * MM_TO_PT;
-  ops.push(
-    `${(marginMm * MM_TO_PT).toFixed(2)} ${tbY.toFixed(2)} ${((pageWmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} ${tbH.toFixed(2)} re S`
-  );
+  const emitPdfEntities = (
+    entities: CadEntity[],
+    toPdf: (p: Point2D) => [number, number],
+    scalePtPerUnit: number
+  ) => {
+    const drawSegment = (a: Point2D, b: Point2D) => {
+      const [x1, y1] = toPdf(a);
+      const [x2, y2] = toPdf(b);
+      ops.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+    };
 
-  const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
-  const tb = activeLayout?.titleBlock;
-  ops.push('0.1 0.1 0.1 rg');
-  ops.push(
-    `BT /F1 10 Tf ${((marginMm + 5) * MM_TO_PT).toFixed(2)} ${(tbY + tbH - 16).toFixed(2)} Td (${escapePdfText(tb?.projectTitle || 'CAD MASTER')}) Tj ET`
-  );
-  ops.push(
-    `BT /F1 8 Tf ${((marginMm + 5) * MM_TO_PT).toFixed(2)} ${(tbY + 12).toFixed(2)} Td (${escapePdfText(`DWG: ${doc.metadata.filename} | ${tb?.drawingTitle || ''} | Units: ${doc.settings.units} | Paper: ${setup.paperSize} ${setup.orientation.toUpperCase()}`)}) Tj ET`
-  );
+    const renderEntity = (ent: CadEntity) => {
+      const [r, g, b] = resolveEntityColor(ent, layerMap, setup.colorMode === 'monochrome');
+      const lwMm = ent.lineweight > 0 ? ent.lineweight : layerMap.get(ent.layerId)?.lineweight ?? 0.25;
+      const lwPt = setup.useLineweights ? Math.max(0.35, lwMm * MM_TO_PT * 0.9) : 0.6;
+      ops.push(`${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${lwPt.toFixed(2)} w`);
 
-  // Clip drawing area
-  ops.push('q');
-  ops.push(
-    `${drawLeftPt.toFixed(2)} ${drawBottomPt.toFixed(2)} ${availW.toFixed(2)} ${availH.toFixed(2)} re W n`
-  );
+      const lt = ent.linetype === 'BYLAYER' ? layerMap.get(ent.layerId)?.linetype || 'Continuous' : ent.linetype;
+      if (lt === 'Dashed' || lt === 'Hidden') ops.push('[5 3] 0 d');
+      else if (lt === 'Center' || lt === 'DashDot') ops.push('[8 2 2 2] 0 d');
+      else if (lt === 'Phantom') ops.push('[10 2 2 2 2 2] 0 d');
+      else ops.push('[] 0 d');
 
-  const drawSegment = (a: Point2D, b: Point2D) => {
-    const [x1, y1] = toPdf(a);
-    const [x2, y2] = toPdf(b);
-    ops.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
-  };
-
-  const renderEntity = (ent: CadEntity) => {
-    const [r, g, b] = resolveEntityColor(ent, layerMap, setup.colorMode === 'monochrome');
-    const lwMm = ent.lineweight > 0 ? ent.lineweight : layerMap.get(ent.layerId)?.lineweight ?? 0.25;
-    const lwPt = setup.useLineweights ? Math.max(0.35, lwMm * MM_TO_PT * 0.9) : 0.6;
-    ops.push(`${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${lwPt.toFixed(2)} w`);
-
-    const lt = ent.linetype === 'BYLAYER' ? layerMap.get(ent.layerId)?.linetype || 'Continuous' : ent.linetype;
-    if (lt === 'Dashed' || lt === 'Hidden') ops.push('[5 3] 0 d');
-    else if (lt === 'Center' || lt === 'DashDot') ops.push('[8 2 2 2] 0 d');
-    else if (lt === 'Phantom') ops.push('[10 2 2 2 2 2] 0 d');
-    else ops.push('[] 0 d');
-
-    const segs = getEntitySegments(ent);
-    if (segs.length > 0 && ent.type !== 'hatch') {
-      for (const [p1, p2] of segs) drawSegment(p1, p2);
-      if (ent.type === 'leader' && ent.text) {
-        const last = ent.points[ent.points.length - 1];
-        if (last) {
-          const [tx, ty] = toPdf(last);
-          const fontPt = Math.max(6, Math.min(18, ent.textHeight * scalePtPerUnit));
-          ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${(tx + 4).toFixed(2)} ${ty.toFixed(2)} Td (${escapePdfText(ent.text)}) Tj ET`);
-        }
-      }
-      return;
-    }
-
-    switch (ent.type) {
-      case 'circle': {
-        const steps = 48;
-        for (let i = 0; i < steps; i++) {
-          const a1 = (i * Math.PI * 2) / steps;
-          const a2 = ((i + 1) * Math.PI * 2) / steps;
-          drawSegment(polarPoint(ent.center, ent.radius, a1), polarPoint(ent.center, ent.radius, a2));
-        }
-        break;
-      }
-      case 'arc': {
-        let sweep = ent.endAngle - ent.startAngle;
-        if (sweep <= 0) sweep += Math.PI * 2;
-        const steps = Math.max(12, Math.ceil((sweep / (Math.PI * 2)) * 48));
-        for (let i = 0; i < steps; i++) {
-          const a1 = ent.startAngle + (i * sweep) / steps;
-          const a2 = ent.startAngle + ((i + 1) * sweep) / steps;
-          drawSegment(polarPoint(ent.center, ent.radius, a1), polarPoint(ent.center, ent.radius, a2));
-        }
-        break;
-      }
-      case 'ellipse': {
-        const steps = 48;
-        const cos = Math.cos(ent.rotation);
-        const sin = Math.sin(ent.rotation);
-        for (let i = 0; i < steps; i++) {
-          const t1 = (i * Math.PI * 2) / steps;
-          const t2 = ((i + 1) * Math.PI * 2) / steps;
-          const p1 = {
-            x: ent.center.x + ent.rx * Math.cos(t1) * cos - ent.ry * Math.sin(t1) * sin,
-            y: ent.center.y + ent.rx * Math.cos(t1) * sin + ent.ry * Math.sin(t1) * cos,
-          };
-          const p2 = {
-            x: ent.center.x + ent.rx * Math.cos(t2) * cos - ent.ry * Math.sin(t2) * sin,
-            y: ent.center.y + ent.rx * Math.cos(t2) * sin + ent.ry * Math.sin(t2) * cos,
-          };
-          drawSegment(p1, p2);
-        }
-        break;
-      }
-      case 'spline': {
-        const pts = getSplinePoints(ent, 12);
-        for (let i = 0; i < pts.length - 1; i++) drawSegment(pts[i], pts[i + 1]);
-        break;
-      }
-      case 'text':
-      case 'mtext': {
-        const [tx, ty] = toPdf(ent.position);
-        const fontPt = Math.max(5, Math.min(28, ent.height * scalePtPerUnit));
-        const firstLine = ent.text.split('\n')[0] || '';
-        const rad = (ent.rotation * Math.PI) / 180;
-        const c = Math.cos(rad);
-        const s = Math.sin(rad);
-        ops.push(
-          `BT /F1 ${fontPt.toFixed(2)} Tf ${c.toFixed(4)} ${s.toFixed(4)} ${(-s).toFixed(4)} ${c.toFixed(4)} ${tx.toFixed(2)} ${ty.toFixed(2)} Tm (${escapePdfText(firstLine)}) Tj ET`
-        );
-        break;
-      }
-      case 'dimension': {
-        const style = dimStyleMap.get(ent.styleId) || doc.dimStyles[0];
-        const label = formatDimensionText(ent, style, doc.settings.units, doc.settings);
-        const geom = getDimensionGeometry(ent);
-        const fontPt = Math.max(6, Math.min(14, style.textHeight * scalePtPerUnit));
-        if ((ent.subtype === 'linear' || ent.subtype === 'aligned') && geom.d1 && geom.d2) {
-          drawSegment(ent.p1, geom.d1);
-          drawSegment(ent.p2, geom.d2);
-          const [x1, y1] = toPdf(geom.d1);
-          const [x2, y2] = toPdf(geom.d2);
-          const [mx, my] = toPdf(geom.textCenter);
-          const lineLenPt = Math.hypot(x2 - x1, y2 - y1);
-          const approxTextW = Math.max(12, label.length * fontPt * 0.62);
-          const gapHalf = style?.textPlacement !== 'above' ? Math.min(lineLenPt * 0.42, approxTextW / 2 + 4) : 0;
-          if (gapHalf > 0 && lineLenPt > gapHalf * 2 + 4) {
-            const ux = (x2 - x1) / lineLenPt;
-            const uy = (y2 - y1) / lineLenPt;
-            ops.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${(mx - ux * gapHalf).toFixed(2)} ${(my - uy * gapHalf).toFixed(2)} l S`);
-            ops.push(`${(mx + ux * gapHalf).toFixed(2)} ${(my + uy * gapHalf).toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
-          } else {
-            ops.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+      const segs = getEntitySegments(ent);
+      if (segs.length > 0 && ent.type !== 'hatch') {
+        for (const [p1, p2] of segs) drawSegment(p1, p2);
+        if (ent.type === 'leader' && ent.text) {
+          const last = ent.points[ent.points.length - 1];
+          if (last) {
+            const [tx, ty] = toPdf(last);
+            const fontPt = Math.max(6, Math.min(18, ent.textHeight * scalePtPerUnit));
+            ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${(tx + 4).toFixed(2)} ${ty.toFixed(2)} Td (${escapePdfText(ent.text)}) Tj ET`);
           }
-          let ang = Math.atan2(y2 - y1, x2 - x1);
-          if (ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI;
-          const c = Math.cos(ang);
-          const s = Math.sin(ang);
-          const yOff = style?.textPlacement === 'above' ? fontPt * 0.45 : -fontPt * 0.34;
-          const ox = -approxTextW / 2;
-          const tx = mx + ox * c - yOff * s;
-          const ty = my + ox * s + yOff * c;
+        }
+        return;
+      }
+
+      switch (ent.type) {
+        case 'circle': {
+          const steps = 48;
+          for (let i = 0; i < steps; i++) {
+            const a1 = (i * Math.PI * 2) / steps;
+            const a2 = ((i + 1) * Math.PI * 2) / steps;
+            drawSegment(polarPoint(ent.center, ent.radius, a1), polarPoint(ent.center, ent.radius, a2));
+          }
+          break;
+        }
+        case 'arc': {
+          let sweep = ent.endAngle - ent.startAngle;
+          if (sweep <= 0) sweep += Math.PI * 2;
+          const steps = Math.max(12, Math.ceil((sweep / (Math.PI * 2)) * 48));
+          for (let i = 0; i < steps; i++) {
+            const a1 = ent.startAngle + (i * sweep) / steps;
+            const a2 = ent.startAngle + ((i + 1) * sweep) / steps;
+            drawSegment(polarPoint(ent.center, ent.radius, a1), polarPoint(ent.center, ent.radius, a2));
+          }
+          break;
+        }
+        case 'ellipse': {
+          const steps = 48;
+          const cos = Math.cos(ent.rotation);
+          const sin = Math.sin(ent.rotation);
+          for (let i = 0; i < steps; i++) {
+            const t1 = (i * Math.PI * 2) / steps;
+            const t2 = ((i + 1) * Math.PI * 2) / steps;
+            const p1 = {
+              x: ent.center.x + ent.rx * Math.cos(t1) * cos - ent.ry * Math.sin(t1) * sin,
+              y: ent.center.y + ent.rx * Math.cos(t1) * sin + ent.ry * Math.sin(t1) * cos,
+            };
+            const p2 = {
+              x: ent.center.x + ent.rx * Math.cos(t2) * cos - ent.ry * Math.sin(t2) * sin,
+              y: ent.center.y + ent.rx * Math.cos(t2) * sin + ent.ry * Math.sin(t2) * cos,
+            };
+            drawSegment(p1, p2);
+          }
+          break;
+        }
+        case 'spline': {
+          const pts = getSplinePoints(ent, 12);
+          for (let i = 0; i < pts.length - 1; i++) drawSegment(pts[i], pts[i + 1]);
+          break;
+        }
+        case 'text':
+        case 'mtext': {
+          const [tx, ty] = toPdf(ent.position);
+          const fontPt = Math.max(5, Math.min(28, ent.height * scalePtPerUnit));
+          const firstLine = ent.text.split('\n')[0] || '';
+          const rad = (ent.rotation * Math.PI) / 180;
+          const c = Math.cos(rad);
+          const s = Math.sin(rad);
           ops.push(
-            `BT /F1 ${fontPt.toFixed(2)} Tf ${c.toFixed(4)} ${s.toFixed(4)} ${(-s).toFixed(4)} ${c.toFixed(4)} ${tx.toFixed(2)} ${ty.toFixed(2)} Tm (${escapePdfText(label)}) Tj ET`
+            `BT /F1 ${fontPt.toFixed(2)} Tf ${c.toFixed(4)} ${s.toFixed(4)} ${(-s).toFixed(4)} ${c.toFixed(4)} ${tx.toFixed(2)} ${ty.toFixed(2)} Tm (${escapePdfText(firstLine)}) Tj ET`
           );
-        } else {
-          for (const [a, b] of geom.segments) drawSegment(a, b);
-          const [tx, ty] = toPdf(geom.textCenter);
-          const approxTextW = Math.max(12, label.length * fontPt * 0.6);
-          ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${(tx - approxTextW / 2).toFixed(2)} ${(ty - fontPt * 0.34).toFixed(2)} Td (${escapePdfText(label)}) Tj ET`);
+          break;
         }
-        break;
-      }
-      case 'hatch': {
-        if (ent.boundary.length >= 3) {
-          for (let i = 0; i < ent.boundary.length; i++) {
-            drawSegment(ent.boundary[i], ent.boundary[(i + 1) % ent.boundary.length]);
+        case 'dimension': {
+          const style = dimStyleMap.get(ent.styleId) || doc.dimStyles[0];
+          const label = formatDimensionText(ent, style, doc.settings.units, doc.settings);
+          const geom = getDimensionGeometry(ent);
+          const fontPt = Math.max(6, Math.min(14, style.textHeight * scalePtPerUnit));
+          if ((ent.subtype === 'linear' || ent.subtype === 'aligned') && geom.d1 && geom.d2) {
+            drawSegment(ent.p1, geom.d1);
+            drawSegment(ent.p2, geom.d2);
+            const [x1, y1] = toPdf(geom.d1);
+            const [x2, y2] = toPdf(geom.d2);
+            const [mx, my] = toPdf(geom.textCenter);
+            const lineLenPt = Math.hypot(x2 - x1, y2 - y1);
+            const approxTextW = Math.max(12, label.length * fontPt * 0.62);
+            const gapHalf = style?.textPlacement !== 'above' ? Math.min(lineLenPt * 0.42, approxTextW / 2 + 4) : 0;
+            if (gapHalf > 0 && lineLenPt > gapHalf * 2 + 4) {
+              const ux = (x2 - x1) / lineLenPt;
+              const uy = (y2 - y1) / lineLenPt;
+              ops.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${(mx - ux * gapHalf).toFixed(2)} ${(my - uy * gapHalf).toFixed(2)} l S`);
+              ops.push(`${(mx + ux * gapHalf).toFixed(2)} ${(my + uy * gapHalf).toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+            } else {
+              ops.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+            }
+            let ang = Math.atan2(y2 - y1, x2 - x1);
+            if (ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI;
+            const c = Math.cos(ang);
+            const s = Math.sin(ang);
+            const yOff = style?.textPlacement === 'above' ? fontPt * 0.45 : -fontPt * 0.34;
+            const ox = -approxTextW / 2;
+            const tx = mx + ox * c - yOff * s;
+            const ty = my + ox * s + yOff * c;
+            ops.push(
+              `BT /F1 ${fontPt.toFixed(2)} Tf ${c.toFixed(4)} ${s.toFixed(4)} ${(-s).toFixed(4)} ${c.toFixed(4)} ${tx.toFixed(2)} ${ty.toFixed(2)} Tm (${escapePdfText(label)}) Tj ET`
+            );
+          } else {
+            for (const [a, b] of geom.segments) drawSegment(a, b);
+            const [tx, ty] = toPdf(geom.textCenter);
+            const approxTextW = Math.max(12, label.length * fontPt * 0.6);
+            ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${(tx - approxTextW / 2).toFixed(2)} ${(ty - fontPt * 0.34).toFixed(2)} Td (${escapePdfText(label)}) Tj ET`);
           }
+          break;
         }
-        break;
-      }
-      case 'blockref': {
-        const def = doc.blocks[ent.blockName];
-        if (!def) break;
-        const rad = (ent.rotation * Math.PI) / 180;
-        const cos = Math.cos(rad);
-        const sin = Math.sin(rad);
-        const transform = (p: Point2D): Point2D => {
-          const lx = (p.x - def.basePoint.x) * ent.scaleX;
-          const ly = (p.y - def.basePoint.y) * ent.scaleY;
-          return {
-            x: ent.position.x + lx * cos - ly * sin,
-            y: ent.position.y + lx * sin + ly * cos,
+        case 'hatch': {
+          if (ent.boundary.length >= 3) {
+            for (let i = 0; i < ent.boundary.length; i++) {
+              drawSegment(ent.boundary[i], ent.boundary[(i + 1) % ent.boundary.length]);
+            }
+          }
+          break;
+        }
+        case 'blockref': {
+          const def = doc.blocks[ent.blockName];
+          if (!def) break;
+          const rad = (ent.rotation * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          const transform = (p: Point2D): Point2D => {
+            const lx = (p.x - def.basePoint.x) * ent.scaleX;
+            const ly = (p.y - def.basePoint.y) * ent.scaleY;
+            return {
+              x: ent.position.x + lx * cos - ly * sin,
+              y: ent.position.y + lx * sin + ly * cos,
+            };
           };
-        };
-        for (const child of def.entities) {
-          for (const [a, b] of getEntitySegments(child)) {
-            drawSegment(transform(a), transform(b));
-          }
-          if (child.type === 'circle') {
-            const c = transform(child.center);
-            const rScaled = child.radius * Math.abs(ent.scaleX);
-            const steps = 24;
-            for (let i = 0; i < steps; i++) {
-              drawSegment(
-                polarPoint(c, rScaled, (i * Math.PI * 2) / steps),
-                polarPoint(c, rScaled, ((i + 1) * Math.PI * 2) / steps)
-              );
+          for (const child of def.entities) {
+            for (const [a, b] of getEntitySegments(child)) {
+              drawSegment(transform(a), transform(b));
+            }
+            if (child.type === 'circle') {
+              const c = transform(child.center);
+              const rScaled = child.radius * Math.abs(ent.scaleX);
+              const steps = 24;
+              for (let i = 0; i < steps; i++) {
+                drawSegment(
+                  polarPoint(c, rScaled, (i * Math.PI * 2) / steps),
+                  polarPoint(c, rScaled, ((i + 1) * Math.PI * 2) / steps)
+                );
+              }
+            }
+            if (child.type === 'arc') {
+              const c = transform(child.center);
+              const rScaled = child.radius * Math.abs(ent.scaleX);
+              const sA = child.startAngle + rad;
+              const eA = child.endAngle + rad;
+              let sw = eA - sA;
+              if (sw <= 0) sw += Math.PI * 2;
+              const steps = 16;
+              for (let i = 0; i < steps; i++) {
+                drawSegment(polarPoint(c, rScaled, sA + (i * sw) / steps), polarPoint(c, rScaled, sA + ((i + 1) * sw) / steps));
+              }
             }
           }
-          if (child.type === 'arc') {
-            const c = transform(child.center);
-            const rScaled = child.radius * Math.abs(ent.scaleX);
-            const sA = child.startAngle + rad;
-            const eA = child.endAngle + rad;
-            let sw = eA - sA;
-            if (sw <= 0) sw += Math.PI * 2;
-            const steps = 16;
-            for (let i = 0; i < steps; i++) {
-              drawSegment(polarPoint(c, rScaled, sA + (i * sw) / steps), polarPoint(c, rScaled, sA + ((i + 1) * sw) / steps));
-            }
-          }
+          break;
         }
-        break;
+        case 'point': {
+          const [px, py] = toPdf(ent.position);
+          ops.push(`${(px - 2).toFixed(2)} ${py.toFixed(2)} m ${(px + 2).toFixed(2)} ${py.toFixed(2)} l S`);
+          ops.push(`${px.toFixed(2)} ${(py - 2).toFixed(2)} m ${px.toFixed(2)} ${(py + 2).toFixed(2)} l S`);
+          break;
+        }
+        default:
+          void radToDeg;
+          break;
       }
-      case 'point': {
-        const [px, py] = toPdf(ent.position);
-        ops.push(`${(px - 2).toFixed(2)} ${py.toFixed(2)} m ${(px + 2).toFixed(2)} ${py.toFixed(2)} l S`);
-        ops.push(`${px.toFixed(2)} ${(py - 2).toFixed(2)} m ${px.toFixed(2)} ${(py + 2).toFixed(2)} l S`);
-        break;
-      }
-      default:
-        void radToDeg;
-        break;
+    };
+
+    for (const ent of entities) {
+      renderEntity(ent);
     }
   };
 
-  for (const ent of visibleEntities) {
-    renderEntity(ent);
+  if (activeLayout && !activeLayout.isModel && setup.plotArea !== 'window') {
+    const layBase = PAPER_DIMENSIONS_MM[activeLayout.paperSize] || basePaper;
+    const sheetWmm = activeLayout.orientation === 'landscape' ? layBase.height : layBase.width;
+    const sheetHmm = activeLayout.orientation === 'landscape' ? layBase.width : layBase.height;
+    const sheetFit = Math.min(pageWmm / sheetWmm, pageHmm / sheetHmm);
+    const sheetOffX = (pageWmm - sheetWmm * sheetFit) / 2;
+    const sheetOffY = (pageHmm - sheetHmm * sheetFit) / 2;
+    const mmScalePt = sheetFit * MM_TO_PT;
+    const sheetToPdf = (p: Point2D): [number, number] => [
+      (sheetOffX + p.x * sheetFit) * MM_TO_PT,
+      (sheetOffY + p.y * sheetFit) * MM_TO_PT,
+    ];
+
+    // Printable sheet frame
+    ops.push('0.2 0.2 0.2 RG 0.75 w');
+    ops.push(
+      `${((sheetOffX + 10 * sheetFit) * MM_TO_PT).toFixed(2)} ${((sheetOffY + 10 * sheetFit) * MM_TO_PT).toFixed(2)} ${((sheetWmm - 20) * mmScalePt).toFixed(2)} ${((sheetHmm - 20) * mmScalePt).toFixed(2)} re S`
+    );
+
+    // Clipped Model Space viewports
+    for (const vp of activeLayout.viewports) {
+      const vxPt = (sheetOffX + vp.x * sheetFit) * MM_TO_PT;
+      const vyPt = (sheetOffY + (sheetHmm - (vp.y + vp.height)) * sheetFit) * MM_TO_PT;
+      const vwPt = vp.width * mmScalePt;
+      const vhPt = vp.height * mmScalePt;
+      const vpCxPt = vxPt + vwPt / 2;
+      const vpCyPt = vyPt + vhPt / 2;
+      const vpScalePt = Math.max(1e-6, vp.modelScale * mmScalePt);
+
+      ops.push('q');
+      ops.push(`${vxPt.toFixed(2)} ${vyPt.toFixed(2)} ${vwPt.toFixed(2)} ${vhPt.toFixed(2)} re W n`);
+      emitPdfEntities(
+        visibleEntities,
+        (p) => [
+          vpCxPt + (p.x - vp.modelCenter.x) * vpScalePt,
+          vpCyPt + (p.y - vp.modelCenter.y) * vpScalePt,
+        ],
+        vpScalePt
+      );
+      ops.push('Q');
+
+      if (vp.showBorder !== false) {
+        ops.push('0.25 0.3 0.38 RG 0.65 w [] 0 d');
+        ops.push(`${vxPt.toFixed(2)} ${vyPt.toFixed(2)} ${vwPt.toFixed(2)} ${vhPt.toFixed(2)} re S`);
+      }
+    }
+
+    // Paper Space annotations & frames
+    const visiblePaperEnts = (activeLayout.paperEntities || []).filter((e) => {
+      const l = layerMap.get(e.layerId);
+      return !l || (l.visible && !l.frozen);
+    });
+    if (visiblePaperEnts.length > 0) {
+      emitPdfEntities(visiblePaperEnts, sheetToPdf, mmScalePt);
+    }
+
+    // Title block (unless disabled)
+    if (activeLayout.showTitleBlock !== false) {
+      const tbWpt = Math.min(180 * mmScalePt, Math.max(80, (sheetWmm - 20) * mmScalePt));
+      const tbHpt = 26 * mmScalePt;
+      const tbXpt = (sheetOffX + (sheetWmm - 10) * sheetFit) * MM_TO_PT - tbWpt;
+      const tbYpt = (sheetOffY + 10 * sheetFit) * MM_TO_PT;
+      ops.push('0.15 0.15 0.15 RG 0.7 w [] 0 d');
+      ops.push(`${tbXpt.toFixed(2)} ${tbYpt.toFixed(2)} ${tbWpt.toFixed(2)} ${tbHpt.toFixed(2)} re S`);
+      const tb = activeLayout.titleBlock;
+      ops.push('0.1 0.1 0.1 rg');
+      ops.push(
+        `BT /F1 9 Tf ${(tbXpt + 8).toFixed(2)} ${(tbYpt + tbHpt - 15).toFixed(2)} Td (${escapePdfText(tb?.projectTitle || 'CAD MASTER')}) Tj ET`
+      );
+      ops.push(
+        `BT /F1 7.5 Tf ${(tbXpt + 8).toFixed(2)} ${(tbYpt + 10).toFixed(2)} Td (${escapePdfText(`${activeLayout.name} | DWG: ${tb?.drawingNo || ''} | REV: ${tb?.revision || ''} | ${tb?.scaleLabel || ''}`)}) Tj ET`
+      );
+    }
+  } else {
+    const bbox =
+      setup.plotArea === 'window' && setup.windowMin && setup.windowMax
+        ? {
+            minX: Math.min(setup.windowMin.x, setup.windowMax.x),
+            minY: Math.min(setup.windowMin.y, setup.windowMax.y),
+            maxX: Math.max(setup.windowMin.x, setup.windowMax.x),
+            maxY: Math.max(setup.windowMin.y, setup.windowMax.y),
+          }
+        : getDocumentBBox(visibleEntities, doc.blocks) || { minX: 0, minY: 0, maxX: 1000, maxY: 1000 };
+
+    const worldW = Math.max(1, bbox.maxX - bbox.minX);
+    const worldH = Math.max(1, bbox.maxY - bbox.minY);
+
+    const scalePtPerUnit =
+      setup.scaleMode === 'fit'
+        ? Math.min(availW / worldW, availH / worldH) * 0.94
+        : setup.customScale * MM_TO_PT;
+
+    const cxWorld = (bbox.minX + bbox.maxX) / 2;
+    const cyWorld = (bbox.minY + bbox.maxY) / 2;
+    const cxPt = (drawLeftPt + drawRightPt) / 2;
+    const cyPt = (drawBottomPt + drawTopPt) / 2;
+
+    const toPdf = (p: Point2D): [number, number] => [
+      cxPt + (p.x - cxWorld) * scalePtPerUnit,
+      cyPt + (p.y - cyWorld) * scalePtPerUnit,
+    ];
+
+    // Border & Title Block
+    ops.push('0.15 0.15 0.15 RG 0.8 w');
+    ops.push(
+      `${(marginMm * MM_TO_PT).toFixed(2)} ${(marginMm * MM_TO_PT).toFixed(2)} ${((pageWmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} ${((pageHmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} re S`
+    );
+    const tbY = marginMm * MM_TO_PT;
+    const tbH = titleBlockH * MM_TO_PT;
+    ops.push(
+      `${(marginMm * MM_TO_PT).toFixed(2)} ${tbY.toFixed(2)} ${((pageWmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} ${tbH.toFixed(2)} re S`
+    );
+
+    const tb = activeLayout?.titleBlock;
+    ops.push('0.1 0.1 0.1 rg');
+    ops.push(
+      `BT /F1 10 Tf ${((marginMm + 5) * MM_TO_PT).toFixed(2)} ${(tbY + tbH - 16).toFixed(2)} Td (${escapePdfText(tb?.projectTitle || 'CAD MASTER')}) Tj ET`
+    );
+    ops.push(
+      `BT /F1 8 Tf ${((marginMm + 5) * MM_TO_PT).toFixed(2)} ${(tbY + 12).toFixed(2)} Td (${escapePdfText(`DWG: ${doc.metadata.filename} | ${tb?.drawingTitle || ''} | Units: ${doc.settings.units} | Paper: ${setup.paperSize} ${setup.orientation.toUpperCase()}`)}) Tj ET`
+    );
+
+    // Clip drawing area
+    ops.push('q');
+    ops.push(
+      `${drawLeftPt.toFixed(2)} ${drawBottomPt.toFixed(2)} ${availW.toFixed(2)} ${availH.toFixed(2)} re W n`
+    );
+
+    emitPdfEntities(visibleEntities, toPdf, scalePtPerUnit);
+    ops.push('Q');
   }
-  ops.push('Q');
 
   const contentStream = ops.join('\n');
   const encoder = new TextEncoder();

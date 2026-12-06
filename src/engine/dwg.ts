@@ -15,7 +15,8 @@ import {
   tessellateBulgePolyline,
   type DxfConversionReport,
 } from './dxf';
-import { createId, radToDeg } from './math';
+import { createId, getDocumentBBox, radToDeg, scaleEntity, translateEntity } from './math';
+import { PAPER_DIMENSIONS_MM } from './pdfPrint';
 import { createBlankMetricDocument } from './templates';
 import { aunitsToFormat, lunitsToFormat } from './units';
 import type {
@@ -27,7 +28,9 @@ import type {
   HatchDefinitionLine,
   HatchEntity,
   Layer,
+  LayoutTab,
   LinetypeName,
+  PaperViewport,
   Point2D,
 } from './types';
 
@@ -1472,6 +1475,10 @@ function mapSingleDwgEntity(
       ];
     }
 
+    case 'VIEWPORT':
+      // Viewports are mapped onto LayoutTab.viewports in mapDwgDatabaseToDocument
+      return [];
+
     default:
       skippedTypes[ent.type] = (skippedTypes[ent.type] || 0) + 1;
       return [];
@@ -1746,16 +1753,8 @@ export function mapDwgDatabaseToDocument(
       const mapped = mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx);
       for (let k = 0; k < mapped.length; k++) doc.entities.push(mapped[k]);
     }
-    if (paperEntities.length > 0 && doc.layouts[1]) {
-      const psEnts: CadEntity[] = [];
-      for (const ent of paperEntities) {
-        const mapped = mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx);
-        for (let k = 0; k < mapped.length; k++) psEnts.push(mapped[k]);
-      }
-      doc.layouts[1].paperEntities = psEnts;
-    }
   } else if (paperEntities.length > 0) {
-    // Fallback: if Model Space is empty and the DWG stores its drawing in Paper Space, display it cleanly
+    // Fallback: if Model Space is empty and the DWG stores its drawing in Paper Space (non-viewport entities), display it cleanly in Model
     for (const ent of paperEntities) {
       const mapped = mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx);
       for (let k = 0; k < mapped.length; k++) doc.entities.push(mapped[k]);
@@ -1770,6 +1769,272 @@ export function mapDwgDatabaseToDocument(
           const mapped = mapSingleDwgEntity(ent, ensureLayer, skippedTypes, ctx);
           for (let k = 0; k < mapped.length; k++) doc.entities.push(mapped[k]);
         }
+      }
+    }
+  }
+
+  // Extract Paper Space entities & VIEWPORT cutouts into LayoutTabs (supporting multi-layout DWG files)
+  const modelBBox = getDocumentBBox(doc.entities, doc.blocks);
+  const modelCenterFallback: Point2D = modelBBox
+    ? { x: (modelBBox.minX + modelBBox.maxX) / 2, y: (modelBBox.minY + modelBBox.maxY) / 2 }
+    : { x: 0, y: 0 };
+  const modelHeightFallback = modelBBox ? Math.max(10, modelBBox.maxY - modelBBox.minY) : 1000;
+
+  interface RawDwgViewport {
+    viewportId?: number;
+    viewportCenter?: { x?: number; y?: number };
+    width?: number;
+    height?: number;
+    status?: number;
+    statusBitFlags?: number;
+    displayCenter?: { x?: number; y?: number };
+    targetPoint?: { x?: number; y?: number };
+    viewHeight?: number;
+    viewTwistAngle?: number;
+  }
+
+  const mapRawViewportList = (
+    rawVps: RawDwgViewport[],
+    psEnts: CadEntity[],
+    paperSize: LayoutTab['paperSize'],
+    orientation: LayoutTab['orientation']
+  ): { mappedEntities: CadEntity[]; mappedViewports: PaperViewport[] } => {
+    const validVps = rawVps.filter((vp) => {
+      const idNum = Number(vp.viewportId);
+      const w = Number(vp.width) || 0;
+      const h = Number(vp.height) || 0;
+      const flags = Number(vp.statusBitFlags || 0);
+      const isOff = (flags & 0x20000) !== 0 || (typeof vp.status === 'number' && vp.status <= 0);
+      return idNum !== 1 && w > 1e-4 && h > 1e-4 && !isOff;
+    });
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    const psBBox = psEnts.length > 0 ? getDocumentBBox(psEnts, doc.blocks) : null;
+    if (psBBox) {
+      minX = Math.min(minX, psBBox.minX);
+      minY = Math.min(minY, psBBox.minY);
+      maxX = Math.max(maxX, psBBox.maxX);
+      maxY = Math.max(maxY, psBBox.maxY);
+    }
+    for (const vp of validVps) {
+      const cx = Number(vp.viewportCenter?.x) || 0;
+      const cy = Number(vp.viewportCenter?.y) || 0;
+      const hw = (Number(vp.width) || 0) / 2;
+      const hh = (Number(vp.height) || 0) / 2;
+      minX = Math.min(minX, cx - hw);
+      minY = Math.min(minY, cy - hh);
+      maxX = Math.max(maxX, cx + hw);
+      maxY = Math.max(maxY, cy + hh);
+    }
+
+    if (!Number.isFinite(minX) || !Number.isFinite(maxX)) {
+      return { mappedEntities: psEnts, mappedViewports: [] };
+    }
+
+    const rawW = Math.max(1e-3, maxX - minX);
+    const rawH = Math.max(1e-3, maxY - minY);
+    const baseDims = PAPER_DIMENSIONS_MM[paperSize];
+    const sheetW = orientation === 'landscape' ? baseDims.height : baseDims.width;
+    const sheetH = orientation === 'landscape' ? baseDims.width : baseDims.height;
+    const margin = 10;
+    const availW = sheetW - margin * 2;
+    const availH = sheetH - margin * 2;
+    const fitScale = Math.min(availW / rawW, availH / rawH);
+    const offsetX = (sheetW - rawW * fitScale) / 2 - minX * fitScale;
+    const offsetY = (sheetH - rawH * fitScale) / 2 - minY * fitScale;
+
+    const mappedEntities = psEnts.map((pe) => {
+      const scaled = scaleEntity(pe, { x: 0, y: 0 }, fitScale);
+      return translateEntity(scaled, { x: offsetX, y: offsetY });
+    });
+
+    const mappedViewports: PaperViewport[] = validVps.map((vp, idx) => {
+      const cx = Number(vp.viewportCenter?.x) || 0;
+      const cy = Number(vp.viewportCenter?.y) || 0;
+      const w = (Number(vp.width) || 100) * fitScale;
+      const h = (Number(vp.height) || 80) * fitScale;
+      const mappedCx = cx * fitScale + offsetX;
+      const mappedCy = cy * fitScale + offsetY;
+      // Top-down Y from sheet top edge
+      const topDownY = sheetH - (mappedCy + h / 2);
+
+      const dc = vp.displayCenter;
+      const tp = vp.targetPoint;
+      const hasDc = isNonZeroPt(dc);
+      const hasTp = isNonZeroPt(tp);
+      const centerX =
+        hasDc && hasTp
+          ? (Number(tp?.x) || 0) + (Number(dc?.x) || 0)
+          : hasDc
+            ? Number(dc?.x) || 0
+            : hasTp
+              ? Number(tp?.x) || 0
+              : modelCenterFallback.x;
+      const centerY =
+        hasDc && hasTp
+          ? (Number(tp?.y) || 0) + (Number(dc?.y) || 0)
+          : hasDc
+            ? Number(dc?.y) || 0
+            : hasTp
+              ? Number(tp?.y) || 0
+              : modelCenterFallback.y;
+
+      const viewH = Number(vp.viewHeight);
+      const modelScale =
+        Number.isFinite(viewH) && viewH > 1e-6
+          ? h / viewH
+          : h / modelHeightFallback;
+
+      const flags = Number(vp.statusBitFlags || 0);
+      return {
+        id: createId(`vp_${idx + 1}`),
+        name: `Viewport ${idx + 1}`,
+        x: mappedCx - w / 2,
+        y: topDownY,
+        width: Math.max(10, w),
+        height: Math.max(10, h),
+        modelCenter: { x: centerX, y: centerY },
+        modelScale: Math.max(1e-6, modelScale),
+        locked: (flags & 0x4000) !== 0,
+        showBorder: true,
+        twistAngle: Number(vp.viewTwistAngle) || 0,
+      };
+    });
+
+    return { mappedEntities, mappedViewports };
+  };
+
+  // Group paper space raw entities & viewports by ownerBlockRecordSoftId if db.objects.LAYOUT defines Paper layouts
+  const dbLayouts = Array.isArray((db.objects as { LAYOUT?: unknown[] } | undefined)?.LAYOUT)
+    ? ((db.objects as { LAYOUT: Array<{ layoutName?: string; tabOrder?: number; paperSpaceTableId?: string }> }).LAYOUT)
+    : [];
+  const paperSpaceBlockRecs = blockEntries.filter(
+    (b) => b?.name && /^\*paper_space\d*$/i.test(b.name.trim())
+  );
+
+  // Collect all Paper Space DwgEntity items (either db.entities marked isInPaperSpace, or *PAPER_SPACE* block records)
+  const fallbackPaperRaw: DwgEntity[] = [...paperEntities];
+  if (fallbackPaperRaw.length === 0 && paperSpaceBlockRecs.length > 0) {
+    for (const blk of paperSpaceBlockRecs) {
+      for (const child of blk.entities || []) {
+        fallbackPaperRaw.push(child);
+      }
+    }
+  }
+
+  const paperLayoutDefs = dbLayouts
+    .filter((l) => l?.layoutName && !/^model$/i.test(l.layoutName.trim()))
+    .sort((a, b) => (Number(a.tabOrder) || 0) - (Number(b.tabOrder) || 0));
+
+  const builtPaperLayouts: LayoutTab[] = [];
+  if (paperLayoutDefs.length > 0 && fallbackPaperRaw.length > 0) {
+    const rawByOwner = new Map<string, DwgEntity[]>();
+    for (const raw of fallbackPaperRaw) {
+      const ownerId = String((raw as { ownerBlockRecordSoftId?: string }).ownerBlockRecordSoftId || '');
+      if (!ownerId) continue;
+      const list = rawByOwner.get(ownerId) || [];
+      list.push(raw);
+      rawByOwner.set(ownerId, list);
+    }
+
+    if (rawByOwner.size > 0) {
+      for (let i = 0; i < paperLayoutDefs.length; i++) {
+        const lDef = paperLayoutDefs[i];
+        const ownerId = String(lDef.paperSpaceTableId || '');
+        const matchingBlk = paperSpaceBlockRecs.find((b) => String(b.handle || '') === ownerId);
+        const ownerRaw =
+          (ownerId ? rawByOwner.get(ownerId) : undefined) ||
+          matchingBlk?.entities ||
+          (i === 0 && paperLayoutDefs.length === 1 ? fallbackPaperRaw : []);
+        if (!ownerRaw || ownerRaw.length === 0) continue;
+
+        const psEnts: CadEntity[] = [];
+        const rawVps: RawDwgViewport[] = [];
+        for (const raw of ownerRaw) {
+          if (raw.type === 'VIEWPORT') {
+            rawVps.push(raw as unknown as RawDwgViewport);
+          } else {
+            const mapped = mapSingleDwgEntity(raw, ensureLayer, skippedTypes, ctx);
+            for (let k = 0; k < mapped.length; k++) psEnts.push(mapped[k]);
+          }
+        }
+        const paperSize: LayoutTab['paperSize'] = 'A3';
+        const orientation: LayoutTab['orientation'] = 'landscape';
+        const { mappedEntities, mappedViewports } = mapRawViewportList(rawVps, psEnts, paperSize, orientation);
+        if (mappedEntities.length === 0 && mappedViewports.length === 0) continue;
+        builtPaperLayouts.push({
+          id: `dwg_layout_${i + 1}`,
+          name: lDef.layoutName!.trim(),
+          isModel: false,
+          paperSize,
+          orientation,
+          titleBlock: {
+            ...(doc.layouts[1]?.titleBlock || doc.layouts[0].titleBlock),
+            drawingTitle: lDef.layoutName!.trim(),
+          },
+          viewports:
+            mappedViewports.length > 0
+              ? mappedViewports
+              : [
+                  {
+                    id: createId('vp'),
+                    name: 'Viewport 1',
+                    x: 20,
+                    y: 20,
+                    width: 380,
+                    height: 225,
+                    modelCenter: modelCenterFallback,
+                    modelScale: Math.min(360 / Math.max(10, (modelBBox?.maxX || 1000) - (modelBBox?.minX || 0)), 200 / modelHeightFallback),
+                    showBorder: true,
+                  },
+                ],
+          paperEntities: mappedEntities,
+          showTitleBlock: mappedEntities.length === 0,
+        });
+      }
+    }
+  }
+
+  if (builtPaperLayouts.length > 0) {
+    doc.layouts = [doc.layouts[0], ...builtPaperLayouts];
+  } else if (modelEntities.length > 0 && fallbackPaperRaw.length > 0 && doc.layouts[1]) {
+    const psEnts: CadEntity[] = [];
+    const rawVps: RawDwgViewport[] = [];
+    for (const raw of fallbackPaperRaw) {
+      if (raw.type === 'VIEWPORT') {
+        rawVps.push(raw as unknown as RawDwgViewport);
+      } else {
+        const mapped = mapSingleDwgEntity(raw, ensureLayer, skippedTypes, ctx);
+        for (let k = 0; k < mapped.length; k++) psEnts.push(mapped[k]);
+      }
+    }
+    const layout1 = doc.layouts[1];
+    const { mappedEntities, mappedViewports } = mapRawViewportList(
+      rawVps,
+      psEnts,
+      layout1.paperSize,
+      layout1.orientation
+    );
+    layout1.paperEntities = mappedEntities;
+    if (mappedEntities.length > 0) {
+      layout1.showTitleBlock = false;
+    }
+    if (mappedViewports.length > 0) {
+      layout1.viewports = mappedViewports;
+    }
+  } else if (doc.entities.length > 0) {
+    // Auto-center default Layout1 / Layout2 viewports onto imported Model Space extents
+    const mw = modelBBox ? Math.max(10, modelBBox.maxX - modelBBox.minX) : 1000;
+    const mh = modelBBox ? Math.max(10, modelBBox.maxY - modelBBox.minY) : 1000;
+    for (const lay of doc.layouts) {
+      if (lay.isModel) continue;
+      for (const vp of lay.viewports) {
+        vp.modelCenter = { ...modelCenterFallback };
+        vp.modelScale = Math.min((vp.width * 0.85) / mw, (vp.height * 0.85) / mh);
       }
     }
   }
