@@ -414,6 +414,74 @@ export const CadToolIcon: React.FC<{ command: CadCommandId | string; size?: numb
           <line x1="4" y1="16" x2="10" y2="16" stroke="#e2e8f0" strokeWidth="1.6" />
         </svg>
       );
+    case 'TABLE':
+      return (
+        <svg {...p}>
+          <rect x="3" y="4" width="18" height="16" stroke="#e2e8f0" strokeWidth="1.5" />
+          <rect x="3" y="4" width="18" height="4.5" fill="rgba(56,189,248,0.28)" stroke="#38bdf8" strokeWidth="1.2" />
+          <line x1="3" y1="12.5" x2="21" y2="12.5" stroke="#94a3b8" strokeWidth="1.2" />
+          <line x1="3" y1="16.2" x2="21" y2="16.2" stroke="#94a3b8" strokeWidth="1.2" />
+          <line x1="9" y1="4" x2="9" y2="20" stroke="#94a3b8" strokeWidth="1.2" />
+          <line x1="15" y1="4" x2="15" y2="20" stroke="#94a3b8" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'REVCLOUD':
+      return (
+        <svg {...p}>
+          <path
+            d="M7 17.5a3.5 3.5 0 0 1-.8-6.9 4.5 4.5 0 0 1 8.4-1.5 3.8 3.8 0 0 1 3.7 3.7 3.2 3.2 0 0 1-1.3 4.7H7Z"
+            stroke="#e2e8f0"
+            strokeWidth="1.6"
+          />
+        </svg>
+      );
+    case 'WIPEOUT':
+      return (
+        <svg {...p}>
+          <path d="M4 18L18 4M4 12L12 4M10 20L20 10" stroke="#38bdf8" strokeWidth="1.3" />
+          <rect x="5" y="7" width="14" height="10" fill="#e2e8f0" stroke="#38bdf8" strokeWidth="1.5" />
+        </svg>
+      );
+    case 'CENTERMARK':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="12" r="7" stroke="#e2e8f0" strokeWidth="1.5" />
+          <line x1="12" y1="2.5" x2="12" y2="21.5" stroke="#38bdf8" strokeWidth="1.4" />
+          <line x1="2.5" y1="12" x2="21.5" y2="12" stroke="#38bdf8" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'CENTERLINE':
+      return (
+        <svg {...p}>
+          <line x1="4" y1="7" x2="20" y2="7" stroke="#e2e8f0" strokeWidth="1.5" />
+          <line x1="4" y1="17" x2="20" y2="17" stroke="#e2e8f0" strokeWidth="1.5" />
+          <line x1="2.5" y1="12" x2="21.5" y2="12" stroke="#38bdf8" strokeWidth="1.6" strokeDasharray="4 2 1.5 2" />
+        </svg>
+      );
+    case 'MATCHPROP':
+      return (
+        <svg {...p}>
+          <rect x="4" y="4" width="9" height="11" stroke="#38bdf8" strokeWidth="1.5" />
+          <path d="M12 12L18 18M15 10L20 15L16 19L11 14Z" fill="#f59e0b" stroke="#fde68a" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'OVERKILL':
+      return (
+        <svg {...p}>
+          <line x1="4" y1="18" x2="19" y2="5" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="2 2" />
+          <line x1="5" y1="19" x2="20" y2="6" stroke="#38bdf8" strokeWidth="1.8" />
+          <path d="M6 6L11 11M11 6L6 11" stroke="#ef4444" strokeWidth="1.6" />
+        </svg>
+      );
+    case 'CALIBRATE':
+      return (
+        <svg {...p}>
+          <line x1="4" y1="16" x2="20" y2="16" stroke="#e2e8f0" strokeWidth="1.7" />
+          <line x1="4" y1="12" x2="4" y2="20" stroke="#38bdf8" strokeWidth="1.5" />
+          <line x1="20" y1="12" x2="20" y2="20" stroke="#38bdf8" strokeWidth="1.5" />
+          <path d="M7 9H17M9 7L7 9L9 11M15 7L17 9L15 11" stroke="#f59e0b" strokeWidth="1.5" />
+        </svg>
+      );
     default:
       return (
         <svg {...p}>

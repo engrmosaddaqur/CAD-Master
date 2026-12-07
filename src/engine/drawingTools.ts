@@ -1,0 +1,434 @@
+import {
+  bulgeArcPoints,
+  createId,
+  degToRad,
+  dist,
+  getTableGridAndTextGeometry,
+  pointInPolygon,
+  tessellatePolylinePoints,
+  tessellatePolylineSegments,
+} from './math';
+import type {
+  ArcEntity,
+  CadEntity,
+  CircleEntity,
+  HatchEntity,
+  LineEntity,
+  Point2D,
+  PolylineEntity,
+  TableEntity,
+} from './types';
+
+export {
+  bulgeArcPoints,
+  getTableGridAndTextGeometry,
+  tessellatePolylinePoints,
+  tessellatePolylineSegments,
+};
+
+function clipLineWithPolygon(
+  origin: Point2D,
+  dir: Point2D,
+  boundary: Point2D[],
+  holes?: Point2D[][]
+): Array<[Point2D, Point2D]> {
+  const collectIntersections = (poly: Point2D[]): number[] => {
+    const ts: number[] = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const vx = b.x - a.x;
+      const vy = b.y - a.y;
+      const denom = dir.x * vy - dir.y * vx;
+      if (Math.abs(denom) < 1e-10) continue;
+      const dx = a.x - origin.x;
+      const dy = a.y - origin.y;
+      const t = (dx * vy - dy * vx) / denom;
+      const u = (dx * dir.y - dy * dir.x) / denom;
+      if (u >= -1e-7 && u < 1 - 1e-7) {
+        ts.push(t);
+      }
+    }
+    ts.sort((x, y) => x - y);
+    return ts;
+  };
+
+  const ts = collectIntersections(boundary);
+  const segs: Array<[Point2D, Point2D]> = [];
+  for (let i = 0; i + 1 < ts.length; i += 2) {
+    const t0 = ts[i];
+    const t1 = ts[i + 1];
+    if (t1 - t0 < 1e-6) continue;
+    const p0 = { x: origin.x + dir.x * t0, y: origin.y + dir.y * t0 };
+    const p1 = { x: origin.x + dir.x * t1, y: origin.y + dir.y * t1 };
+    const mid = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 };
+    if (!pointInPolygon(mid, boundary)) continue;
+    if (holes && holes.some((h) => h.length >= 3 && pointInPolygon(mid, h))) continue;
+    segs.push([p0, p1]);
+  }
+  return segs;
+}
+
+/**
+ * Generates clipped world-space hatch fill segments for vector PDF/SVG plotting.
+ */
+export function generateHatchWorldSegments(
+  hatch: HatchEntity,
+  maxSegments = 1600
+): Array<[Point2D, Point2D]> {
+  if (hatch.boundary.length < 3 || hatch.pattern === 'SOLID') return [];
+
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  for (const p of hatch.boundary) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  if (!isFinite(minX)) return [];
+  const span = Math.max(1e-3, Math.hypot(maxX - minX, maxY - minY));
+  const rawStep = Math.max(span / 120, (hatch.scale || 100) * 0.65);
+
+  const out: Array<[Point2D, Point2D]> = [];
+  const emitFamily = (angRad: number, spacing: number, dashOn = 0, dashOff = 0) => {
+    const ux = Math.cos(angRad);
+    const uy = Math.sin(angRad);
+    const nx = -uy;
+    const ny = ux;
+    const corners: Point2D[] = [
+      { x: minX, y: minY },
+      { x: maxX, y: minY },
+      { x: maxX, y: maxY },
+      { x: minX, y: maxY },
+    ];
+    let minN = Infinity,
+      maxN = -Infinity;
+    for (const c of corners) {
+      const n = c.x * nx + c.y * ny;
+      if (n < minN) minN = n;
+      if (n > maxN) maxN = n;
+    }
+    const effSpacing = Math.max(span / 140, spacing);
+    for (let d = minN; d <= maxN && out.length < maxSegments; d += effSpacing) {
+      const origin = { x: nx * d, y: ny * d };
+      const clipped = clipLineWithPolygon(origin, { x: ux, y: uy }, hatch.boundary, hatch.holes);
+      for (const [a, b] of clipped) {
+        if (dashOn > 1e-5 && dashOff > 1e-5) {
+          const segLen = dist(a, b);
+          const period = dashOn + dashOff;
+          for (let s = 0; s < segLen && out.length < maxSegments; s += period) {
+            const sEnd = Math.min(segLen, s + dashOn);
+            const t0 = s / segLen;
+            const t1 = sEnd / segLen;
+            out.push([
+              { x: a.x + (b.x - a.x) * t0, y: a.y + (b.y - a.y) * t0 },
+              { x: a.x + (b.x - a.x) * t1, y: a.y + (b.y - a.y) * t1 },
+            ]);
+          }
+        } else {
+          out.push([a, b]);
+        }
+        if (out.length >= maxSegments) break;
+      }
+    }
+  };
+
+  if (hatch.definitionLines && hatch.definitionLines.length > 0) {
+    for (const dl of hatch.definitionLines) {
+      const spacing = Math.max(1e-3, Math.hypot(dl.offset.x, dl.offset.y) || rawStep);
+      const posDashes = (dl.dashLengths || []).filter((v) => v > 0);
+      const negDashes = (dl.dashLengths || []).filter((v) => v < 0);
+      const dashOn = posDashes.length > 0 && negDashes.length > 0 ? posDashes[0] : 0;
+      const dashOff = posDashes.length > 0 && negDashes.length > 0 ? Math.abs(negDashes[0]) : 0;
+      emitFamily(dl.angle, spacing, dashOn, dashOff);
+    }
+    return out;
+  }
+
+  const baseRad = degToRad(hatch.angle || 0);
+  switch (hatch.pattern) {
+    case 'ANSI31':
+      emitFamily(baseRad + Math.PI / 4, rawStep);
+      break;
+    case 'ANSI32':
+      emitFamily(baseRad + Math.PI / 4, rawStep);
+      emitFamily(baseRad + Math.PI / 4 + 0.0001, rawStep * 0.25);
+      break;
+    case 'GRID':
+      emitFamily(baseRad, rawStep);
+      emitFamily(baseRad + Math.PI / 2, rawStep);
+      break;
+    case 'CROSS':
+      emitFamily(baseRad + Math.PI / 4, rawStep);
+      emitFamily(baseRad - Math.PI / 4, rawStep);
+      break;
+    case 'BRICK':
+      emitFamily(baseRad, rawStep * 0.6);
+      emitFamily(baseRad + Math.PI / 2, rawStep * 1.2, rawStep * 0.6, rawStep * 0.6);
+      break;
+    case 'DOTS':
+      emitFamily(baseRad, rawStep * 0.7, rawStep * 0.12, rawStep * 0.58);
+      break;
+  }
+  return out;
+}
+
+/**
+ * Builds an AutoCAD-style scalloped Revision Cloud between two diagonal corners.
+ */
+export function buildRevisionCloudEntity(
+  p1: Point2D,
+  p2: Point2D,
+  layerId: string,
+  arcChordInput?: number
+): PolylineEntity {
+  const minX = Math.min(p1.x, p2.x);
+  const maxX = Math.max(p1.x, p2.x);
+  const minY = Math.min(p1.y, p2.y);
+  const maxY = Math.max(p1.y, p2.y);
+  const w = Math.max(10, maxX - minX);
+  const h = Math.max(10, maxY - minY);
+  const perimeter = 2 * (w + h);
+  const targetArc = arcChordInput && arcChordInput > 1 ? arcChordInput : Math.max(12, Math.min(w, h) / 4, perimeter / 24);
+
+  const pts: Point2D[] = [];
+  const bulges: number[] = [];
+
+  const pushEdge = (a: Point2D, b: Point2D) => {
+    const edgeLen = dist(a, b);
+    const count = Math.max(2, Math.round(edgeLen / targetArc));
+    for (let i = 0; i < count; i++) {
+      const t = i / count;
+      pts.push({
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+      });
+      // Negative bulge creates outward-puffing cloud scallops along CW boundary (or inward along CCW;
+      // below edge sequence goes CCW: bottom-left -> bottom-right -> top-right -> top-left, so bulge < 0 puffs outward!)
+      bulges.push(-0.48);
+    }
+  };
+
+  pushEdge({ x: minX, y: minY }, { x: maxX, y: minY });
+  pushEdge({ x: maxX, y: minY }, { x: maxX, y: maxY });
+  pushEdge({ x: maxX, y: maxY }, { x: minX, y: maxY });
+  pushEdge({ x: minX, y: maxY }, { x: minX, y: minY });
+
+  return {
+    id: createId('revcloud'),
+    type: 'polyline',
+    layerId,
+    color: 'BYLAYER',
+    linetype: 'BYLAYER',
+    lineweight: -1,
+    transparency: 0,
+    points: pts,
+    bulges,
+    closed: true,
+    isRevCloud: true,
+  };
+}
+
+/**
+ * Builds AutoCAD-style Center Mark cross + centerlines for a Circle or Arc.
+ */
+export function buildCenterMarkEntities(
+  ent: CircleEntity | ArcEntity,
+  layerId: string
+): LineEntity[] {
+  const r = Math.max(1, ent.radius);
+  const ext = r * 1.18;
+  const common = {
+    layerId,
+    color: 'BYLAYER',
+    linetype: 'Center' as const,
+    lineweight: -1,
+    transparency: 0,
+  };
+  return [
+    {
+      ...common,
+      id: createId('cm_h'),
+      type: 'line',
+      p1: { x: ent.center.x - ext, y: ent.center.y },
+      p2: { x: ent.center.x + ext, y: ent.center.y },
+    },
+    {
+      ...common,
+      id: createId('cm_v'),
+      type: 'line',
+      p1: { x: ent.center.x, y: ent.center.y - ext },
+      p2: { x: ent.center.x, y: ent.center.y + ext },
+    },
+  ];
+}
+
+/**
+ * Builds a Centerline extending slightly beyond the midpoint corridor of two lines.
+ */
+export function buildCenterLineEntity(
+  line1: { p1: Point2D; p2: Point2D },
+  line2: { p1: Point2D; p2: Point2D },
+  layerId: string
+): LineEntity {
+  // Orient line2 along line1 direction so midpoints align properly
+  const d1 = { x: line1.p2.x - line1.p1.x, y: line1.p2.y - line1.p1.y };
+  const d2 = { x: line2.p2.x - line2.p1.x, y: line2.p2.y - line2.p1.y };
+  const flip = d1.x * d2.x + d1.y * d2.y < 0;
+  const b1 = flip ? line2.p2 : line2.p1;
+  const b2 = flip ? line2.p1 : line2.p2;
+
+  const start = { x: (line1.p1.x + b1.x) / 2, y: (line1.p1.y + b1.y) / 2 };
+  const end = { x: (line1.p2.x + b2.x) / 2, y: (line1.p2.y + b2.y) / 2 };
+  const len = dist(start, end);
+  let p1 = start;
+  let p2 = end;
+  if (len > 1e-5) {
+    const ext = Math.max(len * 0.08, 12);
+    const ux = (end.x - start.x) / len;
+    const uy = (end.y - start.y) / len;
+    p1 = { x: start.x - ux * ext, y: start.y - uy * ext };
+    p2 = { x: end.x + ux * ext, y: end.y + uy * ext };
+  }
+  return {
+    id: createId('cl'),
+    type: 'line',
+    layerId,
+    color: 'BYLAYER',
+    linetype: 'Center',
+    lineweight: -1,
+    transparency: 0,
+    p1,
+    p2,
+  };
+}
+
+export function buildTableEntity(
+  position: Point2D,
+  rows: number,
+  cols: number,
+  colWidth: number,
+  rowHeight: number,
+  textHeight: number,
+  layerId: string
+): TableEntity {
+  const safeRows = Math.max(1, Math.min(40, Math.round(rows)));
+  const safeCols = Math.max(1, Math.min(20, Math.round(cols)));
+  const cells: string[][] = [];
+  for (let r = 0; r < safeRows; r++) {
+    const row: string[] = [];
+    for (let c = 0; c < safeCols; c++) {
+      if (r === 0) row.push(c === 0 ? 'ITEM' : `COL ${c + 1}`);
+      else row.push('');
+    }
+    cells.push(row);
+  }
+  return {
+    id: createId('table'),
+    type: 'table',
+    layerId,
+    color: 'BYLAYER',
+    linetype: 'BYLAYER',
+    lineweight: -1,
+    transparency: 0,
+    position,
+    rows: safeRows,
+    cols: safeCols,
+    rowHeights: Array.from({ length: safeRows }, () => Math.max(10, rowHeight)),
+    colWidths: Array.from({ length: safeCols }, () => Math.max(20, colWidth)),
+    cells,
+    textHeight: Math.max(2, textHeight),
+    rotation: 0,
+    headerRow: true,
+  };
+}
+
+export function applyMatchPropertiesToEntity(source: CadEntity, target: CadEntity): CadEntity {
+  const patched: CadEntity = {
+    ...target,
+    layerId: source.layerId,
+    color: source.color,
+    linetype: source.linetype,
+    rawLinetype: source.rawLinetype,
+    linetypeScale: source.linetypeScale,
+    lineweight: source.lineweight,
+    transparency: source.transparency,
+  };
+  if (
+    (source.type === 'text' || source.type === 'mtext') &&
+    (patched.type === 'text' || patched.type === 'mtext')
+  ) {
+    return {
+      ...patched,
+      height: source.height,
+      styleId: source.styleId,
+    };
+  }
+  if (source.type === 'dimension' && patched.type === 'dimension') {
+    return {
+      ...patched,
+      styleId: source.styleId,
+    };
+  }
+  return patched;
+}
+
+function entityCanonicalSignature(ent: CadEntity, tol: number): string | null {
+  const q = (n: number) => Math.round(n / Math.max(1e-6, tol));
+  const pt = (p: Point2D) => `${q(p.x)},${q(p.y)}`;
+  switch (ent.type) {
+    case 'line': {
+      const a = pt(ent.p1);
+      const b = pt(ent.p2);
+      return a <= b ? `LINE:${ent.layerId}:${a}:${b}` : `LINE:${ent.layerId}:${b}:${a}`;
+    }
+    case 'circle':
+      return `CIRCLE:${ent.layerId}:${pt(ent.center)}:${q(ent.radius)}`;
+    case 'arc':
+      return `ARC:${ent.layerId}:${pt(ent.center)}:${q(ent.radius)}:${Math.round(ent.startAngle * 1e4)}:${Math.round(ent.endAngle * 1e4)}`;
+    case 'point':
+      return `POINT:${ent.layerId}:${pt(ent.position)}`;
+    case 'polyline': {
+      if (ent.points.length < 2) return null;
+      const fwd = ent.points.map(pt).join('|');
+      const rev = [...ent.points].reverse().map(pt).join('|');
+      const geom = fwd <= rev ? fwd : rev;
+      return `PL:${ent.layerId}:${ent.closed ? 1 : 0}:${geom}`;
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * OVERKILL: removes exact/overlapping duplicate geometry in active space.
+ */
+export function runOverkillCleanup(
+  entities: CadEntity[],
+  tolerance = 0.05,
+  lockedLayerIds?: ReadonlySet<string>
+): { cleaned: CadEntity[]; removedCount: number } {
+  const seen = new Set<string>();
+  const cleaned: CadEntity[] = [];
+  let removedCount = 0;
+
+  for (const ent of entities) {
+    if (lockedLayerIds && lockedLayerIds.has(ent.layerId)) {
+      cleaned.push(ent);
+      continue;
+    }
+    const sig = entityCanonicalSignature(ent, tolerance);
+    if (sig) {
+      if (seen.has(sig)) {
+        removedCount++;
+        continue;
+      }
+      seen.add(sig);
+    }
+    cleaned.push(ent);
+  }
+  return { cleaned, removedCount };
+}

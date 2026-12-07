@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft, Trash2, ArrowUp, ArrowDown, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft, Trash2, ArrowUp, ArrowDown, RotateCcw, SlidersHorizontal, Share2 } from 'lucide-react';
 import { generateVectorPdf, PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
+import { saveLocalFileWithPicker, shareLocalFile } from '../engine/localFile';
 import { getPaperSheetFitCamera, renderCadViewport } from '../engine/renderer';
 import { filterEntitiesForQuickSelect, formatDimensionText, getDocumentBBox } from '../engine/math';
 import {
@@ -882,17 +883,36 @@ export const PrintPlotModal: React.FC<{
     }
   }, [doc, setup]);
 
-  const handleExportPdf = () => {
+  const [pdfStatus, setPdfStatus] = useState<string | null>(null);
+
+  const buildPdfFilename = () =>
+    `${doc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing'}_${setup.paperSize}.pdf`;
+
+  const handleExportPdf = async () => {
     const bytes = generateVectorPdf(doc, setup);
-    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${doc.metadata.filename.replace(/\.[^.]+$/, '')}_${setup.paperSize}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    const filename = buildPdfFilename();
+    const res = await saveLocalFileWithPicker(filename, 'pdf', () => ({
+      bytes,
+      mimeType: 'application/pdf',
+    }));
+    if (res.status === 'saved') {
+      setPdfStatus(res.uri ? `Saved to Documents/CAD MASTER/${filename}` : `Saved "${res.fileName}"`);
+    } else if (res.status === 'downloaded') {
+      setPdfStatus(`Downloaded "${res.fileName}"`);
+    } else if (res.status === 'error') {
+      setPdfStatus(res.error);
+    }
+  };
+
+  const handleSharePdf = async () => {
+    const bytes = generateVectorPdf(doc, setup);
+    const filename = buildPdfFilename();
+    const res = await shareLocalFile(filename, { bytes, mimeType: 'application/pdf' });
+    if (res.shared) {
+      setPdfStatus(`Shared "${filename}"`);
+    } else if (res.error) {
+      setPdfStatus(res.error);
+    }
   };
 
   return (
@@ -985,13 +1005,24 @@ export const PrintPlotModal: React.FC<{
 
           <div className="pt-3 flex gap-2">
             <button
+              type="button"
               onClick={handleExportPdf}
               className="flex-1 py-2 px-3 bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold rounded flex items-center justify-center gap-1.5 transition-colors"
             >
               <Download size={14} />
-              Export Vector PDF
+              Save PDF
             </button>
             <button
+              type="button"
+              onClick={handleSharePdf}
+              title="Share Vector PDF"
+              className="py-2 px-3 bg-[#242b38] hover:bg-[#323b4d] text-[#7dd3fc] rounded flex items-center justify-center gap-1.5 border border-[#38bdf8]/35"
+            >
+              <Share2 size={14} />
+              Share
+            </button>
+            <button
+              type="button"
               onClick={() => window.print()}
               className="py-2 px-3 bg-[#2c3442] hover:bg-[#3b4556] text-white rounded flex items-center justify-center gap-1.5 border border-[#424c5f]"
             >
@@ -999,6 +1030,11 @@ export const PrintPlotModal: React.FC<{
               Print
             </button>
           </div>
+          {pdfStatus && (
+            <div className="px-2.5 py-1.5 rounded bg-[#0f2936] border border-[#0284c7]/40 text-[11px] text-[#7dd3fc]">
+              {pdfStatus}
+            </div>
+          )}
         </div>
 
         <div className="space-y-1.5">
@@ -1008,7 +1044,7 @@ export const PrintPlotModal: React.FC<{
             className="w-full rounded border border-[#343b48] bg-white"
           />
           <div className="text-[11px] text-[#94a3b8]">
-            Vector PDF 1.4 output preserves crisp geometry, lineweights, layers, and title block border at any zoom level.
+            Vector PDF 1.4 output preserves crisp geometry, hatch fills, wipeout masks, layer transparency, lineweights, and title block border.
           </div>
         </div>
       </div>
@@ -1949,6 +1985,11 @@ export const SaveAsModal: React.FC<{
   return (
     <ModalShell title="Save Drawing As" onClose={onClose} width="max-w-xl">
       <form onSubmit={handleConfirm} className="space-y-3.5 text-xs">
+        {filename.toLowerCase().endsWith('.dwg') && (
+          <div className="px-2.5 py-2 rounded bg-[#f59e0b]/12 border border-[#f59e0b]/40 text-[#fde68a] text-[11px]">
+            Opened from binary <strong>.DWG</strong>: saving as <strong>.DXF</strong> exports full AutoCAD-compatible geometry and links future <strong>Ctrl+S</strong> saves directly to that file.
+          </div>
+        )}
         {linkedFileLabel && (
           <div className="px-2.5 py-1.5 rounded bg-[#0f2936] border border-[#0284c7]/50 text-[#7dd3fc] text-[11px] flex items-center justify-between gap-2">
             <span className="truncate">

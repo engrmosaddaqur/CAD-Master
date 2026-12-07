@@ -18,16 +18,20 @@ export type CadCommandId =
   | 'POINT'
   | 'HATCH'
   | 'BOUNDARY'
+  | 'REVCLOUD'
+  | 'WIPEOUT'
+  | 'TABLE'
   | 'TEXT'
   | 'MTEXT'
   | 'TEXTEDIT'
   | 'BLOCK'
   | 'INSERT'
-  // Modify (18)
+  // Modify (21)
   | 'MOVE'
   | 'COPY'
   | 'ROTATE'
   | 'SCALE'
+  | 'CALIBRATE'
   | 'MIRROR'
   | 'OFFSET'
   | 'TRIM'
@@ -41,8 +45,10 @@ export type CadCommandId =
   | 'ARRAY'
   | 'ALIGN'
   | 'LENGTHEN'
+  | 'MATCHPROP'
+  | 'OVERKILL'
   | 'ERASE'
-  // Dimension (12)
+  // Dimension (14)
   | 'DIMLINEAR'
   | 'DIMALIGNED'
   | 'DIMANGULAR'
@@ -52,6 +58,8 @@ export type CadCommandId =
   | 'DIMCONTINUE'
   | 'DIMBASELINE'
   | 'DIMORDINATE'
+  | 'CENTERMARK'
+  | 'CENTERLINE'
   | 'LEADER'
   | 'MLEADER'
   | 'DIMSTYLE'
@@ -748,6 +756,89 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     ],
   },
   {
+    id: 'TABLE',
+    aliases: ['TB'],
+    category: 'draw',
+    label: 'Table',
+    description: 'Inserts a structured CAD schedule table with editable rows, columns, and cell text',
+    steps: [
+      'Optionally type rows,cols (e.g. 5,4) in the command bar.',
+      'Click insertion point on canvas to place the table.',
+    ],
+  },
+  {
+    id: 'REVCLOUD',
+    aliases: ['RC', 'CLOUD'],
+    category: 'draw',
+    label: 'Revision Cloud',
+    description: 'Creates a scalloped revision cloud polyline around a rectangular markup region',
+    steps: [
+      'Click first corner of the revision cloud.',
+      'Click opposite corner (or type chord radius first) to place scalloped cloud.',
+    ],
+  },
+  {
+    id: 'WIPEOUT',
+    aliases: ['WO'],
+    category: 'draw',
+    label: 'Wipeout Mask',
+    description: 'Creates a closed polygonal mask matching canvas background to hide geometry underneath',
+    steps: [
+      'Pick 3 or more boundary vertices around the area to mask.',
+      'Press Space/Enter or type C to close the wipeout polygon.',
+    ],
+  },
+  {
+    id: 'CENTERMARK',
+    aliases: ['CM'],
+    category: 'dimension',
+    label: 'Center Mark',
+    description: 'Places associative crosshair centerlines on a selected circle or arc',
+    steps: ['Click any circle or arc to place centerlines extending past its radius.'],
+  },
+  {
+    id: 'CENTERLINE',
+    aliases: ['CL'],
+    category: 'dimension',
+    label: 'Centerline',
+    description: 'Draws a centered Center linetype axis midway between two selected line segments',
+    steps: [
+      'Click the first line segment.',
+      'Click the second line segment to draw the symmetric centerline between them.',
+    ],
+  },
+  {
+    id: 'MATCHPROP',
+    aliases: ['MA', 'PAINTER'],
+    category: 'modify',
+    label: 'Match Properties',
+    description: 'Copies layer, color, linetype, lineweight, and transparency from a source object to targets',
+    steps: [
+      'Click the source object whose properties you want to copy.',
+      'Click one or more target objects to apply matching properties (ESC when finished).',
+    ],
+  },
+  {
+    id: 'OVERKILL',
+    aliases: ['OK', 'DEDUP'],
+    category: 'modify',
+    label: 'Overkill Cleanup',
+    description: 'Removes overlapping or duplicate lines, circles, arcs, points, and polylines on unlocked layers',
+    steps: ['Run OVERKILL (or click Overkill) to clean duplicate overlapping geometry automatically.'],
+  },
+  {
+    id: 'CALIBRATE',
+    aliases: ['SCALEREF', 'CAL'],
+    category: 'modify',
+    label: 'Calibrate Scale',
+    description: 'Rescales imported PDF/CAD drawings uniformly from a measured 2-point reference distance',
+    steps: [
+      'Click the first reference endpoint on the drawing.',
+      'Click the second reference endpoint.',
+      'Type the true real-world distance to calibrate the entire unlocked drawing (or selection).',
+    ],
+  },
+  {
     id: 'DIST',
     aliases: ['DI', 'MEASURE'],
     category: 'view',
@@ -920,10 +1011,10 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'OPEN',
-    aliases: ['OPEN', 'IMPORT', 'DWGIN', 'DXFIN'],
+    aliases: ['OPEN', 'IMPORT', 'DWGIN', 'DXFIN', 'PDFIMPORT', 'PDFIN'],
     category: 'file',
     label: 'Open / Import Drawing',
-    description: 'Opens binary .DWG, ASCII/Binary .DXF, layered .SVG, or .CADMASTER files',
+    description: 'Opens binary .DWG, ASCII/Binary .DXF, vector .PDF, layered .SVG, or .CADMASTER files',
     steps: ['Choose a local file or drag-and-drop it directly onto the CAD canvas.'],
   },
   {
@@ -1122,6 +1213,9 @@ const ALWAYS_PICKBOX_COMMANDS: ReadonlySet<CadCommandId> = new Set([
   'LENGTHEN',
   'EXPLODE',
   'SELECTSIMILAR',
+  'CENTERMARK',
+  'CENTERLINE',
+  'MATCHPROP',
 ]);
 
 const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
@@ -1139,6 +1233,9 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   POINT: 'POINT',
   HATCH: 'HATCH',
   BOUNDARY: 'BND',
+  REVCLOUD: 'CLOUD',
+  WIPEOUT: 'WIPEOUT',
+  TABLE: 'TABLE',
   TEXT: 'TEXT',
   MTEXT: 'MTEXT',
   TEXTEDIT: 'EDIT',
@@ -1148,6 +1245,7 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   COPY: 'COPY',
   ROTATE: 'ROTATE',
   SCALE: 'SCALE',
+  CALIBRATE: 'CALIB',
   MIRROR: 'MIRROR',
   OFFSET: 'OFFSET',
   TRIM: 'TRIM',
@@ -1161,6 +1259,8 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   ARRAY: 'ARRAY',
   ALIGN: 'ALIGN',
   LENGTHEN: 'LENGTH',
+  MATCHPROP: 'MATCH',
+  OVERKILL: 'OVERKILL',
   ERASE: 'ERASE',
   DIMLINEAR: 'DLI',
   DIMALIGNED: 'DAL',
@@ -1171,6 +1271,8 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   DIMCONTINUE: 'DCO',
   DIMBASELINE: 'DBA',
   DIMORDINATE: 'DOR',
+  CENTERMARK: 'CMARK',
+  CENTERLINE: 'CLINE',
   LEADER: 'LEADER',
   MLEADER: 'MLEADER',
   PAN: 'PAN',
@@ -1540,6 +1642,38 @@ export function getCommandStepPrompt(
           ]);
     case 'ID':
       return withHud(c.id, 'Specify point to identify exact X, Y, Z coordinates:');
+    case 'TABLE':
+      return withHud(
+        c.id,
+        `Specify top-left insertion point for ${Math.max(1, Math.round(c.numericParam || 4))}×${Math.max(1, Math.round(c.numericParam2 || 3))} Table (or type rows,cols):`
+      );
+    case 'REVCLOUD':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify first corner of revision cloud (or type arc chord size):')
+        : withHud(c.id, 'Specify opposite corner of revision cloud:');
+    case 'WIPEOUT':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify first vertex of wipeout mask:')
+        : withHud(c.id, 'Specify next wipeout vertex (Space/Enter when 3+ points):', [
+            ...(c.pointsCount >= 3 ? [{ label: 'Close Wipeout', value: '' }] : []),
+            { label: 'Undo', value: 'U' },
+          ]);
+    case 'CENTERMARK':
+      return withHud(c.id, 'Select circle or arc to place Center Mark (ESC to exit):');
+    case 'CENTERLINE':
+      return c.targetCount === 0
+        ? withHud(c.id, 'Select first line segment:')
+        : withHud(c.id, 'Select second line segment to generate centerline:');
+    case 'MATCHPROP':
+      return c.targetCount === 0
+        ? withHud(c.id, 'Select source object to copy properties from:')
+        : withHud(c.id, 'Select target object(s) to apply properties (ESC when finished):');
+    case 'OVERKILL':
+      return withHud(c.id, 'Click to run duplicate geometry cleanup.');
+    case 'CALIBRATE':
+      if (c.pointsCount === 0) return withHud(c.id, 'Pick first point of known reference edge:');
+      if (c.pointsCount === 1) return withHud(c.id, 'Pick second point of known reference edge:');
+      return withHud(c.id, 'Type true real-world distance between picked points and press Enter:');
     default:
       return withHud(c.id, 'Specify point:');
   }

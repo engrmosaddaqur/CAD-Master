@@ -21,6 +21,7 @@ import {
   sub,
   tangentPointsToCircle,
 } from './math';
+import { getCachedSpatialIndex } from './spatialIndex';
 import type { BlockDefinition, CadEntity, DraftingSettings, OSnapMode, Point2D, SnapResult } from './types';
 
 interface SnapCandidate {
@@ -47,28 +48,42 @@ export function resolveSnapPoint(
     const modes = settings.osnapModes;
     const margin = modes.extension ? apertureWorld * 4.5 : apertureWorld * 1.5;
 
-    // Filter nearby entities via cached bounding box for massive-drawing performance
+    // Filter nearby entities via SpatialEntityIndex (when large) or cached bounding box
     const nearby: Array<{ entity: CadEntity; ownerId: string }> = [];
-    for (const ent of entities) {
-      if (ent.type === 'point' && ent.isDefpoint) continue;
-      if (ent.type === 'xline' || ent.type === 'ray') {
+    const pushEntity = (ent: CadEntity) => {
+      if (ent.type === 'blockref') {
         nearby.push({ entity: ent, ownerId: ent.id });
-        continue;
+        for (const prim of flattenBlockPrimitives(ent, blocks)) {
+          nearby.push({ entity: prim, ownerId: ent.id });
+        }
+      } else {
+        nearby.push({ entity: ent, ownerId: ent.id });
       }
-      const b = getCachedEntityBBox(ent, blocks);
-      if (
-        cursorWorld.x >= b.minX - margin &&
-        cursorWorld.x <= b.maxX + margin &&
-        cursorWorld.y >= b.minY - margin &&
-        cursorWorld.y <= b.maxY + margin
-      ) {
-        if (ent.type === 'blockref') {
+    };
+
+    if (entities.length >= 64) {
+      const idx = getCachedSpatialIndex(entities, blocks, getCachedEntityBBox);
+      const candidatesIdx = idx.queryPoint(cursorWorld, margin, true);
+      for (let k = 0; k < candidatesIdx.length; k++) {
+        const ent = entities[candidatesIdx[k]];
+        if (ent.type === 'point' && ent.isDefpoint) continue;
+        pushEntity(ent);
+      }
+    } else {
+      for (const ent of entities) {
+        if (ent.type === 'point' && ent.isDefpoint) continue;
+        if (ent.type === 'xline' || ent.type === 'ray') {
           nearby.push({ entity: ent, ownerId: ent.id });
-          for (const prim of flattenBlockPrimitives(ent, blocks)) {
-            nearby.push({ entity: prim, ownerId: ent.id });
-          }
-        } else {
-          nearby.push({ entity: ent, ownerId: ent.id });
+          continue;
+        }
+        const b = getCachedEntityBBox(ent, blocks);
+        if (
+          cursorWorld.x >= b.minX - margin &&
+          cursorWorld.x <= b.maxX + margin &&
+          cursorWorld.y >= b.minY - margin &&
+          cursorWorld.y <= b.maxY + margin
+        ) {
+          pushEntity(ent);
         }
       }
     }

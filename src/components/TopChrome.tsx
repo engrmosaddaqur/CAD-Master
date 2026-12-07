@@ -262,7 +262,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'New...', shortcut: 'Ctrl+N', icon: <FilePlus size={13} />, action: () => onFileAction('new_dwg') },
       { label: 'New Blank Metric', icon: <FileText size={13} />, action: () => onFileAction('new') },
       { label: 'New from Template...', icon: <Grid size={13} />, action: () => onFileAction('templates') },
-      { label: 'Open...', shortcut: 'Ctrl+O', icon: <FolderOpen size={13} />, action: () => onFileAction('open') },
+      { label: 'Open (.dwg / .dxf / .svg / .pdf)...', shortcut: 'Ctrl+O', icon: <FolderOpen size={13} />, action: () => onFileAction('open') },
       { label: 'Close', shortcut: 'Ctrl+W', icon: <X size={13} />, action: () => onFileAction('close_tab') },
       { label: 'Save', shortcut: 'Ctrl+S', divider: true, icon: <Save size={13} />, action: () => onFileAction('save') },
       { label: 'Save As...', shortcut: 'Ctrl+Shift+S', icon: <SaveAll size={13} />, action: () => onFileAction('saveas') },
@@ -892,7 +892,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             {[
               { label: 'New Drawing', action: () => onFileAction('new_dwg') },
               { label: 'New from Template...', action: () => onFileAction('templates') },
-              { label: 'Open (.dwg / .dxf / .svg)...', action: () => onFileAction('open') },
+              { label: 'Open (.dwg / .dxf / .svg / .pdf)...', action: () => onFileAction('open') },
               { label: 'Save As (Choose Format)...', action: () => onFileAction('saveas') },
               { label: 'Export AutoCAD .DXF...', action: () => onFileAction('export_dxf') },
               { label: 'Export Vector .SVG...', action: () => onFileAction('export_svg') },
@@ -1167,7 +1167,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       ) : !cleanScreen ? (
         <div className="flex items-center gap-1 px-2 py-1 bg-[#262b34] border-b border-[#1c2026] overflow-x-auto cad-scroll">
           <StdBtn icon={<FilePlus size={14} />} title="New Drawing (Ctrl+N)" onClick={() => onFileAction('new_dwg')} />
-          <StdBtn icon={<FolderOpen size={14} />} title="Open (.dwg, .dxf, .svg)" onClick={() => onFileAction('open')} />
+          <StdBtn icon={<FolderOpen size={14} />} title="Open (.dwg, .dxf, .svg, .pdf)" onClick={() => onFileAction('open')} />
           <StdBtn icon={<Save size={14} />} title="Save Drawing (Ctrl+S)" onClick={() => onFileAction('save')} />
           <StdBtn icon={<SaveAll size={14} />} title="Save As..." onClick={() => onFileAction('saveas')} />
           <StdBtn icon={<Printer size={14} />} title="Plot / Vector PDF (Ctrl+P)" onClick={() => onFileAction('print')} />

@@ -59,7 +59,16 @@ import {
   hitTestAllEntities,
   entityIntersectsFence,
   applySelectionMode,
+  selectEntitiesInBox,
 } from './engine/math';
+import {
+  applyMatchPropertiesToEntity,
+  buildCenterLineEntity,
+  buildCenterMarkEntities,
+  buildRevisionCloudEntity,
+  buildTableEntity,
+  runOverkillCleanup,
+} from './engine/drawingTools';
 import {
   Plus,
   FilePlus,
@@ -117,6 +126,7 @@ import {
 } from './engine/dwg';
 import {
   exportToSvg,
+  importFromPdf,
   importFromSvg,
   renderDocumentToPngBlob,
 } from './engine/svgExchange';
@@ -267,6 +277,9 @@ const PICK_TARGET_COMMANDS: ReadonlySet<CadCommandId> = new Set([
   'DIMRADIUS',
   'DIMDIAMETER',
   'DIMARC',
+  'CENTERMARK',
+  'CENTERLINE',
+  'MATCHPROP',
 ]);
 
 function isSelectionPhase(cmd: ActiveCommandSession | null): boolean {
@@ -388,6 +401,65 @@ function computePreviewData(
   }
   if ((c.id === 'PLINE' || c.id === 'SPLINE' || c.id === 'LEADER' || c.id === 'MLEADER') && c.points.length >= 1) {
     return { previewEntities: [{ ...base, type: 'polyline', points: [...c.points, targetPt], closed: false }], previewHighlightIds: highlights };
+  }
+  if (c.id === 'WIPEOUT' && c.points.length >= 1) {
+    return {
+      previewEntities: [
+        { ...base, color: '#22c55e', type: 'polyline', points: [...c.points, targetPt], closed: c.points.length >= 2 },
+      ],
+      previewHighlightIds: highlights,
+    };
+  }
+  if (c.id === 'REVCLOUD' && c.points.length === 1) {
+    return {
+      previewEntities: [
+        {
+          ...buildRevisionCloudEntity(c.points[0], targetPt, base.layerId, c.numericParam > 1 ? c.numericParam : undefined),
+          id: '__preview_revcloud__',
+          color: '#38bdf8',
+        },
+      ],
+      previewHighlightIds: highlights,
+    };
+  }
+  if (c.id === 'TABLE') {
+    const rows = Math.max(1, Math.round(c.numericParam || 4));
+    const cols = Math.max(1, Math.round(c.numericParam2 || 3));
+    return {
+      previewEntities: [
+        {
+          ...buildTableEntity(targetPt, rows, cols, 360, 120, 48, base.layerId),
+          id: '__preview_table__',
+          color: '#38bdf8',
+          linetype: 'Dashed',
+        },
+      ],
+      previewHighlightIds: highlights,
+    };
+  }
+  if (c.id === 'CALIBRATE') {
+    if (c.points.length === 1) {
+      return {
+        previewEntities: [{ ...base, color: '#facc15', type: 'line', p1: c.points[0], p2: targetPt }],
+        previewHighlightIds: highlights,
+      };
+    }
+    if (c.points.length >= 2) {
+      return {
+        previewEntities: [{ ...base, color: '#facc15', linetype: 'Continuous', type: 'line', p1: c.points[0], p2: c.points[1] }],
+        previewHighlightIds: highlights,
+      };
+    }
+  }
+  if (c.id === 'CENTERMARK' || c.id === 'CENTERLINE' || c.id === 'MATCHPROP') {
+    if (c.targetEntityIds[0]) highlights.add(c.targetEntityIds[0]);
+    const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
+    if (hit) {
+      if (c.id === 'CENTERMARK' && (hit.type === 'circle' || hit.type === 'arc')) highlights.add(hit.id);
+      if (c.id === 'CENTERLINE' && hit.type === 'line' && hit.id !== c.targetEntityIds[0]) highlights.add(hit.id);
+      if (c.id === 'MATCHPROP') highlights.add(hit.id);
+    }
+    return { previewEntities: [], previewHighlightIds: highlights };
   }
   if (c.id === 'BOUNDARY') {
     if (c.points.length === 0) {
@@ -2099,8 +2171,8 @@ function CadMasterApp() {
   );
 
   const isLayerLocked = useCallback(
-    (layerId: string) => Boolean(doc.layers.find((l) => l.id === layerId)?.locked),
-    [doc.layers]
+    (layerId: string) => Boolean(docRef.current.layers.find((l) => l.id === layerId)?.locked),
+    []
   );
 
   const visibleEntities = useMemo(() => {
@@ -2926,6 +2998,20 @@ function CadMasterApp() {
         return;
       }
 
+      if (cmdId === 'OVERKILL') {
+        const lockedIds = new Set(currentDoc.layers.filter((l) => l.locked).map((l) => l.id));
+        const { cleaned, removedCount } = runOverkillCleanup(spaceEnts, 0.05, lockedIds);
+        if (removedCount > 0) {
+          updateSpaceEntities(() => cleaned, true);
+          setSelectedIds(new Set());
+          appendLog(`OVERKILL: Removed ${removedCount} duplicate/overlapping object(s).`, 'info');
+        } else {
+          appendLog('OVERKILL: No duplicate overlapping objects found.', 'info');
+        }
+        setLastCommandId('OVERKILL');
+        return;
+      }
+
       if (cmdId === 'HATCH' && selectedIds.size > 0) {
         const hatches: CadEntity[] = [];
         const selectedEnts = spaceEnts.filter((e) => selectedIds.has(e.id));
@@ -3015,7 +3101,10 @@ function CadMasterApp() {
               ? 6
               : cmdId === 'LENGTHEN'
                 ? 500
-                : 0;
+                : cmdId === 'TABLE'
+                  ? 4
+                  : 0;
+      const defaultParam2 = cmdId === 'TABLE' ? 3 : defaultParam;
       const defaultTextParam =
         cmdId === 'HATCH'
           ? 'ANSI31'
@@ -3037,7 +3126,7 @@ function CadMasterApp() {
         refs: [],
         selectedIdsAtStart: selArr,
         numericParam: defaultParam,
-        numericParam2: defaultParam,
+        numericParam2: defaultParam2,
         textParam: defaultTextParam,
         targetEntityIds: [],
       });
@@ -4532,6 +4621,123 @@ function CadMasterApp() {
           setActiveCommand(null);
           break;
         }
+
+        case 'REVCLOUD': {
+          if (c.points.length === 0) {
+            setActiveCommand({ ...c, points: [pt] });
+          } else {
+            const cloud = buildRevisionCloudEntity(
+              c.points[0],
+              pt,
+              baseProps.layerId,
+              c.numericParam > 1 ? c.numericParam : undefined
+            );
+            updateSpaceEntities((ents) => [...ents, { ...baseProps, ...cloud }], true);
+            appendLog('REVCLOUD: Created scalloped revision cloud.', 'info');
+            setActiveCommand(null);
+          }
+          break;
+        }
+
+        case 'WIPEOUT': {
+          setActiveCommand({ ...c, points: [...c.points, pt] });
+          break;
+        }
+
+        case 'TABLE': {
+          const rows = Math.max(1, Math.round(c.numericParam || 4));
+          const cols = Math.max(1, Math.round(c.numericParam2 || 3));
+          const styleHeight =
+            doc.textStyles.find((s) => s.id === doc.activeTextStyleId)?.height ||
+            doc.textStyles[0]?.height ||
+            48;
+          const tbl = buildTableEntity(pt, rows, cols, 360, 120, Math.max(12, Math.min(80, styleHeight)), baseProps.layerId);
+          updateSpaceEntities((ents) => [...ents, { ...baseProps, ...tbl }], true);
+          appendLog(`TABLE: Inserted ${rows}×${cols} schedule table.`, 'info');
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'CENTERMARK': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
+          if (hit && (hit.type === 'circle' || hit.type === 'arc')) {
+            const marks = buildCenterMarkEntities(hit, baseProps.layerId);
+            updateSpaceEntities((ents) => [...ents, ...marks], true);
+            appendLog(`CENTERMARK: Added center mark to ${hit.type}.`, 'info');
+          } else {
+            appendLog('CENTERMARK: Click directly on a Circle or Arc.', 'error');
+          }
+          break;
+        }
+
+        case 'CENTERLINE': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
+          if (!hit || hit.type !== 'line') {
+            appendLog('CENTERLINE: Click directly on a Line segment.', 'error');
+            break;
+          }
+          if (c.targetEntityIds.length === 0) {
+            setActiveCommand({ ...c, targetEntityIds: [hit.id] });
+          } else {
+            const first = spaceEnts.find((e): e is LineEntity => e.id === c.targetEntityIds[0] && e.type === 'line');
+            if (!first || first.id === hit.id) {
+              appendLog('CENTERLINE: Pick a second distinct line segment.', 'error');
+              setActiveCommand({ ...c, targetEntityIds: [] });
+              break;
+            }
+            const cl = buildCenterLineEntity(first, hit, baseProps.layerId);
+            updateSpaceEntities((ents) => [...ents, cl], true);
+            appendLog('CENTERLINE: Added symmetric centerline.', 'info');
+            setActiveCommand({ ...c, targetEntityIds: [] });
+          }
+          break;
+        }
+
+        case 'MATCHPROP': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
+          if (!hit) {
+            appendLog('MATCHPROP: Click directly on an entity.', 'error');
+            break;
+          }
+          if (c.targetEntityIds.length === 0) {
+            setActiveCommand({ ...c, targetEntityIds: [hit.id] });
+            appendLog(`MATCHPROP: Source "${hit.type}" picked. Click target objects to apply properties.`, 'info');
+          } else {
+            const src = spaceEnts.find((e) => e.id === c.targetEntityIds[0]);
+            if (!src) {
+              setActiveCommand(null);
+              break;
+            }
+            if (isLayerLocked(hit.layerId)) {
+              appendLog('MATCHPROP: Target entity is on a locked layer.', 'error');
+              break;
+            }
+            updateSpaceEntities(
+              (ents) => ents.map((e) => (e.id === hit.id ? applyMatchPropertiesToEntity(src, e) : e)),
+              true
+            );
+            appendLog(`MATCHPROP: Copied properties to ${hit.type}.`, 'info');
+          }
+          break;
+        }
+
+        case 'CALIBRATE': {
+          if (c.points.length === 0) {
+            setActiveCommand({ ...c, points: [pt] });
+          } else if (c.points.length === 1) {
+            const d = dist(c.points[0], pt);
+            if (d < 1e-4) {
+              appendLog('CALIBRATE: Second reference point must be distinct from the first point.', 'error');
+              break;
+            }
+            setActiveCommand({ ...c, points: [c.points[0], pt] });
+            appendLog(
+              `CALIBRATE: Measured distance = ${formatDualLength(d, doc.settings)}. Type the true real-world distance and press Enter.`,
+              'command'
+            );
+          }
+          break;
+        }
       }
     },
     [
@@ -4663,6 +4869,15 @@ function CadMasterApp() {
           true
         );
         appendLog('BOUNDARY: Closed boundary created.', 'info');
+      } else if (c.id === 'WIPEOUT' && c.points.length >= 3) {
+        updateSpaceEntities(
+          (ents) => [
+            ...ents,
+            { ...baseProps, id: createId('wipeout'), type: 'polyline', points: c.points, closed: true, wipeout: true },
+          ],
+          true
+        );
+        appendLog('WIPEOUT: Mask boundary created.', 'info');
       } else if ((c.id === 'LEADER' || c.id === 'MLEADER') && c.points.length >= 2) {
         const pts = [...c.points];
         const isMulti = c.id === 'MLEADER';
@@ -4813,9 +5028,55 @@ function CadMasterApp() {
         }
       }
 
+      // Table rows,cols pair input (e.g. "5,4")
+      if (c.id === 'TABLE') {
+        const pairMatch = trimmed.match(/^(\d+)\s*,\s*(\d+)$/);
+        if (pairMatch) {
+          const r = Math.max(1, Math.min(40, parseInt(pairMatch[1], 10)));
+          const col = Math.max(1, Math.min(20, parseInt(pairMatch[2], 10)));
+          setActiveCommand({ ...c, numericParam: r, numericParam2: col });
+          appendLog(`TABLE dimensions set to ${r} rows × ${col} cols. Click insertion point.`, 'info');
+          return;
+        }
+      }
+
       // Numeric parameter overrides for active commands
       const numVal = parseFloat(trimmed);
       if (/^-?\d+(?:\.\d+)?$/.test(trimmed) && Number.isFinite(numVal)) {
+        if (c.id === 'CALIBRATE' && c.points.length === 2) {
+          if (numVal <= 0) {
+            appendLog('CALIBRATE: True real-world distance must be greater than zero.', 'error');
+            return;
+          }
+          const base = c.points[0];
+          const measured = Math.max(1e-6, dist(base, c.points[1]));
+          const factor = numVal / measured;
+          const selSet = new Set(c.selectedIdsAtStart);
+          updateSpaceEntities(
+            (ents) =>
+              ents.map((e) => {
+                if (isLayerLocked(e.layerId)) return e;
+                if (selSet.size > 0 && !selSet.has(e.id)) return e;
+                return scaleEntity(e, base, factor);
+              }),
+            true
+          );
+          appendLog(
+            `CALIBRATE: Scaled ${selSet.size > 0 ? `${selSet.size} selected object(s)` : 'all unlocked geometry'} by ${factor.toFixed(5)}x.`,
+            'info'
+          );
+          setActiveCommand(null);
+          return;
+        }
+        if (c.id === 'REVCLOUD' && c.points.length === 0) {
+          if (numVal <= 0) {
+            appendLog('REVCLOUD: Arc chord size must be positive.', 'error');
+            return;
+          }
+          setActiveCommand({ ...c, numericParam: numVal });
+          appendLog(`REVCLOUD arc chord set to ${numVal}. Click corners.`, 'info');
+          return;
+        }
         if (c.id === 'CIRCLE' && c.points.length === 1) {
           if (numVal <= 0) {
             appendLog('CIRCLE: Radius/diameter must be greater than zero.', 'error');
@@ -5292,9 +5553,7 @@ function CadMasterApp() {
       maxY: Math.max(w1.y, w2.y),
     };
     const isCrossing = endScr.x < startScr.x;
-    const matched = visibleEntities.filter((ent) =>
-      isCrossing ? entityIntersectsBox(ent, box, currentDoc.blocks) : entityInsideBox(ent, box, currentDoc.blocks)
-    );
+    const matched = selectEntitiesInBox(visibleEntities, box, isCrossing, currentDoc.blocks);
     const next = new Set(subtractMode || keepExisting ? selectedIdsRef.current : []);
     if (subtractMode) {
       for (const m of matched) next.delete(m.id);
@@ -6146,6 +6405,29 @@ function CadMasterApp() {
           return;
         }
 
+        const hasPdfMagic =
+          headerBytes.length >= 4 &&
+          headerBytes[0] === 0x25 && // '%'
+          headerBytes[1] === 0x50 && // 'P'
+          headerBytes[2] === 0x44 && // 'D'
+          headerBytes[3] === 0x46;   // 'F'
+
+        if (lower.endsWith('.pdf') || hasPdfMagic) {
+          appendLog(`Importing vector paths from PDF "${file.name}"...`, 'command');
+          const report = await importFromPdf(buf, file.name);
+          if (report.document) {
+            applyImportedDocument(report.document, null);
+            appendLog(
+              `Imported PDF "${file.name}": ${report.importedEntities} editable vector entities, ${report.importedLayers} layer(s).`,
+              'info'
+            );
+            if (report.warnings.length > 0) {
+              appendLog(report.warnings.join(' '), 'error');
+            }
+          }
+          return;
+        }
+
         const text = await file.text();
         const loaded = parseNativeDocument(text);
         applyImportedDocument(loaded, initialTarget);
@@ -6300,7 +6582,7 @@ function CadMasterApp() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".cadmaster,.json,.dxf,.dwg,.svg,*/*"
+        accept=".cadmaster,.json,.dxf,.dwg,.svg,.pdf,*/*"
         onChange={handleFileSelected}
         className="hidden"
       />

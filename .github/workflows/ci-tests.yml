@@ -2,8 +2,7 @@ name: "CI Verification & CAD Engine Tests"
 
 on:
   workflow_call:
-  push:
-    branches: [main, master]
+  workflow_dispatch:
   pull_request:
     branches: [main, master]
 

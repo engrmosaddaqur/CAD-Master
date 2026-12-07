@@ -43,9 +43,10 @@ ipcMain.handle('dialog:open-file', async () => {
     title: 'Select CAD File',
     properties: ['openFile'],
     filters: [
-      { name: 'All CAD Drawings', extensions: ['dwg', 'dxf', 'cadmaster', 'json', 'svg'] },
+      { name: 'All CAD Drawings', extensions: ['dwg', 'dxf', 'cadmaster', 'json', 'svg', 'pdf'] },
       { name: 'AutoCAD Drawing (*.dwg)', extensions: ['dwg'] },
       { name: 'AutoCAD DXF (*.dxf)', extensions: ['dxf'] },
+      { name: 'Vector PDF (*.pdf)', extensions: ['pdf'] },
       { name: 'CAD MASTER Project (*.cadmaster)', extensions: ['cadmaster'] },
       { name: 'All Files', extensions: ['*'] },
     ],

@@ -61,7 +61,8 @@ export type EntityType =
   | 'mtext'
   | 'blockref'
   | 'dimension'
-  | 'leader';
+  | 'leader'
+  | 'table';
 
 export interface BaseEntity {
   id: string;
@@ -84,9 +85,11 @@ export interface LineEntity extends BaseEntity {
 export interface PolylineEntity extends BaseEntity {
   type: 'polyline';
   points: Point2D[];
+  bulges?: number[]; // DXF group 42 bulge per segment (tan(theta/4))
   closed: boolean;
   filled?: boolean;
   wipeout?: boolean;
+  isRevCloud?: boolean;
 }
 
 export interface XLineEntity extends BaseEntity {
@@ -291,6 +294,19 @@ export interface LeaderEntity extends BaseEntity {
   arrowSize?: number;
 }
 
+export interface TableEntity extends BaseEntity {
+  type: 'table';
+  position: Point2D; // top-left corner in world space
+  rows: number;
+  cols: number;
+  rowHeights: number[];
+  colWidths: number[];
+  cells: string[][];
+  textHeight: number;
+  rotation?: number; // degrees
+  headerRow?: boolean;
+}
+
 export type CadEntity =
   | LineEntity
   | PolylineEntity
@@ -309,7 +325,8 @@ export type CadEntity =
   | MTextEntity
   | BlockRefEntity
   | DimensionEntity
-  | LeaderEntity;
+  | LeaderEntity
+  | TableEntity;
 
 export interface Layer {
   id: string;
@@ -394,6 +411,7 @@ export interface PaperViewport {
   locked?: boolean;
   showBorder?: boolean;
   twistAngle?: number;
+  hiddenLayerIds?: string[];
 }
 
 export interface LayoutTab {

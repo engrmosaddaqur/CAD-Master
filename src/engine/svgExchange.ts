@@ -9,6 +9,7 @@ import {
   polarPoint,
   resolveEffectiveDimStyle,
 } from './math';
+import { getTableGridAndTextGeometry, tessellatePolylinePoints } from './drawingTools';
 import type { DxfConversionReport } from './dxf';
 import { renderCadViewport } from './renderer';
 import { createBlankMetricDocument } from './templates';
@@ -100,8 +101,9 @@ export function exportToSvg(
     const lwRatio = ent.lineweight > 0 ? ent.lineweight : layer?.lineweight || 0.25;
     const sw = Math.max(strokeBase * 0.6, strokeBase * (lwRatio / 0.25)).toFixed(3);
     const dashAttr = dash ? ` stroke-dasharray="${dash}"` : '';
+    const effectiveTrans = Math.max(0, Math.min(90, ent.transparency > 0 ? ent.transparency : layer?.transparency ?? 0));
     const opacityAttr =
-      ent.transparency > 0 ? ` opacity="${Math.max(0.1, 1 - ent.transparency / 100).toFixed(2)}"` : '';
+      effectiveTrans > 0 ? ` opacity="${Math.max(0.1, 1 - effectiveTrans / 100).toFixed(2)}"` : '';
     const common = `stroke="${escapeXml(stroke)}" stroke-width="${sw}" fill="none" stroke-linecap="round" stroke-linejoin="round"${dashAttr}${opacityAttr}`;
 
     const out: string[] = [];
@@ -142,12 +144,35 @@ export function exportToSvg(
 
       case 'polyline': {
         if (ent.points.length < 2) break;
-        const ptsAttr = ent.points.map((p) => `${p.x.toFixed(3)},${(-p.y).toFixed(3)}`).join(' ');
+        const pts = ent.bulges?.some((bv) => Math.abs(bv) > 1e-6)
+          ? tessellatePolylinePoints(ent.points, ent.bulges, ent.closed, 8)
+          : ent.points;
+        const ptsAttr = pts.map((p) => `${p.x.toFixed(3)},${(-p.y).toFixed(3)}`).join(' ');
+        const fillCol = ent.wipeout ? (bg === 'light' ? '#ffffff' : '#0b0e14') : ent.filled ? stroke : 'none';
+        const polyCommon = fillCol !== 'none' ? common.replace('fill="none"', `fill="${escapeXml(fillCol)}"`) : common;
         out.push(
           ent.closed
-            ? `<polygon points="${ptsAttr}" ${common} />`
+            ? `<polygon points="${ptsAttr}" ${polyCommon} />`
             : `<polyline points="${ptsAttr}" ${common} />`
         );
+        break;
+      }
+
+      case 'table': {
+        const geom = getTableGridAndTextGeometry(ent);
+        for (const [a, bPt] of geom.lines) {
+          out.push(
+            `<line x1="${a.x.toFixed(3)}" y1="${(-a.y).toFixed(3)}" x2="${bPt.x.toFixed(3)}" y2="${(-bPt.y).toFixed(3)}" ${common} />`
+          );
+        }
+        for (const cell of geom.cellTexts) {
+          const cx = cell.center.x.toFixed(3);
+          const cy = (-cell.center.y).toFixed(3);
+          const rot = ent.rotation ? ` transform="rotate(${(-ent.rotation).toFixed(2)} ${cx} ${cy})"` : '';
+          out.push(
+            `<text x="${cx}" y="${cy}" font-size="${cell.height.toFixed(2)}" font-family="sans-serif" fill="${escapeXml(stroke)}" text-anchor="middle" dominant-baseline="central"${rot}>${escapeXml(cell.text)}</text>`
+          );
+        }
         break;
       }
 
@@ -879,6 +904,914 @@ export function importFromSvg(svgText: string, filename = 'Imported.svg'): DxfCo
     importedBlocks: 0,
     warnings: [],
     skippedTypes,
+  };
+}
+
+function pdfBytesToLatin1(bytes: Uint8Array): string {
+  const chunks: string[] = [];
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    const slice = bytes.subarray(i, Math.min(i + step, bytes.length));
+    chunks.push(String.fromCharCode(...slice));
+  }
+  return chunks.join('');
+}
+
+function latin1ToBytes(str: string): Uint8Array {
+  const out = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i++) {
+    out[i] = str.charCodeAt(i) & 0xff;
+  }
+  return out;
+}
+
+function decodeAsciiHexBytes(bytes: Uint8Array): Uint8Array {
+  const out: number[] = [];
+  let hi: number | null = null;
+  for (let i = 0; i < bytes.length; i++) {
+    const ch = bytes[i];
+    if (ch === 0x3e) break; // '>' EOD
+    let nibble = -1;
+    if (ch >= 48 && ch <= 57) nibble = ch - 48;
+    else if (ch >= 65 && ch <= 70) nibble = ch - 55;
+    else if (ch >= 97 && ch <= 102) nibble = ch - 87;
+    else continue;
+    if (hi === null) {
+      hi = nibble;
+    } else {
+      out.push((hi << 4) | nibble);
+      hi = null;
+    }
+  }
+  if (hi !== null) out.push(hi << 4);
+  return new Uint8Array(out);
+}
+
+function decodeAscii85Bytes(bytes: Uint8Array): Uint8Array {
+  const text = pdfBytesToLatin1(bytes);
+  const start = text.startsWith('<~') ? 2 : 0;
+  const digits: number[] = [];
+  const out: number[] = [];
+  const flushTuple = (tuple: number[], count: number) => {
+    let val = 0;
+    for (let i = 0; i < 5; i++) {
+      val = val * 85 + (i < count ? tuple[i] : 84);
+    }
+    const emitCount = count - 1;
+    if (emitCount >= 1) out.push((val >>> 24) & 0xff);
+    if (emitCount >= 2) out.push((val >>> 16) & 0xff);
+    if (emitCount >= 3) out.push((val >>> 8) & 0xff);
+    if (emitCount >= 4) out.push(val & 0xff);
+  };
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '~' && text[i + 1] === '>') break;
+    if (ch <= ' ') continue;
+    if (ch === 'z' && digits.length === 0) {
+      out.push(0, 0, 0, 0);
+      continue;
+    }
+    const code = ch.charCodeAt(0);
+    if (code < 33 || code > 117) continue;
+    digits.push(code - 33);
+    if (digits.length === 5) {
+      flushTuple(digits, 5);
+      digits.length = 0;
+    }
+  }
+  if (digits.length >= 2) {
+    flushTuple(digits, digits.length);
+  }
+  return new Uint8Array(out);
+}
+
+function decodeRunLengthBytes(bytes: Uint8Array): Uint8Array {
+  const out: number[] = [];
+  let i = 0;
+  while (i < bytes.length) {
+    const len = bytes[i++];
+    if (len === 128) break;
+    if (len < 128) {
+      const count = len + 1;
+      for (let k = 0; k < count && i < bytes.length; k++) {
+        out.push(bytes[i++]);
+      }
+    } else {
+      const count = 257 - len;
+      if (i >= bytes.length) break;
+      const val = bytes[i++];
+      for (let k = 0; k < count; k++) {
+        out.push(val);
+      }
+    }
+  }
+  return new Uint8Array(out);
+}
+
+function extractPdfFilterChain(dict: string): string[] {
+  const arrMatch = /\/Filter\s*\[([^\]]+)\]/i.exec(dict);
+  if (arrMatch) {
+    return Array.from(arrMatch[1].matchAll(/\/([A-Za-z0-9]+)/g)).map((m) => m[1]);
+  }
+  const singleMatch = /\/Filter\s*\/([A-Za-z0-9]+)/i.exec(dict);
+  return singleMatch ? [singleMatch[1]] : [];
+}
+
+async function decodePdfStreamWithFilters(rawData: string, dict: string): Promise<Uint8Array | null> {
+  let bytes = latin1ToBytes(rawData);
+  const filters = extractPdfFilterChain(dict);
+  for (const f of filters) {
+    const lower = f.toLowerCase();
+    if (lower === 'flatedecode' || lower === 'fl') {
+      const inflated = await inflatePdfBytes(bytes);
+      if (!inflated) return null;
+      bytes = inflated;
+    } else if (lower === 'asciihexdecode' || lower === 'ahx') {
+      bytes = decodeAsciiHexBytes(bytes);
+    } else if (lower === 'ascii85decode' || lower === 'a85') {
+      bytes = decodeAscii85Bytes(bytes);
+    } else if (lower === 'runlengthdecode' || lower === 'rl') {
+      bytes = decodeRunLengthBytes(bytes);
+    } else {
+      return null;
+    }
+  }
+  return bytes;
+}
+
+async function inflatePdfBytes(compressed: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof DecompressionStream !== 'undefined') {
+    for (const fmt of ['deflate', 'deflate-raw'] as const) {
+      try {
+        const ds = new DecompressionStream(fmt);
+        const writer = ds.writable.getWriter();
+        const copy = new Uint8Array(compressed.byteLength);
+        copy.set(compressed);
+        void writer.write(copy).then(() => writer.close()).catch(() => {});
+        const res = await new Response(ds.readable).arrayBuffer();
+        if (res.byteLength > 0) return new Uint8Array(res);
+      } catch {
+        // Try next compression format or Node fallback
+      }
+    }
+  }
+
+  if (typeof process !== 'undefined' && process.versions?.node) {
+    try {
+      const nodeZlibId = ['node', 'zlib'].join(':');
+      const zlib = (await import(/* @vite-ignore */ nodeZlibId)) as typeof import('node:zlib');
+      try {
+        return new Uint8Array(zlib.inflateSync(compressed));
+      } catch {
+        return new Uint8Array(zlib.inflateRawSync(compressed));
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+function rgbFloatToHex(r: number, g: number, b: number): string {
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
+  const hex = (n: number) => n.toString(16).padStart(2, '0');
+  return `#${hex(clamp(r))}${hex(clamp(g))}${hex(clamp(b))}`;
+}
+
+function isNearBlackHex(hex: string): boolean {
+  if (!hex || !hex.startsWith('#') || hex.length < 7) return false;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return r <= 28 && g <= 28 && b <= 28;
+}
+
+type PdfToken =
+  | { kind: 'num'; value: number }
+  | { kind: 'str'; value: string }
+  | { kind: 'name'; value: string }
+  | { kind: 'op'; value: string }
+  | { kind: 'delim'; value: '[' | ']' | '<<' | '>>' };
+
+function tokenizePdfContent(streamText: string): PdfToken[] {
+  const tokens: PdfToken[] = [];
+  const len = streamText.length;
+  let i = 0;
+
+  while (i < len) {
+    const ch = streamText[i];
+    if (ch <= ' ') {
+      i++;
+      continue;
+    }
+    if (ch === '%') {
+      while (i < len && streamText[i] !== '\n' && streamText[i] !== '\r') i++;
+      continue;
+    }
+    if (ch === '(') {
+      i++;
+      let depth = 1;
+      let str = '';
+      while (i < len && depth > 0) {
+        const c = streamText[i++];
+        if (c === '\\' && i < len) {
+          const esc = streamText[i++];
+          if (esc === 'n') str += '\n';
+          else if (esc === 'r') str += '\r';
+          else if (esc === 't') str += '\t';
+          else if (esc === 'b') str += '\b';
+          else if (esc === 'f') str += '\f';
+          else if (esc >= '0' && esc <= '7') {
+            let oct = esc;
+            for (let k = 0; k < 2 && i < len && streamText[i] >= '0' && streamText[i] <= '7'; k++) {
+              oct += streamText[i++];
+            }
+            str += String.fromCharCode(parseInt(oct, 8));
+          } else {
+            str += esc;
+          }
+        } else if (c === '(') {
+          depth++;
+          str += c;
+        } else if (c === ')') {
+          depth--;
+          if (depth > 0) str += c;
+        } else {
+          str += c;
+        }
+      }
+      tokens.push({ kind: 'str', value: str });
+      continue;
+    }
+    if (ch === '<') {
+      if (streamText[i + 1] === '<') {
+        tokens.push({ kind: 'delim', value: '<<' });
+        i += 2;
+        continue;
+      }
+      i++;
+      let hex = '';
+      while (i < len && streamText[i] !== '>') {
+        const hc = streamText[i++];
+        if (!/\s/.test(hc)) hex += hc;
+      }
+      if (streamText[i] === '>') i++;
+      let decoded = '';
+      for (let h = 0; h + 1 < hex.length; h += 2) {
+        const code = parseInt(hex.slice(h, h + 2), 16);
+        if (Number.isFinite(code) && code >= 32 && code <= 126) decoded += String.fromCharCode(code);
+      }
+      tokens.push({ kind: 'str', value: decoded });
+      continue;
+    }
+    if (ch === '>' && streamText[i + 1] === '>') {
+      tokens.push({ kind: 'delim', value: '>>' });
+      i += 2;
+      continue;
+    }
+    if (ch === '[' || ch === ']') {
+      tokens.push({ kind: 'delim', value: ch });
+      i++;
+      continue;
+    }
+    if (ch === '/') {
+      i++;
+      let name = '';
+      while (i < len && !/[\s()<>[\]{}/%]/.test(streamText[i])) {
+        name += streamText[i++];
+      }
+      tokens.push({ kind: 'name', value: name });
+      continue;
+    }
+
+    let word = '';
+    while (i < len && !/[\s()<>[\]{}/%]/.test(streamText[i])) {
+      word += streamText[i++];
+    }
+    if (word) {
+      if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(word)) {
+        const num = parseFloat(word);
+        if (Number.isFinite(num)) {
+          tokens.push({ kind: 'num', value: num });
+          continue;
+        }
+      }
+      tokens.push({ kind: 'op', value: word });
+    }
+  }
+  return tokens;
+}
+
+interface PdfGraphicsState {
+  ctm: Mat2D;
+  strokeColor: string;
+  fillColor: string;
+  lineWidth: number;
+  linetype: 'BYLAYER' | 'BYBLOCK' | LinetypeName;
+  fontSize: number;
+}
+
+interface PdfSubpath {
+  points: Point2D[];
+  closed: boolean;
+}
+
+function classifyPdfDashPattern(pattern: number[]): 'BYLAYER' | LinetypeName {
+  if (pattern.length === 0) return 'BYLAYER';
+  if (pattern.length >= 6) return 'Phantom';
+  if (pattern.length >= 4) return 'Center';
+  if (pattern[0] <= 3.5) return 'Hidden';
+  return 'Dashed';
+}
+
+function parsePdfContentStreamIntoDoc(
+  streamText: string,
+  doc: DrawingDocument,
+  layer: Layer,
+  importScale = 1
+): void {
+  const tokens = tokenizePdfContent(streamText);
+  if (tokens.length === 0) return;
+
+  const s0 = Number.isFinite(importScale) && importScale > 0 ? importScale : 1;
+  const baseMat: Mat2D = { a: s0, b: 0, c: 0, d: s0, e: 0, f: 0 };
+
+  const stack: PdfGraphicsState[] = [];
+  let state: PdfGraphicsState = {
+    ctm: { ...baseMat },
+    strokeColor: 'BYLAYER',
+    fillColor: 'BYLAYER',
+    lineWidth: -1,
+    linetype: 'BYLAYER',
+    fontSize: 12,
+  };
+
+  let subpaths: PdfSubpath[] = [];
+  let activeSubpath: Point2D[] = [];
+  let curLocal: Point2D = { x: 0, y: 0 };
+  let startLocal: Point2D = { x: 0, y: 0 };
+  let hasCur = false;
+
+  let inTextBlock = false;
+  let textMat: Mat2D = IDENTITY_MAT;
+  let textLeading = 14;
+
+  const operands: PdfToken[] = [];
+  let arrayOpenIdx: number | null = null;
+  let lastArrayNumbers: number[] = [];
+
+  const popNumbers = (count: number): number[] | null => {
+    if (operands.length < count) return null;
+    const slice = operands.slice(operands.length - count);
+    if (!slice.every((t) => t.kind === 'num')) return null;
+    operands.length -= count;
+    return slice.map((t) => (t as { kind: 'num'; value: number }).value);
+  };
+
+  const flushActiveSubpath = (closed = false) => {
+    if (activeSubpath.length >= 2) {
+      subpaths.push({ points: activeSubpath, closed });
+    }
+    activeSubpath = [];
+  };
+
+  const emitCurrentPath = (mode: 'stroke' | 'fill' | 'both', closeOpen = false) => {
+    if (closeOpen && activeSubpath.length >= 2) {
+      subpaths.push({ points: activeSubpath, closed: true });
+      activeSubpath = [];
+    } else {
+      flushActiveSubpath(false);
+    }
+
+    const col =
+      mode === 'fill'
+        ? state.fillColor
+        : state.strokeColor !== 'BYLAYER'
+          ? state.strokeColor
+          : state.fillColor;
+
+    for (const sp of subpaths) {
+      if (sp.points.length < 2) continue;
+      if (!sp.closed && sp.points.length === 2) {
+        const [p1, p2] = sp.points;
+        if (Math.hypot(p2.x - p1.x, p2.y - p1.y) > 1e-5) {
+          doc.entities.push({
+            id: createId('line'),
+            type: 'line',
+            layerId: layer.id,
+            color: col,
+            linetype: state.linetype,
+            lineweight: state.lineWidth,
+            transparency: 0,
+            p1,
+            p2,
+          });
+        }
+      } else {
+        doc.entities.push({
+          id: createId('pline'),
+          type: 'polyline',
+          layerId: layer.id,
+          color: col,
+          linetype: state.linetype,
+          lineweight: state.lineWidth,
+          transparency: 0,
+          points: sp.points,
+          closed: sp.closed || mode === 'fill',
+        });
+      }
+    }
+    subpaths = [];
+    activeSubpath = [];
+    hasCur = false;
+  };
+
+  const normalizeColorHex = (hex: string): string =>
+    isNearBlackHex(hex) ? 'BYLAYER' : hex;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok.kind === 'delim') {
+      if (tok.value === '[') {
+        arrayOpenIdx = operands.length;
+        lastArrayNumbers = [];
+      } else if (tok.value === ']' && arrayOpenIdx !== null) {
+        const items = operands.splice(arrayOpenIdx);
+        arrayOpenIdx = null;
+        lastArrayNumbers = items
+          .filter((item): item is { kind: 'num'; value: number } => item.kind === 'num')
+          .map((item) => item.value);
+        const joined = items
+          .filter((item): item is { kind: 'str'; value: string } => item.kind === 'str')
+          .map((item) => item.value)
+          .join('');
+        if (joined || items.every((item) => item.kind !== 'num')) {
+          operands.push({ kind: 'str', value: joined });
+        }
+      }
+      continue;
+    }
+
+    if (tok.kind !== 'op') {
+      operands.push(tok);
+      continue;
+    }
+
+    const op = tok.value;
+    switch (op) {
+      case 'q': {
+        stack.push({ ...state, ctm: { ...state.ctm } });
+        break;
+      }
+      case 'Q': {
+        const prev = stack.pop();
+        if (prev) state = prev;
+        break;
+      }
+      case 'cm': {
+        const nums = popNumbers(6);
+        if (nums) {
+          state.ctm = mulMat(state.ctm, {
+            a: nums[0],
+            b: nums[1],
+            c: nums[2],
+            d: nums[3],
+            e: nums[4],
+            f: nums[5],
+          });
+        }
+        break;
+      }
+      case 'w': {
+        const nums = popNumbers(1);
+        if (nums) {
+          state.lineWidth = nums[0] > 0 ? Math.min(2.11, Math.max(0.05, nums[0] * 0.35)) : -1;
+        }
+        break;
+      }
+      case 'd': {
+        popNumbers(1);
+        state.linetype = classifyPdfDashPattern(lastArrayNumbers);
+        lastArrayNumbers = [];
+        break;
+      }
+      case 'RG': {
+        const nums = popNumbers(3);
+        if (nums) state.strokeColor = normalizeColorHex(rgbFloatToHex(nums[0], nums[1], nums[2]));
+        break;
+      }
+      case 'rg': {
+        const nums = popNumbers(3);
+        if (nums) state.fillColor = normalizeColorHex(rgbFloatToHex(nums[0], nums[1], nums[2]));
+        break;
+      }
+      case 'G': {
+        const nums = popNumbers(1);
+        if (nums) state.strokeColor = normalizeColorHex(rgbFloatToHex(nums[0], nums[0], nums[0]));
+        break;
+      }
+      case 'g': {
+        const nums = popNumbers(1);
+        if (nums) state.fillColor = normalizeColorHex(rgbFloatToHex(nums[0], nums[0], nums[0]));
+        break;
+      }
+      case 'K': {
+        const nums = popNumbers(4);
+        if (nums) {
+          const [c, m, y, k] = nums;
+          state.strokeColor = normalizeColorHex(
+            rgbFloatToHex((1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k))
+          );
+        }
+        break;
+      }
+      case 'k': {
+        const nums = popNumbers(4);
+        if (nums) {
+          const [c, m, y, k] = nums;
+          state.fillColor = normalizeColorHex(
+            rgbFloatToHex((1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k))
+          );
+        }
+        break;
+      }
+      case 'm': {
+        const nums = popNumbers(2);
+        if (nums) {
+          flushActiveSubpath(false);
+          curLocal = { x: nums[0], y: nums[1] };
+          startLocal = { ...curLocal };
+          activeSubpath = [applyMat(state.ctm, curLocal)];
+          hasCur = true;
+        }
+        break;
+      }
+      case 'l': {
+        const nums = popNumbers(2);
+        if (nums) {
+          curLocal = { x: nums[0], y: nums[1] };
+          if (!hasCur) {
+            startLocal = { ...curLocal };
+            hasCur = true;
+          }
+          activeSubpath.push(applyMat(state.ctm, curLocal));
+        }
+        break;
+      }
+      case 'c': {
+        const nums = popNumbers(6);
+        if (nums && hasCur) {
+          const p0 = curLocal;
+          const p1 = { x: nums[0], y: nums[1] };
+          const p2 = { x: nums[2], y: nums[3] };
+          const p3 = { x: nums[4], y: nums[5] };
+          for (let s = 1; s <= 10; s++) {
+            const t = s / 10;
+            const mt = 1 - t;
+            activeSubpath.push(
+              applyMat(state.ctm, {
+                x: mt * mt * mt * p0.x + 3 * mt * mt * t * p1.x + 3 * mt * t * t * p2.x + t * t * t * p3.x,
+                y: mt * mt * mt * p0.y + 3 * mt * mt * t * p1.y + 3 * mt * t * t * p2.y + t * t * t * p3.y,
+              })
+            );
+          }
+          curLocal = p3;
+        }
+        break;
+      }
+      case 'v': {
+        const nums = popNumbers(4);
+        if (nums && hasCur) {
+          const p0 = curLocal;
+          const p1 = curLocal;
+          const p2 = { x: nums[0], y: nums[1] };
+          const p3 = { x: nums[2], y: nums[3] };
+          for (let s = 1; s <= 10; s++) {
+            const t = s / 10;
+            const mt = 1 - t;
+            activeSubpath.push(
+              applyMat(state.ctm, {
+                x: mt * mt * mt * p0.x + 3 * mt * mt * t * p1.x + 3 * mt * t * t * p2.x + t * t * t * p3.x,
+                y: mt * mt * mt * p0.y + 3 * mt * mt * t * p1.y + 3 * mt * t * t * p2.y + t * t * t * p3.y,
+              })
+            );
+          }
+          curLocal = p3;
+        }
+        break;
+      }
+      case 'y': {
+        const nums = popNumbers(4);
+        if (nums && hasCur) {
+          const p0 = curLocal;
+          const p1 = { x: nums[0], y: nums[1] };
+          const p3 = { x: nums[2], y: nums[3] };
+          const p2 = p3;
+          for (let s = 1; s <= 10; s++) {
+            const t = s / 10;
+            const mt = 1 - t;
+            activeSubpath.push(
+              applyMat(state.ctm, {
+                x: mt * mt * mt * p0.x + 3 * mt * mt * t * p1.x + 3 * mt * t * t * p2.x + t * t * t * p3.x,
+                y: mt * mt * mt * p0.y + 3 * mt * mt * t * p1.y + 3 * mt * t * t * p2.y + t * t * t * p3.y,
+              })
+            );
+          }
+          curLocal = p3;
+        }
+        break;
+      }
+      case 're': {
+        const nums = popNumbers(4);
+        if (nums) {
+          flushActiveSubpath(false);
+          const [rx, ry, rw, rh] = nums;
+          subpaths.push({
+            points: [
+              applyMat(state.ctm, { x: rx, y: ry }),
+              applyMat(state.ctm, { x: rx + rw, y: ry }),
+              applyMat(state.ctm, { x: rx + rw, y: ry + rh }),
+              applyMat(state.ctm, { x: rx, y: ry + rh }),
+            ],
+            closed: true,
+          });
+          curLocal = { x: rx, y: ry };
+          startLocal = { ...curLocal };
+          hasCur = true;
+        }
+        break;
+      }
+      case 'h': {
+        flushActiveSubpath(true);
+        curLocal = { ...startLocal };
+        break;
+      }
+      case 'S':
+        emitCurrentPath('stroke', false);
+        break;
+      case 's':
+        emitCurrentPath('stroke', true);
+        break;
+      case 'f':
+      case 'F':
+      case 'f*':
+        emitCurrentPath('fill', true);
+        break;
+      case 'B':
+      case 'B*':
+        emitCurrentPath('both', false);
+        break;
+      case 'b':
+      case 'b*':
+        emitCurrentPath('both', true);
+        break;
+      case 'n':
+        subpaths = [];
+        activeSubpath = [];
+        hasCur = false;
+        break;
+      case 'BT':
+        inTextBlock = true;
+        textMat = IDENTITY_MAT;
+        break;
+      case 'ET':
+        inTextBlock = false;
+        break;
+      case 'Tf': {
+        const nums = popNumbers(1);
+        if (nums && nums[0] > 0) state.fontSize = nums[0];
+        if (operands.length > 0 && operands[operands.length - 1].kind === 'name') {
+          operands.pop();
+        }
+        break;
+      }
+      case 'TL': {
+        const nums = popNumbers(1);
+        if (nums) textLeading = nums[0];
+        break;
+      }
+      case 'Tm': {
+        const nums = popNumbers(6);
+        if (nums) {
+          textMat = { a: nums[0], b: nums[1], c: nums[2], d: nums[3], e: nums[4], f: nums[5] };
+        }
+        break;
+      }
+      case 'Td':
+      case 'TD': {
+        const nums = popNumbers(2);
+        if (nums) {
+          if (op === 'TD') textLeading = -nums[1];
+          textMat = mulMat(textMat, { a: 1, b: 0, c: 0, d: 1, e: nums[0], f: nums[1] });
+        }
+        break;
+      }
+      case 'T*':
+        textMat = mulMat(textMat, { a: 1, b: 0, c: 0, d: 1, e: 0, f: -textLeading });
+        break;
+      case 'Tj':
+      case 'TJ':
+      case "'": {
+        if (op === "'") {
+          textMat = mulMat(textMat, { a: 1, b: 0, c: 0, d: 1, e: 0, f: -textLeading });
+        }
+        const txtTok = operands.pop();
+        if (inTextBlock && txtTok && txtTok.kind === 'str') {
+          const clean = txtTok.value.replace(/\s+/g, ' ').trim();
+          if (clean) {
+            const worldMat = mulMat(state.ctm, textMat);
+            const pos = applyMat(worldMat, { x: 0, y: 0 });
+            const scaleY = Math.hypot(worldMat.c, worldMat.d) || 1;
+            const rot = (Math.atan2(worldMat.b, worldMat.a) * 180) / Math.PI;
+            doc.entities.push({
+              id: createId('txt'),
+              type: 'text',
+              layerId: layer.id,
+              color: state.fillColor !== 'BYLAYER' ? state.fillColor : state.strokeColor,
+              linetype: 'BYLAYER',
+              lineweight: -1,
+              transparency: 0,
+              position: pos,
+              text: clean,
+              height: Math.max(1.5, Math.abs(state.fontSize * scaleY)),
+              rotation: Number.isFinite(rot) ? rot : 0,
+              align: 'left',
+              styleId: 'txt_standard',
+            });
+          }
+        }
+        break;
+      }
+      default:
+        break;
+    }
+
+    operands.length = 0;
+  }
+}
+
+function extractPdfStreamBlocks(latin1Pdf: string): Array<{ dict: string; rawData: string }> {
+  const blocks: Array<{ dict: string; rawData: string }> = [];
+  let cursor = 0;
+
+  while (cursor < latin1Pdf.length) {
+    const streamPos = latin1Pdf.indexOf('stream', cursor);
+    if (streamPos === -1) break;
+
+    const afterKw = latin1Pdf[streamPos + 6];
+    if (afterKw !== '\n' && afterKw !== '\r') {
+      cursor = streamPos + 6;
+      continue;
+    }
+    const prevCh = streamPos > 0 ? latin1Pdf[streamPos - 1] : ' ';
+    if (!/[\s>\]]/.test(prevCh)) {
+      cursor = streamPos + 6;
+      continue;
+    }
+
+    let dataStart = streamPos + 6;
+    if (latin1Pdf[dataStart] === '\r' && latin1Pdf[dataStart + 1] === '\n') {
+      dataStart += 2;
+    } else if (latin1Pdf[dataStart] === '\n' || latin1Pdf[dataStart] === '\r') {
+      dataStart += 1;
+    }
+
+    const endPos = latin1Pdf.indexOf('endstream', dataStart);
+    if (endPos === -1) break;
+
+    let dataEnd = endPos;
+    if (dataEnd > dataStart && latin1Pdf[dataEnd - 1] === '\n') dataEnd--;
+    if (dataEnd > dataStart && latin1Pdf[dataEnd - 1] === '\r') dataEnd--;
+
+    const lookbackStart = Math.max(0, streamPos - 600);
+    const dictSlice = latin1Pdf.slice(lookbackStart, streamPos);
+    const dictOpen = dictSlice.lastIndexOf('<<');
+    const dict = dictOpen >= 0 ? dictSlice.slice(dictOpen) : '';
+
+    blocks.push({
+      dict,
+      rawData: latin1Pdf.slice(dataStart, dataEnd),
+    });
+    cursor = endPos + 9;
+  }
+
+  return blocks;
+}
+
+export interface PdfImportOptions {
+  scale?: number;
+  pageNumber?: number;
+  layerPrefix?: string;
+}
+
+export async function importFromPdf(
+  pdfInput: Uint8Array | ArrayBuffer | string,
+  filename = 'Imported.pdf',
+  options: PdfImportOptions = {}
+): Promise<DxfConversionReport> {
+  const rawBytes =
+    typeof pdfInput === 'string'
+      ? latin1ToBytes(pdfInput)
+      : pdfInput instanceof Uint8Array
+        ? pdfInput
+        : new Uint8Array(pdfInput);
+
+  const latin1 = typeof pdfInput === 'string' ? pdfInput : pdfBytesToLatin1(rawBytes);
+  const trimmed = latin1.trim();
+  const isPdfHeader = latin1.includes('%PDF-');
+  const looksLikeRawContentStream =
+    !isPdfHeader && /\b(?:m|l|c|re)\b[\s\S]*\b(?:S|s|f|F|B|b)\b/.test(trimmed);
+
+  if (!isPdfHeader && !looksLikeRawContentStream) {
+    throw new Error('Invalid PDF file: %PDF- header not found.');
+  }
+
+  const doc = createBlankMetricDocument(filename.replace(/\.pdf$/i, '.cadmaster'));
+  doc.entities = [];
+  const warnings: string[] = [];
+  const importScale = options.scale && options.scale > 0 ? options.scale : 1;
+  const layerPrefix = options.layerPrefix?.trim() || 'PDF_STREAM';
+
+  const ensurePdfLayer = (name: string): Layer => {
+    const existing = doc.layers.find((l) => l.name.toUpperCase() === name.toUpperCase());
+    if (existing) return existing;
+    const created: Layer = {
+      id: name,
+      name,
+      color: '#ffffff',
+      linetype: 'Continuous',
+      lineweight: 0.25,
+      transparency: 0,
+      visible: true,
+      frozen: false,
+      locked: false,
+    };
+    doc.layers.push(created);
+    return created;
+  };
+
+  if (looksLikeRawContentStream) {
+    parsePdfContentStreamIntoDoc(latin1, doc, doc.layers[0], importScale);
+  } else {
+    const blocks = extractPdfStreamBlocks(latin1);
+    let streamIdx = 0;
+
+    for (const block of blocks) {
+      if (
+        /\/Subtype\s*\/Image\b/i.test(block.dict) ||
+        /\/Type\s*\/XRef\b/i.test(block.dict) ||
+        /\/Type\s*\/ObjStm\b/i.test(block.dict) ||
+        /\/Length1\b/i.test(block.dict)
+      ) {
+        continue;
+      }
+
+      let decodedText = block.rawData;
+      const filters = extractPdfFilterChain(block.dict);
+      if (filters.length > 0) {
+        const decodedBytes = await decodePdfStreamWithFilters(block.rawData, block.dict);
+        if (!decodedBytes) {
+          warnings.push(`Skipped stream using unsupported/corrupt filter (${filters.join(', ')}).`);
+          continue;
+        }
+        decodedText = pdfBytesToLatin1(decodedBytes);
+      }
+
+      if (!/\b(?:m|l|c|v|y|re|S|s|f|F|B|b|Tj|TJ)\b/.test(decodedText)) {
+        continue;
+      }
+
+      streamIdx++;
+      if (options.pageNumber && options.pageNumber > 0 && streamIdx !== options.pageNumber) {
+        continue;
+      }
+
+      const targetLayer =
+        streamIdx <= 1 && !options.layerPrefix
+          ? doc.layers[0]
+          : ensurePdfLayer(`${layerPrefix}_${streamIdx}`);
+      parsePdfContentStreamIntoDoc(decodedText, doc, targetLayer, importScale);
+    }
+
+    if (doc.entities.length === 0) {
+      warnings.push(
+        options.pageNumber
+          ? `No editable vector paths found on PDF page/stream #${options.pageNumber}.`
+          : 'No editable vector paths found in PDF (file may contain only raster/scanned images or unsupported compression).'
+      );
+    }
+  }
+
+  const populatedLayers = new Set(doc.entities.map((e) => e.layerId));
+
+  return {
+    document: doc,
+    importedEntities: doc.entities.length,
+    importedLayers: populatedLayers.size,
+    importedBlocks: 0,
+    warnings,
+    skippedTypes: {},
   };
 }
 

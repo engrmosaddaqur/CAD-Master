@@ -21,11 +21,13 @@ import type {
   RayEntity,
   RectEntity,
   SplineEntity,
+  TableEntity,
   UnitName,
   ViewportCamera,
   XLineEntity,
 } from './types';
 import { formatAngleValue, formatLinearValue } from './units';
+import { getCachedSpatialIndex } from './spatialIndex';
 
 export const EPSILON = 1e-7;
 
@@ -515,6 +517,145 @@ export function getEntitySegments(
   return segs;
 }
 
+export function bulgeArcPoints(a: Point2D, b: Point2D, bulge: number, stepsPerQuarter = 6): Point2D[] {
+  if (!bulge || Math.abs(bulge) < 1e-6) return [a, b];
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const chord = Math.hypot(dx, dy);
+  if (chord < 1e-7) return [a];
+
+  const theta = 4 * Math.atan(bulge);
+  const sinHalf = Math.sin(theta / 2);
+  if (Math.abs(sinHalf) < 1e-7) return [a, b];
+
+  const radius = Math.abs(chord / (2 * sinHalf));
+  const sagitta = (chord / 2) * Math.abs(bulge);
+  const apothem = radius - sagitta;
+  const mx = (a.x + b.x) / 2;
+  const my = (a.y + b.y) / 2;
+  const ux = dx / chord;
+  const uy = dy / chord;
+  const sign = bulge >= 0 ? 1 : -1;
+  const dirFactor = Math.abs(theta) > Math.PI ? -sign : sign;
+  const nx = -uy * dirFactor;
+  const ny = ux * dirFactor;
+  const cx = mx + nx * apothem;
+  const cy = my + ny * apothem;
+
+  const startAng = Math.atan2(a.y - cy, a.x - cx);
+  const steps = Math.max(4, Math.ceil((Math.abs(theta) / (Math.PI / 2)) * stepsPerQuarter));
+  const out: Point2D[] = [a];
+  for (let i = 1; i < steps; i++) {
+    const ang = startAng + (theta * i) / steps;
+    out.push({
+      x: cx + radius * Math.cos(ang),
+      y: cy + radius * Math.sin(ang),
+    });
+  }
+  out.push(b);
+  return out;
+}
+
+export function tessellatePolylinePoints(
+  points: Point2D[],
+  bulges: number[] | undefined,
+  closed: boolean,
+  stepsPerQuarter = 6
+): Point2D[] {
+  if (points.length < 2) return points;
+  if (!bulges || bulges.length === 0 || !bulges.some((b) => Math.abs(b) > 1e-6)) {
+    return points;
+  }
+  const out: Point2D[] = [];
+  const segCount = closed ? points.length : points.length - 1;
+  for (let i = 0; i < segCount; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    const bulge = bulges[i] || 0;
+    const arcPts = bulgeArcPoints(a, b, bulge, stepsPerQuarter);
+    for (let k = 0; k < arcPts.length - 1; k++) {
+      out.push(arcPts[k]);
+    }
+  }
+  if (!closed) {
+    out.push(points[points.length - 1]);
+  }
+  return out;
+}
+
+export function tessellatePolylineSegments(
+  points: Point2D[],
+  bulges: number[] | undefined,
+  closed: boolean,
+  stepsPerQuarter = 6
+): Array<[Point2D, Point2D]> {
+  const pts = tessellatePolylinePoints(points, bulges, closed, stepsPerQuarter);
+  if (pts.length < 2) return [];
+  const segs: Array<[Point2D, Point2D]> = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    segs.push([pts[i], pts[i + 1]]);
+  }
+  if (closed && pts.length > 2) {
+    segs.push([pts[pts.length - 1], pts[0]]);
+  }
+  return segs;
+}
+
+export function getTableGridAndTextGeometry(table: TableEntity): {
+  lines: Array<[Point2D, Point2D]>;
+  cellTexts: Array<{ text: string; center: Point2D; height: number; isHeader: boolean }>;
+  corners: Point2D[];
+} {
+  const cols = Math.max(1, table.cols);
+  const rows = Math.max(1, table.rows);
+  const colWidths = Array.from({ length: cols }, (_, c) => Math.max(1, table.colWidths[c] || 300));
+  const rowHeights = Array.from({ length: rows }, (_, r) => Math.max(1, table.rowHeights[r] || 100));
+  const totalW = colWidths.reduce((s, w) => s + w, 0);
+  const totalH = rowHeights.reduce((s, h) => s + h, 0);
+  const rotRad = degToRad(table.rotation || 0);
+  const toWorld = (lx: number, ly: number): Point2D =>
+    rotatePoint({ x: table.position.x + lx, y: table.position.y + ly }, table.position, rotRad);
+
+  const lines: Array<[Point2D, Point2D]> = [];
+  let y = 0;
+  for (let r = 0; r <= rows; r++) {
+    lines.push([toWorld(0, -y), toWorld(totalW, -y)]);
+    if (r < rows) y += rowHeights[r];
+  }
+  let x = 0;
+  for (let c = 0; c <= cols; c++) {
+    lines.push([toWorld(x, 0), toWorld(x, -totalH)]);
+    if (c < cols) x += colWidths[c];
+  }
+
+  const cellTexts: Array<{ text: string; center: Point2D; height: number; isHeader: boolean }> = [];
+  let ry = 0;
+  for (let r = 0; r < rows; r++) {
+    const rh = rowHeights[r];
+    let cx = 0;
+    for (let c = 0; c < cols; c++) {
+      const cw = colWidths[c];
+      const txt = table.cells?.[r]?.[c] ?? '';
+      if (txt) {
+        cellTexts.push({
+          text: txt,
+          center: toWorld(cx + cw / 2, -(ry + rh / 2)),
+          height: table.textHeight,
+          isHeader: Boolean(table.headerRow && r === 0),
+        });
+      }
+      cx += cw;
+    }
+    ry += rh;
+  }
+
+  return {
+    lines,
+    cellTexts,
+    corners: [toWorld(0, 0), toWorld(totalW, 0), toWorld(totalW, -totalH), toWorld(0, -totalH)],
+  };
+}
+
 function computeEntitySegmentsUncached(
   entity: CadEntity,
   blocks?: Record<string, BlockDefinition>,
@@ -524,14 +665,7 @@ function computeEntitySegmentsUncached(
     case 'line':
       return [[entity.p1, entity.p2]];
     case 'polyline': {
-      const segs: Array<[Point2D, Point2D]> = [];
-      for (let i = 0; i < entity.points.length - 1; i++) {
-        segs.push([entity.points[i], entity.points[i + 1]]);
-      }
-      if (entity.closed && entity.points.length > 2) {
-        segs.push([entity.points[entity.points.length - 1], entity.points[0]]);
-      }
-      return segs;
+      return tessellatePolylineSegments(entity.points, entity.bulges, entity.closed, 6);
     }
     case 'mline': {
       const [l, r] = getMLineEdges(entity);
@@ -581,6 +715,8 @@ function computeEntitySegmentsUncached(
       }
       return segs;
     }
+    case 'table':
+      return getTableGridAndTextGeometry(entity).lines;
     case 'blockref': {
       if (!blocks || depth >= 6) return [];
       const def = blocks[entity.blockName];
@@ -678,6 +814,7 @@ export function transformEntityForBlock(
           ? parent.rawLinetype
           : undefined;
   const inheritedLinetypeScale = child.linetypeScale ?? parent.linetypeScale;
+  const inheritedTransparency = child.transparency > 0 ? child.transparency : parent.transparency;
   const shared = {
     color: inheritedColor,
     layerId: inheritedLayer,
@@ -685,6 +822,7 @@ export function transformEntityForBlock(
     ...(inheritedRawLinetype ? { rawLinetype: inheritedRawLinetype } : {}),
     ...(inheritedLinetypeScale ? { linetypeScale: inheritedLinetypeScale } : {}),
     lineweight: inheritedLineweight,
+    transparency: inheritedTransparency,
   };
 
   switch (child.type) {
@@ -702,7 +840,6 @@ export function transformEntityForBlock(
     case 'rect':
       return {
         id: child.id,
-        transparency: child.transparency,
         ...shared,
         type: 'polyline',
         points: getRectVertices(child).map(mapPt),
@@ -711,7 +848,6 @@ export function transformEntityForBlock(
     case 'polygon':
       return {
         id: child.id,
-        transparency: child.transparency,
         ...shared,
         type: 'polyline',
         points: getPolygonVertices(child).map(mapPt),
@@ -721,7 +857,6 @@ export function transformEntityForBlock(
       if (Math.abs(Math.abs(sx) - Math.abs(sy)) > 1e-4) {
         return {
           id: child.id,
-          transparency: child.transparency,
           ...shared,
           type: 'ellipse',
           center: mapPt(child.center),
@@ -814,6 +949,16 @@ export function transformEntityForBlock(
         ...shared,
         points: child.points.map(mapPt),
         textHeight: Math.max(0.01, child.textHeight * Math.abs(sy)),
+      };
+    case 'table':
+      return {
+        ...child,
+        ...shared,
+        position: mapPt(child.position),
+        colWidths: child.colWidths.map((w) => w * Math.abs(sx)),
+        rowHeights: child.rowHeights.map((h) => h * Math.abs(sy)),
+        textHeight: Math.max(0.01, child.textHeight * Math.abs(sy)),
+        rotation: (child.rotation || 0) + rotDeg,
       };
     case 'dimension':
       return {
@@ -992,6 +1137,8 @@ export function getEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDe
       return expandPoints([entity.p1, entity.p2, entity.textPos, ...(entity.p3 ? [entity.p3] : [])]);
     case 'leader':
       return expandPoints(entity.points);
+    case 'table':
+      return expandPoints(getTableGridAndTextGeometry(entity).corners);
   }
 }
 
@@ -1139,6 +1286,22 @@ export function hitTestEntities(
 ): CadEntity | null {
   let best: CadEntity | null = null;
   let bestDist = toleranceWorld;
+
+  if (entities.length >= 64) {
+    const idx = getCachedSpatialIndex(entities, blocks, getCachedEntityBBox);
+    const candidates = idx.queryPoint(p, toleranceWorld, true);
+    for (let k = candidates.length - 1; k >= 0; k--) {
+      const ent = entities[candidates[k]];
+      if (ent.type === 'point' && ent.isDefpoint) continue;
+      const d = distanceToEntity(p, ent, blocks);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = ent;
+      }
+    }
+    return best;
+  }
+
   for (let i = entities.length - 1; i >= 0; i--) {
     const ent = entities[i];
     if (ent.type === 'point' && ent.isDefpoint) continue;
@@ -1169,6 +1332,23 @@ export function hitTestAllEntities(
   blocks?: Record<string, BlockDefinition>
 ): CadEntity[] {
   const hits: Array<{ ent: CadEntity; d: number; order: number }> = [];
+
+  if (entities.length >= 64) {
+    const idx = getCachedSpatialIndex(entities, blocks, getCachedEntityBBox);
+    const candidates = idx.queryPoint(p, toleranceWorld, true);
+    for (let k = 0; k < candidates.length; k++) {
+      const order = candidates[k];
+      const ent = entities[order];
+      if (ent.type === 'point' && ent.isDefpoint) continue;
+      const d = distanceToEntity(p, ent, blocks);
+      if (d <= toleranceWorld) {
+        hits.push({ ent, d, order });
+      }
+    }
+    hits.sort((a, b) => (Math.abs(a.d - b.d) > 1e-6 ? a.d - b.d : b.order - a.order));
+    return hits.map((h) => h.ent);
+  }
+
   for (let i = entities.length - 1; i >= 0; i--) {
     const ent = entities[i];
     if (ent.type === 'point' && ent.isDefpoint) continue;
@@ -1190,6 +1370,30 @@ export function hitTestAllEntities(
   }
   hits.sort((a, b) => (Math.abs(a.d - b.d) > 1e-6 ? a.d - b.d : b.order - a.order));
   return hits.map((h) => h.ent);
+}
+
+export function selectEntitiesInBox(
+  entities: CadEntity[],
+  box: BBox,
+  isCrossing: boolean,
+  blocks?: Record<string, BlockDefinition>
+): CadEntity[] {
+  if (entities.length >= 64) {
+    const idx = getCachedSpatialIndex(entities, blocks, getCachedEntityBBox);
+    const candidates = idx.queryBBox(box.minX, box.minY, box.maxX, box.maxY, isCrossing);
+    const matched: CadEntity[] = [];
+    for (let k = 0; k < candidates.length; k++) {
+      const ent = entities[candidates[k]];
+      if (ent.type === 'point' && ent.isDefpoint) continue;
+      if (isCrossing ? entityIntersectsBox(ent, box, blocks) : entityInsideBox(ent, box, blocks)) {
+        matched.push(ent);
+      }
+    }
+    return matched;
+  }
+  return entities.filter((ent) =>
+    isCrossing ? entityIntersectsBox(ent, box, blocks) : entityInsideBox(ent, box, blocks)
+  );
 }
 
 export function boxMatchesBounds(target: BBox, box: BBox, isCrossing: boolean): boolean {
@@ -1547,6 +1751,8 @@ export function getEntityGrips(entity: CadEntity): Point2D[] {
       return [entity.p1, entity.p2, entity.textPos, ...(entity.p3 ? [entity.p3] : [])];
     case 'leader':
       return [...entity.points];
+    case 'table':
+      return getTableGridAndTextGeometry(entity).corners;
   }
 }
 
@@ -1653,6 +1859,8 @@ export function updateEntityGrip(entity: CadEntity, gripIndex: number, newPos: P
     }
     case 'leader':
       return { ...entity, points: entity.points.map((p, i) => (i === gripIndex ? newPos : p)) };
+    case 'table':
+      return gripIndex === 0 ? { ...entity, position: newPos } : entity;
     default:
       return entity;
   }
@@ -1706,6 +1914,8 @@ export function translateEntity<T extends CadEntity>(entity: T, delta: Point2D):
         textPos: mv(entity.textPos),
         p3: entity.p3 ? mv(entity.p3) : undefined,
       };
+    case 'table':
+      return { ...entity, position: mv(entity.position) };
   }
 }
 
@@ -1783,6 +1993,8 @@ export function rotateEntity<T extends CadEntity>(entity: T, base: Point2D, angl
         textPos: rot(entity.textPos),
         p3: entity.p3 ? rot(entity.p3) : undefined,
       };
+    case 'table':
+      return { ...entity, position: rot(entity.position), rotation: (entity.rotation || 0) + angleDeg };
   }
 }
 
@@ -1843,6 +2055,14 @@ export function scaleEntity<T extends CadEntity>(entity: T, base: Point2D, facto
         p2: sc(entity.p2),
         textPos: sc(entity.textPos),
         p3: entity.p3 ? sc(entity.p3) : undefined,
+      };
+    case 'table':
+      return {
+        ...entity,
+        position: sc(entity.position),
+        colWidths: entity.colWidths.map((w) => w * f),
+        rowHeights: entity.rowHeights.map((h) => h * f),
+        textHeight: entity.textHeight * f,
       };
   }
 }
@@ -1932,6 +2152,8 @@ export function mirrorEntity<T extends CadEntity>(entity: T, m1: Point2D, m2: Po
         textPos: mr(entity.textPos),
         p3: entity.p3 ? mr(entity.p3) : undefined,
       };
+    case 'table':
+      return { ...entity, position: mr(entity.position) };
   }
 }
 
@@ -2032,6 +2254,8 @@ export function stretchEntity(entity: CadEntity, box: BBox, delta: Point2D): Cad
     case 'ray':
     case 'xline':
       return inBox(entity.origin) ? translateEntity(entity, delta) : entity;
+    case 'table':
+      return inBox(entity.position) ? translateEntity(entity, delta) : entity;
   }
 }
 
@@ -3979,6 +4203,16 @@ export function getEntityGeometricSummary(
         height: bboxH,
         startPoint: entity.points[0],
         endPoint: entity.points[entity.points.length - 1],
+      };
+    }
+    case 'table': {
+      const w = bboxW ?? Math.abs(b.maxX - b.minX);
+      const h = bboxH ?? Math.abs(b.maxY - b.minY);
+      return {
+        width: w,
+        height: h,
+        area: w * h,
+        startPoint: entity.position,
       };
     }
     case 'dimension': {

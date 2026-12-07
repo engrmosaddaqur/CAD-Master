@@ -1,5 +1,5 @@
 export type EditableDiskFormat = 'dxf' | 'cadmaster';
-export type ExportDiskFormat = EditableDiskFormat | 'svg' | 'png';
+export type ExportDiskFormat = EditableDiskFormat | 'svg' | 'png' | 'pdf';
 
 export interface FileSavePayload {
   text?: string;
@@ -41,6 +41,27 @@ export interface ElectronFileBridge {
   }) => Promise<{ ok: boolean; error?: string }>;
 }
 
+export interface CapacitorFilesystemPlugin {
+  writeFile: (opts: {
+    path: string;
+    data: string;
+    directory?: string;
+    encoding?: string;
+    recursive?: boolean;
+  }) => Promise<{ uri: string }>;
+  getUri?: (opts: { path: string; directory?: string }) => Promise<{ uri: string }>;
+}
+
+export interface CapacitorSharePlugin {
+  share: (opts: {
+    title?: string;
+    text?: string;
+    url?: string;
+    files?: string[];
+    dialogTitle?: string;
+  }) => Promise<unknown>;
+}
+
 export type FileSaveTarget =
   | {
       kind: 'electron';
@@ -53,6 +74,13 @@ export type FileSaveTarget =
       handle: FilePickerHandle;
       fileName: string;
       format: EditableDiskFormat;
+    }
+  | {
+      kind: 'capacitor';
+      path: string;
+      directory: string;
+      fileName: string;
+      format: EditableDiskFormat;
     };
 
 export type OpenLocalFileResult =
@@ -61,13 +89,21 @@ export type OpenLocalFileResult =
   | { status: 'fallback_input' };
 
 export type SaveLocalFileResult =
-  | { status: 'saved'; fileName: string; target: FileSaveTarget | null }
+  | { status: 'saved'; fileName: string; target: FileSaveTarget | null; uri?: string }
   | { status: 'downloaded'; fileName: string; blockedReason: 'iframe' | 'unsupported' }
   | { status: 'canceled' }
   | { status: 'error'; error: string };
 
 interface PickerWindow {
   electronAPI?: ElectronFileBridge;
+  Capacitor?: {
+    isNativePlatform?: () => boolean;
+    getPlatform?: () => string;
+    Plugins?: {
+      Filesystem?: CapacitorFilesystemPlugin;
+      Share?: CapacitorSharePlugin;
+    };
+  };
   showOpenFilePicker?: (opts?: unknown) => Promise<FilePickerHandle[]>;
   showSaveFilePicker?: (opts?: unknown) => Promise<FilePickerHandle>;
   indexedDB?: IDBFactory;
@@ -78,6 +114,35 @@ interface PickerWindow {
 function getHostWindow(): PickerWindow | null {
   if (typeof window === 'undefined') return null;
   return window as unknown as PickerWindow;
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + chunk, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+export function getCapacitorBridge(): {
+  platform: string;
+  filesystem: CapacitorFilesystemPlugin | null;
+  share: CapacitorSharePlugin | null;
+} | null {
+  const win = getHostWindow();
+  const cap = win?.Capacitor;
+  if (!cap) return null;
+  const platform = typeof cap.getPlatform === 'function' ? cap.getPlatform() : 'web';
+  const isNative =
+    typeof cap.isNativePlatform === 'function'
+      ? cap.isNativePlatform()
+      : platform === 'android' || platform === 'ios';
+  if (!isNative) return null;
+  const filesystem = cap.Plugins?.Filesystem || null;
+  const share = cap.Plugins?.Share || null;
+  if (!filesystem && !share) return null;
+  return { platform, filesystem, share };
 }
 
 export function getElectronFileBridge(): ElectronFileBridge | null {
@@ -166,6 +231,11 @@ function getFormatFilters(format: ExportDiskFormat): {
         electronFilters: [{ name: 'PNG Image (*.png)', extensions: ['png'] }],
         webTypes: [{ description: 'High-Res PNG Image (.png)', accept: { 'image/png': ['.png'] } }],
       };
+    case 'pdf':
+      return {
+        electronFilters: [{ name: 'Vector PDF (*.pdf)', extensions: ['pdf'] }],
+        webTypes: [{ description: 'Vector Plot PDF (.pdf)', accept: { 'application/pdf': ['.pdf'] } }],
+      };
   }
 }
 
@@ -199,12 +269,13 @@ export async function openLocalFileWithPicker(): Promise<OpenLocalFileResult> {
         multiple: false,
         types: [
           {
-            description: 'CAD Drawings (.dwg, .dxf, .cadmaster, .svg)',
+            description: 'CAD Drawings & Vector PDF (.dwg, .dxf, .cadmaster, .svg, .pdf)',
             accept: {
               'application/octet-stream': ['.dwg'],
               'application/dxf': ['.dxf'],
               'application/json': ['.cadmaster', '.json'],
               'image/svg+xml': ['.svg'],
+              'application/pdf': ['.pdf'],
             },
           },
         ],
@@ -324,6 +395,39 @@ export async function saveLocalFileWithPicker(
     }
   }
 
+  const capBridge = getCapacitorBridge();
+  if (capBridge?.filesystem) {
+    try {
+      const payload = await buildPayload();
+      const targetDir = 'DOCUMENTS';
+      const relPath = `CAD MASTER/${suggestedName}`;
+      const writeRes = await capBridge.filesystem.writeFile({
+        path: relPath,
+        data: payload.bytes ? uint8ToBase64(payload.bytes) : (payload.text ?? ''),
+        directory: targetDir,
+        encoding: payload.bytes ? undefined : 'utf8',
+        recursive: true,
+      });
+      const editableFmt: EditableDiskFormat | null =
+        format === 'dxf' || format === 'cadmaster' ? inferEditableDiskFormat(suggestedName) || format : null;
+      const target: FileSaveTarget | null = editableFmt
+        ? {
+            kind: 'capacitor',
+            path: relPath,
+            directory: targetDir,
+            fileName: suggestedName,
+            format: editableFmt,
+          }
+        : null;
+      return { status: 'saved', fileName: suggestedName, target, uri: writeRes?.uri };
+    } catch (err) {
+      return {
+        status: 'error',
+        error: err instanceof Error ? err.message : 'Unable to write file to device Documents folder.',
+      };
+    }
+  }
+
   const payload = await buildPayload();
   triggerBrowserDownload(payloadToBlob(payload), suggestedName);
   return {
@@ -333,10 +437,75 @@ export async function saveLocalFileWithPicker(
   };
 }
 
+export async function shareLocalFile(
+  suggestedName: string,
+  payload: FileSavePayload
+): Promise<{ shared: boolean; uri?: string; error?: string }> {
+  const capBridge = getCapacitorBridge();
+  if (capBridge?.filesystem && capBridge?.share) {
+    try {
+      const relPath = `CAD MASTER/${suggestedName}`;
+      const writeRes = await capBridge.filesystem.writeFile({
+        path: relPath,
+        data: payload.bytes ? uint8ToBase64(payload.bytes) : (payload.text ?? ''),
+        directory: 'CACHE',
+        encoding: payload.bytes ? undefined : 'utf8',
+        recursive: true,
+      });
+      await capBridge.share.share({
+        title: suggestedName,
+        url: writeRes.uri,
+        dialogTitle: `Share ${suggestedName}`,
+      });
+      return { shared: true, uri: writeRes.uri };
+    } catch (err) {
+      return {
+        shared: false,
+        error: err instanceof Error ? err.message : 'Native share cancelled or failed.',
+      };
+    }
+  }
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+    try {
+      const file = new File([payloadToBlob(payload)], suggestedName, { type: payload.mimeType });
+      await navigator.share({ title: suggestedName, files: [file] });
+      return { shared: true };
+    } catch (err) {
+      return {
+        shared: false,
+        error: err instanceof Error ? err.message : 'Share cancelled.',
+      };
+    }
+  }
+  return { shared: false, error: 'Share sheet unavailable on this platform.' };
+}
+
 export async function overwriteLocalFileTarget(
   target: FileSaveTarget,
   payload: FileSavePayload
 ): Promise<{ ok: true; fileName: string } | { ok: false; error: string }> {
+  if (target.kind === 'capacitor') {
+    const capBridge = getCapacitorBridge();
+    if (!capBridge?.filesystem) {
+      return { ok: false, error: 'Android Capacitor filesystem plugin is unavailable.' };
+    }
+    try {
+      await capBridge.filesystem.writeFile({
+        path: target.path,
+        data: payload.bytes ? uint8ToBase64(payload.bytes) : (payload.text ?? ''),
+        directory: target.directory,
+        encoding: payload.bytes ? undefined : 'utf8',
+        recursive: true,
+      });
+      return { ok: true, fileName: target.fileName };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to overwrite file in Documents/CAD MASTER.',
+      };
+    }
+  }
+
   if (target.kind === 'electron') {
     const bridge = getElectronFileBridge();
     if (!bridge?.writeFile) {

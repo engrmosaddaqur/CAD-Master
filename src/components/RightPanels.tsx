@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Eye,
   EyeOff,
@@ -130,6 +130,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   const [explorerFilter, setExplorerFilter] = useState('');
   const [explorerTypeFilter, setExplorerTypeFilter] = useState<string>('ALL');
   const [designVpIdx, setDesignVpIdx] = useState(0);
+  const [transparencyScope, setTransparencyScope] = useState<'active' | 'all'>('active');
+  const sliderUndoRecordedRef = useRef(false);
 
   const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
   const isPaperSpace = Boolean(activeLayout && !activeLayout.isModel);
@@ -194,13 +196,27 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
     setNewLayerName('');
   };
 
-  const updateLayer = (id: string, patch: Partial<Layer>) => {
+  const clampLayerTransparency = (val: number) =>
+    Math.max(0, Math.min(90, Math.round(Number.isFinite(val) ? val : 0)));
+
+  const updateLayer = (id: string, patch: Partial<Layer>, recordUndo = true) => {
     onUpdateDocument(
       (prev) => ({
         ...prev,
         layers: prev.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)),
       }),
-      true
+      recordUndo
+    );
+  };
+
+  const updateAllLayersTransparency = (transparency: number, recordUndo = true) => {
+    const clean = clampLayerTransparency(transparency);
+    onUpdateDocument(
+      (prev) => ({
+        ...prev,
+        layers: prev.layers.map((l) => ({ ...l, transparency: clean })),
+      }),
+      recordUndo
     );
   };
 
@@ -220,6 +236,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   const updateSelectedEntities = (updater: (ent: CadEntity) => CadEntity) => {
     onUpdateDocument(
       (prev) => {
+        const lockedLayerIds = new Set(prev.layers.filter((l) => l.locked).map((l) => l.id));
         if (editingPaperSpace && activeLayout) {
           return {
             ...prev,
@@ -228,7 +245,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 ? {
                     ...l,
                     paperEntities: (l.paperEntities || []).map((e) =>
-                      selectedIds.has(e.id) ? updater(e) : e
+                      selectedIds.has(e.id) && !lockedLayerIds.has(e.layerId) ? updater(e) : e
                     ),
                   }
                 : l
@@ -237,7 +254,9 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
         }
         return {
           ...prev,
-          entities: prev.entities.map((e) => (selectedIds.has(e.id) ? updater(e) : e)),
+          entities: prev.entities.map((e) =>
+            selectedIds.has(e.id) && !lockedLayerIds.has(e.layerId) ? updater(e) : e
+          ),
         };
       },
       true
@@ -304,7 +323,30 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
       {/* Panel Body */}
       <div className="flex-1 overflow-y-auto cad-scroll p-2.5 space-y-2.5">
-        {activeTab === 'layers' && (
+        {activeTab === 'layers' && (() => {
+          const currentActiveLayer =
+            doc.layers.find((l) => l.id === doc.activeLayerId) || doc.layers[0];
+          const allMixedTransparency = doc.layers.some(
+            (l) => l.transparency !== (doc.layers[0]?.transparency ?? 0)
+          );
+          const anyLayerTransparent = doc.layers.some((l) => l.transparency > 0);
+          const targetTransparency =
+            transparencyScope === 'active'
+              ? currentActiveLayer?.transparency ?? 0
+              : allMixedTransparency
+                ? currentActiveLayer?.transparency ?? 0
+                : doc.layers[0]?.transparency ?? 0;
+
+          const applyScopedTransparency = (nextVal: number, recordUndo = true) => {
+            const clean = clampLayerTransparency(nextVal);
+            if (transparencyScope === 'all') {
+              updateAllLayersTransparency(clean, recordUndo);
+            } else if (currentActiveLayer) {
+              updateLayer(currentActiveLayer.id, { transparency: clean }, recordUndo);
+            }
+          };
+
+          return (
           <div className="space-y-2">
             <div className="flex items-center gap-1">
               <input
@@ -325,6 +367,145 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               </button>
             </div>
 
+            {/* Global Layer Transparency Control */}
+            <div className="rounded border border-[#323a48] bg-[#1a1f27] p-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-semibold text-[#e2e8f0]">
+                  Layer Transparency
+                </span>
+                <div className="flex items-center rounded border border-[#323a48] bg-[#13161c] p-0.5 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => setTransparencyScope('active')}
+                    title="Adjust the current active layer globally"
+                    className={`px-1.5 py-0.5 rounded-xs transition-colors ${
+                      transparencyScope === 'active'
+                        ? 'bg-[#38bdf8] text-[#0f172a] font-semibold'
+                        : 'text-[#94a3b8] hover:text-white'
+                    }`}
+                  >
+                    Active ({currentActiveLayer?.name || '0'})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTransparencyScope('all')}
+                    title="Adjust transparency across all layers globally"
+                    className={`px-1.5 py-0.5 rounded-xs transition-colors ${
+                      transparencyScope === 'all'
+                        ? 'bg-[#38bdf8] text-[#0f172a] font-semibold'
+                        : 'text-[#94a3b8] hover:text-white'
+                    }`}
+                  >
+                    All Layers
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div
+                  title={`Opacity preview: ${100 - targetTransparency}%`}
+                  className="w-5 h-5 rounded-xs border border-[#475569] shrink-0 relative overflow-hidden"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(45deg, #334155 25%, transparent 25%), linear-gradient(-45deg, #334155 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #334155 75%), linear-gradient(-45deg, transparent 75%, #334155 75%)',
+                    backgroundSize: '6px 6px',
+                    backgroundPosition: '0 0, 0 3px, 3px -3px, -3px 0',
+                  }}
+                >
+                  <div
+                    className="absolute inset-0"
+                    style={{
+                      backgroundColor: currentActiveLayer?.color || '#38bdf8',
+                      opacity: Math.max(0.1, 1 - targetTransparency / 100),
+                    }}
+                  />
+                </div>
+                <input
+                  type="range"
+                  aria-label="Layer Transparency Slider"
+                  min={0}
+                  max={90}
+                  step={1}
+                  value={targetTransparency}
+                  onPointerDown={() => {
+                    sliderUndoRecordedRef.current = false;
+                  }}
+                  onChange={(e) => {
+                    const shouldRecordUndo = !sliderUndoRecordedRef.current;
+                    sliderUndoRecordedRef.current = true;
+                    applyScopedTransparency(Number(e.target.value), shouldRecordUndo);
+                  }}
+                  className="flex-1 min-w-0 accent-[#38bdf8] cursor-pointer h-1.5"
+                />
+                <div className="flex items-center gap-0.5 bg-[#12151b] border border-[#343c4a] rounded px-1.5 py-0.5 w-14 shrink-0">
+                  <input
+                    type="number"
+                    aria-label="Layer Transparency Percentage"
+                    min={0}
+                    max={90}
+                    step={5}
+                    value={targetTransparency}
+                    onChange={(e) => applyScopedTransparency(Number(e.target.value), true)}
+                    className="w-full bg-transparent text-[#f8fafc] text-right text-[11px] tabular-nums focus:outline-none"
+                  />
+                  <span className="text-[#64748b] text-[10px]">%</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-1">
+                  {[0, 25, 50, 75, 90].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => applyScopedTransparency(preset, true)}
+                      className={`px-1.5 py-0.5 rounded-xs text-[10px] border tabular-nums transition-colors ${
+                        targetTransparency === preset &&
+                        (transparencyScope === 'active' || !allMixedTransparency)
+                          ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#7dd3fc]'
+                          : 'bg-[#141820] border-[#2e3542] text-[#94a3b8] hover:text-white hover:border-[#475569]'
+                      }`}
+                    >
+                      {preset}%
+                    </button>
+                  ))}
+                </div>
+                {anyLayerTransparent && (
+                  <button
+                    type="button"
+                    onClick={() => updateAllLayersTransparency(0, true)}
+                    title="Reset all layers to 0% transparency (fully opaque)"
+                    className="px-1.5 py-0.5 rounded-xs text-[10px] border border-[#3e4756] bg-[#242a35] hover:bg-[#333c4b] text-[#cbd5e1] shrink-0"
+                  >
+                    Reset All
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-[10px] text-[#94a3b8] px-0.5">
+              <span>{doc.layers.length} layers</span>
+              {doc.layers.some((l) => l.locked) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateDocument(
+                      (prev) => ({
+                        ...prev,
+                        layers: prev.layers.map((l) => (l.locked ? { ...l, locked: false } : l)),
+                      }),
+                      true
+                    )
+                  }
+                  title="Unlock all locked layers"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#f59e0b]/15 hover:bg-[#f59e0b]/25 border border-[#f59e0b]/50 text-[#fbbf24] font-medium transition-colors"
+                >
+                  <Unlock size={10} />
+                  Unlock All ({doc.layers.filter((l) => l.locked).length})
+                </button>
+              )}
+            </div>
+
             <div className="space-y-1">
               {doc.layers.map((layer) => {
                 const isCurrent = doc.activeLayerId === layer.id;
@@ -335,7 +516,9 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     className={`rounded border p-1.5 transition-colors ${
                       isCurrent
                         ? 'bg-[#2a313d] border-[#38bdf8]/70'
-                        : 'bg-[#1c2028] border-[#2e3440] hover:border-[#434c5e]'
+                        : layer.locked
+                          ? 'bg-[#1c2028] border-[#f59e0b]/45 hover:border-[#f59e0b]/70'
+                          : 'bg-[#1c2028] border-[#2e3440] hover:border-[#434c5e]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
@@ -422,13 +605,23 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           <Snowflake size={12} />
                         </button>
                         <button
+                          type="button"
                           onClick={() => updateLayer(layer.id, { locked: !layer.locked })}
-                          title={layer.locked ? 'Unlock Layer' : 'Lock Layer'}
-                          className={`p-1 rounded hover:bg-[#333b49] ${
-                            layer.locked ? 'text-[#ef4444]' : 'text-[#64748b]'
+                          aria-label={layer.locked ? `Unlock layer ${layer.name}` : `Lock layer ${layer.name}`}
+                          aria-pressed={layer.locked}
+                          title={
+                            layer.locked
+                              ? 'Layer Locked (modifications prevented while drafting) — click to Unlock'
+                              : 'Layer Unlocked — click to Lock against modifications while drafting'
+                          }
+                          className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[10px] font-medium transition-colors ${
+                            layer.locked
+                              ? 'bg-[#f59e0b]/20 border-[#f59e0b]/60 text-[#fbbf24] hover:bg-[#f59e0b]/30'
+                              : 'bg-[#171b22] border-[#2f3644] text-[#94a3b8] hover:text-[#e2e8f0] hover:bg-[#333b49]'
                           }`}
                         >
-                          {layer.locked ? <Lock size={12} /> : <Unlock size={12} />}
+                          {layer.locked ? <Lock size={11} /> : <Unlock size={11} />}
+                          <span className="hidden sm:inline">{layer.locked ? 'Locked' : 'Lock'}</span>
                         </button>
                         {layer.id !== '0' && (
                           <button
@@ -442,8 +635,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       </div>
                     </div>
 
-                    {/* Layer Linetype / Lineweight / Transparency row */}
-                    <div className="grid grid-cols-3 gap-1 mt-1.5 pt-1.5 border-t border-[#2c3340] text-[10px]">
+                    {/* Layer Linetype & Lineweight row */}
+                    <div className="grid grid-cols-2 gap-1 mt-1.5 pt-1.5 border-t border-[#2c3340] text-[10px]">
                       <select
                         value={layer.linetype}
                         onChange={(e) =>
@@ -472,8 +665,34 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           </option>
                         ))}
                       </select>
-                      <div className="flex items-center gap-1 bg-[#15181e] border border-[#313846] rounded px-1">
-                        <span className="text-[#64748b]">α</span>
+                    </div>
+
+                    {/* Per-Layer Transparency Slider & Input Row */}
+                    <div className="flex items-center gap-1.5 mt-1.5 text-[10px]">
+                      <span className="text-[#94a3b8] shrink-0">Transp.</span>
+                      <input
+                        type="range"
+                        aria-label={`${layer.name} Layer Transparency`}
+                        min={0}
+                        max={90}
+                        step={5}
+                        value={layer.transparency}
+                        onPointerDown={() => {
+                          sliderUndoRecordedRef.current = false;
+                        }}
+                        onChange={(e) => {
+                          const shouldRecordUndo = !sliderUndoRecordedRef.current;
+                          sliderUndoRecordedRef.current = true;
+                          updateLayer(
+                            layer.id,
+                            { transparency: clampLayerTransparency(Number(e.target.value)) },
+                            shouldRecordUndo
+                          );
+                        }}
+                        title={`Adjust ${layer.name} layer transparency globally`}
+                        className="flex-1 min-w-0 accent-[#38bdf8] cursor-pointer h-1"
+                      />
+                      <div className="flex items-center gap-0.5 bg-[#15181e] border border-[#313846] rounded px-1 w-12 shrink-0">
                         <input
                           type="number"
                           min={0}
@@ -482,10 +701,10 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           value={layer.transparency}
                           onChange={(e) =>
                             updateLayer(layer.id, {
-                              transparency: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
+                              transparency: clampLayerTransparency(Number(e.target.value)),
                             })
                           }
-                          title="Transparency (%)"
+                          title="Layer Transparency (%)"
                           className="w-full bg-transparent text-[#cbd5e1] text-right tabular-nums focus:outline-none"
                         />
                         <span className="text-[#64748b]">%</span>
@@ -496,7 +715,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               })}
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {activeTab === 'properties' && (
           <div className="space-y-2.5">
@@ -573,6 +793,14 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 ))}
               </div>
             )}
+
+            {selectedEntities.length > 0 &&
+              selectedEntities.some((e) => doc.layers.find((l) => l.id === e.layerId)?.locked) && (
+                <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-[#f59e0b]/15 border border-[#f59e0b]/45 text-[10px] text-[#fbbf24]">
+                  <Lock size={11} className="shrink-0" />
+                  <span>Selection includes a locked layer — unlock in Layers panel to modify.</span>
+                </div>
+              )}
 
             {selectedEntities.length > 0 ? (
               <div className="space-y-2">
@@ -1028,6 +1256,41 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       />
                     </div>
                   </PropRow>
+                  <div className="space-y-1 pt-1 border-t border-[#282f3c]">
+                    <div className="text-[10px] font-semibold text-[#94a3b8]">VP LAYER VISIBILITY</div>
+                    <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+                      {doc.layers.map((layer) => {
+                        const isHidden = (selectedViewport.hiddenLayerIds || []).includes(layer.id);
+                        return (
+                          <button
+                            key={layer.id}
+                            type="button"
+                            onClick={() => {
+                              const prevHidden = selectedViewport.hiddenLayerIds || [];
+                              const nextHidden = isHidden
+                                ? prevHidden.filter((id) => id !== layer.id)
+                                : [...prevHidden, layer.id];
+                              updateViewportById(activeLayout.id, selectedViewport.id, {
+                                hiddenLayerIds: nextHidden,
+                              });
+                            }}
+                            title={isHidden ? `Show layer "${layer.name}" in this viewport` : `Hide layer "${layer.name}" in this viewport`}
+                            className={`px-1.5 py-0.5 rounded text-[10px] border flex items-center gap-1 ${
+                              isHidden
+                                ? 'bg-[#11151b] border-[#334155] text-[#64748b] line-through'
+                                : 'bg-[#252c38] border-[#3c4658] text-[#e2e8f0]'
+                            }`}
+                          >
+                            <span
+                              className="w-2 h-2 rounded-xs shrink-0"
+                              style={{ backgroundColor: layer.color }}
+                            />
+                            <span>{layer.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                   <button
                     type="button"
                     onClick={() => fitViewportToModelExtents(activeLayout.id, selectedViewport)}
@@ -1934,6 +2197,26 @@ const GeometryInspector: React.FC<{
               {editPointsEntity.closed ? 'Closed Loop' : 'Open'}
             </label>
           </PropRow>
+          {editPointsEntity.type === 'polyline' && editPointsEntity.closed && (
+            <PropRow label="Mask / Fill">
+              <div className="flex items-center gap-2 text-[11px] text-[#cbd5e1]">
+                <label className="flex items-center gap-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editPointsEntity.wipeout)}
+                    onChange={(e) =>
+                      onChange({ ...editPointsEntity, wipeout: e.target.checked })
+                    }
+                    className="accent-[#38bdf8]"
+                  />
+                  Wipeout
+                </label>
+                {editPointsEntity.isRevCloud && (
+                  <span className="text-[10px] text-[#38bdf8]">RevCloud</span>
+                )}
+              </div>
+            </PropRow>
+          )}
           {editPointsEntity.type === 'mline' && (
             <PropRow label="Wall Width">
               <NumInput
@@ -2004,6 +2287,133 @@ const GeometryInspector: React.FC<{
               }}
             />
           </PropRow>
+        </>
+      )}
+
+      {entity.type === 'table' && (
+        <>
+          <PropRow label="Insert X / Y">
+            <div className="grid grid-cols-2 gap-1">
+              <NumInput
+                value={entity.position.x}
+                precision={precision}
+                onCommit={(x) => onChange({ ...entity, position: { ...entity.position, x } })}
+              />
+              <NumInput
+                value={entity.position.y}
+                precision={precision}
+                onCommit={(y) => onChange({ ...entity, position: { ...entity.position, y } })}
+              />
+            </div>
+          </PropRow>
+          <PropRow label="Rows / Cols">
+            <div className="grid grid-cols-2 gap-1">
+              <NumInput
+                value={entity.rows}
+                precision={0}
+                onCommit={(rVal) => {
+                  const nextRows = Math.max(1, Math.min(30, Math.round(rVal)));
+                  const defaultRh = entity.rowHeights[entity.rowHeights.length - 1] || 120;
+                  const nextRh = Array.from({ length: nextRows }, (_, r) => entity.rowHeights[r] ?? defaultRh);
+                  const nextCells = Array.from({ length: nextRows }, (_, r) =>
+                    Array.from({ length: entity.cols }, (_, c) => entity.cells[r]?.[c] ?? '')
+                  );
+                  onChange({ ...entity, rows: nextRows, rowHeights: nextRh, cells: nextCells });
+                }}
+              />
+              <NumInput
+                value={entity.cols}
+                precision={0}
+                onCommit={(cVal) => {
+                  const nextCols = Math.max(1, Math.min(16, Math.round(cVal)));
+                  const defaultCw = entity.colWidths[entity.colWidths.length - 1] || 360;
+                  const nextCw = Array.from({ length: nextCols }, (_, c) => entity.colWidths[c] ?? defaultCw);
+                  const nextCells = entity.cells.map((row, r) =>
+                    Array.from({ length: nextCols }, (_, c) => row[c] ?? (r === 0 ? `COL ${c + 1}` : ''))
+                  );
+                  onChange({ ...entity, cols: nextCols, colWidths: nextCw, cells: nextCells });
+                }}
+              />
+            </div>
+          </PropRow>
+          <PropRow label="ColW / RowH">
+            <div className="grid grid-cols-2 gap-1">
+              <NumInput
+                value={entity.colWidths[0] || 360}
+                precision={precision}
+                onCommit={(w) =>
+                  onChange({
+                    ...entity,
+                    colWidths: Array.from({ length: entity.cols }, () => Math.max(20, w)),
+                  })
+                }
+              />
+              <NumInput
+                value={entity.rowHeights[0] || 120}
+                precision={precision}
+                onCommit={(h) =>
+                  onChange({
+                    ...entity,
+                    rowHeights: Array.from({ length: entity.rows }, () => Math.max(10, h)),
+                  })
+                }
+              />
+            </div>
+          </PropRow>
+          <PropRow label="TextH / Rot°">
+            <div className="grid grid-cols-2 gap-1">
+              <NumInput
+                value={entity.textHeight}
+                precision={precision}
+                onCommit={(th) => onChange({ ...entity, textHeight: Math.max(2, th) })}
+              />
+              <NumInput
+                value={entity.rotation ?? 0}
+                precision={1}
+                onCommit={(rot) => onChange({ ...entity, rotation: rot })}
+              />
+            </div>
+          </PropRow>
+          <PropRow label="Header Row">
+            <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(entity.headerRow)}
+                onChange={(e) => onChange({ ...entity, headerRow: e.target.checked })}
+                className="accent-[#38bdf8]"
+              />
+              Shade Row 1 as Header
+            </label>
+          </PropRow>
+          <div className="pt-1 border-t border-[#2c3340] space-y-1">
+            <div className="text-[10px] font-semibold text-[#94a3b8]">TABLE CELLS</div>
+            <div className="max-h-40 overflow-auto space-y-1 pr-0.5">
+              {entity.cells.map((row, r) => (
+                <div
+                  key={`tbl_r_${r}`}
+                  className="grid gap-1"
+                  style={{ gridTemplateColumns: `repeat(${Math.max(1, entity.cols)}, minmax(44px, 1fr))` }}
+                >
+                  {row.map((val, c) => (
+                    <input
+                      key={`tbl_${r}_${c}`}
+                      type="text"
+                      value={val}
+                      onChange={(e) => {
+                        const nextCells = entity.cells.map((rr, ri) =>
+                          ri === r ? rr.map((cc, ci) => (ci === c ? e.target.value : cc)) : rr
+                        );
+                        onChange({ ...entity, cells: nextCells });
+                      }}
+                      className={`bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-[10px] text-white min-w-0 ${
+                        entity.headerRow && r === 0 ? 'font-semibold text-[#7dd3fc]' : ''
+                      }`}
+                    />
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
         </>
       )}
 

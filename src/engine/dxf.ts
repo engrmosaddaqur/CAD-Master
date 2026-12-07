@@ -1,5 +1,6 @@
 import { aciIndexToHex, hexToNearestAci } from './aciPalette';
 import { createId, degToRad, getDocumentBBox, getEntitySegments, radToDeg } from './math';
+import { getTableGridAndTextGeometry } from './drawingTools';
 import { createBlankMetricDocument } from './templates';
 import {
   aunitsToFormat,
@@ -346,11 +347,39 @@ export function exportToDxf(doc: DrawingDocument): DxfConversionReport {
         writeCommon();
         pair(90, ent.points.length);
         pair(70, ent.closed ? 1 : 0);
-        for (const p of ent.points) {
+        ent.points.forEach((p, idx) => {
           pair(10, p.x.toFixed(6));
           pair(20, p.y.toFixed(6));
+          const b = ent.bulges?.[idx];
+          if (b && Math.abs(b) > 1e-6) {
+            pair(42, b.toFixed(6));
+          }
+        });
+        break;
+      case 'table': {
+        const geo = getTableGridAndTextGeometry(ent);
+        for (const [a, b] of geo.lines) {
+          pair(0, 'LINE');
+          writeCommon();
+          pair(10, a.x.toFixed(6));
+          pair(20, a.y.toFixed(6));
+          pair(30, 0);
+          pair(11, b.x.toFixed(6));
+          pair(21, b.y.toFixed(6));
+          pair(31, 0);
+        }
+        for (const cell of geo.cellTexts) {
+          pair(0, 'TEXT');
+          writeCommon();
+          pair(10, cell.center.x.toFixed(6));
+          pair(20, cell.center.y.toFixed(6));
+          pair(30, 0);
+          pair(40, cell.height.toFixed(4));
+          pair(1, cell.text);
+          pair(50, (ent.rotation || 0).toFixed(4));
         }
         break;
+      }
       case 'rect':
       case 'polygon': {
         const segs = getEntitySegments(ent);

@@ -18,6 +18,7 @@ import {
   Search,
   Sliders,
   FolderOpen,
+  FileUp,
   Printer,
   RefreshCw,
   Compass,
@@ -280,9 +281,10 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                       onClick={() => onExecuteCommand('MLEADER')}
                     />
                     <MiniBtn
-                      icon={<CadToolIcon command="DIMSTYLE" size={13} />}
-                      label="DimStyle"
-                      onClick={() => onOpenModal('dimstyle')}
+                      icon={<CadToolIcon command="TABLE" size={13} />}
+                      label="Table"
+                      active={activeCommand === 'TABLE'}
+                      onClick={() => onExecuteCommand('TABLE')}
                     />
                   </div>
                 </div>
@@ -400,10 +402,10 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               <RibbonGroup title="Properties">
                 <div className="flex items-stretch gap-1 h-full">
                   <LargeBtn
-                    icon={<Sliders size={22} className="text-[#38bdf8]" />}
-                    label="Properties"
-                    active={showRightPanels && activeRightTab === 'properties'}
-                    onClick={() => onTogglePanelTab('properties')}
+                    icon={<CadToolIcon command="MATCHPROP" size={24} />}
+                    label="Match Prop"
+                    active={activeCommand === 'MATCHPROP'}
+                    onClick={() => onExecuteCommand('MATCHPROP')}
                   />
                   <div className="flex flex-col justify-between py-0.5">
                     <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-xs bg-[#242932] border border-[#444d5d] text-[10.5px] text-[#e2e8f0]">
@@ -416,15 +418,15 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                       </span>
                     </div>
                     <MiniBtn
+                      icon={<Sliders size={13} className="text-[#38bdf8]" />}
+                      label="Properties"
+                      active={showRightPanels && activeRightTab === 'properties'}
+                      onClick={() => onTogglePanelTab('properties')}
+                    />
+                    <MiniBtn
                       icon={<Compass size={13} className="text-[#38bdf8]" />}
                       label={`Units (${doc.settings.units})`}
                       onClick={() => onOpenModal('units')}
-                    />
-                    <MiniBtn
-                      icon={<Grid size={13} className="text-[#94a3b8]" />}
-                      label="Design"
-                      active={showRightPanels && activeRightTab === 'design'}
-                      onClick={() => onTogglePanelTab('design')}
                     />
                   </div>
                 </div>
@@ -441,6 +443,12 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                   />
                   <div className="flex flex-col justify-between py-0.5">
                     <MiniBtn
+                      icon={<CadToolIcon command="CALIBRATE" size={13} />}
+                      label="Calibrate"
+                      active={activeCommand === 'CALIBRATE'}
+                      onClick={() => onExecuteCommand('CALIBRATE')}
+                    />
+                    <MiniBtn
                       icon={<ScanSearch size={13} className="text-[#38bdf8]" />}
                       label="Quick Sel"
                       onClick={() => onExecuteCommand('QSELECT')}
@@ -450,11 +458,6 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                       label="ID Point"
                       active={activeCommand === 'ID'}
                       onClick={() => onExecuteCommand('ID')}
-                    />
-                    <MiniBtn
-                      icon={<Search size={13} className="text-[#cbd5e1]" />}
-                      label="Find"
-                      onClick={onOpenFind}
                     />
                   </div>
                 </div>
@@ -508,6 +511,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               <RibbonGroup title="Import & Formats">
                 <div className="flex items-stretch gap-0.5 h-full">
                   <LargeBtn icon={<FolderOpen size={22} className="text-[#fde68a]" />} label="Open DWG" onClick={() => onFileAction('open')} />
+                  <LargeBtn icon={<FileUp size={22} className="text-[#fb7185]" />} label="PDF Import" onClick={() => onFileAction('open')} />
                   <LargeBtn icon={<RefreshCw size={22} className="text-[#38bdf8]" />} label="DWG->DXF" onClick={() => onFileAction('dwg_info')} />
                   <LargeBtn icon={<PenTool size={22} className="text-[#4ade80]" />} label="Templates" onClick={() => onOpenModal('templates')} />
                 </div>
@@ -576,10 +580,27 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 </div>
               </RibbonGroup>
 
-              <RibbonGroup title="Markup" last>
+              <RibbonGroup title="Tables">
                 <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<CadToolIcon command="HATCH" size={24} />} label="Hatch" active={activeCommand === 'HATCH'} onClick={() => onExecuteCommand('HATCH')} />
-                  <LargeBtn icon={<CadToolIcon command="BOUNDARY" size={24} />} label="Boundary" active={activeCommand === 'BOUNDARY'} onClick={() => onExecuteCommand('BOUNDARY')} />
+                  <LargeBtn icon={<CadToolIcon command="TABLE" size={24} />} label="Table" active={activeCommand === 'TABLE'} onClick={() => onExecuteCommand('TABLE')} />
+                </div>
+              </RibbonGroup>
+
+              <RibbonGroup title="Markup">
+                <div className="flex items-stretch gap-0.5 h-full">
+                  <LargeBtn icon={<CadToolIcon command="WIPEOUT" size={24} />} label="Wipeout" active={activeCommand === 'WIPEOUT'} onClick={() => onExecuteCommand('WIPEOUT')} />
+                  <LargeBtn icon={<CadToolIcon command="REVCLOUD" size={24} />} label="Rev Cloud" active={activeCommand === 'REVCLOUD'} onClick={() => onExecuteCommand('REVCLOUD')} />
+                  <div className="flex flex-col justify-between py-0.5">
+                    <MiniBtn icon={<CadToolIcon command="HATCH" size={13} />} label="Hatch" active={activeCommand === 'HATCH'} onClick={() => onExecuteCommand('HATCH')} />
+                    <MiniBtn icon={<CadToolIcon command="BOUNDARY" size={13} />} label="Boundary" active={activeCommand === 'BOUNDARY'} onClick={() => onExecuteCommand('BOUNDARY')} />
+                  </div>
+                </div>
+              </RibbonGroup>
+
+              <RibbonGroup title="Centerlines" last>
+                <div className="flex items-stretch gap-0.5 h-full">
+                  <LargeBtn icon={<CadToolIcon command="CENTERMARK" size={24} />} label="Center Mark" active={activeCommand === 'CENTERMARK'} onClick={() => onExecuteCommand('CENTERMARK')} />
+                  <LargeBtn icon={<CadToolIcon command="CENTERLINE" size={24} />} label="Centerline" active={activeCommand === 'CENTERLINE'} onClick={() => onExecuteCommand('CENTERLINE')} />
                 </div>
               </RibbonGroup>
             </>
@@ -715,8 +736,13 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               </RibbonGroup>
               <RibbonGroup title="Tools" last>
                 <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<Wrench size={22} className="text-[#fde68a]" />} label="Toolbars" onClick={() => onOpenModal('toolbar_customize')} />
-                  <LargeBtn icon={<Settings size={22} className="text-[#cbd5e1]" />} label="Options" onClick={() => onOpenModal('settings')} />
+                  <LargeBtn icon={<CadToolIcon command="OVERKILL" size={24} />} label="Overkill" onClick={() => onExecuteCommand('OVERKILL')} />
+                  <LargeBtn icon={<CadToolIcon command="CALIBRATE" size={24} />} label="Calibrate" active={activeCommand === 'CALIBRATE'} onClick={() => onExecuteCommand('CALIBRATE')} />
+                  <LargeBtn icon={<CadToolIcon command="MATCHPROP" size={24} />} label="Match Prop" active={activeCommand === 'MATCHPROP'} onClick={() => onExecuteCommand('MATCHPROP')} />
+                  <div className="flex flex-col justify-between py-0.5">
+                    <MiniBtn icon={<Wrench size={13} className="text-[#fde68a]" />} label="Toolbars" onClick={() => onOpenModal('toolbar_customize')} />
+                    <MiniBtn icon={<Settings size={13} className="text-[#cbd5e1]" />} label="Options" onClick={() => onOpenModal('settings')} />
+                  </div>
                 </div>
               </RibbonGroup>
             </>

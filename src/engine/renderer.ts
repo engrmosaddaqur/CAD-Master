@@ -19,6 +19,7 @@ import {
   transformEntityForBlock,
   worldToScreen,
 } from './math';
+import { getTableGridAndTextGeometry, tessellatePolylinePoints } from './drawingTools';
 import { PAPER_DIMENSIONS_MM } from './pdfPrint';
 import type { CadCursorMode } from './commands';
 import { formatAngleValue, formatLinearValue } from './units';
@@ -230,6 +231,29 @@ function isLightHexColor(hex?: string): boolean {
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62;
 }
 
+export function resolveEntityTransparency(
+  ent: Pick<CadEntity, 'transparency'>,
+  layer?: Layer,
+  fallbackTransparency = 0
+): number {
+  const raw =
+    ent.transparency > 0
+      ? ent.transparency
+      : layer && layer.transparency > 0
+        ? layer.transparency
+        : fallbackTransparency;
+  return Math.max(0, Math.min(90, raw || 0));
+}
+
+export function resolveEntityAlpha(
+  ent: Pick<CadEntity, 'transparency'>,
+  layer?: Layer,
+  fallbackTransparency = 0
+): number {
+  const trans = resolveEntityTransparency(ent, layer, fallbackTransparency);
+  return Math.max(0.1, 1 - trans / 100);
+}
+
 function getLineDash(lt: LinetypeName, scale = 1): number[] {
   const s = Math.max(0.45, Math.min(3.5, scale));
   switch (lt) {
@@ -347,7 +371,8 @@ function drawHighlightedOverlayEntities(
   height: number,
   doc: DrawingDocument,
   camera: ViewportCamera,
-  transient: RenderTransientState
+  transient: RenderTransientState,
+  hiddenLayerIds?: ReadonlySet<string>
 ) {
   const hoveredId = transient.hoveredId;
   const hlIds = transient.highlightIds;
@@ -358,6 +383,7 @@ function drawHighlightedOverlayEntities(
   for (const ent of doc.entities) {
     const isHovered = hoveredId === ent.id || Boolean(hlIds?.has(ent.id));
     if (!isHovered) continue;
+    if (hiddenLayerIds?.has(ent.layerId)) continue;
     const layer = layerMap.get(ent.layerId);
     if (layer && (!layer.visible || layer.frozen)) continue;
     const isSelected = transient.selectedIds.has(ent.id);
@@ -479,7 +505,15 @@ export function renderCadViewport(
         ctx.beginPath();
         ctx.rect(vpRect.x, vpRect.y, vpRect.width, vpRect.height);
         ctx.clip();
-        drawHighlightedOverlayEntities(ctx, width, height, doc, vpCam, transient);
+        drawHighlightedOverlayEntities(
+          ctx,
+          width,
+          height,
+          doc,
+          vpCam,
+          transient,
+          activeVp.hiddenLayerIds?.length ? new Set(activeVp.hiddenLayerIds) : undefined
+        );
         ctx.restore();
       } else if (activeLayout.paperEntities && activeLayout.paperEntities.length > 0) {
         const paperDoc = makePaperContrastDoc(doc, activeLayout.paperEntities);
@@ -844,7 +878,8 @@ function drawDocumentEntities(
   height: number,
   doc: DrawingDocument,
   camera: ViewportCamera,
-  transient: RenderTransientState
+  transient: RenderTransientState,
+  hiddenLayerIds?: ReadonlySet<string>
 ) {
   const layerMap = new Map(doc.layers.map((l) => [l.id, l]));
   const dimMap = new Map(doc.dimStyles.map((s) => [s.id, s]));
@@ -866,6 +901,7 @@ function drawDocumentEntities(
   ctx.miterLimit = 3;
 
   for (const ent of doc.entities) {
+    if (hiddenLayerIds?.has(ent.layerId)) continue;
     const layer = layerMap.get(ent.layerId);
     if (layer && (!layer.visible || layer.frozen)) continue;
     const isSelected = transient.selectedIds.has(ent.id);
@@ -926,7 +962,8 @@ function drawEntity(
   viewH: number,
   depth = 0,
   viewBBox?: BBox,
-  allowSelectionGlow = true
+  allowSelectionGlow = true,
+  fallbackTransparency = 0
 ) {
   if (ent.type === 'point' && ent.isDefpoint && !isSelected && !isHovered) {
     return;
@@ -941,7 +978,7 @@ function drawEntity(
       ? layer?.linetype || 'Continuous'
       : ent.linetype;
   const lt: LinetypeName = rawLt === 'Continuous' || rawLt === 'Dashed' || rawLt === 'Hidden' || rawLt === 'Center' || rawLt === 'DashDot' || rawLt === 'Phantom' ? rawLt : 'Continuous';
-  const trans = ent.transparency > 0 ? ent.transparency : layer?.transparency ?? 0;
+  const trans = resolveEntityTransparency(ent, layer, fallbackTransparency);
 
   ctx.save();
   ctx.globalAlpha = Math.max(0.1, 1 - trans / 100);
@@ -980,11 +1017,16 @@ function drawEntity(
     }
     case 'polyline': {
       if (ent.points.length < 2) break;
+      const drawPts =
+        ent.bulges && ent.bulges.some((b) => Math.abs(b) > 1e-6)
+          ? tessellatePolylinePoints(ent.points, ent.bulges, ent.closed, 8)
+          : ent.points;
+      if (drawPts.length < 2) break;
       ctx.beginPath();
-      const first = worldToScreen(ent.points[0], camera);
+      const first = worldToScreen(drawPts[0], camera);
       ctx.moveTo(first.x, first.y);
-      for (let i = 1; i < ent.points.length; i++) {
-        const pt = worldToScreen(ent.points[i], camera);
+      for (let i = 1; i < drawPts.length; i++) {
+        const pt = worldToScreen(drawPts[i], camera);
         ctx.lineTo(pt.x, pt.y);
       }
       if (ent.closed) ctx.closePath();
@@ -1001,6 +1043,65 @@ function drawEntity(
         ctx.fill();
       }
       ctx.stroke();
+      break;
+    }
+    case 'table': {
+      const geo = getTableGridAndTextGeometry(ent);
+      if (ent.headerRow && ent.rows >= 1 && geo.corners.length === 4) {
+        const headerH = ent.rowHeights[0] || 100;
+        const totalH = ent.rowHeights.reduce((s, h) => s + h, 0) || headerH;
+        const frac = Math.min(1, headerH / totalH);
+        const tl = worldToScreen(geo.corners[0], camera);
+        const tr = worldToScreen(geo.corners[1], camera);
+        const br = worldToScreen(
+          {
+            x: geo.corners[1].x + (geo.corners[2].x - geo.corners[1].x) * frac,
+            y: geo.corners[1].y + (geo.corners[2].y - geo.corners[1].y) * frac,
+          },
+          camera
+        );
+        const bl = worldToScreen(
+          {
+            x: geo.corners[0].x + (geo.corners[3].x - geo.corners[0].x) * frac,
+            y: geo.corners[0].y + (geo.corners[3].y - geo.corners[0].y) * frac,
+          },
+          camera
+        );
+        ctx.save();
+        ctx.globalAlpha *= 0.12;
+        ctx.beginPath();
+        ctx.moveTo(tl.x, tl.y);
+        ctx.lineTo(tr.x, tr.y);
+        ctx.lineTo(br.x, br.y);
+        ctx.lineTo(bl.x, bl.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.beginPath();
+      for (const [a, b] of geo.lines) {
+        const sa = worldToScreen(a, camera);
+        const sb = worldToScreen(b, camera);
+        ctx.moveTo(sa.x, sa.y);
+        ctx.lineTo(sb.x, sb.y);
+      }
+      ctx.stroke();
+
+      const px = ent.textHeight * camera.zoom;
+      if (px >= 2.2) {
+        const rotRad = -degToRad(ent.rotation || 0);
+        for (const cell of geo.cellTexts) {
+          const sc = worldToScreen(cell.center, camera);
+          ctx.save();
+          ctx.translate(sc.x, sc.y);
+          if (Math.abs(rotRad) > 1e-6) ctx.rotate(rotRad);
+          ctx.font = `${cell.isHeader ? '700' : '400'} ${Math.max(3, px)}px "Plus Jakarta Sans", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(cell.text, 0, 0);
+          ctx.restore();
+        }
+      }
       break;
     }
     case 'mline': {
@@ -1174,7 +1275,7 @@ function drawEntity(
 
       if (ent.pattern === 'SOLID') {
         if (doc.settings.applySolidFill !== false) {
-          ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.35);
+          ctx.globalAlpha = Math.max(0.035, ctx.globalAlpha * 0.35);
           ctx.fill('evenodd');
           if (isSelected || isHovered) ctx.stroke();
         } else {
@@ -1561,7 +1662,8 @@ function drawEntity(
           viewH,
           depth + 1,
           viewBBox,
-          allowSelectionGlow
+          allowSelectionGlow,
+          trans
         );
       }
       break;
@@ -2024,12 +2126,20 @@ function drawPaperSpaceLayout(
     ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
 
     const vpCam = getViewportModelCamera(vp, sheetH, camera);
-    drawDocumentEntities(ctx, width, height, doc, vpCam, {
-      ...transient,
-      selectedIds: isActiveVp ? transient.selectedIds : new Set(),
-      hoveredId: isActiveVp ? transient.hoveredId : null,
-      highlightIds: isActiveVp ? transient.highlightIds : undefined,
-    });
+    drawDocumentEntities(
+      ctx,
+      width,
+      height,
+      doc,
+      vpCam,
+      {
+        ...transient,
+        selectedIds: isActiveVp ? transient.selectedIds : new Set(),
+        hoveredId: isActiveVp ? transient.hoveredId : null,
+        highlightIds: isActiveVp ? transient.highlightIds : undefined,
+      },
+      vp.hiddenLayerIds?.length ? new Set(vp.hiddenLayerIds) : undefined
+    );
     ctx.restore();
 
     if (isActiveVp) {

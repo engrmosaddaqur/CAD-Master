@@ -7,6 +7,11 @@ import {
   polarPoint,
   radToDeg,
 } from './math';
+import {
+  generateHatchWorldSegments,
+  getTableGridAndTextGeometry,
+  tessellatePolylinePoints,
+} from './drawingTools';
 import type {
   CadEntity,
   DimensionStyle,
@@ -50,6 +55,13 @@ function resolveEntityColor(ent: CadEntity, layerMap: Map<string, Layer>, monoch
   return [r * 0.85, g * 0.85, b * 0.85];
 }
 
+function resolveEntityAlpha(ent: CadEntity, layerMap: Map<string, Layer>): number {
+  const layerTrans = layerMap.get(ent.layerId)?.transparency ?? 0;
+  const effectiveTrans = ent.transparency > 0 ? ent.transparency : layerTrans;
+  const clamped = Math.max(0, Math.min(90, effectiveTrans));
+  return Math.max(0.1, Number((1 - clamped / 100).toFixed(2)));
+}
+
 export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8Array {
   const basePaper = PAPER_DIMENSIONS_MM[setup.paperSize];
   const pageWmm = setup.orientation === 'landscape' ? basePaper.height : basePaper.width;
@@ -79,6 +91,18 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
   const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
   const ops: string[] = [];
 
+  // Track ExtGState alpha entries so transparent layers/entities plot accurately
+  const usedAlphaStates = new Map<string, number>();
+  const ensureAlphaState = (alpha: number): string => {
+    const pct = Math.max(10, Math.min(100, Math.round(alpha * 100)));
+    const key = `GS${String(pct).padStart(3, '0')}`;
+    if (!usedAlphaStates.has(key)) {
+      usedAlphaStates.set(key, pct / 100);
+    }
+    return key;
+  };
+  ensureAlphaState(1);
+
   const emitPdfEntities = (
     entities: CadEntity[],
     toPdf: (p: Point2D) => [number, number],
@@ -90,17 +114,95 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
       ops.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
     };
 
+    const tracePolygonPath = (pts: Point2D[]) => {
+      if (pts.length < 3) return;
+      const [x0, y0] = toPdf(pts[0]);
+      ops.push(`${x0.toFixed(2)} ${y0.toFixed(2)} m`);
+      for (let i = 1; i < pts.length; i++) {
+        const [xi, yi] = toPdf(pts[i]);
+        ops.push(`${xi.toFixed(2)} ${yi.toFixed(2)} l`);
+      }
+      ops.push('h');
+    };
+
     const renderEntity = (ent: CadEntity) => {
       const [r, g, b] = resolveEntityColor(ent, layerMap, setup.colorMode === 'monochrome');
+      const alpha = resolveEntityAlpha(ent, layerMap);
+      const gsKey = ensureAlphaState(alpha);
       const lwMm = ent.lineweight > 0 ? ent.lineweight : layerMap.get(ent.layerId)?.lineweight ?? 0.25;
       const lwPt = setup.useLineweights ? Math.max(0.35, lwMm * MM_TO_PT * 0.9) : 0.6;
-      ops.push(`${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${lwPt.toFixed(2)} w`);
+      ops.push(`/${gsKey} gs ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${lwPt.toFixed(2)} w`);
 
       const lt = ent.linetype === 'BYLAYER' ? layerMap.get(ent.layerId)?.linetype || 'Continuous' : ent.linetype;
       if (lt === 'Dashed' || lt === 'Hidden') ops.push('[5 3] 0 d');
       else if (lt === 'Center' || lt === 'DashDot') ops.push('[8 2 2 2] 0 d');
       else if (lt === 'Phantom') ops.push('[10 2 2 2 2 2] 0 d');
       else ops.push('[] 0 d');
+
+      if (ent.type === 'polyline') {
+        const pts = ent.bulges?.some((bv) => Math.abs(bv) > 1e-6)
+          ? tessellatePolylinePoints(ent.points, ent.bulges, ent.closed, 8)
+          : ent.points;
+        if (pts.length >= 2) {
+          if (ent.closed && ent.wipeout && pts.length >= 3) {
+            ops.push('q 1.000 1.000 1.000 rg /GS100 gs');
+            tracePolygonPath(pts);
+            ops.push('f Q');
+            ops.push(`/${gsKey} gs ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG`);
+          } else if (ent.closed && ent.filled && pts.length >= 3) {
+            tracePolygonPath(pts);
+            ops.push('B');
+            return;
+          }
+          const [x0, y0] = toPdf(pts[0]);
+          ops.push(`${x0.toFixed(2)} ${y0.toFixed(2)} m`);
+          for (let i = 1; i < pts.length; i++) {
+            const [xi, yi] = toPdf(pts[i]);
+            ops.push(`${xi.toFixed(2)} ${yi.toFixed(2)} l`);
+          }
+          ops.push(ent.closed ? 'h S' : 'S');
+        }
+        return;
+      }
+
+      if (ent.type === 'table') {
+        const geom = getTableGridAndTextGeometry(ent);
+        if (ent.headerRow && ent.rows >= 1 && geom.corners.length === 4) {
+          const [c0, c1] = [geom.corners[0], geom.corners[1]];
+          const rh0 = Math.max(1, ent.rowHeights[0] || 100);
+          const totalH = ent.rowHeights.reduce((s, v) => s + Math.max(1, v), 0) || 1;
+          const frac = rh0 / totalH;
+          const h3 = {
+            x: c1.x + (geom.corners[2].x - c1.x) * frac,
+            y: c1.y + (geom.corners[2].y - c1.y) * frac,
+          };
+          const h4 = {
+            x: c0.x + (geom.corners[3].x - c0.x) * frac,
+            y: c0.y + (geom.corners[3].y - c0.y) * frac,
+          };
+          ops.push('q 0.900 0.930 0.960 rg /GS030 gs');
+          tracePolygonPath([c0, c1, h3, h4]);
+          ops.push('f Q');
+          ops.push(`/${gsKey} gs ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg`);
+        }
+        for (const [a, bPt] of geom.lines) drawSegment(a, bPt);
+        const rad = ((ent.rotation || 0) * Math.PI) / 180;
+        const cRot = Math.cos(rad);
+        const sRot = Math.sin(rad);
+        for (const cell of geom.cellTexts) {
+          const fontPt = Math.max(5, Math.min(20, cell.height * scalePtPerUnit));
+          const [cx, cy] = toPdf(cell.center);
+          const approxW = cell.text.length * fontPt * 0.56;
+          const ox = -approxW / 2;
+          const oy = -fontPt * 0.34;
+          const tx = cx + ox * cRot - oy * sRot;
+          const ty = cy + ox * sRot + oy * cRot;
+          ops.push(
+            `BT /F1 ${fontPt.toFixed(2)} Tf ${cRot.toFixed(4)} ${sRot.toFixed(4)} ${(-sRot).toFixed(4)} ${cRot.toFixed(4)} ${tx.toFixed(2)} ${ty.toFixed(2)} Tm (${escapePdfText(cell.text)}) Tj ET`
+          );
+        }
+        return;
+      }
 
       const segs = getEntitySegments(ent);
       if (segs.length > 0 && ent.type !== 'hatch') {
@@ -217,8 +319,27 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
         }
         case 'hatch': {
           if (ent.boundary.length >= 3) {
-            for (let i = 0; i < ent.boundary.length; i++) {
-              drawSegment(ent.boundary[i], ent.boundary[(i + 1) % ent.boundary.length]);
+            if (ent.pattern === 'SOLID') {
+              const fillGs = ensureAlphaState(Math.min(alpha, 0.35));
+              ops.push(`q /${fillGs} gs`);
+              tracePolygonPath(ent.boundary);
+              if (ent.holes) {
+                for (const hole of ent.holes) tracePolygonPath(hole);
+              }
+              ops.push('f* Q');
+            } else {
+              const hatchSegs = generateHatchWorldSegments(ent, 1400);
+              ops.push('q');
+              tracePolygonPath(ent.boundary);
+              if (ent.holes) {
+                for (const hole of ent.holes) tracePolygonPath(hole);
+              }
+              ops.push('W* n');
+              for (const [a, bPt] of hatchSegs) drawSegment(a, bPt);
+              ops.push('Q');
+              for (let i = 0; i < ent.boundary.length; i++) {
+                drawSegment(ent.boundary[i], ent.boundary[(i + 1) % ent.boundary.length]);
+              }
             }
           }
           break;
@@ -312,11 +433,13 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
       const vpCxPt = vxPt + vwPt / 2;
       const vpCyPt = vyPt + vhPt / 2;
       const vpScalePt = Math.max(1e-6, vp.modelScale * mmScalePt);
+      const hiddenSet = vp.hiddenLayerIds && vp.hiddenLayerIds.length > 0 ? new Set(vp.hiddenLayerIds) : null;
+      const vpEntities = hiddenSet ? visibleEntities.filter((e) => !hiddenSet.has(e.layerId)) : visibleEntities;
 
       ops.push('q');
       ops.push(`${vxPt.toFixed(2)} ${vyPt.toFixed(2)} ${vwPt.toFixed(2)} ${vhPt.toFixed(2)} re W n`);
       emitPdfEntities(
-        visibleEntities,
+        vpEntities,
         (p) => [
           vpCxPt + (p.x - vp.modelCenter.x) * vpScalePt,
           vpCyPt + (p.y - vp.modelCenter.y) * vpScalePt,
@@ -326,7 +449,7 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
       ops.push('Q');
 
       if (vp.showBorder !== false) {
-        ops.push('0.25 0.3 0.38 RG 0.65 w [] 0 d');
+        ops.push('0.25 0.3 0.38 RG 0.65 w [] 0 d /GS100 gs');
         ops.push(`${vxPt.toFixed(2)} ${vyPt.toFixed(2)} ${vwPt.toFixed(2)} ${vhPt.toFixed(2)} re S`);
       }
     }
@@ -346,7 +469,7 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
       const tbHpt = 26 * mmScalePt;
       const tbXpt = (sheetOffX + (sheetWmm - 10) * sheetFit) * MM_TO_PT - tbWpt;
       const tbYpt = (sheetOffY + 10 * sheetFit) * MM_TO_PT;
-      ops.push('0.15 0.15 0.15 RG 0.7 w [] 0 d');
+      ops.push('0.15 0.15 0.15 RG 0.7 w [] 0 d /GS100 gs');
       ops.push(`${tbXpt.toFixed(2)} ${tbYpt.toFixed(2)} ${tbWpt.toFixed(2)} ${tbHpt.toFixed(2)} re S`);
       const tb = activeLayout.titleBlock;
       ops.push('0.1 0.1 0.1 rg');
@@ -416,6 +539,10 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
     ops.push('Q');
   }
 
+  const extGStateEntries = Array.from(usedAlphaStates.entries())
+    .map(([key, alpha]) => `/${key} << /Type /ExtGState /ca ${alpha.toFixed(2)} /CA ${alpha.toFixed(2)} >>`)
+    .join(' ');
+
   const contentStream = ops.join('\n');
   const encoder = new TextEncoder();
   const streamBytes = encoder.encode(contentStream);
@@ -424,7 +551,7 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
   const objects: string[] = [
     '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
     '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWpt.toFixed(2)} ${pageHpt.toFixed(2)}] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`,
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWpt.toFixed(2)} ${pageHpt.toFixed(2)}] /Resources << /Font << /F1 4 0 R >> /ExtGState << ${extGStateEntries} >> >> /Contents 5 0 R >>\nendobj\n`,
     '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
     `5 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n${contentStream}\nendstream\nendobj\n`,
   ];
