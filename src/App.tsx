@@ -4,7 +4,10 @@ import {
   arcAnglesFrom3Points,
   boxMatchesBounds,
   breakEntityAtPoint,
+  breakEntityBetweenPoints,
+  circleFrom3Points,
   closestPointOnSegment,
+  computeThroughOffsetDistance,
   createDefaultHatch,
   createId,
   degToRad,
@@ -24,11 +27,13 @@ import {
   getDocumentBBox,
   getEntityBBox,
   getEntityGrips,
+  getPickableEdgeEndpoints,
   getPolygonVertices,
   getRectVertices,
   getSelectionGeometricSummary,
   hitTestEntities,
   joinEntitiesWithReport,
+  lengthenEntityAdvanced,
   lengthenEntityByDelta,
   midpoint,
   mirrorEntity,
@@ -188,16 +193,23 @@ import type { RibbonTabId } from './components/CadRibbon';
 import {
   DIMENSION_TOOLS,
   DRAW_TOOLS,
+  FloatingToolbarWindow,
   HorizontalToolbarStrip,
   MODIFY_TOOLS,
   VerticalToolbarColumn,
+  type StartToolbarDragHandler,
 } from './components/VerticalToolbars';
 import {
   getDefaultToolbarConfig,
+  loadPanelDockConfig,
   loadToolbarConfig,
+  savePanelDockConfig,
   saveToolbarConfig,
+  type PanelDockSide,
   type SingleToolbarConfig,
+  type ToolbarDockSide,
   type ToolbarId,
+  type WorkspacePanelDockConfig,
   type WorkspaceToolbarConfig,
 } from './engine/toolbarConfig';
 import { RightPanels, type RightPanelTab } from './components/RightPanels';
@@ -232,6 +244,14 @@ interface ActiveCommandSession {
   targetEntityIds: string[];
   pickPoints?: Point2D[];
   compoundSegIndices?: number[];
+  multiple?: boolean;
+  copyMode?: boolean;
+  eraseSource?: boolean;
+  throughMode?: boolean;
+  breakTwoPoint?: boolean;
+  lengthenMode?: 'delta' | 'total' | 'percent';
+  dimSelectObj?: boolean;
+  rectDimMode?: boolean;
 }
 
 interface DrawingTab {
@@ -369,7 +389,8 @@ function computePreviewData(
   camZoom: number,
   baseProps: { layerId: string; color: string; linetype: 'BYLAYER'; lineweight: -1; transparency: 0 },
   isLayerLockedFn: (layerId: string) => boolean,
-  spaceEntities: CadEntity[]
+  spaceEntities: CadEntity[],
+  shiftKey = false
 ): { previewEntities: CadEntity[]; previewHighlightIds: Set<string> } {
   const empty = { previewEntities: [] as CadEntity[], previewHighlightIds: new Set<string>() };
   if (!activeCommand) return empty;
@@ -513,9 +534,34 @@ function computePreviewData(
   if (c.id === 'RAY' && c.points.length === 1) {
     return { previewEntities: [{ ...base, type: 'ray', origin: c.points[0], direction: normalize(sub(targetPt, c.points[0])) }], previewHighlightIds: highlights };
   }
-  if (c.id === 'CIRCLE' && c.points.length === 1) {
-    const r = Math.max(0.5, c.textParam === 'D' ? dist(c.points[0], targetPt) / 2 : dist(c.points[0], targetPt));
-    return { previewEntities: [{ ...base, type: 'circle', center: c.points[0], radius: r }], previewHighlightIds: highlights };
+  if (c.id === 'CIRCLE') {
+    if (c.textParam === '2P' && c.points.length === 1) {
+      const center = midpoint(c.points[0], targetPt);
+      const r = Math.max(0.5, dist(c.points[0], targetPt) / 2);
+      return {
+        previewEntities: [
+          { ...base, id: '__prev_c_dia__', color: '#facc15', type: 'line', p1: c.points[0], p2: targetPt },
+          { ...base, type: 'circle', center, radius: r },
+        ],
+        previewHighlightIds: highlights,
+      };
+    }
+    if (c.textParam === '3P') {
+      if (c.points.length === 1) {
+        return { previewEntities: [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }], previewHighlightIds: highlights };
+      }
+      if (c.points.length === 2) {
+        const spec = circleFrom3Points(c.points[0], c.points[1], targetPt);
+        if (spec) {
+          return { previewEntities: [{ ...base, type: 'circle', center: spec.center, radius: spec.radius }], previewHighlightIds: highlights };
+        }
+        return { previewEntities: [{ ...base, type: 'line', p1: c.points[0], p2: targetPt }], previewHighlightIds: highlights };
+      }
+    }
+    if (c.points.length === 1) {
+      const r = Math.max(0.5, c.textParam === 'D' ? dist(c.points[0], targetPt) / 2 : dist(c.points[0], targetPt));
+      return { previewEntities: [{ ...base, type: 'circle', center: c.points[0], radius: r }], previewHighlightIds: highlights };
+    }
   }
   if (c.id === 'ELLIPSE') {
     if (c.points.length === 1) {
@@ -555,7 +601,7 @@ function computePreviewData(
           radius: Math.max(1, dist(c.points[0], targetPt)),
           sides: c.numericParam || 6,
           rotation: Math.atan2(targetPt.y - c.points[0].y, targetPt.x - c.points[0].x),
-          inscribed: true,
+          inscribed: c.textParam !== 'C',
         },
       ],
       previewHighlightIds: highlights,
@@ -612,7 +658,10 @@ function computePreviewData(
     highlights.add(c.targetEntityIds[0]);
     const src = spaceEntities.find((e) => e.id === c.targetEntityIds[0]);
     if (src) {
-      const previewOff = offsetEntity(src, c.numericParam || 200, cursorWorld);
+      const effDist = c.throughMode
+        ? (computeThroughOffsetDistance(src, targetPt) ?? 0)
+        : (c.numericParam || 200);
+      const previewOff = effDist > 0 ? offsetEntity(src, effDist, targetPt) : null;
       if (previewOff) {
         return {
           previewEntities: [{ ...previewOff, id: '__preview_offset__', color: '#38bdf8', linetype: 'Dashed' }],
@@ -622,7 +671,9 @@ function computePreviewData(
     }
     return { previewEntities: [], previewHighlightIds: highlights };
   }
-  if (c.id === 'TRIM') {
+  const effectiveTrimOrExtend =
+    c.id === 'TRIM' ? (shiftKey ? 'EXTEND' : 'TRIM') : c.id === 'EXTEND' ? (shiftKey ? 'TRIM' : 'EXTEND') : null;
+  if (effectiveTrimOrExtend === 'TRIM') {
     const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
     if (hit && !isLayerLockedFn(hit.layerId)) {
       if (hit.type === 'line') {
@@ -699,7 +750,7 @@ function computePreviewData(
     }
     return empty;
   }
-  if (c.id === 'EXTEND') {
+  if (effectiveTrimOrExtend === 'EXTEND') {
     const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
     if (hit && !isLayerLockedFn(hit.layerId)) {
       if (hit.type === 'line') {
@@ -741,32 +792,82 @@ function computePreviewData(
             previewHighlightIds: highlights,
           };
         }
+      } else if (hit.type === 'polyline' || hit.type === 'mline') {
+        const explodedLines = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
+        let bestSeg: LineEntity | null = null;
+        let bestD = Infinity;
+        for (const seg of explodedLines) {
+          const d = closestPointOnSegment(cursorWorld, seg.p1, seg.p2).distance;
+          if (d < bestD) {
+            bestD = d;
+            bestSeg = seg;
+          }
+        }
+        if (bestSeg) {
+          const others = [
+            ...visibleEntities.filter((e) => e.id !== hit.id),
+            ...explodedLines.filter((s) => s.id !== bestSeg!.id),
+          ];
+          const extended = extendLineToBoundary(bestSeg, cursorWorld, others, doc.blocks);
+          if (extended) {
+            highlights.add(hit.id);
+            return {
+              previewEntities: [{ ...extended, id: '__prev_ext__', color: '#22c55e', linetype: 'Dashed' }],
+              previewHighlightIds: highlights,
+            };
+          }
+        }
       }
     }
     return empty;
   }
-  if (c.id === 'LENGTHEN' && Math.abs(c.numericParam) >= 1e-4) {
-    const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
-    if (hit && !isLayerLockedFn(hit.layerId)) {
-      const lengthened = lengthenEntityByDelta(hit, cursorWorld, c.numericParam);
-      if (lengthened) {
-        highlights.add(hit.id);
-        return {
-          previewEntities: [
-            {
-              ...lengthened,
-              id: '__prev_len__',
-              color: c.numericParam >= 0 ? '#22c55e' : '#ef4444',
-              linetype: 'Dashed',
-            },
-          ],
-          previewHighlightIds: highlights,
-        };
+  if (c.id === 'LENGTHEN' && (c.lengthenMode || 'delta')) {
+    const lMode = c.lengthenMode || 'delta';
+    if (lMode !== 'delta' || Math.abs(c.numericParam) >= 1e-4) {
+      const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
+      if (hit && !isLayerLockedFn(hit.layerId)) {
+        const lengthened = lengthenEntityAdvanced(hit, cursorWorld, lMode, c.numericParam);
+        if (lengthened) {
+          highlights.add(hit.id);
+          const isPositive =
+            lMode === 'delta' ? c.numericParam >= 0 : lMode === 'percent' ? c.numericParam >= 100 : true;
+          return {
+            previewEntities: [
+              {
+                ...lengthened,
+                id: '__prev_len__',
+                color: isPositive ? '#22c55e' : '#ef4444',
+                linetype: 'Dashed',
+              },
+            ],
+            previewHighlightIds: highlights,
+          };
+        }
       }
     }
     return empty;
   }
   if (c.id === 'BREAK') {
+    const arm = 10 / Math.max(1e-5, camZoom);
+    if (c.breakTwoPoint && c.targetEntityIds[0] && c.pickPoints?.[0]) {
+      const src = spaceEntities.find((e) => e.id === c.targetEntityIds[0]);
+      if (src) {
+        highlights.add(src.id);
+        const bp1 = c.pickPoints[0];
+        const bp2 = snapResult && dist(cursorWorld, snapResult.point) <= pickTol * 1.6 ? snapResult.point : cursorWorld;
+        const broken = breakEntityBetweenPoints(src, bp1, bp2, doc.blocks) || [];
+        return {
+          previewEntities: [
+            ...broken.map((seg, idx) => ({ ...seg, id: `__brk_seg_${idx}`, color: '#22c55e', linetype: 'Dashed' as const })),
+            { ...base, id: '__brk_a1__', color: '#facc15', linetype: 'Continuous', type: 'line', p1: { x: bp1.x - arm, y: bp1.y - arm }, p2: { x: bp1.x + arm, y: bp1.y + arm } },
+            { ...base, id: '__brk_b1__', color: '#facc15', linetype: 'Continuous', type: 'line', p1: { x: bp1.x - arm, y: bp1.y + arm }, p2: { x: bp1.x + arm, y: bp1.y - arm } },
+            { ...base, id: '__brk_a2__', color: '#facc15', linetype: 'Continuous', type: 'line', p1: { x: bp2.x - arm, y: bp2.y - arm }, p2: { x: bp2.x + arm, y: bp2.y + arm } },
+            { ...base, id: '__brk_b2__', color: '#facc15', linetype: 'Continuous', type: 'line', p1: { x: bp2.x - arm, y: bp2.y + arm }, p2: { x: bp2.x + arm, y: bp2.y - arm } },
+          ],
+          previewHighlightIds: highlights,
+        };
+      }
+    }
     const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
     if (hit && !isLayerLockedFn(hit.layerId)) {
       const bp =
@@ -774,7 +875,6 @@ function computePreviewData(
           ? snapResult.point
           : cursorWorld;
       const canBreak = Boolean(breakEntityAtPoint(hit, bp, doc.blocks)?.length);
-      const arm = 10 / Math.max(1e-5, camZoom);
       const markerColor = canBreak ? '#facc15' : '#ef4444';
       if (canBreak) highlights.add(hit.id);
       return {
@@ -862,6 +962,19 @@ function computePreviewData(
       ],
       previewHighlightIds: highlights,
     };
+  }
+  if ((c.id === 'DIMLINEAR' || c.id === 'DIMALIGNED') && c.points.length === 0 && c.dimSelectObj) {
+    const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
+    if (hit) {
+      const edge = getPickableEdgeEndpoints(hit, cursorWorld, doc.blocks);
+      if (edge) {
+        highlights.add(hit.id);
+        return {
+          previewEntities: [{ ...base, id: '__dim_obj_edge__', color: '#38bdf8', type: 'line', p1: edge.p1, p2: edge.p2 }],
+          previewHighlightIds: highlights,
+        };
+      }
+    }
   }
   if ((c.id === 'DIMLINEAR' || c.id === 'DIMALIGNED') && c.points.length === 2) {
     return {
@@ -966,15 +1079,24 @@ function computePreviewData(
       previewHighlightIds: highlights,
     };
   }
+  if (c.id === 'SCALE' && c.points.length === 1) {
+    return {
+      previewEntities: [{ ...base, color: '#facc15', type: 'line', p1: c.points[0], p2: targetPt }],
+      previewHighlightIds: highlights,
+    };
+  }
   if (c.id === 'SCALE' && c.points.length === 2) {
     const basePt = c.points[0];
     const refLen = Math.max(1e-6, dist(basePt, c.points[1]));
     const factor = Math.max(0.01, dist(basePt, targetPt) / refLen);
     const selSet = new Set(c.selectedIdsAtStart);
     return {
-      previewEntities: spaceEntities
-        .filter((e) => selSet.has(e.id))
-        .map((e) => ({ ...scaleEntity(e, basePt, factor), id: `prev_${e.id}`, color: '#38bdf8' })),
+      previewEntities: [
+        { ...base, id: '__scale_ref__', color: '#facc15', type: 'line', p1: basePt, p2: targetPt },
+        ...spaceEntities
+          .filter((e) => selSet.has(e.id))
+          .map((e) => ({ ...scaleEntity(e, basePt, factor), id: `prev_${e.id}`, color: '#38bdf8' })),
+      ],
       previewHighlightIds: highlights,
     };
   }
@@ -1126,10 +1248,31 @@ function CadMasterApp() {
   const [editingLayoutId, setEditingLayoutId] = useState<string | null>(null);
   const [editingLayoutName, setEditingLayoutName] = useState<string>('');
 
-  const [rightTab, setRightTab] = useState<RightPanelTab>('layers');
-  const [showRightPanels, setShowRightPanels] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 900 : true
+  const [panelDockConfig, setPanelDockConfig] = useState<WorkspacePanelDockConfig>(() =>
+    loadPanelDockConfig(typeof window !== 'undefined' ? window.innerWidth >= 900 : true)
   );
+  const rightTab = panelDockConfig.activeTab;
+  const showRightPanels = panelDockConfig.visible;
+  const setRightTab = useCallback((tab: RightPanelTab) => {
+    setPanelDockConfig((prev) => ({ ...prev, activeTab: tab }));
+  }, []);
+  const setShowRightPanels = useCallback((updater: boolean | ((prev: boolean) => boolean)) => {
+    setPanelDockConfig((prev) => ({
+      ...prev,
+      visible: typeof updater === 'function' ? updater(prev.visible) : updater,
+    }));
+  }, []);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const [activeDockDrag, setActiveDockDrag] = useState<{
+    kind: 'toolbar' | 'panel';
+    toolbarId?: ToolbarId;
+    label: string;
+    targetDock: ToolbarDockSide | PanelDockSide;
+    pointerX: number;
+    pointerY: number;
+    grabOffsetX: number;
+    grabOffsetY: number;
+  } | null>(null);
   const [workspaceMode, setWorkspaceMode] = useState<'edit' | 'fastview'>('edit');
   const [workspacePreset, setWorkspacePreset] = useState<WorkspacePreset>('drafting');
   const [ribbonTab, setRibbonTab] = useState<RibbonTabId>('Home');
@@ -1209,6 +1352,7 @@ function CadMasterApp() {
   const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
   const snapResultRef = useRef<SnapResult | null>(null);
   const hoveredIdRef = useRef<string | null>(null);
+  const shiftKeyPressedRef = useRef<boolean>(false);
   const hotGripRef = useRef<{ entityId: string; gripIndex: number } | null>(null);
   const hotViewportGripRef = useRef<{ viewportId: string; gripIndex: number } | null>(null);
   const selectionBoxRef = useRef<{ startScreen: Point2D; currentScreen: Point2D; subtract?: boolean } | null>(null);
@@ -1388,6 +1532,10 @@ function CadMasterApp() {
     saveToolbarConfig(toolbarConfig);
   }, [toolbarConfig]);
 
+  useEffect(() => {
+    savePanelDockConfig(panelDockConfig);
+  }, [panelDockConfig]);
+
   const openCustomizeToolbar = useCallback((id: ToolbarId) => {
     setToolbarCustomizeTab(id);
     setActiveModal('toolbar_customize');
@@ -1396,6 +1544,119 @@ function CadMasterApp() {
   const updateSingleToolbarConfig = useCallback((id: ToolbarId, next: SingleToolbarConfig) => {
     setToolbarConfig((prev) => ({ ...prev, [id]: next }));
   }, []);
+
+  const resolveDockZoneForPoint = useCallback(
+    (kind: 'toolbar' | 'panel', clientX: number, clientY: number): ToolbarDockSide | PanelDockSide => {
+      const ws = workspaceRef.current?.getBoundingClientRect();
+      if (!ws) return 'floating';
+      const edgeX = kind === 'panel' ? Math.min(115, ws.width * 0.16) : Math.min(76, ws.width * 0.12);
+      const edgeY = Math.min(54, ws.height * 0.14);
+      if (clientX <= ws.left + edgeX) return 'left';
+      if (clientX >= ws.right - edgeX) return 'right';
+      if (kind === 'toolbar') {
+        if (clientY <= ws.top + edgeY) return 'top';
+        if (clientY >= ws.bottom - edgeY) return 'bottom';
+      }
+      return 'floating';
+    },
+    []
+  );
+
+  const startToolbarDrag = useCallback<StartToolbarDragHandler>(
+    (toolbarId, clientX, clientY, grabOffsetX, grabOffsetY) => {
+      const initialDock = resolveDockZoneForPoint('toolbar', clientX, clientY);
+      setActiveDockDrag({
+        kind: 'toolbar',
+        toolbarId,
+        label: 'Toolbar',
+        targetDock: initialDock,
+        pointerX: clientX,
+        pointerY: clientY,
+        grabOffsetX,
+        grabOffsetY,
+      });
+
+      const onMove = (ev: PointerEvent) => {
+        const nextDock = resolveDockZoneForPoint('toolbar', ev.clientX, ev.clientY);
+        setActiveDockDrag((prev) =>
+          prev ? { ...prev, pointerX: ev.clientX, pointerY: ev.clientY, targetDock: nextDock } : prev
+        );
+      };
+
+      const onUp = (ev: PointerEvent) => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        const finalDock = resolveDockZoneForPoint('toolbar', ev.clientX, ev.clientY) as ToolbarDockSide;
+        const ws = workspaceRef.current?.getBoundingClientRect();
+        setActiveDockDrag(null);
+        setToolbarConfig((prev) => {
+          const cur = prev[toolbarId];
+          if (finalDock === 'floating' && ws) {
+            const floatX = Math.max(8, Math.min(Math.max(8, ws.width - 140), Math.round(ev.clientX - ws.left - grabOffsetX)));
+            const floatY = Math.max(8, Math.min(Math.max(8, ws.height - 44), Math.round(ev.clientY - ws.top - grabOffsetY)));
+            return {
+              ...prev,
+              [toolbarId]: { ...cur, dock: 'floating', floatX, floatY },
+            };
+          }
+          return {
+            ...prev,
+            [toolbarId]: { ...cur, dock: finalDock },
+          };
+        });
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [resolveDockZoneForPoint]
+  );
+
+  const startPanelDrag = useCallback(
+    (clientX: number, clientY: number, grabOffsetX: number, grabOffsetY: number) => {
+      const initialDock = resolveDockZoneForPoint('panel', clientX, clientY) as PanelDockSide;
+      setActiveDockDrag({
+        kind: 'panel',
+        label: 'CAD Palette',
+        targetDock: initialDock,
+        pointerX: clientX,
+        pointerY: clientY,
+        grabOffsetX,
+        grabOffsetY,
+      });
+
+      const onMove = (ev: PointerEvent) => {
+        const nextDock = resolveDockZoneForPoint('panel', ev.clientX, ev.clientY) as PanelDockSide;
+        setActiveDockDrag((prev) =>
+          prev ? { ...prev, pointerX: ev.clientX, pointerY: ev.clientY, targetDock: nextDock } : prev
+        );
+      };
+
+      const onUp = (ev: PointerEvent) => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        const finalDock = resolveDockZoneForPoint('panel', ev.clientX, ev.clientY) as PanelDockSide;
+        const ws = workspaceRef.current?.getBoundingClientRect();
+        setActiveDockDrag(null);
+        setPanelDockConfig((prev) => {
+          if (finalDock === 'floating' && ws) {
+            const floatX = Math.max(8, Math.min(Math.max(8, ws.width - prev.width), Math.round(ev.clientX - ws.left - grabOffsetX)));
+            const floatY = Math.max(8, Math.min(Math.max(8, ws.height - 180), Math.round(ev.clientY - ws.top - grabOffsetY)));
+            return { ...prev, dock: 'floating', floatX, floatY };
+          }
+          return { ...prev, dock: finalDock };
+        });
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [resolveDockZoneForPoint]
+  );
 
   // Check crash recovery snapshot only if workspace state was not already restored
   useEffect(() => {
@@ -2022,9 +2283,10 @@ function CadMasterApp() {
       effCam.zoom,
       baseProps,
       (lid) => Boolean(layerMap.get(lid)?.locked),
-      spaceEnts
+      spaceEnts,
+      shiftKeyPressedRef.current
     );
-    const spec = getCommandCursorSpec(cmd?.id ?? null, cmd?.step ?? 0, cmd?.points.length ?? 0);
+    const spec = getCommandCursorSpec(cmd?.id ?? null, cmd?.step ?? 0, cmd?.points.length ?? 0, Boolean(cmd?.dimSelectObj));
     const hasLinearOrAlignedDim =
       Boolean(lastLinearDimRef.current) ||
       spaceEnts.some((e) => e.type === 'dimension' && (e.subtype === 'linear' || e.subtype === 'aligned'));
@@ -2040,6 +2302,14 @@ function CadMasterApp() {
             numericParam: cmd.numericParam,
             numericParam2: cmd.numericParam2,
             textParam: cmd.textParam,
+            multiple: cmd.multiple,
+            copyMode: cmd.copyMode,
+            eraseSource: cmd.eraseSource,
+            throughMode: cmd.throughMode,
+            breakTwoPoint: cmd.breakTwoPoint,
+            lengthenMode: cmd.lengthenMode,
+            dimSelectObj: cmd.dimSelectObj,
+            rectDimMode: cmd.rectDimMode,
           }
         : null,
       isBoxSelectActive,
@@ -2587,7 +2857,11 @@ function CadMasterApp() {
       selectionBoxRef.current = null;
       selectionBoxDraggingRef.current = false;
       selectionBoxIgnoreNextMouseUpRef.current = false;
+      hoveredIdRef.current = null;
+      hotGripRef.current = null;
+      hotViewportGripRef.current = null;
       setIsTwoClickBoxSelecting(false);
+      let effectiveCmdId = cmdId;
       const currentDoc = docRef.current;
       const activeLay = currentDoc.layouts.find((l) => l.id === currentDoc.activeLayoutId) || currentDoc.layouts[0];
       const spaceEnts = getSpaceEntities(currentDoc);
@@ -3075,62 +3349,108 @@ function CadMasterApp() {
         }
       }
 
-      if (cmdId === 'DIMCONTINUE' || cmdId === 'DIMBASELINE') {
+      if (effectiveCmdId === 'DIMCONTINUE' || effectiveCmdId === 'DIMBASELINE') {
+        const selectedDim =
+          selectedIds.size > 0
+            ? spaceEnts.find(
+                (e): e is DimensionEntity =>
+                  selectedIds.has(e.id) &&
+                  e.type === 'dimension' &&
+                  (e.subtype === 'linear' || e.subtype === 'aligned')
+              )
+            : undefined;
         const fallbackDim =
+          selectedDim ||
           lastLinearDim ||
           [...spaceEnts]
             .reverse()
             .find((e): e is DimensionEntity => e.type === 'dimension' && (e.subtype === 'linear' || e.subtype === 'aligned')) ||
           null;
         if (!fallbackDim) {
-          appendLog(`${cmdId}: Create a Linear or Aligned dimension first.`, 'error');
-          return;
+          appendLog(
+            `${effectiveCmdId}: No Linear or Aligned dimension exists yet — starting Linear Dimension first.`,
+            'info'
+          );
+          effectiveCmdId = 'DIMLINEAR';
+        } else if (fallbackDim !== lastLinearDim) {
+          setLastLinearDim(fallbackDim);
         }
-        if (!lastLinearDim) setLastLinearDim(fallbackDim);
       }
 
       // Interactive multi-step commands
-      setLastCommandId(cmdId);
+      setLastCommandId(effectiveCmdId);
       const selArr = Array.from(selectedIds);
       const defaultParam =
-        cmdId === 'OFFSET' || cmdId === 'HATCH' || cmdId === 'MLINE'
+        effectiveCmdId === 'OFFSET' || effectiveCmdId === 'HATCH' || effectiveCmdId === 'MLINE'
           ? 200
-          : cmdId === 'FILLET' || cmdId === 'CHAMFER'
+          : effectiveCmdId === 'FILLET' || effectiveCmdId === 'CHAMFER'
             ? 150
-            : cmdId === 'POLYGON'
+            : effectiveCmdId === 'POLYGON'
               ? 6
-              : cmdId === 'LENGTHEN'
+              : effectiveCmdId === 'LENGTHEN'
                 ? 500
-                : cmdId === 'TABLE'
+                : effectiveCmdId === 'TABLE'
                   ? 4
                   : 0;
-      const defaultParam2 = cmdId === 'TABLE' ? 3 : defaultParam;
+      const defaultParam2 = effectiveCmdId === 'TABLE' ? 3 : defaultParam;
       const defaultTextParam =
-        cmdId === 'HATCH'
+        effectiveCmdId === 'HATCH'
           ? 'ANSI31'
-          : cmdId === 'CIRCLE'
+          : effectiveCmdId === 'CIRCLE'
             ? 'R'
-            : cmdId === 'ARC'
+            : effectiveCmdId === 'ARC'
               ? 'CSE'
-              : cmdId === 'ALIGN'
-                ? 'NOSCALE'
-                : '';
+              : effectiveCmdId === 'POLYGON'
+                ? 'I'
+                : effectiveCmdId === 'ALIGN'
+                  ? 'NOSCALE'
+                  : '';
 
-      const isTransformNeedingSelection = ['MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'ALIGN'].includes(cmdId);
+      let initialPoints: Point2D[] = [];
+      let initialTargets: string[] = [];
+      if (
+        (effectiveCmdId === 'DIMRADIUS' ||
+          effectiveCmdId === 'DIMDIAMETER' ||
+          effectiveCmdId === 'DIMARC') &&
+        selectedIds.size === 1
+      ) {
+        const targetEnt = spaceEnts.find((e) => e.id === selArr[0]);
+        if (effectiveCmdId === 'DIMARC' && targetEnt?.type === 'arc') {
+          initialPoints = [
+            polarPoint(targetEnt.center, targetEnt.radius, targetEnt.startAngle),
+            polarPoint(targetEnt.center, targetEnt.radius, targetEnt.endAngle),
+            targetEnt.center,
+          ];
+          initialTargets = [targetEnt.id];
+        } else if (
+          (effectiveCmdId === 'DIMRADIUS' || effectiveCmdId === 'DIMDIAMETER') &&
+          targetEnt &&
+          (targetEnt.type === 'circle' || targetEnt.type === 'arc')
+        ) {
+          const midAng = targetEnt.type === 'arc' ? (targetEnt.startAngle + targetEnt.endAngle) / 2 : Math.PI / 4;
+          initialPoints = [
+            targetEnt.center,
+            polarPoint(targetEnt.center, targetEnt.radius, midAng),
+          ];
+          initialTargets = [targetEnt.id];
+        }
+      }
+
+      const isTransformNeedingSelection = ['MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'ALIGN'].includes(effectiveCmdId);
       const initialStep = isTransformNeedingSelection && selArr.length > 0 ? 1 : 0;
 
       setActiveCommand({
-        id: cmdId,
+        id: effectiveCmdId,
         step: initialStep,
-        points: [],
+        points: initialPoints,
         refs: [],
         selectedIdsAtStart: selArr,
         numericParam: defaultParam,
         numericParam2: defaultParam2,
         textParam: defaultTextParam,
-        targetEntityIds: [],
+        targetEntityIds: initialTargets,
       });
-      appendLog(`Command: ${cmdId}`, 'command');
+      appendLog(`Command: ${effectiveCmdId}`, 'command');
     },
     [
       appendLog,
@@ -3149,6 +3469,8 @@ function CadMasterApp() {
       runJoinForIds,
       saveDocumentAs,
       selectedIds,
+      setRightTab,
+      setShowRightPanels,
       showSaveToast,
       switchLayout,
       updateSpaceEntities,
@@ -3178,6 +3500,14 @@ function CadMasterApp() {
             numericParam: activeCommand.numericParam,
             numericParam2: activeCommand.numericParam2,
             textParam: activeCommand.textParam,
+            multiple: activeCommand.multiple,
+            copyMode: activeCommand.copyMode,
+            eraseSource: activeCommand.eraseSource,
+            throughMode: activeCommand.throughMode,
+            breakTwoPoint: activeCommand.breakTwoPoint,
+            lengthenMode: activeCommand.lengthenMode,
+            dimSelectObj: activeCommand.dimSelectObj,
+            rectDimMode: activeCommand.rectDimMode,
           }
         : null,
       isTwoClickBoxSelecting,
@@ -3210,7 +3540,7 @@ function CadMasterApp() {
   // Advance active command with a resolved world point
   // rawPt preserves exact cursor/touch hit coordinates for entity selection & pick-side decisions without OSNAP hijacking
   const handleCommandPoint = useCallback(
-    (pt: Point2D, snap: SnapResult | null, pickPx = 12, rawPt?: Point2D) => {
+    (pt: Point2D, snap: SnapResult | null, pickPx = 12, rawPt?: Point2D, shiftKey = false) => {
       if (!activeCommand) return;
       const c = activeCommand;
       const baseProps = baseEntityProps();
@@ -3331,7 +3661,43 @@ function CadMasterApp() {
         }
 
         case 'CIRCLE': {
-          if (c.points.length === 0) {
+          if (c.textParam === '3P') {
+            if (c.points.length < 2) {
+              setActiveCommand({ ...c, points: [...c.points, pt] });
+            } else {
+              const spec = circleFrom3Points(c.points[0], c.points[1], pt);
+              if (!spec) {
+                appendLog('CIRCLE: Three points are collinear; pick a non-collinear third point.', 'error');
+                break;
+              }
+              updateSpaceEntities(
+                (ents) => [
+                  ...ents,
+                  {
+                    ...baseProps,
+                    id: createId('circle'),
+                    type: 'circle',
+                    center: spec.center,
+                    radius: Math.max(0.5, spec.radius),
+                  },
+                ],
+                true
+              );
+              setActiveCommand(null);
+            }
+          } else if (c.textParam === '2P') {
+            if (c.points.length === 0) {
+              setActiveCommand({ ...c, points: [pt] });
+            } else {
+              const center = midpoint(c.points[0], pt);
+              const r = Math.max(0.5, dist(c.points[0], pt) / 2);
+              updateSpaceEntities(
+                (ents) => [...ents, { ...baseProps, id: createId('circle'), type: 'circle', center, radius: r }],
+                true
+              );
+              setActiveCommand(null);
+            }
+          } else if (c.points.length === 0) {
             setActiveCommand({ ...c, points: [pt] });
           } else {
             const rawDist = dist(c.points[0], pt);
@@ -3434,7 +3800,7 @@ function CadMasterApp() {
                   radius,
                   sides: Math.max(3, Math.round(c.numericParam || 6)),
                   rotation,
-                  inscribed: true,
+                  inscribed: c.textParam !== 'C',
                 },
               ],
               true
@@ -3642,13 +4008,26 @@ function CadMasterApp() {
             const base = c.points[0];
             const ang = Math.atan2(pt.y - base.y, pt.x - base.x);
             const selSet = new Set(c.selectedIdsAtStart);
-            updateSpaceEntities(
-              (ents) =>
-                ents.map((e) =>
-                  selSet.has(e.id) && !isLayerLocked(e.layerId) ? rotateEntity(e, base, ang) : e
-                ),
-              true
-            );
+            if (c.copyMode) {
+              updateSpaceEntities(
+                (ents) => [
+                  ...ents,
+                  ...ents
+                    .filter((e) => selSet.has(e.id))
+                    .map((e) => ({ ...rotateEntity(e, base, ang), id: createId(e.type) })),
+                ],
+                true
+              );
+              appendLog(`ROTATE: Copied & rotated ${selSet.size} object(s).`, 'info');
+            } else {
+              updateSpaceEntities(
+                (ents) =>
+                  ents.map((e) =>
+                    selSet.has(e.id) && !isLayerLocked(e.layerId) ? rotateEntity(e, base, ang) : e
+                  ),
+                true
+              );
+            }
             setActiveCommand(null);
           }
           break;
@@ -3680,14 +4059,27 @@ function CadMasterApp() {
             const targetLen = dist(base, pt);
             const factor = Math.max(0.01, targetLen / refLen);
             const selSet = new Set(c.selectedIdsAtStart);
-            updateSpaceEntities(
-              (ents) =>
-                ents.map((e) =>
-                  selSet.has(e.id) && !isLayerLocked(e.layerId) ? scaleEntity(e, base, factor) : e
-                ),
-              true
-            );
-            appendLog(`SCALE: Scaled ${selSet.size} object(s) by factor ${factor.toFixed(4)}.`, 'info');
+            if (c.copyMode) {
+              updateSpaceEntities(
+                (ents) => [
+                  ...ents,
+                  ...ents
+                    .filter((e) => selSet.has(e.id))
+                    .map((e) => ({ ...scaleEntity(e, base, factor), id: createId(e.type) })),
+                ],
+                true
+              );
+              appendLog(`SCALE: Copied & scaled ${selSet.size} object(s) by factor ${factor.toFixed(4)}.`, 'info');
+            } else {
+              updateSpaceEntities(
+                (ents) =>
+                  ents.map((e) =>
+                    selSet.has(e.id) && !isLayerLocked(e.layerId) ? scaleEntity(e, base, factor) : e
+                  ),
+                true
+              );
+              appendLog(`SCALE: Scaled ${selSet.size} object(s) by factor ${factor.toFixed(4)}.`, 'info');
+            }
             setActiveCommand(null);
           }
           break;
@@ -3714,15 +4106,29 @@ function CadMasterApp() {
               break;
             }
             const selSet = new Set(c.selectedIdsAtStart);
-            updateSpaceEntities(
-              (ents) => [
-                ...ents,
-                ...ents
-                  .filter((e) => selSet.has(e.id))
-                  .map((e) => ({ ...mirrorEntity(e, m1, pt), id: createId(e.type) })),
-              ],
-              true
-            );
+            if (c.eraseSource) {
+              updateSpaceEntities(
+                (ents) =>
+                  ents.map((e) =>
+                    selSet.has(e.id) && !isLayerLocked(e.layerId)
+                      ? { ...mirrorEntity(e, m1, pt), id: e.id }
+                      : e
+                  ),
+                true
+              );
+              appendLog(`MIRROR: Mirrored ${selSet.size} object(s) (source erased).`, 'info');
+            } else {
+              updateSpaceEntities(
+                (ents) => [
+                  ...ents,
+                  ...ents
+                    .filter((e) => selSet.has(e.id))
+                    .map((e) => ({ ...mirrorEntity(e, m1, pt), id: createId(e.type) })),
+                ],
+                true
+              );
+              appendLog(`MIRROR: Mirrored ${selSet.size} object(s) (source kept).`, 'info');
+            }
             setActiveCommand(null);
           }
           break;
@@ -3749,12 +4155,24 @@ function CadMasterApp() {
           } else {
             const src = spaceEnts.find((e) => e.id === c.targetEntityIds[0]);
             if (src) {
-              const off = offsetEntity(src, c.numericParam || 200, pickWorld);
-              if (off) {
-                updateSpaceEntities((ents) => [...ents, off], true);
-                appendLog(`OFFSET: Created parallel entity at distance ${c.numericParam}.`, 'info');
+              const effDist = c.throughMode
+                ? computeThroughOffsetDistance(src, pickWorld)
+                : c.numericParam || 200;
+              if (effDist === null || effDist <= 1e-3) {
+                appendLog('OFFSET: Pick point is on the source object; pick a side further away.', 'error');
               } else {
-                appendLog('OFFSET: Entity type or distance invalid for offset.', 'error');
+                const off = offsetEntity(src, effDist, pickWorld);
+                if (off) {
+                  updateSpaceEntities((ents) => [...ents, off], true);
+                  appendLog(
+                    c.throughMode
+                      ? `OFFSET: Created parallel entity through point (dist=${effDist.toFixed(1)}).`
+                      : `OFFSET: Created parallel entity at distance ${effDist}.`,
+                    'info'
+                  );
+                } else {
+                  appendLog('OFFSET: Entity type or distance invalid for offset.', 'error');
+                }
               }
             }
             setActiveCommand({ ...c, step: 0, targetEntityIds: [] });
@@ -3762,185 +4180,182 @@ function CadMasterApp() {
           break;
         }
 
-        case 'TRIM': {
+        case 'TRIM':
+        case 'EXTEND': {
+          const effectiveOp = c.id === 'TRIM' ? (shiftKey ? 'EXTEND' : 'TRIM') : shiftKey ? 'TRIM' : 'EXTEND';
           const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
-            appendLog('TRIM: Click directly on a line, arc, circle, ray, polyline, or rectangle edge to trim.', 'error');
+            appendLog(
+              effectiveOp === 'TRIM'
+                ? 'TRIM: Click directly on a line, arc, circle, ray, polyline, or rectangle edge to trim.'
+                : 'EXTEND: Click near the end of a line, arc, or open polyline to extend.',
+              'error'
+            );
             break;
           }
           if (isLayerLocked(hit.layerId)) {
-            appendLog('TRIM: Entity is on a locked layer.', 'error');
+            appendLog(`${effectiveOp}: Entity is on a locked layer.`, 'error');
             break;
           }
-          if (hit.type === 'line') {
-            const trimmed = trimLineAtPick(hit, pickWorld, visibleEntities, doc.blocks);
-            if (trimmed) {
-              updateSpaceEntities((ents) => [...ents.filter((e) => e.id !== hit.id), ...trimmed], true);
-              appendLog('TRIM: Segment trimmed at intersection.', 'info');
-            } else {
-              appendLog('TRIM: No intersecting cutting edge found on this line.', 'error');
-            }
-          } else if (hit.type === 'arc') {
-            const trimmed = trimArcAtPick(hit, pickWorld, visibleEntities, doc.blocks);
-            if (trimmed) {
-              updateSpaceEntities((ents) => [...ents.filter((e) => e.id !== hit.id), ...trimmed], true);
-              appendLog('TRIM: Arc trimmed at intersection.', 'info');
-            } else {
-              appendLog('TRIM: No intersecting cutting edge found on this arc.', 'error');
-            }
-          } else if (hit.type === 'circle') {
-            const trimmed = trimCircleAtPick(hit, pickWorld, visibleEntities, doc.blocks);
-            if (trimmed) {
-              updateSpaceEntities((ents) => [...ents.filter((e) => e.id !== hit.id), ...trimmed], true);
-              appendLog('TRIM: Circle trimmed at intersection.', 'info');
-            } else {
-              appendLog('TRIM: Need at least 2 intersection points on circle to trim.', 'error');
-            }
-          } else if (hit.type === 'xline' || hit.type === 'ray') {
-            const trimmed = trimXLineOrRayAtPick(hit, pickWorld, visibleEntities, doc.blocks);
-            if (trimmed) {
-              updateSpaceEntities((ents) => [...ents.filter((e) => e.id !== hit.id), ...trimmed], true);
-              appendLog(`TRIM: ${hit.type.toUpperCase()} trimmed at intersection.`, 'info');
-            } else {
-              appendLog(`TRIM: No intersecting cutting edge found on this ${hit.type}.`, 'error');
-            }
-          } else if (hit.type === 'polyline') {
-            const trimmed = trimPolylineAtPick(hit, pickWorld, visibleEntities, doc.blocks);
-            if (trimmed) {
-              updateSpaceEntities((ents) => [...ents.filter((e) => e.id !== hit.id), ...trimmed], true);
-              appendLog(
-                trimmed.length === 0
-                  ? 'TRIM: Polyline segment removed.'
-                  : hit.closed
-                    ? 'TRIM: Closed polyline opened cleanly at cutting edges.'
-                    : 'TRIM: Polyline trimmed cleanly at intersection.',
-                'info'
-              );
-            } else {
-              appendLog('TRIM: No intersecting cutting edge found on this polyline segment.', 'error');
-            }
-          } else if (hit.type === 'rect' || hit.type === 'polygon' || hit.type === 'mline') {
-            const explodedLines = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
-            let bestSeg: LineEntity | null = null;
-            let bestD = Infinity;
-            for (const seg of explodedLines) {
-              const d = closestPointOnSegment(pickWorld, seg.p1, seg.p2).distance;
-              if (d < bestD) {
-                bestD = d;
-                bestSeg = seg;
-              }
-            }
-            if (bestSeg) {
-              const others = [
-                ...visibleEntities.filter((e) => e.id !== hit.id),
-                ...explodedLines.filter((s) => s.id !== bestSeg!.id),
-              ];
-              const trimmed = trimLineAtPick(bestSeg, pickWorld, others, doc.blocks);
+          if (effectiveOp === 'TRIM') {
+            if (hit.type === 'line') {
+              const trimmed = trimLineAtPick(hit, pickWorld, visibleEntities, doc.blocks);
               if (trimmed) {
-                updateSpaceEntities(
-                  (ents) => [
-                    ...ents.filter((e) => e.id !== hit.id),
-                    ...explodedLines.filter((s) => s.id !== bestSeg!.id),
-                    ...trimmed,
-                  ],
-                  true
-                );
-                appendLog(`TRIM: Trimmed ${hit.type} segment at intersection.`, 'info');
+                updateSpaceEntities((ents) => [...ents.filter((e) => e.id !== hit.id), ...trimmed], true);
+                appendLog('TRIM: Segment trimmed at intersection.', 'info');
               } else {
-                appendLog('TRIM: No intersecting cutting edge found on this segment.', 'error');
+                appendLog('TRIM: No intersecting cutting edge found on this line.', 'error');
               }
+            } else if (hit.type === 'arc') {
+              const trimmed = trimArcAtPick(hit, pickWorld, visibleEntities, doc.blocks);
+              if (trimmed) {
+                updateSpaceEntities((ents) => [...ents.filter((e) => e.id !== hit.id), ...trimmed], true);
+                appendLog('TRIM: Arc trimmed at intersection.', 'info');
+              } else {
+                appendLog('TRIM: No intersecting cutting edge found on this arc.', 'error');
+              }
+            } else if (hit.type === 'circle') {
+              const trimmed = trimCircleAtPick(hit, pickWorld, visibleEntities, doc.blocks);
+              if (trimmed) {
+                updateSpaceEntities((ents) => [...ents.filter((e) => e.id !== hit.id), ...trimmed], true);
+                appendLog('TRIM: Circle trimmed at intersection.', 'info');
+              } else {
+                appendLog('TRIM: Need at least 2 intersection points on circle to trim.', 'error');
+              }
+            } else if (hit.type === 'xline' || hit.type === 'ray') {
+              const trimmed = trimXLineOrRayAtPick(hit, pickWorld, visibleEntities, doc.blocks);
+              if (trimmed) {
+                updateSpaceEntities((ents) => [...ents.filter((e) => e.id !== hit.id), ...trimmed], true);
+                appendLog(`TRIM: ${hit.type.toUpperCase()} trimmed at intersection.`, 'info');
+              } else {
+                appendLog(`TRIM: No intersecting cutting edge found on this ${hit.type}.`, 'error');
+              }
+            } else if (hit.type === 'polyline') {
+              const trimmed = trimPolylineAtPick(hit, pickWorld, visibleEntities, doc.blocks);
+              if (trimmed) {
+                updateSpaceEntities((ents) => [...ents.filter((e) => e.id !== hit.id), ...trimmed], true);
+                appendLog(
+                  trimmed.length === 0
+                    ? 'TRIM: Polyline segment removed.'
+                    : hit.closed
+                      ? 'TRIM: Closed polyline opened cleanly at cutting edges.'
+                      : 'TRIM: Polyline trimmed cleanly at intersection.',
+                  'info'
+                );
+              } else {
+                appendLog('TRIM: No intersecting cutting edge found on this polyline segment.', 'error');
+              }
+            } else if (hit.type === 'rect' || hit.type === 'polygon' || hit.type === 'mline') {
+              const explodedLines = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
+              let bestSeg: LineEntity | null = null;
+              let bestD = Infinity;
+              for (const seg of explodedLines) {
+                const d = closestPointOnSegment(pickWorld, seg.p1, seg.p2).distance;
+                if (d < bestD) {
+                  bestD = d;
+                  bestSeg = seg;
+                }
+              }
+              if (bestSeg) {
+                const others = [
+                  ...visibleEntities.filter((e) => e.id !== hit.id),
+                  ...explodedLines.filter((s) => s.id !== bestSeg!.id),
+                ];
+                const trimmed = trimLineAtPick(bestSeg, pickWorld, others, doc.blocks);
+                if (trimmed) {
+                  updateSpaceEntities(
+                    (ents) => [
+                      ...ents.filter((e) => e.id !== hit.id),
+                      ...explodedLines.filter((s) => s.id !== bestSeg!.id),
+                      ...trimmed,
+                    ],
+                    true
+                  );
+                  appendLog(`TRIM: Trimmed ${hit.type} segment at intersection.`, 'info');
+                } else {
+                  appendLog('TRIM: No intersecting cutting edge found on this segment.', 'error');
+                }
+              }
+            } else {
+              appendLog(`TRIM: Entity type "${hit.type}" cannot be trimmed directly.`, 'error');
             }
           } else {
-            appendLog(`TRIM: Entity type "${hit.type}" cannot be trimmed directly.`, 'error');
-          }
-          break;
-        }
-
-        case 'EXTEND': {
-          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
-          if (!hit) {
-            appendLog('EXTEND: Click near the end of a line, arc, or open polyline to extend.', 'error');
-            break;
-          }
-          if (isLayerLocked(hit.layerId)) {
-            appendLog('EXTEND: Entity is on a locked layer.', 'error');
-            break;
-          }
-          if (hit.type === 'line') {
-            const extended = extendLineToBoundary(hit, pickWorld, visibleEntities, doc.blocks);
-            if (extended) {
-              updateSpaceEntities((ents) => ents.map((e) => (e.id === hit.id ? extended : e)), true);
-              appendLog('EXTEND: Line extended to boundary.', 'info');
-            } else {
-              appendLog('EXTEND: No boundary edge found in extension direction.', 'error');
-            }
-          } else if (hit.type === 'arc') {
-            const extended = extendArcToBoundary(hit, pickWorld, visibleEntities, doc.blocks);
-            if (extended) {
-              updateSpaceEntities((ents) => ents.map((e) => (e.id === hit.id ? extended : e)), true);
-              appendLog('EXTEND: Arc extended to boundary.', 'info');
-            } else {
-              appendLog('EXTEND: No boundary edge found along arc path.', 'error');
-            }
-          } else if (hit.type === 'polyline' && !hit.closed && hit.points.length >= 2) {
-            const dStart = dist(pickWorld, hit.points[0]);
-            const lastIdx = hit.points.length - 1;
-            const dEnd = dist(pickWorld, hit.points[lastIdx]);
-            const extendEndSide = dEnd <= dStart;
-            const seg: LineEntity = {
-              ...baseProps,
-              id: '__poly_end_seg__',
-              type: 'line',
-              p1: extendEndSide ? hit.points[lastIdx - 1] : hit.points[1],
-              p2: extendEndSide ? hit.points[lastIdx] : hit.points[0],
-            };
-            const others = visibleEntities.filter((e) => e.id !== hit.id);
-            const extended = extendLineToBoundary(seg, seg.p2, others, doc.blocks);
-            if (extended) {
-              const newTip = dist(extended.p2, seg.p2) > 1e-4 ? extended.p2 : extended.p1;
-              const nextPts = [...hit.points];
-              if (extendEndSide) nextPts[lastIdx] = newTip;
-              else nextPts[0] = newTip;
-              updateSpaceEntities(
-                (ents) => ents.map((e) => (e.id === hit.id ? { ...hit, points: nextPts } : e)),
-                true
-              );
-              appendLog('EXTEND: Open polyline extended to boundary.', 'info');
-            } else {
-              appendLog('EXTEND: No boundary edge found in extension direction.', 'error');
-            }
-          } else if (hit.type === 'polyline' || hit.type === 'mline') {
-            const explodedLines = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
-            let bestSeg: LineEntity | null = null;
-            let bestD = Infinity;
-            for (const seg of explodedLines) {
-              const d = closestPointOnSegment(pickWorld, seg.p1, seg.p2).distance;
-              if (d < bestD) {
-                bestD = d;
-                bestSeg = seg;
-              }
-            }
-            if (bestSeg) {
-              const others = [
-                ...visibleEntities.filter((e) => e.id !== hit.id),
-                ...explodedLines.filter((s) => s.id !== bestSeg!.id),
-              ];
-              const extended = extendLineToBoundary(bestSeg, pickWorld, others, doc.blocks);
+            if (hit.type === 'line') {
+              const extended = extendLineToBoundary(hit, pickWorld, visibleEntities, doc.blocks);
               if (extended) {
-                updateSpaceEntities(
-                  (ents) => [
-                    ...ents.filter((e) => e.id !== hit.id),
-                    ...explodedLines.map((s) => (s.id === bestSeg!.id ? extended : s)),
-                  ],
-                  true
-                );
-                appendLog(`EXTEND: Extended ${hit.type} segment to boundary.`, 'info');
+                updateSpaceEntities((ents) => ents.map((e) => (e.id === hit.id ? extended : e)), true);
+                appendLog('EXTEND: Line extended to boundary.', 'info');
               } else {
                 appendLog('EXTEND: No boundary edge found in extension direction.', 'error');
               }
+            } else if (hit.type === 'arc') {
+              const extended = extendArcToBoundary(hit, pickWorld, visibleEntities, doc.blocks);
+              if (extended) {
+                updateSpaceEntities((ents) => ents.map((e) => (e.id === hit.id ? extended : e)), true);
+                appendLog('EXTEND: Arc extended to boundary.', 'info');
+              } else {
+                appendLog('EXTEND: No boundary edge found along arc path.', 'error');
+              }
+            } else if (hit.type === 'polyline' && !hit.closed && hit.points.length >= 2) {
+              const dStart = dist(pickWorld, hit.points[0]);
+              const lastIdx = hit.points.length - 1;
+              const dEnd = dist(pickWorld, hit.points[lastIdx]);
+              const extendEndSide = dEnd <= dStart;
+              const seg: LineEntity = {
+                ...baseProps,
+                id: '__poly_end_seg__',
+                type: 'line',
+                p1: extendEndSide ? hit.points[lastIdx - 1] : hit.points[1],
+                p2: extendEndSide ? hit.points[lastIdx] : hit.points[0],
+              };
+              const others = visibleEntities.filter((e) => e.id !== hit.id);
+              const extended = extendLineToBoundary(seg, seg.p2, others, doc.blocks);
+              if (extended) {
+                const newTip = dist(extended.p2, seg.p2) > 1e-4 ? extended.p2 : extended.p1;
+                const nextPts = [...hit.points];
+                if (extendEndSide) nextPts[lastIdx] = newTip;
+                else nextPts[0] = newTip;
+                updateSpaceEntities(
+                  (ents) => ents.map((e) => (e.id === hit.id ? { ...hit, points: nextPts } : e)),
+                  true
+                );
+                appendLog('EXTEND: Open polyline extended to boundary.', 'info');
+              } else {
+                appendLog('EXTEND: No boundary edge found in extension direction.', 'error');
+              }
+            } else if (hit.type === 'polyline' || hit.type === 'mline') {
+              const explodedLines = explodeEntity(hit, doc.blocks).filter((e): e is LineEntity => e.type === 'line');
+              let bestSeg: LineEntity | null = null;
+              let bestD = Infinity;
+              for (const seg of explodedLines) {
+                const d = closestPointOnSegment(pickWorld, seg.p1, seg.p2).distance;
+                if (d < bestD) {
+                  bestD = d;
+                  bestSeg = seg;
+                }
+              }
+              if (bestSeg) {
+                const others = [
+                  ...visibleEntities.filter((e) => e.id !== hit.id),
+                  ...explodedLines.filter((s) => s.id !== bestSeg!.id),
+                ];
+                const extended = extendLineToBoundary(bestSeg, pickWorld, others, doc.blocks);
+                if (extended) {
+                  updateSpaceEntities(
+                    (ents) => [
+                      ...ents.filter((e) => e.id !== hit.id),
+                      ...explodedLines.map((s) => (s.id === bestSeg!.id ? extended : s)),
+                    ],
+                    true
+                  );
+                  appendLog(`EXTEND: Extended ${hit.type} segment to boundary.`, 'info');
+                } else {
+                  appendLog('EXTEND: No boundary edge found in extension direction.', 'error');
+                }
+              }
+            } else {
+              appendLog('EXTEND: Select a Line, Arc, Polyline, or Multiline to extend.', 'error');
             }
-          } else {
-            appendLog('EXTEND: Select a Line, Arc, Polyline, or Multiline to extend.', 'error');
           }
           break;
         }
@@ -3998,7 +4413,11 @@ function CadMasterApp() {
             const sameEntitySameEdge = ent1.id === hit.id && segIdx1 === pickedInfo.segIdx;
             if (sameEntitySameEdge) {
               appendLog(`${c.id}: Second edge must be distinct from the first edge.`, 'error');
-              setActiveCommand(null);
+              if (c.multiple) {
+                setActiveCommand({ ...c, targetEntityIds: [], pickPoints: [], compoundSegIndices: [] });
+              } else {
+                setActiveCommand(null);
+              }
               break;
             }
 
@@ -4084,7 +4503,11 @@ function CadMasterApp() {
                 appendLog('CHAMFER: Lines are parallel or chamfer distance exceeds edge length.', 'error');
               }
             }
-            setActiveCommand(null);
+            if (c.multiple) {
+              setActiveCommand({ ...c, targetEntityIds: [], pickPoints: [], compoundSegIndices: [] });
+            } else {
+              setActiveCommand(null);
+            }
           }
           break;
         }
@@ -4115,6 +4538,41 @@ function CadMasterApp() {
         }
 
         case 'BREAK': {
+          if (c.breakTwoPoint) {
+            if (c.targetEntityIds.length === 0) {
+              const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
+              if (!hit) {
+                appendLog('BREAK (2P): Click on a line, arc, circle, rect, or polyline for 1st break point.', 'error');
+                break;
+              }
+              if (isLayerLocked(hit.layerId)) {
+                appendLog('BREAK: Entity is on a locked layer.', 'error');
+                break;
+              }
+              const breakPt1 =
+                snap && dist(pickWorld, snap.point) <= pickTol * 1.6 ? snap.point : pickWorld;
+              setActiveCommand({ ...c, targetEntityIds: [hit.id], pickPoints: [breakPt1] });
+              break;
+            }
+            const src = spaceEnts.find((e) => e.id === c.targetEntityIds[0]);
+            if (!src) {
+              setActiveCommand({ ...c, targetEntityIds: [], pickPoints: [] });
+              break;
+            }
+            const breakPt2 =
+              snap && dist(pickWorld, snap.point) <= pickTol * 1.6 ? snap.point : pickWorld;
+            const p1 = c.pickPoints?.[0] ?? breakPt2;
+            const broken = breakEntityBetweenPoints(src, p1, breakPt2, doc.blocks);
+            if (broken) {
+              updateSpaceEntities((ents) => [...ents.filter((e) => e.id !== src.id), ...broken], true);
+              appendLog(`BREAK (2P): Removed gap from ${src.type}.`, 'info');
+              setActiveCommand(null);
+            } else {
+              appendLog('BREAK (2P): Second point must differ from first point on the same entity.', 'error');
+            }
+            break;
+          }
+
           const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
           if (!hit) {
             appendLog('BREAK: Click directly on a line, arc, circle, rect, or polyline.', 'error');
@@ -4149,17 +4607,29 @@ function CadMasterApp() {
             appendLog('LENGTHEN: Entity is on a locked layer.', 'error');
             break;
           }
-          const delta = c.numericParam;
-          if (Math.abs(delta) < 1e-4) {
+          const mode = c.lengthenMode || 'delta';
+          const val = c.numericParam;
+          if (mode === 'delta' && Math.abs(val) < 1e-4) {
             appendLog('LENGTHEN: Delta cannot be zero.', 'error');
             break;
           }
-          const lengthened = lengthenEntityByDelta(hit, pickWorld, delta);
+          if (mode !== 'delta' && val <= 0) {
+            appendLog(`LENGTHEN: ${mode === 'total' ? 'Total length' : 'Percentage'} must be positive.`, 'error');
+            break;
+          }
+          const lengthened = lengthenEntityAdvanced(hit, pickWorld, mode, val);
           if (lengthened) {
             updateSpaceEntities((ents) => ents.map((e) => (e.id === hit.id ? lengthened : e)), true);
-            appendLog(`LENGTHEN: Adjusted ${hit.type} by ${delta >= 0 ? '+' : ''}${delta}.`, 'info');
+            appendLog(
+              mode === 'delta'
+                ? `LENGTHEN: Adjusted ${hit.type} by ${val >= 0 ? '+' : ''}${val}.`
+                : mode === 'total'
+                  ? `LENGTHEN: Set ${hit.type} total length to ${val}.`
+                  : `LENGTHEN: Scaled ${hit.type} length to ${val}%.`,
+              'info'
+            );
           } else {
-            appendLog('LENGTHEN: Pick a Line, Arc, or open Polyline (delta cannot shrink length below 0).', 'error');
+            appendLog('LENGTHEN: Pick a Line, Arc, or open Polyline with valid target length > 0.', 'error');
           }
           break;
         }
@@ -4275,6 +4745,16 @@ function CadMasterApp() {
         // --- DIMENSION COMMANDS ---
         case 'DIMLINEAR':
         case 'DIMALIGNED': {
+          if (c.points.length === 0 && c.dimSelectObj) {
+            const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
+            const edge = hit ? getPickableEdgeEndpoints(hit, pickWorld, doc.blocks) : null;
+            if (!edge) {
+              appendLog(`${c.id}: Click directly on a Line, Arc, Polyline, Rectangle, or Polygon edge.`, 'error');
+              break;
+            }
+            setActiveCommand({ ...c, points: [edge.p1, edge.p2], refs: [null, null], dimSelectObj: false });
+            break;
+          }
           const ref = captureAssocRef(snap);
           if (c.points.length < 2) {
             setActiveCommand({ ...c, points: [...c.points, pt], refs: [...c.refs, ref] });
@@ -4988,7 +5468,70 @@ function CadMasterApp() {
         finishMultiPointCommand(false);
         return;
       }
-      if (up === 'C' || up === 'CLOSE') {
+      if (c && c.id === 'POLYGON' && (up === 'I' || up === 'C')) {
+        const mode = up === 'C' ? 'C' : 'I';
+        setActiveCommand({ ...c, textParam: mode });
+        appendLog(`POLYGON mode: ${mode === 'C' ? 'Circumscribed about circle' : 'Inscribed in circle'}.`, 'info');
+        return;
+      }
+      if ((c.id === 'ROTATE' || c.id === 'SCALE') && c.step >= 1 && (up === 'C' || up === 'COPY')) {
+        const nextCopy = !c.copyMode;
+        setActiveCommand({ ...c, copyMode: nextCopy });
+        appendLog(`${c.id}: Copy mode ${nextCopy ? 'ON (keeps originals)' : 'OFF'}.`, 'info');
+        return;
+      }
+      if (c.id === 'MIRROR' && c.step >= 1 && (up === 'Y' || up === 'YES' || up === 'N' || up === 'NO')) {
+        const erase = up === 'Y' || up === 'YES';
+        setActiveCommand({ ...c, eraseSource: erase });
+        appendLog(`MIRROR: ${erase ? 'Will erase source objects.' : 'Will keep source objects.'}`, 'info');
+        return;
+      }
+      if ((c.id === 'FILLET' || c.id === 'CHAMFER') && (up === 'M' || up === 'MULTIPLE')) {
+        const nextMult = !c.multiple;
+        setActiveCommand({ ...c, multiple: nextMult });
+        appendLog(`${c.id}: Multiple mode ${nextMult ? 'ON' : 'OFF'}.`, 'info');
+        return;
+      }
+      if (c.id === 'OFFSET' && (up === 'T' || up === 'THROUGH')) {
+        const nextT = !c.throughMode;
+        setActiveCommand({ ...c, throughMode: nextT });
+        appendLog(`OFFSET: Through-point mode ${nextT ? 'ON' : 'OFF'}.`, 'info');
+        return;
+      }
+      if (c.id === 'BREAK' && (up === '1P' || up === '2P')) {
+        const twoPt = up === '2P';
+        setActiveCommand({ ...c, breakTwoPoint: twoPt, targetEntityIds: [], pickPoints: [] });
+        appendLog(`BREAK: Switched to ${twoPt ? '2-Point Gap' : '1-Point Split'} mode.`, 'info');
+        return;
+      }
+      if (c.id === 'LENGTHEN' && (up === 'DE' || up === 'DELTA' || up === 'T' || up === 'TOTAL' || up === 'PE' || up === 'PERCENT')) {
+        const nextMode = up === 'T' || up === 'TOTAL' ? 'total' : up === 'PE' || up === 'PERCENT' ? 'percent' : 'delta';
+        const nextParam =
+          nextMode === 'percent' && c.numericParam <= 0
+            ? 150
+            : nextMode === 'total' && c.numericParam <= 0
+              ? 1000
+              : c.numericParam;
+        setActiveCommand({ ...c, lengthenMode: nextMode, numericParam: nextParam });
+        appendLog(`LENGTHEN: Mode switched to ${nextMode.toUpperCase()}.`, 'info');
+        return;
+      }
+      if ((c.id === 'DIMLINEAR' || c.id === 'DIMALIGNED') && c.points.length === 0 && (up === 'O' || up === 'OBJECT')) {
+        const nextSelObj = !c.dimSelectObj;
+        setActiveCommand({ ...c, dimSelectObj: nextSelObj });
+        appendLog(`${c.id}: ${nextSelObj ? 'Click object edge to dimension.' : 'Switched to 2-point pick.'}`, 'info');
+        return;
+      }
+      if (c.id === 'RECTANG' && (up === 'D' || up === 'DIMENSIONS')) {
+        const nextDimMode = !c.rectDimMode;
+        setActiveCommand({ ...c, rectDimMode: nextDimMode });
+        appendLog(`RECTANG: ${nextDimMode ? 'Enter WxH or W,H dimensions.' : 'Switched to corner pick.'}`, 'info');
+        return;
+      }
+      if (
+        (up === 'C' || up === 'CLOSE') &&
+        ['LINE', 'PLINE', 'MLINE', 'SPLINE', 'BOUNDARY', 'WIPEOUT'].includes(c.id)
+      ) {
         finishMultiPointCommand(true);
         return;
       }
@@ -4999,10 +5542,21 @@ function CadMasterApp() {
         return;
       }
 
-      if (c && c.id === 'CIRCLE' && up === 'D') {
-        const nextMode = c.textParam === 'D' ? 'R' : 'D';
-        setActiveCommand({ ...c, textParam: nextMode });
-        appendLog(`CIRCLE mode switched to ${nextMode === 'D' ? 'Diameter' : 'Radius'}.`, 'info');
+      if (c && c.id === 'CIRCLE' && (up === 'R' || up === 'D' || up === '2P' || up === '3P')) {
+        const nextMode = up === 'D' && c.textParam === 'D' ? 'R' : up;
+        setActiveCommand({ ...c, textParam: nextMode, points: [] });
+        appendLog(
+          `CIRCLE mode switched to ${
+            nextMode === 'D'
+              ? 'Diameter'
+              : nextMode === '2P'
+                ? '2-Point'
+                : nextMode === '3P'
+                  ? '3-Point'
+                  : 'Radius'
+          }.`,
+          'info'
+        );
         return;
       }
       if (c && c.id === 'ARC' && (up === '3P' || up === 'CE')) {
@@ -5012,9 +5566,27 @@ function CadMasterApp() {
         return;
       }
 
-      // Chamfer asymmetric D1,D2 pair input (e.g. "100,200")
+      // RECTANG WxH input (e.g. "500x300") or W,H when rectDimMode is active
+      if (c.id === 'RECTANG' && c.points.length === 1) {
+        const whMatch =
+          trimmed.match(/^(-?\d+(?:\.\d+)?)\s*[x×]\s*(-?\d+(?:\.\d+)?)$/i) ||
+          (c.rectDimMode ? trimmed.match(/^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/) : null);
+        if (whMatch) {
+          const w = parseFloat(whMatch[1]);
+          const h = parseFloat(whMatch[2]);
+          if (Math.abs(w) > 1e-4 && Math.abs(h) > 1e-4) {
+            const p0 = c.points[0];
+            handleCommandPoint({ x: p0.x + w, y: p0.y + h }, null);
+          } else {
+            appendLog('RECTANG: Width and height must be non-zero.', 'error');
+          }
+          return;
+        }
+      }
+
+      // Chamfer asymmetric D1,D2 or "D1 D2" pair input (e.g. "100,200" or "100 200")
       if (c.id === 'CHAMFER') {
-        const pairMatch = trimmed.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+        const pairMatch = trimmed.match(/^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/);
         if (pairMatch) {
           const d1 = parseFloat(pairMatch[1]);
           const d2 = parseFloat(pairMatch[2]);
@@ -5130,13 +5702,25 @@ function CadMasterApp() {
         if (c.id === 'ROTATE' && c.points.length === 1) {
           const base = c.points[0];
           const selSet = new Set(c.selectedIdsAtStart);
-          updateSpaceEntities(
-            (ents) =>
-              ents.map((e) =>
-                selSet.has(e.id) && !isLayerLocked(e.layerId) ? rotateEntity(e, base, degToRad(numVal)) : e
-              ),
-            true
-          );
+          if (c.copyMode) {
+            updateSpaceEntities(
+              (ents) => [
+                ...ents,
+                ...ents
+                  .filter((e) => selSet.has(e.id))
+                  .map((e) => ({ ...rotateEntity(e, base, degToRad(numVal)), id: createId(e.type) })),
+              ],
+              true
+            );
+          } else {
+            updateSpaceEntities(
+              (ents) =>
+                ents.map((e) =>
+                  selSet.has(e.id) && !isLayerLocked(e.layerId) ? rotateEntity(e, base, degToRad(numVal)) : e
+                ),
+              true
+            );
+          }
           setActiveCommand(null);
           return;
         }
@@ -5151,13 +5735,25 @@ function CadMasterApp() {
               ? Math.max(0.001, numVal)
               : Math.max(0.001, numVal / Math.max(1e-6, dist(base, c.points[1])));
           const selSet = new Set(c.selectedIdsAtStart);
-          updateSpaceEntities(
-            (ents) =>
-              ents.map((e) =>
-                selSet.has(e.id) && !isLayerLocked(e.layerId) ? scaleEntity(e, base, factor) : e
-              ),
-            true
-          );
+          if (c.copyMode) {
+            updateSpaceEntities(
+              (ents) => [
+                ...ents,
+                ...ents
+                  .filter((e) => selSet.has(e.id))
+                  .map((e) => ({ ...scaleEntity(e, base, factor), id: createId(e.type) })),
+              ],
+              true
+            );
+          } else {
+            updateSpaceEntities(
+              (ents) =>
+                ents.map((e) =>
+                  selSet.has(e.id) && !isLayerLocked(e.layerId) ? scaleEntity(e, base, factor) : e
+                ),
+              true
+            );
+          }
           appendLog(`SCALE: Scaled ${selSet.size} object(s) by factor ${factor.toFixed(4)}.`, 'info');
           setActiveCommand(null);
           return;
@@ -5183,7 +5779,12 @@ function CadMasterApp() {
             appendLog(`${c.id}: Value cannot be negative.`, 'error');
             return;
           }
-          setActiveCommand({ ...c, numericParam: numVal, numericParam2: numVal });
+          setActiveCommand({
+            ...c,
+            numericParam: numVal,
+            numericParam2: numVal,
+            throughMode: c.id === 'OFFSET' ? false : c.throughMode,
+          });
           appendLog(`${c.id} parameter set to ${numVal}.`, 'info');
           return;
         }
@@ -5221,7 +5822,8 @@ function CadMasterApp() {
       getCommandCursorSpec(
         activeCommand?.id ?? null,
         activeCommand?.step ?? 0,
-        activeCommand?.points.length ?? 0
+        activeCommand?.points.length ?? 0,
+        Boolean(activeCommand?.dimSelectObj)
       ),
     [activeCommand]
   );
@@ -5247,6 +5849,11 @@ function CadMasterApp() {
   // Global keyboard shortcuts (ESC, Ctrl+N, Ctrl+F, Ctrl+Z, Ctrl+Y, Ctrl+S, Ctrl+C, Ctrl+V, Delete, F1/F3/F7/F8/F9/F10/F11/F12)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.shiftKey !== shiftKeyPressedRef.current) {
+        shiftKeyPressedRef.current = e.shiftKey;
+        const cmdId = activeCommandRef.current?.id;
+        if (cmdId === 'TRIM' || cmdId === 'EXTEND') scheduleCanvasRender();
+      }
       const target = e.target as HTMLElement | null;
       const inInput = Boolean(
         target &&
@@ -5454,8 +6061,20 @@ function CadMasterApp() {
       if (e.key === 'F12') toggle('dynInput');
     };
 
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.shiftKey !== shiftKeyPressedRef.current) {
+        shiftKeyPressedRef.current = e.shiftKey;
+        const cmdId = activeCommandRef.current?.id;
+        if (cmdId === 'TRIM' || cmdId === 'EXTEND') scheduleCanvasRender();
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, [
     activeCommand,
     activeModal,
@@ -5675,9 +6294,11 @@ function CadMasterApp() {
       return;
     }
 
+    shiftKeyPressedRef.current = e.shiftKey;
+
     // If an active CAD command is running, handle point input
     if (activeCommand) {
-      handleCommandPoint(resolvedPt, snap, 12, w);
+      handleCommandPoint(resolvedPt, snap, 12, w, e.shiftKey);
       return;
     }
 
@@ -5769,6 +6390,7 @@ function CadMasterApp() {
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (Date.now() - lastTouchEndAtRef.current < 500) return;
+    shiftKeyPressedRef.current = e.shiftKey;
     const scr = getCanvasPoint(e.clientX, e.clientY);
 
     if (panStateRef.current.active) {
@@ -6576,6 +7198,57 @@ function CadMasterApp() {
   const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
   const isModelSpace = !activeLayout || activeLayout.isModel;
 
+  const renderDockablePalette = (dockSide: 'left' | 'right' | 'floating') => (
+    <RightPanels
+      doc={doc}
+      activeTab={rightTab}
+      onChangeTab={setRightTab}
+      selectedIds={selectedIds}
+      onSelectIds={setSelectedIds}
+      onUpdateDocument={updateDocument}
+      onInsertBlock={(blkName, scale, rotation) => {
+        setActiveCommand({
+          id: 'INSERT',
+          step: 0,
+          points: [],
+          refs: [],
+          selectedIdsAtStart: [],
+          numericParam: scale,
+          numericParam2: rotation,
+          textParam: blkName,
+          targetEntityIds: [],
+        });
+        appendLog(`INSERT: Click insertion point for "${blkName}".`, 'command');
+      }}
+      onCreateBlockFromSelection={() => startCommand('BLOCK')}
+      onClose={() => setShowRightPanels(false)}
+      multiSelectMode={multiSelectMode}
+      onToggleMultiSelect={() => setMultiSelectMode((v) => !v)}
+      onSelectSimilar={() => startCommand('SELECTSIMILAR')}
+      onJoinSelection={() => runJoinForIds(Array.from(selectedIds))}
+      onZoomToEntity={zoomToEntity}
+      onOpenUnits={() => setActiveModal('units')}
+      onOpenDimStyle={() => startCommand('DIMSTYLE')}
+      activeViewportId={activeViewportId}
+      selectedViewportId={selectedViewportId}
+      onSelectViewport={(vpId) => {
+        selectedViewportIdRef.current = vpId;
+        setSelectedViewportId(vpId);
+        scheduleCanvasRender();
+      }}
+      onEnterMspace={(vpId) => {
+        activeViewportIdRef.current = vpId;
+        selectedViewportIdRef.current = null;
+        setSelectedViewportId(null);
+        setSelectedIds(new Set());
+        setActiveViewportId(vpId);
+      }}
+      dockSide={dockSide}
+      onChangeDockSide={(dock) => setPanelDockConfig((prev) => ({ ...prev, dock }))}
+      onStartDragPanel={startPanelDrag}
+    />
+  );
+
   return (
     <div className="flex flex-col w-full h-full bg-[#1b1e24] text-[#e2e6ee] overflow-hidden">
       {/* Hidden File Inputs for Open/Import & DWG->DXF Converter */}
@@ -6695,8 +7368,11 @@ function CadMasterApp() {
         }
         onOpenModal={(m) => setActiveModal(m)}
         onTogglePanelTab={(tab) => {
-          setRightTab(tab);
-          setShowRightPanels(true);
+          setPanelDockConfig((prev) =>
+            prev.visible && prev.activeTab === tab
+              ? { ...prev, visible: false }
+              : { ...prev, activeTab: tab, visible: true }
+          );
         }}
         onCreateBlock={() => startCommand('BLOCK')}
         showRightPanels={showRightPanels}
@@ -6910,7 +7586,19 @@ function CadMasterApp() {
       })()}
 
       {/* Main CAD Workspace Area */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+      <div ref={workspaceRef} className="flex-1 flex min-h-0 overflow-hidden relative">
+        {/* LEFT-SIDE DOCKABLE PALETTE (Layers, Properties, Blocks, Design, Explorer) */}
+        {resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'left' && (
+          <div
+            style={{
+              width: resolvedPlatform === 'tablet' ? Math.min(panelDockConfig.width, 256) : panelDockConfig.width,
+            }}
+            className="shrink-0 h-full overflow-hidden"
+          >
+            {renderDockablePalette('left')}
+          </div>
+        )}
+
         {/* LEFT-SIDE CUSTOMIZABLE VERTICAL TOOLBARS (Desktop & Tablet in CAD Edit Mode) */}
         {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' && (
           <div className="flex shrink-0">
@@ -6929,6 +7617,7 @@ function CadMasterApp() {
                   compactTouch={resolvedPlatform === 'tablet'}
                   onOpenCustomize={openCustomizeToolbar}
                   onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
+                  onStartDragToolbar={startToolbarDrag}
                 />
               ))}
           </div>
@@ -6965,6 +7654,8 @@ function CadMasterApp() {
                   activeCommand={activeCommand?.id || null}
                   onSelectCommand={startCommand}
                   onOpenCustomize={openCustomizeToolbar}
+                  dockSide="top"
+                  onStartDragToolbar={startToolbarDrag}
                 />
               ))}
           <div
@@ -7220,108 +7911,220 @@ function CadMasterApp() {
                 )}
 
                 {/* Inline Friendly Parameter Bar for Parameterized Commands */}
-                {(['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE', 'HATCH', 'CIRCLE', 'ARC'].includes(activeCommand.id) ||
+                {(['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE', 'HATCH', 'CIRCLE', 'ARC', 'BREAK', 'RECTANG', 'DIMLINEAR', 'DIMALIGNED'].includes(activeCommand.id) ||
                   (activeCommand.id === 'ALIGN' && activeCommand.step >= 1) ||
-                  (activeCommand.id === 'ROTATE' && activeCommand.step >= 1 && activeCommand.points.length === 1) ||
-                  (activeCommand.id === 'SCALE' && activeCommand.step >= 1 && activeCommand.points.length >= 1)) && (
+                  (activeCommand.id === 'ROTATE' && activeCommand.step >= 1) ||
+                  (activeCommand.id === 'SCALE' && activeCommand.step >= 1) ||
+                  (activeCommand.id === 'MIRROR' && activeCommand.step >= 1)) && (
                   <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#141820]/95 border border-[#3e4758] text-[11px] shadow">
                     {['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE', 'HATCH'].includes(activeCommand.id) && (
                       <>
-                        <span className="text-[#94a3b8]">
-                          {activeCommand.id === 'POLYGON'
-                            ? 'Sides:'
-                            : activeCommand.id === 'FILLET'
-                              ? 'Radius:'
-                              : activeCommand.id === 'CHAMFER'
-                                ? 'D1:'
-                                : activeCommand.id === 'MLINE'
-                                  ? 'Width:'
-                                  : activeCommand.id === 'LENGTHEN'
-                                    ? 'Delta:'
-                                    : activeCommand.id === 'HATCH'
-                                      ? 'Scale:'
-                                      : 'Dist:'}
-                        </span>
-                        <input
-                          type="number"
-                          value={activeCommand.numericParam}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            if (Number.isFinite(val)) {
+                        {activeCommand.id === 'OFFSET' && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() =>
                               setActiveCommand((prev) =>
-                                prev
-                                  ? {
-                                      ...prev,
-                                      numericParam: prev.id === 'POLYGON' ? Math.max(3, Math.round(val)) : val,
-                                      numericParam2: prev.id === 'CHAMFER' ? prev.numericParam2 : val,
-                                    }
-                                  : prev
-                              );
+                                prev ? { ...prev, throughMode: !prev.throughMode } : prev
+                              )
                             }
-                          }}
-                          className="w-16 px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-white font-mono-cad text-[11px]"
-                        />
-                        {activeCommand.id === 'CHAMFER' && (
+                            className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${
+                              activeCommand.throughMode
+                                ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                            }`}
+                          >
+                            Through (T)
+                          </button>
+                        )}
+                        {activeCommand.id === 'LENGTHEN' && (
+                          <div className="flex items-center gap-1">
+                            {(
+                              [
+                                { id: 'delta', label: 'Delta (DE)' },
+                                { id: 'total', label: 'Total (T)' },
+                                { id: 'percent', label: 'Percent (PE)' },
+                              ] as const
+                            ).map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() =>
+                                  setActiveCommand((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          lengthenMode: m.id,
+                                          numericParam:
+                                            m.id === 'percent' && prev.numericParam <= 0
+                                              ? 150
+                                              : m.id === 'total' && prev.numericParam <= 0
+                                                ? 1000
+                                                : prev.numericParam,
+                                        }
+                                      : prev
+                                  )
+                                }
+                                className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${
+                                  (activeCommand.lengthenMode || 'delta') === m.id
+                                    ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                    : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {!(activeCommand.id === 'OFFSET' && activeCommand.throughMode) && (
                           <>
-                            <span className="text-[#94a3b8]">D2:</span>
+                            <span className="text-[#94a3b8]">
+                              {activeCommand.id === 'POLYGON'
+                                ? 'Sides:'
+                                : activeCommand.id === 'FILLET'
+                                  ? 'Radius:'
+                                  : activeCommand.id === 'CHAMFER'
+                                    ? 'D1:'
+                                    : activeCommand.id === 'MLINE'
+                                      ? 'Width:'
+                                      : activeCommand.id === 'LENGTHEN'
+                                        ? activeCommand.lengthenMode === 'total'
+                                          ? 'Total:'
+                                          : activeCommand.lengthenMode === 'percent'
+                                            ? 'Percent %:'
+                                            : 'Delta:'
+                                        : activeCommand.id === 'HATCH'
+                                          ? 'Scale:'
+                                          : 'Dist:'}
+                            </span>
                             <input
                               type="number"
-                              value={activeCommand.numericParam2}
+                              value={activeCommand.numericParam}
                               onChange={(e) => {
                                 const val = Number(e.target.value);
                                 if (Number.isFinite(val)) {
-                                  setActiveCommand((prev) => (prev ? { ...prev, numericParam2: val } : prev));
+                                  setActiveCommand((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          numericParam: prev.id === 'POLYGON' ? Math.max(3, Math.round(val)) : val,
+                                          numericParam2: prev.id === 'CHAMFER' ? prev.numericParam2 : val,
+                                        }
+                                      : prev
+                                  );
                                 }
                               }}
                               className="w-16 px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-white font-mono-cad text-[11px]"
                             />
+                            {activeCommand.id === 'CHAMFER' && (
+                              <>
+                                <span className="text-[#94a3b8]">D2:</span>
+                                <input
+                                  type="number"
+                                  value={activeCommand.numericParam2}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value);
+                                    if (Number.isFinite(val)) {
+                                      setActiveCommand((prev) => (prev ? { ...prev, numericParam2: val } : prev));
+                                    }
+                                  }}
+                                  className="w-16 px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-white font-mono-cad text-[11px]"
+                                />
+                              </>
+                            )}
+                            {activeCommand.id === 'HATCH' ? (
+                              (['ANSI31', 'ANSI32', 'GRID', 'CROSS', 'BRICK', 'DOTS', 'SOLID'] as const).map((pat) => (
+                                <button
+                                  key={pat}
+                                  type="button"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() =>
+                                    setActiveCommand((prev) => (prev ? { ...prev, textParam: pat } : prev))
+                                  }
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-cad ${
+                                    (activeCommand.textParam || 'ANSI31') === pat
+                                      ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                      : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                  }`}
+                                >
+                                  {pat}
+                                </button>
+                              ))
+                            ) : (
+                              (activeCommand.id === 'POLYGON'
+                                ? [3, 4, 5, 6, 8, 12]
+                                : activeCommand.id === 'FILLET' || activeCommand.id === 'CHAMFER'
+                                  ? [0, 50, 100, 150, 300]
+                                  : activeCommand.id === 'LENGTHEN'
+                                    ? activeCommand.lengthenMode === 'total'
+                                      ? [500, 1000, 2000, 3000]
+                                      : activeCommand.lengthenMode === 'percent'
+                                        ? [50, 75, 150, 200]
+                                        : [-200, 100, 200, 500, 1000]
+                                    : [100, 200, 500, 1000]
+                              ).map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() =>
+                                    setActiveCommand((prev) =>
+                                      prev ? { ...prev, numericParam: preset, numericParam2: preset } : prev
+                                    )
+                                  }
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-cad ${
+                                    activeCommand.numericParam === preset
+                                      ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                      : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                  }`}
+                                >
+                                  {preset}
+                                </button>
+                              ))
+                            )}
                           </>
                         )}
-                        {activeCommand.id === 'HATCH' ? (
-                          (['ANSI31', 'ANSI32', 'GRID', 'CROSS', 'BRICK', 'DOTS', 'SOLID'] as const).map((pat) => (
-                            <button
-                              key={pat}
-                              type="button"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() =>
-                                setActiveCommand((prev) => (prev ? { ...prev, textParam: pat } : prev))
-                              }
-                              className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-cad ${
-                                (activeCommand.textParam || 'ANSI31') === pat
-                                  ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                  : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
-                              }`}
-                            >
-                              {pat}
-                            </button>
-                          ))
-                        ) : (
-                          (activeCommand.id === 'POLYGON'
-                            ? [3, 4, 5, 6, 8, 12]
-                            : activeCommand.id === 'FILLET' || activeCommand.id === 'CHAMFER'
-                              ? [0, 50, 100, 150, 300]
-                              : activeCommand.id === 'LENGTHEN'
-                                ? [-200, 100, 200, 500, 1000]
-                                : [100, 200, 500, 1000]
-                          ).map((preset) => (
-                            <button
-                              key={preset}
-                              type="button"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() =>
-                                setActiveCommand((prev) =>
-                                  prev ? { ...prev, numericParam: preset, numericParam2: preset } : prev
-                                )
-                              }
-                              className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-cad ${
-                                activeCommand.numericParam === preset
-                                  ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                  : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
-                              }`}
-                            >
-                              {preset}
-                            </button>
-                          ))
+                        {(activeCommand.id === 'FILLET' || activeCommand.id === 'CHAMFER') && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() =>
+                              setActiveCommand((prev) => (prev ? { ...prev, multiple: !prev.multiple } : prev))
+                            }
+                            className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ml-1 ${
+                              activeCommand.multiple
+                                ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                            }`}
+                          >
+                            Multiple (M)
+                          </button>
+                        )}
+                        {activeCommand.id === 'POLYGON' && (
+                          <>
+                            <span className="text-[#94a3b8] ml-1">Mode:</span>
+                            {[
+                              { id: 'I', label: 'Inscribed (I)' },
+                              { id: 'C', label: 'Circumscribed (C)' },
+                            ].map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() =>
+                                  setActiveCommand((prev) => (prev ? { ...prev, textParam: m.id } : prev))
+                                }
+                                className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${
+                                  (activeCommand.textParam || 'I') === m.id
+                                    ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                    : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </>
                         )}
                       </>
                     )}
@@ -7331,13 +8134,15 @@ function CadMasterApp() {
                         {[
                           { id: 'R', label: 'Center-Radius' },
                           { id: 'D', label: 'Center-Diameter' },
+                          { id: '2P', label: '2-Point (2P)' },
+                          { id: '3P', label: '3-Point (3P)' },
                         ].map((m) => (
                           <button
                             key={m.id}
                             type="button"
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() =>
-                              setActiveCommand((prev) => (prev ? { ...prev, textParam: m.id } : prev))
+                              setActiveCommand((prev) => (prev ? { ...prev, textParam: m.id, points: [] } : prev))
                             }
                             className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
                               (activeCommand.textParam || 'R') === m.id
@@ -7348,6 +8153,78 @@ function CadMasterApp() {
                             {m.label}
                           </button>
                         ))}
+                      </>
+                    )}
+                    {activeCommand.id === 'BREAK' && (
+                      <>
+                        <span className="text-[#94a3b8]">Mode:</span>
+                        {[
+                          { twoPt: false, label: 'At Point (1P)' },
+                          { twoPt: true, label: '2-Point Gap (2P)' },
+                        ].map((m) => (
+                          <button
+                            key={m.label}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() =>
+                              setActiveCommand((prev) =>
+                                prev
+                                  ? { ...prev, breakTwoPoint: m.twoPt, targetEntityIds: [], pickPoints: [] }
+                                  : prev
+                              )
+                            }
+                            className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
+                              Boolean(activeCommand.breakTwoPoint) === m.twoPt
+                                ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    {activeCommand.id === 'RECTANG' && (
+                      <>
+                        <span className="text-[#94a3b8]">Input:</span>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() =>
+                            setActiveCommand((prev) =>
+                              prev ? { ...prev, rectDimMode: !prev.rectDimMode } : prev
+                            )
+                          }
+                          className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
+                            activeCommand.rectDimMode
+                              ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                              : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                          }`}
+                        >
+                          Dimensions (D)
+                        </button>
+                        <span className="text-[10px] text-[#94a3b8] font-mono-cad">e.g. 500x300</span>
+                      </>
+                    )}
+                    {(activeCommand.id === 'DIMLINEAR' || activeCommand.id === 'DIMALIGNED') && (
+                      <>
+                        <span className="text-[#94a3b8]">Mode:</span>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() =>
+                            setActiveCommand((prev) =>
+                              prev ? { ...prev, dimSelectObj: !prev.dimSelectObj, points: [] } : prev
+                            )
+                          }
+                          className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
+                            activeCommand.dimSelectObj
+                              ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                              : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                          }`}
+                        >
+                          Select Object (O)
+                        </button>
                       </>
                     )}
                     {activeCommand.id === 'ARC' && (
@@ -7400,64 +8277,155 @@ function CadMasterApp() {
                         ))}
                       </>
                     )}
-                    {activeCommand.id === 'ROTATE' && activeCommand.step >= 1 && activeCommand.points.length === 1 && (
+                    {activeCommand.id === 'MIRROR' && activeCommand.step >= 1 && (
                       <>
-                        <span className="text-[#94a3b8]">Quick Angle:</span>
-                        {[45, 90, 180, -90].map((deg) => (
+                        <span className="text-[#94a3b8]">Source:</span>
+                        {[
+                          { erase: false, label: 'Keep Source (N)' },
+                          { erase: true, label: 'Erase Source (Y)' },
+                        ].map((m) => (
                           <button
-                            key={deg}
+                            key={m.label}
                             type="button"
                             onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => {
-                              const base = activeCommand.points[0];
-                              const selSet = new Set(activeCommand.selectedIdsAtStart);
-                              updateSpaceEntities(
-                                (ents) =>
-                                  ents.map((ent) =>
-                                    selSet.has(ent.id) && !isLayerLocked(ent.layerId)
-                                      ? rotateEntity(ent, base, degToRad(deg))
-                                      : ent
-                                  ),
-                                true
-                              );
-                              setActiveCommand(null);
-                              appendLog(`ROTATE: Rotated ${selSet.size} object(s) by ${deg}°.`, 'info');
-                            }}
-                            className="px-1.5 py-0.5 rounded bg-[#252a34] border border-[#3a4354] text-[#e2e8f0] hover:bg-[#38bdf8] hover:text-[#0f172a] font-mono-cad text-[10px]"
+                            onClick={() =>
+                              setActiveCommand((prev) => (prev ? { ...prev, eraseSource: m.erase } : prev))
+                            }
+                            className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
+                              Boolean(activeCommand.eraseSource) === m.erase
+                                ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                            }`}
                           >
-                            {deg}°
+                            {m.label}
                           </button>
                         ))}
                       </>
                     )}
-                    {activeCommand.id === 'SCALE' && activeCommand.step >= 1 && activeCommand.points.length >= 1 && (
+                    {activeCommand.id === 'ROTATE' && activeCommand.step >= 1 && (
                       <>
-                        <span className="text-[#94a3b8]">Quick Factor:</span>
-                        {[0.5, 1.5, 2, 10].map((fac) => (
-                          <button
-                            key={fac}
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => {
-                              const base = activeCommand.points[0];
-                              const selSet = new Set(activeCommand.selectedIdsAtStart);
-                              updateSpaceEntities(
-                                (ents) =>
-                                  ents.map((ent) =>
-                                    selSet.has(ent.id) && !isLayerLocked(ent.layerId)
-                                      ? scaleEntity(ent, base, fac)
-                                      : ent
-                                  ),
-                                true
-                              );
-                              setActiveCommand(null);
-                              appendLog(`SCALE: Scaled ${selSet.size} object(s) by ${fac}x.`, 'info');
-                            }}
-                            className="px-1.5 py-0.5 rounded bg-[#252a34] border border-[#3a4354] text-[#e2e8f0] hover:bg-[#38bdf8] hover:text-[#0f172a] font-mono-cad text-[10px]"
-                          >
-                            {fac}×
-                          </button>
-                        ))}
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() =>
+                            setActiveCommand((prev) => (prev ? { ...prev, copyMode: !prev.copyMode } : prev))
+                          }
+                          className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
+                            activeCommand.copyMode
+                              ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                              : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                          }`}
+                        >
+                          Copy (C)
+                        </button>
+                        {activeCommand.points.length === 1 && (
+                          <>
+                            <span className="text-[#94a3b8]">Quick Angle:</span>
+                            {[45, 90, 180, -90].map((deg) => (
+                              <button
+                                key={deg}
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  const base = activeCommand.points[0];
+                                  const selSet = new Set(activeCommand.selectedIdsAtStart);
+                                  if (activeCommand.copyMode) {
+                                    updateSpaceEntities(
+                                      (ents) => [
+                                        ...ents,
+                                        ...ents
+                                          .filter((ent) => selSet.has(ent.id))
+                                          .map((ent) => ({
+                                            ...rotateEntity(ent, base, degToRad(deg)),
+                                            id: createId(ent.type),
+                                          })),
+                                      ],
+                                      true
+                                    );
+                                  } else {
+                                    updateSpaceEntities(
+                                      (ents) =>
+                                        ents.map((ent) =>
+                                          selSet.has(ent.id) && !isLayerLocked(ent.layerId)
+                                            ? rotateEntity(ent, base, degToRad(deg))
+                                            : ent
+                                        ),
+                                      true
+                                    );
+                                  }
+                                  setActiveCommand(null);
+                                  appendLog(`ROTATE: Rotated ${selSet.size} object(s) by ${deg}°.`, 'info');
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-[#252a34] border border-[#3a4354] text-[#e2e8f0] hover:bg-[#38bdf8] hover:text-[#0f172a] font-mono-cad text-[10px]"
+                              >
+                                {deg}°
+                              </button>
+                            ))}
+                          </>
+                        )}
+                      </>
+                    )}
+                    {activeCommand.id === 'SCALE' && activeCommand.step >= 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() =>
+                            setActiveCommand((prev) => (prev ? { ...prev, copyMode: !prev.copyMode } : prev))
+                          }
+                          className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
+                            activeCommand.copyMode
+                              ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                              : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                          }`}
+                        >
+                          Copy (C)
+                        </button>
+                        {activeCommand.points.length >= 1 && (
+                          <>
+                            <span className="text-[#94a3b8]">Quick Factor:</span>
+                            {[0.5, 1.5, 2, 10].map((fac) => (
+                              <button
+                                key={fac}
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  const base = activeCommand.points[0];
+                                  const selSet = new Set(activeCommand.selectedIdsAtStart);
+                                  if (activeCommand.copyMode) {
+                                    updateSpaceEntities(
+                                      (ents) => [
+                                        ...ents,
+                                        ...ents
+                                          .filter((ent) => selSet.has(ent.id))
+                                          .map((ent) => ({
+                                            ...scaleEntity(ent, base, fac),
+                                            id: createId(ent.type),
+                                          })),
+                                      ],
+                                      true
+                                    );
+                                  } else {
+                                    updateSpaceEntities(
+                                      (ents) =>
+                                        ents.map((ent) =>
+                                          selSet.has(ent.id) && !isLayerLocked(ent.layerId)
+                                            ? scaleEntity(ent, base, fac)
+                                            : ent
+                                        ),
+                                      true
+                                    );
+                                  }
+                                  setActiveCommand(null);
+                                  appendLog(`SCALE: Scaled ${selSet.size} object(s) by ${fac}x.`, 'info');
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-[#252a34] border border-[#3a4354] text-[#e2e8f0] hover:bg-[#38bdf8] hover:text-[#0f172a] font-mono-cad text-[10px]"
+                              >
+                                {fac}×
+                              </button>
+                            ))}
+                          </>
+                        )}
                       </>
                     )}
                   </div>
@@ -7980,6 +8948,22 @@ function CadMasterApp() {
             </div>
           </div>
           )}
+          {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
+            (['draw', 'modify', 'dimension'] as ToolbarId[])
+              .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'bottom')
+              .map((id) => (
+                <HorizontalToolbarStrip
+                  key={`bottom_${id}`}
+                  toolbarId={id}
+                  config={toolbarConfig[id]}
+                  tools={id === 'draw' ? DRAW_TOOLS : id === 'modify' ? MODIFY_TOOLS : DIMENSION_TOOLS}
+                  activeCommand={activeCommand?.id || null}
+                  onSelectCommand={startCommand}
+                  onOpenCustomize={openCustomizeToolbar}
+                  dockSide="bottom"
+                  onStartDragToolbar={startToolbarDrag}
+                />
+              ))}
         </div>
 
         {/* RIGHT-SIDE CUSTOMIZABLE VERTICAL TOOLBARS (Desktop & Tablet in CAD Edit Mode) */}
@@ -8000,100 +8984,135 @@ function CadMasterApp() {
                   compactTouch={resolvedPlatform === 'tablet'}
                   onOpenCustomize={openCustomizeToolbar}
                   onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
+                  onStartDragToolbar={startToolbarDrag}
                 />
               ))}
           </div>
         )}
 
-        {/* RIGHT-SIDE DOCKING PANELS (Layers, Properties, Blocks, Design, Explorer) + SLIM ROTATED EDGE STRIP */}
-        {resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && (
-          <div className={`${resolvedPlatform === 'tablet' ? 'w-64' : 'w-72'} shrink-0 h-full overflow-hidden`}>
-            <RightPanels
-              doc={doc}
-              activeTab={rightTab}
-              onChangeTab={setRightTab}
-              selectedIds={selectedIds}
-              onSelectIds={setSelectedIds}
-              onUpdateDocument={updateDocument}
-              onInsertBlock={(blkName, scale, rotation) => {
-                setActiveCommand({
-                  id: 'INSERT',
-                  step: 0,
-                  points: [],
-                  refs: [],
-                  selectedIdsAtStart: [],
-                  numericParam: scale,
-                  numericParam2: rotation,
-                  textParam: blkName,
-                  targetEntityIds: [],
-                });
-                appendLog(`INSERT: Click insertion point for "${blkName}".`, 'command');
+        {/* RIGHT-SIDE DOCKABLE PALETTE (Layers, Properties, Blocks, Design, Explorer) */}
+        {resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'right' && (
+          <div
+            style={{
+              width: resolvedPlatform === 'tablet' ? Math.min(panelDockConfig.width, 256) : panelDockConfig.width,
+            }}
+            className="shrink-0 h-full overflow-hidden"
+          >
+            {renderDockablePalette('right')}
+          </div>
+        )}
+
+        {/* FLOATING TOOLBAR WINDOWS */}
+        {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
+          (['draw', 'modify', 'dimension'] as ToolbarId[])
+            .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'floating')
+            .map((id) => (
+              <FloatingToolbarWindow
+                key={`float_${id}`}
+                toolbarId={id}
+                config={toolbarConfig[id]}
+                tools={id === 'draw' ? DRAW_TOOLS : id === 'modify' ? MODIFY_TOOLS : DIMENSION_TOOLS}
+                activeCommand={activeCommand?.id || null}
+                onSelectCommand={startCommand}
+                onOpenCustomize={openCustomizeToolbar}
+                onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
+                onStartDragToolbar={startToolbarDrag}
+              />
+            ))}
+
+        {/* FLOATING PALETTE WINDOW (Draggable + Resizable) */}
+        {resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'floating' && (
+          <div
+            style={{
+              left: panelDockConfig.floatX,
+              top: panelDockConfig.floatY,
+              width: panelDockConfig.width,
+              height: panelDockConfig.floatHeight,
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+            className="absolute z-30 max-w-[92vw] max-h-[85vh] overflow-hidden rounded shadow-2xl"
+          >
+            {renderDockablePalette('floating')}
+            <div
+              title="Resize palette"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const startX = e.clientX;
+                const startY = e.clientY;
+                const startW = panelDockConfig.width;
+                const startH = panelDockConfig.floatHeight;
+                const onMove = (ev: PointerEvent) => {
+                  const nextW = Math.max(240, Math.min(520, startW + (ev.clientX - startX)));
+                  const nextH = Math.max(240, Math.min(820, startH + (ev.clientY - startY)));
+                  setPanelDockConfig((prev) => ({ ...prev, width: nextW, floatHeight: nextH }));
+                };
+                const onUp = () => {
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp);
+                  window.removeEventListener('pointercancel', onUp);
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+                window.addEventListener('pointercancel', onUp);
               }}
-              onCreateBlockFromSelection={() => startCommand('BLOCK')}
-              multiSelectMode={multiSelectMode}
-              onToggleMultiSelect={() => setMultiSelectMode((v) => !v)}
-              onSelectSimilar={() => startCommand('SELECTSIMILAR')}
-              onJoinSelection={() => runJoinForIds(Array.from(selectedIds))}
-              onZoomToEntity={zoomToEntity}
-              onOpenUnits={() => setActiveModal('units')}
-              onOpenDimStyle={() => startCommand('DIMSTYLE')}
-              activeViewportId={activeViewportId}
-              selectedViewportId={selectedViewportId}
-              onSelectViewport={(vpId) => {
-                selectedViewportIdRef.current = vpId;
-                setSelectedViewportId(vpId);
-                scheduleCanvasRender();
-              }}
-              onEnterMspace={(vpId) => {
-                activeViewportIdRef.current = vpId;
-                selectedViewportIdRef.current = null;
-                setSelectedViewportId(null);
-                setSelectedIds(new Set());
-                setActiveViewportId(vpId);
+              className="absolute right-0 bottom-0 w-3.5 h-3.5 cursor-nwse-resize z-40"
+              style={{
+                background: 'linear-gradient(135deg, transparent 50%, #38bdf8 50%, #38bdf8 65%, transparent 65%, transparent 80%, #38bdf8 80%)',
               }}
             />
           </div>
         )}
-        {resolvedPlatform !== 'phone' && !cleanScreen && (
-          <div
-            aria-label="Docking Palette Tabs"
-            className="w-[22px] bg-[#1a1e26] border-l border-[#2d3340] flex flex-col items-center py-1.5 gap-1 shrink-0 select-none"
-          >
-            {(
-              [
-                { id: 'layers' as const, label: 'Layers' },
-                { id: 'properties' as const, label: 'Properties' },
-                { id: 'blocks' as const, label: 'Blocks' },
-                { id: 'design' as const, label: 'Design' },
-                { id: 'explorer' as const, label: 'Explorer' },
-              ]
-            ).map((tab) => {
-              const active = showRightPanels && rightTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    if (active) {
-                      setShowRightPanels(false);
-                    } else {
-                      setRightTab(tab.id);
-                      setShowRightPanels(true);
-                    }
-                  }}
-                  title={`${tab.label} Palette`}
-                  style={{ writingMode: 'vertical-rl' }}
-                  className={`w-[18px] py-2 px-0.5 text-[10px] font-medium tracking-wide rounded-xs border transition-colors ${
-                    active
-                      ? 'bg-[#2a3444] border-[#38bdf8]/60 text-[#38bdf8]'
-                      : 'bg-transparent border-transparent text-[#8b96a8] hover:text-white hover:bg-[#242a35]'
+
+        {/* LIVE DOCK DROP ZONE OVERLAYS */}
+        {activeDockDrag && (
+          <div className="pointer-events-none absolute inset-0 z-40">
+            <div
+              className={`absolute left-1 top-1 bottom-1 w-12 rounded border-2 border-dashed transition-colors ${
+                activeDockDrag.targetDock === 'left'
+                  ? 'border-[#38bdf8] bg-[#38bdf8]/20'
+                  : 'border-[#38bdf8]/30 bg-[#38bdf8]/5'
+              }`}
+            />
+            <div
+              className={`absolute right-1 top-1 bottom-1 w-12 rounded border-2 border-dashed transition-colors ${
+                activeDockDrag.targetDock === 'right'
+                  ? 'border-[#38bdf8] bg-[#38bdf8]/20'
+                  : 'border-[#38bdf8]/30 bg-[#38bdf8]/5'
+              }`}
+            />
+            {activeDockDrag.kind === 'toolbar' && (
+              <>
+                <div
+                  className={`absolute left-16 right-16 top-1 h-10 rounded border-2 border-dashed transition-colors ${
+                    activeDockDrag.targetDock === 'top'
+                      ? 'border-[#38bdf8] bg-[#38bdf8]/20'
+                      : 'border-[#38bdf8]/30 bg-[#38bdf8]/5'
                   }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
+                />
+                <div
+                  className={`absolute left-16 right-16 bottom-1 h-10 rounded border-2 border-dashed transition-colors ${
+                    activeDockDrag.targetDock === 'bottom'
+                      ? 'border-[#38bdf8] bg-[#38bdf8]/20'
+                      : 'border-[#38bdf8]/30 bg-[#38bdf8]/5'
+                  }`}
+                />
+              </>
+            )}
+            <div
+              style={{
+                left: activeDockDrag.pointerX + 14,
+                top: activeDockDrag.pointerY + 14,
+              }}
+              className="fixed z-50 px-2.5 py-1 rounded bg-[#161a21]/95 border border-[#38bdf8] text-[11px] font-medium text-white shadow-xl"
+            >
+              {activeDockDrag.label} —{' '}
+              <span className="text-[#38bdf8] font-semibold">
+                {activeDockDrag.targetDock === 'floating'
+                  ? 'Release to Float'
+                  : `Dock ${activeDockDrag.targetDock.toUpperCase()}`}
+              </span>
+            </div>
           </div>
         )}
       </div>

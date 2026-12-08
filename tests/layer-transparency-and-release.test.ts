@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createBlankDwgDocument } from '../src/engine/templates';
 import { transformEntityForBlock } from '../src/engine/math';
-import { resolveEntityAlpha, resolveEntityTransparency } from '../src/engine/renderer';
+import { renderCadViewport, resolveEntityAlpha, resolveEntityTransparency } from '../src/engine/renderer';
 import { exportToSvg } from '../src/engine/svgExchange';
 import type { BlockRefEntity, Layer, LineEntity } from '../src/engine/types';
 
@@ -85,6 +85,111 @@ test('exportToSvg respects global layer transparency on entities', () => {
 
   const res = exportToSvg(doc);
   assert.match(res.svgText, /opacity="0\.40"/);
+});
+
+test('renderCadViewport applies Layer.color and Layer.transparency opacity when drawing layer entities', () => {
+  const doc = createBlankDwgDocument('RenderLayerTest');
+  doc.layers[0] = {
+    ...doc.layers[0],
+    color: '#a855f7',
+    transparency: 60, // 40% opacity -> globalAlpha 0.4
+  };
+  doc.entities.push({
+    id: 'ln_layer',
+    type: 'line',
+    layerId: '0',
+    color: 'BYLAYER',
+    linetype: 'BYLAYER',
+    lineweight: -1,
+    transparency: 0,
+    p1: { x: 10, y: 10 },
+    p2: { x: 100, y: 100 },
+  });
+
+  const strokes: Array<{ strokeStyle: string | CanvasGradient | CanvasPattern; globalAlpha: number }> = [];
+  const stateStack: Array<{ strokeStyle: string | CanvasGradient | CanvasPattern; globalAlpha: number }> = [];
+  const fakeCtx: Record<string, unknown> = {
+    strokeStyle: '#ffffff',
+    fillStyle: '#ffffff',
+    lineWidth: 1,
+    globalAlpha: 1,
+    lineCap: 'butt',
+    lineJoin: 'miter',
+    miterLimit: 3,
+    font: '12px sans-serif',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    shadowColor: 'transparent',
+    shadowBlur: 0,
+    save: () => {
+      stateStack.push({
+        strokeStyle: fakeCtx.strokeStyle as string,
+        globalAlpha: fakeCtx.globalAlpha as number,
+      });
+    },
+    restore: () => {
+      const prev = stateStack.pop();
+      if (prev) {
+        fakeCtx.strokeStyle = prev.strokeStyle;
+        fakeCtx.globalAlpha = prev.globalAlpha;
+      }
+    },
+    scale: () => {},
+    translate: () => {},
+    rotate: () => {},
+    beginPath: () => {},
+    closePath: () => {},
+    moveTo: () => {},
+    lineTo: () => {},
+    rect: () => {},
+    arc: () => {},
+    ellipse: () => {},
+    roundRect: () => {},
+    clip: () => {},
+    fill: () => {},
+    fillRect: () => {},
+    strokeRect: () => {},
+    fillText: () => {},
+    measureText: (t: string) => ({ width: t.length * 6 }),
+    setLineDash: () => {},
+    setTransform: () => {},
+    drawImage: () => {},
+    stroke: () => {
+      strokes.push({
+        strokeStyle: fakeCtx.strokeStyle as string,
+        globalAlpha: fakeCtx.globalAlpha as number,
+      });
+    },
+  };
+
+  renderCadViewport(
+    fakeCtx as unknown as CanvasRenderingContext2D,
+    800,
+    600,
+    1,
+    doc,
+    { panX: 200, panY: 300, zoom: 1 },
+    {
+      selectedIds: new Set(),
+      hoveredId: null,
+      cursorWorld: null,
+      cursorScreen: null,
+      snapResult: null,
+      selectionBox: null,
+      previewEntities: [],
+      showCrosshair: false,
+    }
+  );
+
+  const layerEntityStroke = strokes.find(
+    (s) => typeof s.strokeStyle === 'string' && s.strokeStyle.toLowerCase() === '#a855f7'
+  );
+  assert.ok(layerEntityStroke, 'Expected entity to be stroked with Layer.color #a855f7');
+  assert.ok(Math.abs(layerEntityStroke.globalAlpha - 0.4) < 1e-6);
+
+  const panelsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/RightPanels.tsx'), 'utf8');
+  assert.match(panelsSrc, /aria-label="Active Layer Color Picker"/);
+  assert.match(panelsSrc, /aria-label="Active Layer Opacity Slider"/);
 });
 
 test('GitHub Actions release.yml builds Android APK (capacitor) and Windows EXE (electron-builder) on main push', () => {

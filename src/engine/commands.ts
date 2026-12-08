@@ -1297,7 +1297,8 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
 export function getCommandCursorSpec(
   commandId: CadCommandId | null,
   step = 0,
-  pointCount = 0
+  pointCount = 0,
+  dimSelectObj = false
 ): CommandCursorSpec {
   if (!commandId) {
     return { mode: 'default', badge: null };
@@ -1323,7 +1324,8 @@ export function getCommandCursorSpec(
     return { mode: 'pickbox', badge };
   }
   if (
-    (commandId === 'DIMRADIUS' || commandId === 'DIMDIAMETER' || commandId === 'DIMARC') &&
+    ((commandId === 'DIMRADIUS' || commandId === 'DIMDIAMETER' || commandId === 'DIMARC') ||
+      ((commandId === 'DIMLINEAR' || commandId === 'DIMALIGNED') && dimSelectObj)) &&
     pointCount === 0
   ) {
     return { mode: 'pickbox', badge };
@@ -1340,6 +1342,14 @@ export interface CommandPromptState {
   numericParam: number;
   numericParam2: number;
   textParam: string;
+  multiple?: boolean;
+  copyMode?: boolean;
+  eraseSource?: boolean;
+  throughMode?: boolean;
+  breakTwoPoint?: boolean;
+  lengthenMode?: 'delta' | 'total' | 'percent';
+  dimSelectObj?: boolean;
+  rectDimMode?: boolean;
 }
 
 export interface CommandStepPrompt {
@@ -1403,20 +1413,34 @@ export function getCommandStepPrompt(
       return c.pointsCount === 0
         ? withHud(c.id, 'Specify origin point:')
         : withHud(c.id, 'Specify through point (direction):');
-    case 'CIRCLE':
+    case 'CIRCLE': {
+      const mode = c.textParam || 'R';
+      const opts = [
+        { label: 'Radius (R)', value: 'R' },
+        { label: 'Diameter (D)', value: 'D' },
+        { label: '2P', value: '2P' },
+        { label: '3P', value: '3P' },
+      ];
+      if (mode === '2P') {
+        return c.pointsCount === 0
+          ? withHud(c.id, 'Specify first endpoint of circle diameter:', opts)
+          : withHud(c.id, 'Specify second endpoint of circle diameter:', opts);
+      }
+      if (mode === '3P') {
+        if (c.pointsCount === 0) return withHud(c.id, 'Specify first point on 3-point circle:', opts);
+        if (c.pointsCount === 1) return withHud(c.id, 'Specify second point on circle:', opts);
+        return withHud(c.id, 'Specify third point on circle:', opts);
+      }
       return c.pointsCount === 0
-        ? withHud(
-            c.id,
-            `Specify center point (${c.textParam === 'D' ? 'Diameter' : 'Radius'} mode):`,
-            [{ label: c.textParam === 'D' ? 'Switch to Radius' : 'Switch to Diameter', value: 'D' }]
-          )
+        ? withHud(c.id, `Specify center point (${mode === 'D' ? 'Diameter' : 'Radius'} mode):`, opts)
         : withHud(
             c.id,
-            c.textParam === 'D'
+            mode === 'D'
               ? 'Specify diameter point (or type diameter):'
-              : 'Specify radius (click or type value, or type D for Diameter):',
-            [{ label: c.textParam === 'D' ? 'Use Radius' : 'Use Diameter', value: 'D' }]
+              : 'Specify radius (click or type value):',
+            opts
           );
+    }
     case 'ARC':
       if (c.textParam === '3P') {
         if (c.pointsCount === 0) {
@@ -1433,19 +1457,35 @@ export function getCommandStepPrompt(
         ]);
       }
       if (c.pointsCount === 1) return withHud(c.id, 'Specify start point of arc:');
-      return withHud(c.id, 'Specify end angle point:');
+      return withHud(c.id, 'Specify end angle point (or type angle in °):');
     case 'ELLIPSE':
       if (c.pointsCount === 0) return withHud(c.id, 'Specify center of ellipse:');
       if (c.pointsCount === 1) return withHud(c.id, 'Specify major axis endpoint:');
-      return withHud(c.id, 'Specify minor axis distance:');
+      return withHud(c.id, 'Specify minor axis distance (click or type value):');
     case 'RECTANG':
       return c.pointsCount === 0
         ? withHud(c.id, 'Specify first corner point:')
-        : withHud(c.id, 'Specify other corner point:');
+        : withHud(
+            c.id,
+            c.rectDimMode
+              ? 'Type WxH or W,H (e.g. 500x300) or click other corner:'
+              : 'Specify other corner (or type WxH e.g. 500x300):',
+            [{ label: c.rectDimMode ? 'Dimensions: ON' : 'Dimensions (D)', value: 'D' }]
+          );
     case 'POLYGON':
       return c.pointsCount === 0
-        ? withHud(c.id, `Number of sides <${c.numericParam}> — Specify center point:`)
-        : withHud(c.id, 'Specify radius of circle:');
+        ? withHud(
+            c.id,
+            `POLYGON (${c.numericParam} sides, ${c.textParam === 'C' ? 'Circumscribed' : 'Inscribed'}) — Specify center point:`,
+            [
+              { label: 'Inscribed (I)', value: 'I' },
+              { label: 'Circumscribed (C)', value: 'C' },
+            ]
+          )
+        : withHud(c.id, `Specify ${c.textParam === 'C' ? 'circumscribed' : 'inscribed'} radius:`, [
+            { label: 'Inscribed (I)', value: 'I' },
+            { label: 'Circumscribed (C)', value: 'C' },
+          ]);
     case 'POINT':
       return withHud(c.id, 'Specify point location (ESC or Enter when done):');
     case 'HATCH':
@@ -1491,8 +1531,16 @@ export function getCommandStepPrompt(
           [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
         );
       }
-      if (c.pointsCount === 0) return withHud(c.id, 'Specify base point:');
-      return withHud(c.id, 'Specify rotation angle (click or type degrees):');
+      if (c.pointsCount === 0) {
+        return withHud(c.id, 'Specify base point:', [
+          { label: c.copyMode ? 'Copy: ON' : 'Copy (C)', value: 'C' },
+        ]);
+      }
+      return withHud(
+        c.id,
+        `Specify rotation angle (click or type degrees)${c.copyMode ? ' [Copy ON]' : ''}:`,
+        [{ label: c.copyMode ? 'Copy: ON' : 'Copy (C)', value: 'C' }]
+      );
     case 'SCALE':
       if (c.step === 0) {
         return withHud(
@@ -1501,9 +1549,23 @@ export function getCommandStepPrompt(
           [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
         );
       }
-      if (c.pointsCount === 0) return withHud(c.id, 'Specify base point:');
-      if (c.pointsCount === 1) return withHud(c.id, 'Type scale factor (e.g. 2 or 0.5) or click reference point:');
-      return withHud(c.id, 'Specify new target length point (or type target length):');
+      if (c.pointsCount === 0) {
+        return withHud(c.id, 'Specify base point:', [
+          { label: c.copyMode ? 'Copy: ON' : 'Copy (C)', value: 'C' },
+        ]);
+      }
+      if (c.pointsCount === 1) {
+        return withHud(
+          c.id,
+          `Type scale factor (e.g. 2 or 0.5) or click reference point${c.copyMode ? ' [Copy ON]' : ''}:`,
+          [{ label: c.copyMode ? 'Copy: ON' : 'Copy (C)', value: 'C' }]
+        );
+      }
+      return withHud(
+        c.id,
+        `Specify new target length point (or type target length)${c.copyMode ? ' [Copy ON]' : ''}:`,
+        [{ label: c.copyMode ? 'Copy: ON' : 'Copy (C)', value: 'C' }]
+      );
     case 'MIRROR':
       if (c.step === 0) {
         return withHud(
@@ -1512,32 +1574,71 @@ export function getCommandStepPrompt(
           [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
         );
       }
-      if (c.pointsCount === 0) return withHud(c.id, 'Specify first point of mirror line:');
-      return withHud(c.id, 'Specify second point of mirror line:');
-    case 'OFFSET':
-      if (c.step === 0) {
-        return withHud(c.id, `Specify offset distance <${c.numericParam}> or click object to offset:`);
+      if (c.pointsCount === 0) {
+        return withHud(c.id, 'Specify first point of mirror line:', [
+          { label: c.eraseSource ? 'Erase Source: YES' : 'Keep Source: NO', value: c.eraseSource ? 'N' : 'Y' },
+        ]);
       }
-      return withHud(c.id, 'Specify point on side to offset (ESC to exit):');
+      return withHud(
+        c.id,
+        `Specify second point of mirror line (Erase source: ${c.eraseSource ? 'Yes' : 'No'}):`,
+        [{ label: c.eraseSource ? 'Erase Source: YES' : 'Keep Source: NO', value: c.eraseSource ? 'N' : 'Y' }]
+      );
+    case 'OFFSET': {
+      const opts = [{ label: c.throughMode ? 'Through: ON' : 'Through (T)', value: 'T' }];
+      if (c.step === 0) {
+        return withHud(
+          c.id,
+          c.throughMode
+            ? 'Through mode — Click object to offset:'
+            : `Specify offset distance <${c.numericParam}> or click object to offset:`,
+          opts
+        );
+      }
+      return withHud(
+        c.id,
+        c.throughMode ? 'Specify through point (ESC to exit):' : 'Specify point on side to offset (ESC to exit):',
+        opts
+      );
+    }
     case 'TRIM':
-      return withHud(c.id, 'Click line, arc, circle, ray, xline, or wall segment to trim (Enter/ESC to exit):');
+      return withHud(c.id, 'Click segment to trim (Shift+Click to Extend · Enter/ESC to exit):');
     case 'EXTEND':
-      return withHud(c.id, 'Click near line, arc, or open polyline end to extend to boundary (Enter/ESC to exit):');
-    case 'FILLET':
+      return withHud(c.id, 'Click near end to extend (Shift+Click to Trim · Enter/ESC to exit):');
+    case 'FILLET': {
+      const opts = [{ label: c.multiple ? 'Multiple: ON' : 'Multiple (M)', value: 'M' }];
       return c.targetCount === 0
-        ? withHud(c.id, `Select first edge (Radius=${c.numericParam}, type number to change):`)
-        : withHud(c.id, 'Select second edge to fillet:');
-    case 'CHAMFER':
+        ? withHud(
+            c.id,
+            `Select first edge (Radius=${c.numericParam}${c.multiple ? ', Multiple' : ''}):`,
+            opts
+          )
+        : withHud(c.id, 'Select second edge to fillet:', opts);
+    }
+    case 'CHAMFER': {
+      const opts = [{ label: c.multiple ? 'Multiple: ON' : 'Multiple (M)', value: 'M' }];
       return c.targetCount === 0
-        ? withHud(c.id, `Select first edge (D1=${c.numericParam}, D2=${c.numericParam2}):`)
-        : withHud(c.id, 'Select second edge to chamfer:');
+        ? withHud(
+            c.id,
+            `Select first edge (D1=${c.numericParam}, D2=${c.numericParam2}${c.multiple ? ', Multiple' : ''}):`,
+            opts
+          )
+        : withHud(c.id, 'Select second edge to chamfer:', opts);
+    }
     case 'STRETCH':
-      if (c.pointsCount === 0) return withHud(c.id, 'Specify first corner of stretch window:');
+      if (c.pointsCount === 0) return withHud(c.id, 'Specify first corner of stretch crossing window:');
       if (c.pointsCount === 1) return withHud(c.id, 'Specify opposite corner of stretch window:');
-      if (c.pointsCount === 2) return withHud(c.id, 'Specify base point:');
+      if (c.pointsCount === 2) return withHud(c.id, 'Specify base point (or @dx,dy):');
       return withHud(c.id, 'Specify second point of displacement:');
-    case 'BREAK':
-      return withHud(c.id, 'Click line, arc, circle, rect, or polyline at break point:');
+    case 'BREAK': {
+      const opts = [{ label: c.breakTwoPoint ? '2-Point Gap (2P)' : 'At Point (1P)', value: c.breakTwoPoint ? '1P' : '2P' }];
+      if (c.breakTwoPoint) {
+        return c.targetCount === 0
+          ? withHud(c.id, 'Click object at first break point (2-Point Gap mode):', opts)
+          : withHud(c.id, 'Click second break point along object to cut gap:', opts);
+      }
+      return withHud(c.id, 'Click line, arc, circle, rect, or polyline at break point:', opts);
+    }
     case 'JOIN':
       return withHud(
         c.id,
@@ -1568,18 +1669,36 @@ export function getCommandStepPrompt(
         ]);
       }
       return withHud(c.id, `Specify second destination point (${c.textParam === 'SCALE' ? 'Scale ON' : 'No Scale'}):`);
-    case 'LENGTHEN':
-      return withHud(
-        c.id,
-        `Click near line, arc, or open polyline end to adjust by ${c.numericParam >= 0 ? '+' : ''}${c.numericParam}:`
-      );
+    case 'LENGTHEN': {
+      const lMode = c.lengthenMode || 'delta';
+      const opts = [
+        { label: 'Delta (DE)', value: 'DE' },
+        { label: 'Total (T)', value: 'T' },
+        { label: 'Percent (PE)', value: 'PE' },
+      ];
+      const desc =
+        lMode === 'total'
+          ? `set Total length = ${c.numericParam}`
+          : lMode === 'percent'
+            ? `scale to ${c.numericParam}%`
+            : `adjust Delta ${c.numericParam >= 0 ? '+' : ''}${c.numericParam}`;
+      return withHud(c.id, `Click near line, arc, or open polyline end to ${desc}:`, opts);
+    }
     case 'TEXTEDIT':
       return withHud(c.id, 'Click any text, multiline text, leader, or dimension to edit (ESC to exit):');
     case 'ERASE':
       return withHud(c.id, 'Click objects to erase (Enter/ESC to exit):');
     case 'DIMLINEAR':
     case 'DIMALIGNED':
-      if (c.pointsCount === 0) return withHud(c.id, 'Specify first extension line origin:');
+      if (c.pointsCount === 0) {
+        return withHud(
+          c.id,
+          c.dimSelectObj
+            ? 'Select Line, Edge, Arc, or Circle to dimension:'
+            : 'Specify first extension line origin (or [Object] for 1-click):',
+          [{ label: c.dimSelectObj ? 'Object Pick: ON' : 'Select Object (O)', value: 'O' }]
+        );
+      }
       if (c.pointsCount === 1) return withHud(c.id, 'Specify second extension line origin:');
       return withHud(c.id, 'Specify dimension line location:');
     case 'DIMANGULAR':

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronUp,
   ChevronDown,
@@ -31,7 +31,6 @@ import {
   Wrench,
   Settings,
   HelpCircle,
-  Grid,
   FileText,
   Sparkles,
   PenTool,
@@ -39,9 +38,15 @@ import {
   Undo2,
   Monitor,
   LayoutGrid,
+  Users,
+  Grid,
 } from 'lucide-react';
 import { CadToolIcon } from './CadIcons';
 import type { CadCommandId } from '../engine/commands';
+import {
+  computeCollapsedRibbonPanelIds,
+  computeRibbonOverflowLayout,
+} from '../engine/toolbarConfig';
 import type { DrawingDocument } from '../engine/types';
 import type { RightPanelTab } from './RightPanels';
 
@@ -76,6 +81,15 @@ interface CadRibbonProps {
   onToggleFileTabs: () => void;
   onToggleLayoutTabs: () => void;
   onToggleModelPaper: () => void;
+}
+
+interface RibbonPanelDef {
+  id: string;
+  title: string;
+  expandedWidth: number;
+  collapsedWidth: number;
+  collapsedIcon: React.ReactNode;
+  renderContent: () => React.ReactNode;
 }
 
 const RIBBON_TABS: RibbonTabId[] = [
@@ -117,10 +131,956 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
   const activeDimStyle = doc.dimStyles.find((d) => d.id === doc.activeDimStyleId) || doc.dimStyles[0];
   const activeTextStyle = doc.textStyles.find((t) => t.id === doc.activeTextStyleId) || doc.textStyles[0];
 
+  const panelRowRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const [rowWidth, setRowWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280
+  );
+  const [openPopover, setOpenPopover] = useState<{
+    id: string;
+    left: number;
+    top: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const el = panelRowRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      const w = el.clientWidth;
+      if (w > 0) setRowWidth(w);
+    };
+    updateWidth();
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => updateWidth());
+      ro.observe(el);
+    }
+    window.addEventListener('resize', updateWidth);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateWidth);
+    };
+  }, [collapsed, activeTab]);
+
+  useEffect(() => {
+    setOpenPopover(null);
+  }, [activeTab, collapsed]);
+
+  useEffect(() => {
+    if (!openPopover) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (popoverRef.current?.contains(target)) return;
+      if (panelRowRef.current?.contains(target)) return;
+      setOpenPopover(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenPopover(null);
+    };
+    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openPopover]);
+
+  const panels: RibbonPanelDef[] = useMemo(() => {
+    if (activeTab === 'Home') {
+      return [
+        {
+          id: 'home-draw',
+          title: 'Draw',
+          expandedWidth: 268,
+          collapsedWidth: 54,
+          collapsedIcon: <CadToolIcon command="LINE" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn
+                icon={<CadToolIcon command="LINE" size={23} />}
+                label="Line"
+                active={activeCommand === 'LINE'}
+                onClick={() => onExecuteCommand('LINE')}
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="PLINE" size={23} />}
+                label="Polyline"
+                active={activeCommand === 'PLINE'}
+                onClick={() => onExecuteCommand('PLINE')}
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="CIRCLE" size={23} />}
+                label="Circle"
+                active={activeCommand === 'CIRCLE'}
+                onClick={() => onExecuteCommand('CIRCLE')}
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="ARC" size={23} />}
+                label="Arc"
+                active={activeCommand === 'ARC'}
+                onClick={() => onExecuteCommand('ARC')}
+              />
+              <div className="grid grid-cols-2 grid-rows-3 gap-x-0.5 gap-y-0.5 pl-0.5 justify-center">
+                <MiniBtn
+                  icon={<CadToolIcon command="RECTANG" size={12} />}
+                  label="Rect"
+                  active={activeCommand === 'RECTANG'}
+                  onClick={() => onExecuteCommand('RECTANG')}
+                />
+                <MiniBtn
+                  icon={<CadToolIcon command="ELLIPSE" size={12} />}
+                  label="Ellipse"
+                  active={activeCommand === 'ELLIPSE'}
+                  onClick={() => onExecuteCommand('ELLIPSE')}
+                />
+                <MiniBtn
+                  icon={<CadToolIcon command="POLYGON" size={12} />}
+                  label="Polygon"
+                  active={activeCommand === 'POLYGON'}
+                  onClick={() => onExecuteCommand('POLYGON')}
+                />
+                <MiniBtn
+                  icon={<CadToolIcon command="SPLINE" size={12} />}
+                  label="Spline"
+                  active={activeCommand === 'SPLINE'}
+                  onClick={() => onExecuteCommand('SPLINE')}
+                />
+                <MiniBtn
+                  icon={<CadToolIcon command="HATCH" size={12} />}
+                  label="Hatch"
+                  active={activeCommand === 'HATCH'}
+                  onClick={() => onExecuteCommand('HATCH')}
+                />
+                <MiniBtn
+                  icon={<CadToolIcon command="MLINE" size={12} />}
+                  label="MLine"
+                  active={activeCommand === 'MLINE'}
+                  onClick={() => onExecuteCommand('MLINE')}
+                />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'home-modify',
+          title: 'Modify',
+          expandedWidth: 224,
+          collapsedWidth: 58,
+          collapsedIcon: <CadToolIcon command="MOVE" size={22} />,
+          renderContent: () => (
+            <div className="grid grid-cols-4 grid-rows-3 gap-x-0.5 gap-y-0.5 h-full items-center">
+              <MiniBtn icon={<CadToolIcon command="MOVE" size={12} />} label="Move" active={activeCommand === 'MOVE'} onClick={() => onExecuteCommand('MOVE')} />
+              <MiniBtn icon={<CadToolIcon command="ROTATE" size={12} />} label="Rotate" active={activeCommand === 'ROTATE'} onClick={() => onExecuteCommand('ROTATE')} />
+              <MiniBtn icon={<CadToolIcon command="TRIM" size={12} />} label="Trim" active={activeCommand === 'TRIM'} onClick={() => onExecuteCommand('TRIM')} />
+              <MiniBtn icon={<CadToolIcon command="ERASE" size={12} />} label="Erase" active={activeCommand === 'ERASE'} onClick={() => onExecuteCommand('ERASE')} />
+
+              <MiniBtn icon={<CadToolIcon command="COPY" size={12} />} label="Copy" active={activeCommand === 'COPY'} onClick={() => onExecuteCommand('COPY')} />
+              <MiniBtn icon={<CadToolIcon command="MIRROR" size={12} />} label="Mirror" active={activeCommand === 'MIRROR'} onClick={() => onExecuteCommand('MIRROR')} />
+              <MiniBtn icon={<CadToolIcon command="EXTEND" size={12} />} label="Extend" active={activeCommand === 'EXTEND'} onClick={() => onExecuteCommand('EXTEND')} />
+              <MiniBtn icon={<CadToolIcon command="EXPLODE" size={12} />} label="Explode" active={activeCommand === 'EXPLODE'} onClick={() => onExecuteCommand('EXPLODE')} />
+
+              <MiniBtn icon={<CadToolIcon command="STRETCH" size={12} />} label="Stretch" active={activeCommand === 'STRETCH'} onClick={() => onExecuteCommand('STRETCH')} />
+              <MiniBtn icon={<CadToolIcon command="SCALE" size={12} />} label="Scale" active={activeCommand === 'SCALE'} onClick={() => onExecuteCommand('SCALE')} />
+              <MiniBtn icon={<CadToolIcon command="FILLET" size={12} />} label="Fillet" active={activeCommand === 'FILLET'} onClick={() => onExecuteCommand('FILLET')} />
+              <MiniBtn icon={<CadToolIcon command="OFFSET" size={12} />} label="Offset" active={activeCommand === 'OFFSET'} onClick={() => onExecuteCommand('OFFSET')} />
+            </div>
+          ),
+        },
+        {
+          id: 'home-layers',
+          title: 'Layers',
+          expandedWidth: 184,
+          collapsedWidth: 58,
+          collapsedIcon: <Layers size={22} className="text-[#38bdf8]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <LargeBtn
+                icon={<Layers size={21} className="text-[#38bdf8]" />}
+                label="Layer Props"
+                active={showRightPanels && activeRightTab === 'layers'}
+                onClick={() => onTogglePanelTab('layers')}
+              />
+              <div className="flex flex-col justify-center gap-1 min-w-[114px]">
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex items-center gap-1.5 bg-[#242932] border border-[#4a5364] rounded-xs px-1.5 py-0.5"
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-xs border border-white/25 shrink-0"
+                    style={{ backgroundColor: activeLayer?.color || '#ffffff' }}
+                  />
+                  <select
+                    value={doc.activeLayerId}
+                    onChange={(e) => onSetActiveLayer(e.target.value)}
+                    title="Current Active Layer"
+                    className="bg-transparent text-[11px] text-white focus:outline-none flex-1 min-w-0"
+                  >
+                    {doc.layers.map((l) => (
+                      <option key={l.id} value={l.id} className="bg-[#1e232c] text-white">
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onToggleActiveLayerProp('visible')}
+                    title={activeLayer?.visible ? 'Turn Current Layer OFF' : 'Turn Current Layer ON'}
+                    className={`flex-1 flex items-center justify-center gap-0.5 py-0.5 rounded-xs border text-[10px] ${
+                      activeLayer?.visible
+                        ? 'bg-[#2a313c] border-[#454f60] text-[#fde68a]'
+                        : 'bg-[#20242c] border-[#363e4c] text-[#64748b]'
+                    }`}
+                  >
+                    {activeLayer?.visible ? <Eye size={10} /> : <EyeOff size={10} />}
+                    <span>On</span>
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onToggleActiveLayerProp('frozen')}
+                    title={activeLayer?.frozen ? 'Thaw Current Layer' : 'Freeze Current Layer'}
+                    className={`flex-1 flex items-center justify-center gap-0.5 py-0.5 rounded-xs border text-[10px] ${
+                      activeLayer?.frozen
+                        ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#7dd3fc]'
+                        : 'bg-[#2a313c] border-[#454f60] text-[#cbd5e1]'
+                    }`}
+                  >
+                    <Snowflake size={10} />
+                    <span>Frz</span>
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onToggleActiveLayerProp('locked')}
+                    title={activeLayer?.locked ? 'Unlock Current Layer' : 'Lock Current Layer'}
+                    className={`flex-1 flex items-center justify-center gap-0.5 py-0.5 rounded-xs border text-[10px] ${
+                      activeLayer?.locked
+                        ? 'bg-[#f59e0b]/20 border-[#f59e0b] text-[#fde68a]'
+                        : 'bg-[#2a313c] border-[#454f60] text-[#cbd5e1]'
+                    }`}
+                  >
+                    {activeLayer?.locked ? <Lock size={10} /> : <Unlock size={10} />}
+                    <span>Lock</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'home-annotation',
+          title: 'Annotation',
+          expandedWidth: 162,
+          collapsedWidth: 66,
+          collapsedIcon: <CadToolIcon command="DIMLINEAR" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn
+                icon={<CadToolIcon command="TEXT" size={23} />}
+                label="Text"
+                active={activeCommand === 'TEXT' || activeCommand === 'MTEXT'}
+                onClick={() => onExecuteCommand('MTEXT')}
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="DIMLINEAR" size={23} />}
+                label="Dimension"
+                active={activeCommand === 'DIMLINEAR'}
+                onClick={() => onExecuteCommand('DIMLINEAR')}
+              />
+              <div className="flex flex-col justify-between py-0.5 pl-0.5">
+                <MiniBtn
+                  icon={<CadToolIcon command="DIMALIGNED" size={12} />}
+                  label="Aligned"
+                  active={activeCommand === 'DIMALIGNED'}
+                  onClick={() => onExecuteCommand('DIMALIGNED')}
+                />
+                <MiniBtn
+                  icon={<CadToolIcon command="LEADER" size={12} />}
+                  label="Leader"
+                  active={activeCommand === 'LEADER' || activeCommand === 'MLEADER'}
+                  onClick={() => onExecuteCommand('MLEADER')}
+                />
+                <MiniBtn
+                  icon={<CadToolIcon command="TABLE" size={12} />}
+                  label="Table"
+                  active={activeCommand === 'TABLE'}
+                  onClick={() => onExecuteCommand('TABLE')}
+                />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'home-block',
+          title: 'Block',
+          expandedWidth: 118,
+          collapsedWidth: 54,
+          collapsedIcon: <CadToolIcon command="INSERT" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn
+                icon={<CadToolIcon command="INSERT" size={23} />}
+                label="Insert"
+                active={activeCommand === 'INSERT'}
+                onClick={() => onExecuteCommand('INSERT')}
+              />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn
+                  icon={<CadToolIcon command="BLOCK" size={12} />}
+                  label="Create"
+                  active={activeCommand === 'BLOCK'}
+                  onClick={() => onExecuteCommand('BLOCK')}
+                />
+                <MiniBtn
+                  icon={<Box size={12} className="text-[#38bdf8]" />}
+                  label="Palette"
+                  active={showRightPanels && activeRightTab === 'blocks'}
+                  onClick={() => onTogglePanelTab('blocks')}
+                />
+                <MiniBtn
+                  icon={<Edit3 size={12} className="text-[#fde68a]" />}
+                  label="Edit Txt"
+                  active={activeCommand === 'TEXTEDIT'}
+                  onClick={() => onExecuteCommand('TEXTEDIT')}
+                />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'home-properties',
+          title: 'Properties',
+          expandedWidth: 148,
+          collapsedWidth: 64,
+          collapsedIcon: <Sliders size={21} className="text-[#38bdf8]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <LargeBtn
+                icon={<CadToolIcon command="MATCHPROP" size={23} />}
+                label="Match Prop"
+                active={activeCommand === 'MATCHPROP'}
+                onClick={() => onExecuteCommand('MATCHPROP')}
+              />
+              <div className="flex flex-col justify-between py-0.5">
+                <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-xs bg-[#242932] border border-[#444d5d] text-[10px] text-[#e2e8f0]">
+                  <span
+                    className="w-2.5 h-2.5 rounded-xs border border-white/25"
+                    style={{ backgroundColor: activeLayer?.color || '#ffffff' }}
+                  />
+                  <span className="truncate max-w-[70px]">
+                    {activeLayer?.linetype || 'Continuous'}
+                  </span>
+                </div>
+                <MiniBtn
+                  icon={<Sliders size={12} className="text-[#38bdf8]" />}
+                  label="Properties"
+                  active={showRightPanels && activeRightTab === 'properties'}
+                  onClick={() => onTogglePanelTab('properties')}
+                />
+                <MiniBtn
+                  icon={<Compass size={12} className="text-[#38bdf8]" />}
+                  label={`Units (${doc.settings.units})`}
+                  onClick={() => onOpenModal('units')}
+                />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'home-groups',
+          title: 'Groups',
+          expandedWidth: 122,
+          collapsedWidth: 56,
+          collapsedIcon: <Users size={21} className="text-[#fde68a]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn
+                icon={<ScanSearch size={21} className="text-[#38bdf8]" />}
+                label="Quick Sel"
+                onClick={() => onExecuteCommand('QSELECT')}
+              />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn
+                  icon={<Sparkles size={12} className="text-[#fde68a]" />}
+                  label="Similar"
+                  active={activeCommand === 'SELECTSIMILAR'}
+                  onClick={() => onExecuteCommand('SELECTSIMILAR')}
+                />
+                <MiniBtn
+                  icon={<CadToolIcon command="JOIN" size={12} />}
+                  label="Join"
+                  active={activeCommand === 'JOIN'}
+                  onClick={() => onExecuteCommand('JOIN')}
+                />
+                <MiniBtn
+                  icon={<CadToolIcon command="EXPLODE" size={12} />}
+                  label="Explode"
+                  active={activeCommand === 'EXPLODE'}
+                  onClick={() => onExecuteCommand('EXPLODE')}
+                />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'home-utilities',
+          title: 'Utilities',
+          expandedWidth: 124,
+          collapsedWidth: 58,
+          collapsedIcon: <Ruler size={21} className="text-[#fde68a]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn
+                icon={<Ruler size={21} className="text-[#fde68a]" />}
+                label="Measure"
+                active={activeCommand === 'DIST'}
+                onClick={() => onExecuteCommand('DIST')}
+              />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn
+                  icon={<CadToolIcon command="CALIBRATE" size={12} />}
+                  label="Calibrate"
+                  active={activeCommand === 'CALIBRATE'}
+                  onClick={() => onExecuteCommand('CALIBRATE')}
+                />
+                <MiniBtn
+                  icon={<Grid size={12} className="text-[#38bdf8]" />}
+                  label="Area"
+                  active={activeCommand === 'AREA'}
+                  onClick={() => onExecuteCommand('AREA')}
+                />
+                <MiniBtn
+                  icon={<LocateFixed size={12} className="text-[#4ade80]" />}
+                  label="ID Point"
+                  active={activeCommand === 'ID'}
+                  onClick={() => onExecuteCommand('ID')}
+                />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'home-clipboard',
+          title: 'Clipboard',
+          expandedWidth: 112,
+          collapsedWidth: 62,
+          collapsedIcon: <ClipboardPaste size={21} className="text-[#fde68a]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn
+                icon={<ClipboardPaste size={21} className="text-[#fde68a]" />}
+                label="Paste"
+                onClick={() => onEditAction('paste_clip')}
+              />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn
+                  icon={<Scissors size={12} />}
+                  label="Cut"
+                  disabled={selectedCount === 0}
+                  onClick={() => onEditAction('cut_clip')}
+                />
+                <MiniBtn
+                  icon={<Copy size={12} />}
+                  label="Copy"
+                  disabled={selectedCount === 0}
+                  onClick={() => onEditAction('copy_clip')}
+                />
+                <MiniBtn
+                  icon={<CheckSquare size={12} />}
+                  label="Sel All"
+                  onClick={() => onEditAction('select_all')}
+                />
+              </div>
+            </div>
+          ),
+        },
+      ];
+    }
+
+    if (activeTab === 'Insert') {
+      return [
+        {
+          id: 'insert-block',
+          title: 'Block',
+          expandedWidth: 190,
+          collapsedWidth: 56,
+          collapsedIcon: <CadToolIcon command="INSERT" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="INSERT" size={23} />} label="Insert" active={activeCommand === 'INSERT'} onClick={() => onExecuteCommand('INSERT')} />
+              <LargeBtn icon={<Box size={21} className="text-[#38bdf8]" />} label="Blocks" active={showRightPanels && activeRightTab === 'blocks'} onClick={() => onTogglePanelTab('blocks')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="BLOCK" size={12} />} label="Create Blk" active={activeCommand === 'BLOCK'} onClick={() => onExecuteCommand('BLOCK')} />
+                <MiniBtn icon={<CadToolIcon command="EXPLODE" size={12} />} label="Explode" active={activeCommand === 'EXPLODE'} onClick={() => onExecuteCommand('EXPLODE')} />
+                <MiniBtn icon={<CadToolIcon command="JOIN" size={12} />} label="Join" active={activeCommand === 'JOIN'} onClick={() => onExecuteCommand('JOIN')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'insert-import',
+          title: 'Import & Formats',
+          expandedWidth: 230,
+          collapsedWidth: 74,
+          collapsedIcon: <FolderOpen size={21} className="text-[#fde68a]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<FolderOpen size={21} className="text-[#fde68a]" />} label="Open DWG" onClick={() => onFileAction('open')} />
+              <LargeBtn icon={<FileUp size={21} className="text-[#fb7185]" />} label="PDF Import" onClick={() => onFileAction('open')} />
+              <LargeBtn icon={<RefreshCw size={21} className="text-[#38bdf8]" />} label="DWG->DXF" onClick={() => onFileAction('dwg_info')} />
+              <LargeBtn icon={<PenTool size={21} className="text-[#4ade80]" />} label="Templates" onClick={() => onOpenModal('templates')} />
+            </div>
+          ),
+        },
+        {
+          id: 'insert-output',
+          title: 'Layout & Output',
+          expandedWidth: 120,
+          collapsedWidth: 68,
+          collapsedIcon: <Printer size={21} className="text-[#e2e8f0]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<LayoutGrid size={21} className="text-[#38bdf8]" />} label="Viewport" active={activeCommand === 'MVIEW'} onClick={() => onExecuteCommand('MVIEW')} />
+              <LargeBtn icon={<Printer size={21} className="text-[#e2e8f0]" />} label="Plot PDF" onClick={() => onFileAction('print')} />
+            </div>
+          ),
+        },
+      ];
+    }
+
+    if (activeTab === 'Annotate') {
+      return [
+        {
+          id: 'ann-text',
+          title: 'Text',
+          expandedWidth: 224,
+          collapsedWidth: 54,
+          collapsedIcon: <CadToolIcon command="MTEXT" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <LargeBtn icon={<CadToolIcon command="MTEXT" size={23} />} label="Multiline" active={activeCommand === 'MTEXT'} onClick={() => onExecuteCommand('MTEXT')} />
+              <div className="flex flex-col justify-between py-0.5 min-w-[110px]">
+                <div className="px-1.5 py-0.5 rounded-xs bg-[#242932] border border-[#444d5d] text-[10px] text-[#e2e8f0] truncate">
+                  Style: {activeTextStyle?.name || 'Standard'}
+                </div>
+                <MiniBtn icon={<CadToolIcon command="TEXT" size={12} />} label="Single Text" active={activeCommand === 'TEXT'} onClick={() => onExecuteCommand('TEXT')} />
+                <MiniBtn icon={<Search size={12} className="text-[#38bdf8]" />} label="Find Text" onClick={onOpenFind} />
+              </div>
+              <LargeBtn icon={<Edit3 size={21} className="text-[#fde68a]" />} label="Edit Text" active={activeCommand === 'TEXTEDIT'} onClick={() => onExecuteCommand('TEXTEDIT')} />
+            </div>
+          ),
+        },
+        {
+          id: 'ann-dim',
+          title: 'Dimensions',
+          expandedWidth: 325,
+          collapsedWidth: 68,
+          collapsedIcon: <CadToolIcon command="DIMLINEAR" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="DIMLINEAR" size={23} />} label="Linear" active={activeCommand === 'DIMLINEAR'} onClick={() => onExecuteCommand('DIMLINEAR')} />
+              <div className="flex flex-col justify-between py-0.5 min-w-[126px]">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onOpenModal('dimstyle')}
+                  title="Open Dimension Style Manager"
+                  className="px-1.5 py-0.5 rounded-xs bg-[#242932] hover:bg-[#2f3644] border border-[#444d5d] text-[10px] text-[#7dd3fc] text-left truncate"
+                >
+                  Style: {activeDimStyle?.name || 'ISO-25'}
+                </button>
+                <div className="grid grid-cols-2 gap-0.5">
+                  <MiniBtn icon={<CadToolIcon command="DIMALIGNED" size={12} />} label="Aligned" active={activeCommand === 'DIMALIGNED'} onClick={() => onExecuteCommand('DIMALIGNED')} />
+                  <MiniBtn icon={<CadToolIcon command="DIMANGULAR" size={12} />} label="Angular" active={activeCommand === 'DIMANGULAR'} onClick={() => onExecuteCommand('DIMANGULAR')} />
+                  <MiniBtn icon={<CadToolIcon command="DIMRADIUS" size={12} />} label="Radius" active={activeCommand === 'DIMRADIUS'} onClick={() => onExecuteCommand('DIMRADIUS')} />
+                  <MiniBtn icon={<CadToolIcon command="DIMDIAMETER" size={12} />} label="Diam" active={activeCommand === 'DIMDIAMETER'} onClick={() => onExecuteCommand('DIMDIAMETER')} />
+                </div>
+              </div>
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="DIMCONTINUE" size={12} />} label="Continue" active={activeCommand === 'DIMCONTINUE'} onClick={() => onExecuteCommand('DIMCONTINUE')} />
+                <MiniBtn icon={<CadToolIcon command="DIMBASELINE" size={12} />} label="Baseline" active={activeCommand === 'DIMBASELINE'} onClick={() => onExecuteCommand('DIMBASELINE')} />
+                <MiniBtn icon={<CadToolIcon command="DIMORDINATE" size={12} />} label="Ordinate" active={activeCommand === 'DIMORDINATE'} onClick={() => onExecuteCommand('DIMORDINATE')} />
+              </div>
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="DIMARC" size={12} />} label="Arc Len" active={activeCommand === 'DIMARC'} onClick={() => onExecuteCommand('DIMARC')} />
+                <MiniBtn icon={<CadToolIcon command="DIMSTYLE" size={12} />} label="DimStyle" onClick={() => onOpenModal('dimstyle')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'ann-leaders',
+          title: 'Leaders',
+          expandedWidth: 112,
+          collapsedWidth: 58,
+          collapsedIcon: <CadToolIcon command="MLEADER" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="MLEADER" size={23} />} label="Multileader" active={activeCommand === 'MLEADER'} onClick={() => onExecuteCommand('MLEADER')} />
+              <LargeBtn icon={<CadToolIcon command="LEADER" size={23} />} label="Leader" active={activeCommand === 'LEADER'} onClick={() => onExecuteCommand('LEADER')} />
+            </div>
+          ),
+        },
+        {
+          id: 'ann-tables',
+          title: 'Tables',
+          expandedWidth: 66,
+          collapsedWidth: 56,
+          collapsedIcon: <CadToolIcon command="TABLE" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="TABLE" size={23} />} label="Table" active={activeCommand === 'TABLE'} onClick={() => onExecuteCommand('TABLE')} />
+            </div>
+          ),
+        },
+        {
+          id: 'ann-markup',
+          title: 'Markup',
+          expandedWidth: 176,
+          collapsedWidth: 58,
+          collapsedIcon: <CadToolIcon command="REVCLOUD" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="WIPEOUT" size={23} />} label="Wipeout" active={activeCommand === 'WIPEOUT'} onClick={() => onExecuteCommand('WIPEOUT')} />
+              <LargeBtn icon={<CadToolIcon command="REVCLOUD" size={23} />} label="Rev Cloud" active={activeCommand === 'REVCLOUD'} onClick={() => onExecuteCommand('REVCLOUD')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="HATCH" size={12} />} label="Hatch" active={activeCommand === 'HATCH'} onClick={() => onExecuteCommand('HATCH')} />
+                <MiniBtn icon={<CadToolIcon command="BOUNDARY" size={12} />} label="Boundary" active={activeCommand === 'BOUNDARY'} onClick={() => onExecuteCommand('BOUNDARY')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'ann-center',
+          title: 'Centerlines',
+          expandedWidth: 120,
+          collapsedWidth: 68,
+          collapsedIcon: <CadToolIcon command="CENTERMARK" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="CENTERMARK" size={23} />} label="Center Mark" active={activeCommand === 'CENTERMARK'} onClick={() => onExecuteCommand('CENTERMARK')} />
+              <LargeBtn icon={<CadToolIcon command="CENTERLINE" size={23} />} label="Centerline" active={activeCommand === 'CENTERLINE'} onClick={() => onExecuteCommand('CENTERLINE')} />
+            </div>
+          ),
+        },
+      ];
+    }
+
+    if (activeTab === 'View') {
+      return [
+        {
+          id: 'view-nav',
+          title: 'Navigate',
+          expandedWidth: 168,
+          collapsedWidth: 62,
+          collapsedIcon: <Hand size={21} className="text-[#38bdf8]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<Hand size={21} className="text-[#38bdf8]" />} label="Pan" active={activeCommand === 'PAN'} onClick={() => onExecuteCommand('PAN')} />
+              <LargeBtn icon={<Maximize2 size={21} className="text-[#fde68a]" />} label="Extents" onClick={() => onExecuteCommand('ZOOM_EXTENTS')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<ScanSearch size={12} className="text-[#38bdf8]" />} label="Window" active={activeCommand === 'ZOOM_WINDOW'} onClick={() => onExecuteCommand('ZOOM_WINDOW')} />
+                <MiniBtn icon={<ZoomIn size={12} />} label="Zoom In" onClick={() => onExecuteCommand('ZOOM_IN')} />
+                <MiniBtn icon={<ZoomOut size={12} />} label="Zoom Out" onClick={() => onExecuteCommand('ZOOM_OUT')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'view-vp',
+          title: 'Model Viewports',
+          expandedWidth: 152,
+          collapsedWidth: 72,
+          collapsedIcon: <LayoutGrid size={21} className="text-[#38bdf8]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<LayoutGrid size={21} className="text-[#38bdf8]" />} label="New VP" active={activeCommand === 'MVIEW'} onClick={() => onExecuteCommand('MVIEW')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<Monitor size={12} className="text-[#4ade80]" />} label={isModelSpace ? 'To Paper' : 'To Model'} onClick={onToggleModelPaper} />
+                <MiniBtn icon={<Maximize2 size={12} />} label="Enter MSPACE" onClick={() => onExecuteCommand('MSPACE')} />
+                <MiniBtn icon={<FileText size={12} />} label="Exit PSPACE" onClick={() => onExecuteCommand('PSPACE')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'view-palettes',
+          title: 'Palettes',
+          expandedWidth: 214,
+          collapsedWidth: 60,
+          collapsedIcon: <Sliders size={21} className="text-[#38bdf8]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<Sliders size={21} className="text-[#38bdf8]" />} label="Properties" active={showRightPanels && activeRightTab === 'properties'} onClick={() => onTogglePanelTab('properties')} />
+              <LargeBtn icon={<Layers size={21} className="text-[#fde68a]" />} label="Layers" active={showRightPanels && activeRightTab === 'layers'} onClick={() => onTogglePanelTab('layers')} />
+              <LargeBtn icon={<Box size={21} className="text-[#38bdf8]" />} label="Blocks" active={showRightPanels && activeRightTab === 'blocks'} onClick={() => onTogglePanelTab('blocks')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<Compass size={12} />} label="Design" active={showRightPanels && activeRightTab === 'design'} onClick={() => onTogglePanelTab('design')} />
+                <MiniBtn icon={<Search size={12} />} label="Explorer" active={showRightPanels && activeRightTab === 'explorer'} onClick={() => onTogglePanelTab('explorer')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'view-iface',
+          title: 'Interface',
+          expandedWidth: 180,
+          collapsedWidth: 62,
+          collapsedIcon: <Monitor size={21} className="text-[#38bdf8]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn
+                icon={<FileText size={21} className={showFileTabs ? 'text-[#38bdf8]' : 'text-[#94a3b8]'} />}
+                label="File Tabs"
+                active={showFileTabs}
+                onClick={onToggleFileTabs}
+              />
+              <LargeBtn
+                icon={<Monitor size={21} className={showLayoutTabs ? 'text-[#38bdf8]' : 'text-[#94a3b8]'} />}
+                label="Layout Tabs"
+                active={showLayoutTabs}
+                onClick={onToggleLayoutTabs}
+              />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<Palette size={12} />} label="BG Color" onClick={onCycleBgColor} />
+                <MiniBtn icon={<Wrench size={12} />} label="Toolbars" onClick={() => onOpenModal('toolbar_customize')} />
+              </div>
+            </div>
+          ),
+        },
+      ];
+    }
+
+    if (activeTab === 'Manage') {
+      return [
+        {
+          id: 'manage-custom',
+          title: 'Customization & Settings',
+          expandedWidth: 216,
+          collapsedWidth: 78,
+          collapsedIcon: <Settings size={21} className="text-[#38bdf8]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<Settings size={21} className="text-[#38bdf8]" />} label="Options" onClick={() => onOpenModal('settings')} />
+              <LargeBtn icon={<Wrench size={21} className="text-[#fde68a]" />} label="Toolbars" onClick={() => onOpenModal('toolbar_customize')} />
+              <LargeBtn icon={<Compass size={21} className="text-[#4ade80]" />} label="Units" onClick={() => onOpenModal('units')} />
+              <LargeBtn icon={<CadToolIcon command="DIMSTYLE" size={23} />} label="DimStyle" onClick={() => onOpenModal('dimstyle')} />
+            </div>
+          ),
+        },
+        {
+          id: 'manage-standards',
+          title: 'CAD Standards & Repair',
+          expandedWidth: 162,
+          collapsedWidth: 78,
+          collapsedIcon: <CadToolIcon command="ALIGN" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="JOIN" size={23} />} label="Join" active={activeCommand === 'JOIN'} onClick={() => onExecuteCommand('JOIN')} />
+              <LargeBtn icon={<CadToolIcon command="ALIGN" size={23} />} label="Align" active={activeCommand === 'ALIGN'} onClick={() => onExecuteCommand('ALIGN')} />
+              <LargeBtn icon={<HelpCircle size={21} className="text-[#fde68a]" />} label="Cmd Guide" onClick={() => onOpenModal('tool_guide')} />
+            </div>
+          ),
+        },
+      ];
+    }
+
+    // Express Tools
+    return [
+      {
+        id: 'exp-blocks',
+        title: 'Blocks',
+        expandedWidth: 158,
+        collapsedWidth: 56,
+        collapsedIcon: <CadToolIcon command="EXPLODE" size={22} />,
+        renderContent: () => (
+          <div className="flex items-stretch gap-0.5 h-full">
+            <LargeBtn icon={<CadToolIcon command="EXPLODE" size={23} />} label="Explode" active={activeCommand === 'EXPLODE'} onClick={() => onExecuteCommand('EXPLODE')} />
+            <LargeBtn icon={<CadToolIcon command="BLOCK" size={23} />} label="Make Blk" active={activeCommand === 'BLOCK'} onClick={() => onExecuteCommand('BLOCK')} />
+            <LargeBtn icon={<CadToolIcon command="INSERT" size={23} />} label="Insert" active={activeCommand === 'INSERT'} onClick={() => onExecuteCommand('INSERT')} />
+          </div>
+        ),
+      },
+      {
+        id: 'exp-text',
+        title: 'Text',
+        expandedWidth: 164,
+        collapsedWidth: 54,
+        collapsedIcon: <CadToolIcon command="TEXT" size={22} />,
+        renderContent: () => (
+          <div className="flex items-stretch gap-0.5 h-full">
+            <LargeBtn icon={<CadToolIcon command="TEXT" size={23} />} label="Text" active={activeCommand === 'TEXT'} onClick={() => onExecuteCommand('TEXT')} />
+            <LargeBtn icon={<Edit3 size={21} className="text-[#38bdf8]" />} label="Edit Text" active={activeCommand === 'TEXTEDIT'} onClick={() => onExecuteCommand('TEXTEDIT')} />
+            <div className="flex flex-col justify-between py-0.5">
+              <MiniBtn icon={<CadToolIcon command="MTEXT" size={12} />} label="MText" active={activeCommand === 'MTEXT'} onClick={() => onExecuteCommand('MTEXT')} />
+              <MiniBtn icon={<Search size={12} />} label="Find" onClick={onOpenFind} />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'exp-modify',
+        title: 'Modify',
+        expandedWidth: 146,
+        collapsedWidth: 58,
+        collapsedIcon: <CadToolIcon command="MOVE" size={22} />,
+        renderContent: () => (
+          <div className="flex items-stretch gap-0.5 h-full">
+            <div className="flex flex-col justify-between py-0.5">
+              <MiniBtn icon={<CadToolIcon command="MOVE" size={12} />} label="Move" active={activeCommand === 'MOVE'} onClick={() => onExecuteCommand('MOVE')} />
+              <MiniBtn icon={<CadToolIcon command="STRETCH" size={12} />} label="Stretch" active={activeCommand === 'STRETCH'} onClick={() => onExecuteCommand('STRETCH')} />
+              <MiniBtn icon={<CadToolIcon command="ARRAY" size={12} />} label="Array" active={activeCommand === 'ARRAY'} onClick={() => onExecuteCommand('ARRAY')} />
+            </div>
+            <div className="flex flex-col justify-between py-0.5">
+              <MiniBtn icon={<CadToolIcon command="ALIGN" size={12} />} label="Align" active={activeCommand === 'ALIGN'} onClick={() => onExecuteCommand('ALIGN')} />
+              <MiniBtn icon={<CadToolIcon command="LENGTHEN" size={12} />} label="Lengthen" active={activeCommand === 'LENGTHEN'} onClick={() => onExecuteCommand('LENGTHEN')} />
+              <MiniBtn icon={<CadToolIcon command="BREAK" size={12} />} label="Break" active={activeCommand === 'BREAK'} onClick={() => onExecuteCommand('BREAK')} />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'exp-select',
+        title: 'Selection & Layout',
+        expandedWidth: 204,
+        collapsedWidth: 70,
+        collapsedIcon: <Sparkles size={21} className="text-[#38bdf8]" />,
+        renderContent: () => (
+          <div className="flex items-stretch gap-0.5 h-full">
+            <LargeBtn icon={<Sparkles size={21} className="text-[#38bdf8]" />} label="Quick Sel" onClick={() => onExecuteCommand('QSELECT')} />
+            <div className="flex flex-col justify-between py-0.5">
+              <MiniBtn icon={<Compass size={12} className="text-[#fde68a]" />} label="Fence" active={activeCommand === 'FENCE'} onClick={() => onExecuteCommand('FENCE')} />
+              <MiniBtn icon={<ScanSearch size={12} className="text-[#38bdf8]" />} label="Similar" active={activeCommand === 'SELECTSIMILAR'} onClick={() => onExecuteCommand('SELECTSIMILAR')} />
+              <MiniBtn icon={<Undo2 size={12} />} label="Previous" onClick={() => onExecuteCommand('SELECTPREV')} />
+            </div>
+            <div className="flex flex-col justify-between py-0.5">
+              <MiniBtn icon={<RefreshCw size={12} />} label="Invert" onClick={() => onExecuteCommand('INVERTSELECT')} />
+              <MiniBtn icon={<LayoutGrid size={12} />} label="Viewport" active={activeCommand === 'MVIEW'} onClick={() => onExecuteCommand('MVIEW')} />
+              <MiniBtn icon={<Monitor size={12} />} label="Space" onClick={onToggleModelPaper} />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'exp-tools',
+        title: 'Tools',
+        expandedWidth: 234,
+        collapsedWidth: 56,
+        collapsedIcon: <CadToolIcon command="OVERKILL" size={22} />,
+        renderContent: () => (
+          <div className="flex items-stretch gap-0.5 h-full">
+            <LargeBtn icon={<CadToolIcon command="OVERKILL" size={23} />} label="Overkill" onClick={() => onExecuteCommand('OVERKILL')} />
+            <LargeBtn icon={<CadToolIcon command="CALIBRATE" size={23} />} label="Calibrate" active={activeCommand === 'CALIBRATE'} onClick={() => onExecuteCommand('CALIBRATE')} />
+            <LargeBtn icon={<CadToolIcon command="MATCHPROP" size={23} />} label="Match Prop" active={activeCommand === 'MATCHPROP'} onClick={() => onExecuteCommand('MATCHPROP')} />
+            <div className="flex flex-col justify-between py-0.5">
+              <MiniBtn icon={<Wrench size={12} className="text-[#fde68a]" />} label="Toolbars" onClick={() => onOpenModal('toolbar_customize')} />
+              <MiniBtn icon={<Settings size={12} className="text-[#cbd5e1]" />} label="Options" onClick={() => onOpenModal('settings')} />
+            </div>
+          </div>
+        ),
+      },
+    ];
+  }, [
+    activeTab,
+    activeCommand,
+    activeLayer,
+    activeRightTab,
+    activeDimStyle,
+    activeTextStyle,
+    doc.activeLayerId,
+    doc.layers,
+    doc.settings.units,
+    isModelSpace,
+    selectedCount,
+    showFileTabs,
+    showLayoutTabs,
+    showRightPanels,
+    onExecuteCommand,
+    onFileAction,
+    onEditAction,
+    onSetActiveLayer,
+    onToggleActiveLayerProp,
+    onTogglePanelTab,
+    onOpenModal,
+    onOpenFind,
+    onCycleBgColor,
+    onToggleFileTabs,
+    onToggleLayoutTabs,
+    onToggleModelPaper,
+  ]);
+
+  const ribbonOverflowLayout = useMemo(() => {
+    const budget = Math.max(200, rowWidth - 10);
+    // Keep base progressive collapse alignment with AutoCAD Ribbon fit
+    void computeCollapsedRibbonPanelIds(panels, budget);
+    return computeRibbonOverflowLayout(panels, budget, 28);
+  }, [panels, rowWidth]);
+
+  const [extraOverflowIds, setExtraOverflowIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setExtraOverflowIds([]);
+  }, [activeTab, collapsed, rowWidth, panels]);
+
+  useLayoutEffect(() => {
+    if (collapsed) return;
+    const rowEl = panelRowRef.current;
+    if (!rowEl) return;
+    const available = rowEl.clientWidth;
+    if (available <= 0) return;
+
+    const overflowReserve = 30;
+    const children = Array.from(rowEl.querySelectorAll<HTMLElement>('[data-ribbon-panel-id]'));
+    if (children.length === 0) return;
+
+    const needsOverflow = rowEl.scrollWidth > available + 1 || ribbonOverflowLayout.overflowIds.size > 0;
+    if (!needsOverflow) return;
+
+    const detected: string[] = [];
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      const pid = child.dataset.ribbonPanelId;
+      if (!pid) continue;
+      if (i > 0 && child.offsetLeft + child.offsetWidth > available - overflowReserve) {
+        detected.push(pid);
+      }
+    }
+    if (detected.length > 0) {
+      setExtraOverflowIds((prev) => {
+        const merged = Array.from(new Set([...prev, ...detected]));
+        return merged.length === prev.length ? prev : merged;
+      });
+    }
+  }, [collapsed, activeTab, rowWidth, panels, ribbonOverflowLayout, extraOverflowIds.length]);
+
+  const overflowIdSet = useMemo(() => {
+    const s = new Set(ribbonOverflowLayout.overflowIds);
+    for (const id of extraOverflowIds) s.add(id);
+    return s;
+  }, [ribbonOverflowLayout.overflowIds, extraOverflowIds]);
+
+  const collapsedPanelIds = ribbonOverflowLayout.collapsedIds;
+  const visiblePanels = useMemo(
+    () => panels.filter((p) => !overflowIdSet.has(p.id)),
+    [panels, overflowIdSet]
+  );
+  const overflowPanels = useMemo(
+    () => panels.filter((p) => overflowIdSet.has(p.id)),
+    [panels, overflowIdSet]
+  );
+
+  const activePopoverPanel = useMemo(
+    () => (openPopover && openPopover.id !== '__ribbon_overflow__' ? panels.find((p) => p.id === openPopover.id) || null : null),
+    [openPopover, panels]
+  );
+
   return (
-    <div className="bg-[#2a2f38] border-b border-[#1c2026] select-none shrink-0">
-      {/* Ribbon Tab Strip */}
-      <div className="flex items-center gap-0.5 px-2 h-6 bg-[#20242c] border-b border-[#3b4351] text-[11px] overflow-x-auto cad-scroll">
+    <div className="bg-[#2a2f38] border-b border-[#1c2026] select-none shrink-0 relative">
+      {/* Ribbon Tab Strip (Single Horizontal Row like AutoCAD) */}
+      <div className="flex flex-nowrap items-center gap-0.5 px-2 h-[24px] bg-[#20242c] border-b border-[#3b4351] text-[11px] overflow-x-auto no-scrollbar">
         {RIBBON_TABS.map((tab) => {
           const isActive = !collapsed && activeTab === tab;
           return (
@@ -136,7 +1096,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                   onChangeTab(tab);
                 }
               }}
-              className={`px-2.5 h-5.5 mt-0.5 rounded-t-xs border-x border-t transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-2.5 h-5 rounded-t-xs border-x border-t transition-colors whitespace-nowrap shrink-0 ${
                 isActive
                   ? 'bg-[#343b46] border-[#4b5464] text-white font-medium relative top-px z-10'
                   : 'border-transparent text-[#c8d0dc] hover:text-white hover:bg-[#2a303b]'
@@ -153,618 +1113,223 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           onClick={onToggleCollapsed}
           title={collapsed ? 'Expand Ribbon' : 'Minimize Ribbon'}
           aria-label={collapsed ? 'Expand Ribbon' : 'Minimize Ribbon'}
-          className="ml-1.5 px-1.5 h-4.5 flex items-center justify-center rounded-xs border border-[#434b59] bg-[#2a303a] hover:bg-[#3a4250] text-[#cbd5e1] hover:text-white shrink-0"
+          className="ml-1 px-1.5 h-4.5 flex items-center justify-center rounded-xs border border-[#434b59] bg-[#2a303a] hover:bg-[#3a4250] text-[#cbd5e1] hover:text-white shrink-0"
         >
           {collapsed ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
         </button>
+
+        {/* Quick AutoCAD Palette Switcher (replaces removed right-edge vertical strip) */}
+        <div className="ml-auto pl-2 flex items-center gap-0.5 shrink-0">
+          {(
+            [
+              { id: 'layers' as const, label: 'Layers' },
+              { id: 'properties' as const, label: 'Props' },
+              { id: 'blocks' as const, label: 'Blocks' },
+            ]
+          ).map((p) => {
+            const active = showRightPanels && activeRightTab === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onTogglePanelTab(p.id)}
+                title={`Toggle ${p.label} Palette`}
+                className={`px-1.5 h-4.5 rounded-xs border text-[10px] transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[#38bdf8]/20 border-[#38bdf8]/60 text-[#38bdf8] font-medium'
+                    : 'bg-[#262c36] border-[#3a4353] text-[#cbd5e1] hover:text-white hover:bg-[#313846]'
+                }`}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Ribbon Panel Row */}
+      {/* Ribbon Panel Row: Single Horizontal Row; collapses panels right-to-left and puts any unaccommodated panels behind ">>" */}
       {!collapsed && (
-        <div className="flex items-stretch h-[78px] bg-[#343b46] border-t border-[#454e5d] overflow-x-auto cad-scroll px-1 py-0.5">
-          {activeTab === 'Home' && (
-            <>
-              {/* DRAW */}
-              <RibbonGroup title="Draw">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn
-                    icon={<CadToolIcon command="LINE" size={24} />}
-                    label="Line"
-                    active={activeCommand === 'LINE'}
-                    onClick={() => onExecuteCommand('LINE')}
-                  />
-                  <LargeBtn
-                    icon={<CadToolIcon command="PLINE" size={24} />}
-                    label="Polyline"
-                    active={activeCommand === 'PLINE'}
-                    onClick={() => onExecuteCommand('PLINE')}
-                  />
-                  <LargeBtn
-                    icon={<CadToolIcon command="CIRCLE" size={24} />}
-                    label="Circle"
-                    active={activeCommand === 'CIRCLE'}
-                    onClick={() => onExecuteCommand('CIRCLE')}
-                  />
-                  <LargeBtn
-                    icon={<CadToolIcon command="ARC" size={24} />}
-                    label="Arc"
-                    active={activeCommand === 'ARC'}
-                    onClick={() => onExecuteCommand('ARC')}
-                  />
-                  <div className="grid grid-cols-2 grid-rows-3 gap-x-1 gap-y-0.5 pl-0.5 justify-center">
-                    <MiniBtn
-                      icon={<CadToolIcon command="RECTANG" size={13} />}
-                      label="Rect"
-                      active={activeCommand === 'RECTANG'}
-                      onClick={() => onExecuteCommand('RECTANG')}
-                    />
-                    <MiniBtn
-                      icon={<CadToolIcon command="ELLIPSE" size={13} />}
-                      label="Ellipse"
-                      active={activeCommand === 'ELLIPSE'}
-                      onClick={() => onExecuteCommand('ELLIPSE')}
-                    />
-                    <MiniBtn
-                      icon={<CadToolIcon command="POLYGON" size={13} />}
-                      label="Polygon"
-                      active={activeCommand === 'POLYGON'}
-                      onClick={() => onExecuteCommand('POLYGON')}
-                    />
-                    <MiniBtn
-                      icon={<CadToolIcon command="SPLINE" size={13} />}
-                      label="Spline"
-                      active={activeCommand === 'SPLINE'}
-                      onClick={() => onExecuteCommand('SPLINE')}
-                    />
-                    <MiniBtn
-                      icon={<CadToolIcon command="HATCH" size={13} />}
-                      label="Hatch"
-                      active={activeCommand === 'HATCH'}
-                      onClick={() => onExecuteCommand('HATCH')}
-                    />
-                    <MiniBtn
-                      icon={<CadToolIcon command="MLINE" size={13} />}
-                      label="MLine"
-                      active={activeCommand === 'MLINE'}
-                      onClick={() => onExecuteCommand('MLINE')}
-                    />
-                  </div>
-                </div>
+        <div
+          ref={panelRowRef}
+          aria-label="Ribbon Panel Row"
+          className="flex flex-nowrap items-stretch h-[82px] bg-[#343b46] border-t border-[#454e5d] px-1 overflow-hidden"
+        >
+          {visiblePanels.map((panel, index) => {
+            const isLast = index === visiblePanels.length - 1 && overflowPanels.length === 0;
+            const isCollapsed = collapsedPanelIds.has(panel.id);
+            if (isCollapsed) {
+              return (
+                <CollapsedPanelTile
+                  key={panel.id}
+                  panelId={panel.id}
+                  title={panel.title}
+                  icon={panel.collapsedIcon}
+                  open={openPopover?.id === panel.id}
+                  last={isLast}
+                  onClick={(btn) => {
+                    if (openPopover?.id === panel.id) {
+                      setOpenPopover(null);
+                    } else {
+                      const rect = btn.getBoundingClientRect();
+                      const maxLeft =
+                        typeof window !== 'undefined'
+                          ? Math.max(8, window.innerWidth - panel.expandedWidth - 16)
+                          : rect.left;
+                      setOpenPopover({
+                        id: panel.id,
+                        left: Math.min(rect.left, maxLeft),
+                        top: rect.bottom + 1,
+                      });
+                    }
+                  }}
+                />
+              );
+            }
+            return (
+              <RibbonGroup key={panel.id} panelId={panel.id} title={panel.title} last={isLast}>
+                {panel.renderContent()}
               </RibbonGroup>
+            );
+          })}
 
-              {/* MODIFY */}
-              <RibbonGroup title="Modify">
-                <div className="grid grid-cols-4 grid-rows-3 gap-x-1 gap-y-0.5 h-full items-center">
-                  <MiniBtn icon={<CadToolIcon command="MOVE" size={13} />} label="Move" active={activeCommand === 'MOVE'} onClick={() => onExecuteCommand('MOVE')} />
-                  <MiniBtn icon={<CadToolIcon command="ROTATE" size={13} />} label="Rotate" active={activeCommand === 'ROTATE'} onClick={() => onExecuteCommand('ROTATE')} />
-                  <MiniBtn icon={<CadToolIcon command="TRIM" size={13} />} label="Trim" active={activeCommand === 'TRIM'} onClick={() => onExecuteCommand('TRIM')} />
-                  <MiniBtn icon={<CadToolIcon command="ERASE" size={13} />} label="Erase" active={activeCommand === 'ERASE'} onClick={() => onExecuteCommand('ERASE')} />
-
-                  <MiniBtn icon={<CadToolIcon command="COPY" size={13} />} label="Copy" active={activeCommand === 'COPY'} onClick={() => onExecuteCommand('COPY')} />
-                  <MiniBtn icon={<CadToolIcon command="MIRROR" size={13} />} label="Mirror" active={activeCommand === 'MIRROR'} onClick={() => onExecuteCommand('MIRROR')} />
-                  <MiniBtn icon={<CadToolIcon command="EXTEND" size={13} />} label="Extend" active={activeCommand === 'EXTEND'} onClick={() => onExecuteCommand('EXTEND')} />
-                  <MiniBtn icon={<CadToolIcon command="EXPLODE" size={13} />} label="Explode" active={activeCommand === 'EXPLODE'} onClick={() => onExecuteCommand('EXPLODE')} />
-
-                  <MiniBtn icon={<CadToolIcon command="STRETCH" size={13} />} label="Stretch" active={activeCommand === 'STRETCH'} onClick={() => onExecuteCommand('STRETCH')} />
-                  <MiniBtn icon={<CadToolIcon command="SCALE" size={13} />} label="Scale" active={activeCommand === 'SCALE'} onClick={() => onExecuteCommand('SCALE')} />
-                  <MiniBtn icon={<CadToolIcon command="FILLET" size={13} />} label="Fillet" active={activeCommand === 'FILLET'} onClick={() => onExecuteCommand('FILLET')} />
-                  <MiniBtn icon={<CadToolIcon command="OFFSET" size={13} />} label="Offset" active={activeCommand === 'OFFSET'} onClick={() => onExecuteCommand('OFFSET')} />
-                </div>
-              </RibbonGroup>
-
-              {/* ANNOTATION */}
-              <RibbonGroup title="Annotation">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn
-                    icon={<CadToolIcon command="TEXT" size={24} />}
-                    label="Text"
-                    active={activeCommand === 'TEXT' || activeCommand === 'MTEXT'}
-                    onClick={() => onExecuteCommand('MTEXT')}
-                  />
-                  <LargeBtn
-                    icon={<CadToolIcon command="DIMLINEAR" size={24} />}
-                    label="Dimension"
-                    active={activeCommand === 'DIMLINEAR'}
-                    onClick={() => onExecuteCommand('DIMLINEAR')}
-                  />
-                  <div className="flex flex-col justify-between py-0.5 pl-0.5">
-                    <MiniBtn
-                      icon={<CadToolIcon command="DIMALIGNED" size={13} />}
-                      label="Aligned"
-                      active={activeCommand === 'DIMALIGNED'}
-                      onClick={() => onExecuteCommand('DIMALIGNED')}
-                    />
-                    <MiniBtn
-                      icon={<CadToolIcon command="LEADER" size={13} />}
-                      label="Leader"
-                      active={activeCommand === 'LEADER' || activeCommand === 'MLEADER'}
-                      onClick={() => onExecuteCommand('MLEADER')}
-                    />
-                    <MiniBtn
-                      icon={<CadToolIcon command="TABLE" size={13} />}
-                      label="Table"
-                      active={activeCommand === 'TABLE'}
-                      onClick={() => onExecuteCommand('TABLE')}
-                    />
-                  </div>
-                </div>
-              </RibbonGroup>
-
-              {/* LAYERS */}
-              <RibbonGroup title="Layers">
-                <div className="flex items-stretch gap-1.5 h-full">
-                  <LargeBtn
-                    icon={<Layers size={22} className="text-[#38bdf8]" />}
-                    label="Layer Props"
-                    active={showRightPanels && activeRightTab === 'layers'}
-                    onClick={() => onTogglePanelTab('layers')}
-                  />
-                  <div className="flex flex-col justify-center gap-1 min-w-[138px]">
-                    <div className="flex items-center gap-1.5 bg-[#242932] border border-[#4a5364] rounded-xs px-1.5 py-0.5">
-                      <span
-                        className="w-2.5 h-2.5 rounded-xs border border-white/25 shrink-0"
-                        style={{ backgroundColor: activeLayer?.color || '#ffffff' }}
-                      />
-                      <select
-                        value={doc.activeLayerId}
-                        onChange={(e) => onSetActiveLayer(e.target.value)}
-                        title="Current Active Layer"
-                        className="bg-transparent text-[11px] text-white focus:outline-none flex-1 min-w-0"
-                      >
-                        {doc.layers.map((l) => (
-                          <option key={l.id} value={l.id} className="bg-[#1e232c] text-white">
-                            {l.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => onToggleActiveLayerProp('visible')}
-                        title={activeLayer?.visible ? 'Turn Current Layer OFF' : 'Turn Current Layer ON'}
-                        className={`flex-1 flex items-center justify-center gap-1 py-0.5 rounded-xs border text-[10px] ${
-                          activeLayer?.visible
-                            ? 'bg-[#2a313c] border-[#454f60] text-[#fde68a]'
-                            : 'bg-[#20242c] border-[#363e4c] text-[#64748b]'
-                        }`}
-                      >
-                        {activeLayer?.visible ? <Eye size={11} /> : <EyeOff size={11} />}
-                        <span>On</span>
-                      </button>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => onToggleActiveLayerProp('frozen')}
-                        title={activeLayer?.frozen ? 'Thaw Current Layer' : 'Freeze Current Layer'}
-                        className={`flex-1 flex items-center justify-center gap-1 py-0.5 rounded-xs border text-[10px] ${
-                          activeLayer?.frozen
-                            ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#7dd3fc]'
-                            : 'bg-[#2a313c] border-[#454f60] text-[#cbd5e1]'
-                        }`}
-                      >
-                        <Snowflake size={11} />
-                        <span>Freeze</span>
-                      </button>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => onToggleActiveLayerProp('locked')}
-                        title={activeLayer?.locked ? 'Unlock Current Layer' : 'Lock Current Layer'}
-                        className={`flex-1 flex items-center justify-center gap-1 py-0.5 rounded-xs border text-[10px] ${
-                          activeLayer?.locked
-                            ? 'bg-[#f59e0b]/20 border-[#f59e0b] text-[#fde68a]'
-                            : 'bg-[#2a313c] border-[#454f60] text-[#cbd5e1]'
-                        }`}
-                      >
-                        {activeLayer?.locked ? <Lock size={11} /> : <Unlock size={11} />}
-                        <span>Lock</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </RibbonGroup>
-
-              {/* BLOCK */}
-              <RibbonGroup title="Block">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn
-                    icon={<CadToolIcon command="INSERT" size={24} />}
-                    label="Insert"
-                    active={activeCommand === 'INSERT'}
-                    onClick={() => onExecuteCommand('INSERT')}
-                  />
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn
-                      icon={<CadToolIcon command="BLOCK" size={13} />}
-                      label="Create"
-                      active={activeCommand === 'BLOCK'}
-                      onClick={() => onExecuteCommand('BLOCK')}
-                    />
-                    <MiniBtn
-                      icon={<Box size={13} className="text-[#38bdf8]" />}
-                      label="Palette"
-                      active={showRightPanels && activeRightTab === 'blocks'}
-                      onClick={() => onTogglePanelTab('blocks')}
-                    />
-                    <MiniBtn
-                      icon={<Edit3 size={13} className="text-[#fde68a]" />}
-                      label="Edit Txt"
-                      active={activeCommand === 'TEXTEDIT'}
-                      onClick={() => onExecuteCommand('TEXTEDIT')}
-                    />
-                  </div>
-                </div>
-              </RibbonGroup>
-
-              {/* PROPERTIES */}
-              <RibbonGroup title="Properties">
-                <div className="flex items-stretch gap-1 h-full">
-                  <LargeBtn
-                    icon={<CadToolIcon command="MATCHPROP" size={24} />}
-                    label="Match Prop"
-                    active={activeCommand === 'MATCHPROP'}
-                    onClick={() => onExecuteCommand('MATCHPROP')}
-                  />
-                  <div className="flex flex-col justify-between py-0.5">
-                    <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-xs bg-[#242932] border border-[#444d5d] text-[10.5px] text-[#e2e8f0]">
-                      <span
-                        className="w-2.5 h-2.5 rounded-xs border border-white/25"
-                        style={{ backgroundColor: activeLayer?.color || '#ffffff' }}
-                      />
-                      <span className="truncate max-w-[74px]">
-                        {activeLayer?.linetype || 'Continuous'}
-                      </span>
-                    </div>
-                    <MiniBtn
-                      icon={<Sliders size={13} className="text-[#38bdf8]" />}
-                      label="Properties"
-                      active={showRightPanels && activeRightTab === 'properties'}
-                      onClick={() => onTogglePanelTab('properties')}
-                    />
-                    <MiniBtn
-                      icon={<Compass size={13} className="text-[#38bdf8]" />}
-                      label={`Units (${doc.settings.units})`}
-                      onClick={() => onOpenModal('units')}
-                    />
-                  </div>
-                </div>
-              </RibbonGroup>
-
-              {/* UTILITIES */}
-              <RibbonGroup title="Utilities">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn
-                    icon={<Ruler size={22} className="text-[#fde68a]" />}
-                    label="Measure"
-                    active={activeCommand === 'DIST'}
-                    onClick={() => onExecuteCommand('DIST')}
-                  />
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn
-                      icon={<CadToolIcon command="CALIBRATE" size={13} />}
-                      label="Calibrate"
-                      active={activeCommand === 'CALIBRATE'}
-                      onClick={() => onExecuteCommand('CALIBRATE')}
-                    />
-                    <MiniBtn
-                      icon={<ScanSearch size={13} className="text-[#38bdf8]" />}
-                      label="Quick Sel"
-                      onClick={() => onExecuteCommand('QSELECT')}
-                    />
-                    <MiniBtn
-                      icon={<LocateFixed size={13} className="text-[#4ade80]" />}
-                      label="ID Point"
-                      active={activeCommand === 'ID'}
-                      onClick={() => onExecuteCommand('ID')}
-                    />
-                  </div>
-                </div>
-              </RibbonGroup>
-
-              {/* CLIPBOARD */}
-              <RibbonGroup title="Clipboard" last>
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn
-                    icon={<ClipboardPaste size={22} className="text-[#fde68a]" />}
-                    label="Paste"
-                    onClick={() => onEditAction('paste_clip')}
-                  />
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn
-                      icon={<Scissors size={13} />}
-                      label="Cut"
-                      disabled={selectedCount === 0}
-                      onClick={() => onEditAction('cut_clip')}
-                    />
-                    <MiniBtn
-                      icon={<Copy size={13} />}
-                      label="Copy"
-                      disabled={selectedCount === 0}
-                      onClick={() => onEditAction('copy_clip')}
-                    />
-                    <MiniBtn
-                      icon={<CheckSquare size={13} />}
-                      label="Sel All"
-                      onClick={() => onEditAction('select_all')}
-                    />
-                  </div>
-                </div>
-              </RibbonGroup>
-            </>
+          {overflowPanels.length > 0 && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                const btn = e.currentTarget;
+                btn.blur();
+                if (openPopover?.id === '__ribbon_overflow__') {
+                  setOpenPopover(null);
+                } else {
+                  const rect = btn.getBoundingClientRect();
+                  setOpenPopover({
+                    id: '__ribbon_overflow__',
+                    left: Math.max(8, rect.right - 280),
+                    top: rect.bottom + 1,
+                  });
+                }
+              }}
+              aria-label="More Ribbon Panels"
+              aria-expanded={openPopover?.id === '__ribbon_overflow__'}
+              title={`Show ${overflowPanels.length} overflow ribbon panel(s)`}
+              className={`ml-auto px-2 h-full flex flex-col items-center justify-center border-l border-[#4a5364] transition-colors shrink-0 ${
+                openPopover?.id === '__ribbon_overflow__'
+                  ? 'bg-[#38bdf8]/25 text-white'
+                  : 'bg-[#2c323c] hover:bg-[#424b59] text-[#e2e8f0] hover:text-white'
+              }`}
+            >
+              <span className="font-mono-cad text-[12px] font-bold tracking-tighter leading-none">
+                &gt;&gt;
+              </span>
+            </button>
           )}
+        </div>
+      )}
 
-          {activeTab === 'Insert' && (
-            <>
-              <RibbonGroup title="Block">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<CadToolIcon command="INSERT" size={24} />} label="Insert" active={activeCommand === 'INSERT'} onClick={() => onExecuteCommand('INSERT')} />
-                  <LargeBtn icon={<Box size={22} className="text-[#38bdf8]" />} label="Blocks" active={showRightPanels && activeRightTab === 'blocks'} onClick={() => onTogglePanelTab('blocks')} />
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<CadToolIcon command="BLOCK" size={13} />} label="Create Blk" active={activeCommand === 'BLOCK'} onClick={() => onExecuteCommand('BLOCK')} />
-                    <MiniBtn icon={<CadToolIcon command="EXPLODE" size={13} />} label="Explode" active={activeCommand === 'EXPLODE'} onClick={() => onExecuteCommand('EXPLODE')} />
-                    <MiniBtn icon={<CadToolIcon command="JOIN" size={13} />} label="Join" active={activeCommand === 'JOIN'} onClick={() => onExecuteCommand('JOIN')} />
-                  </div>
-                </div>
-              </RibbonGroup>
-              <RibbonGroup title="Import & Formats">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<FolderOpen size={22} className="text-[#fde68a]" />} label="Open DWG" onClick={() => onFileAction('open')} />
-                  <LargeBtn icon={<FileUp size={22} className="text-[#fb7185]" />} label="PDF Import" onClick={() => onFileAction('open')} />
-                  <LargeBtn icon={<RefreshCw size={22} className="text-[#38bdf8]" />} label="DWG->DXF" onClick={() => onFileAction('dwg_info')} />
-                  <LargeBtn icon={<PenTool size={22} className="text-[#4ade80]" />} label="Templates" onClick={() => onOpenModal('templates')} />
-                </div>
-              </RibbonGroup>
-              <RibbonGroup title="Layout & Output" last>
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<LayoutGrid size={22} className="text-[#38bdf8]" />} label="Viewport" active={activeCommand === 'MVIEW'} onClick={() => onExecuteCommand('MVIEW')} />
-                  <LargeBtn icon={<Printer size={22} className="text-[#e2e8f0]" />} label="Plot PDF" onClick={() => onFileAction('print')} />
-                </div>
-              </RibbonGroup>
-            </>
-          )}
+      {/* AutoCAD Collapsed Panel Dropdown Popover */}
+      {!collapsed && openPopover && activePopoverPanel && (
+        <div
+          ref={popoverRef}
+          style={{ left: openPopover.left, top: openPopover.top }}
+          onClick={(e) => {
+            const target = e.target as HTMLElement;
+            if (target.closest('button')) {
+              setOpenPopover(null);
+            }
+          }}
+          className="fixed z-50 bg-[#343b46] border border-[#5b6678] rounded-xs shadow-2xl px-2 pt-1.5 pb-1 flex flex-col justify-between"
+        >
+          <div className="flex items-stretch min-h-[58px] pb-1">
+            {activePopoverPanel.renderContent()}
+          </div>
+          <div className="text-center text-[9.5px] leading-[15px] text-[#b8c1cf] bg-[#2c323c] -mx-2 -mb-1 px-2 py-[1px] border-t border-[#454e5d] tracking-wide">
+            {activePopoverPanel.title}
+          </div>
+        </div>
+      )}
 
-          {activeTab === 'Annotate' && (
-            <>
-              <RibbonGroup title="Text">
-                <div className="flex items-stretch gap-1 h-full">
-                  <LargeBtn icon={<CadToolIcon command="MTEXT" size={24} />} label="Multiline" active={activeCommand === 'MTEXT'} onClick={() => onExecuteCommand('MTEXT')} />
-                  <div className="flex flex-col justify-between py-0.5 min-w-[120px]">
-                    <div className="px-1.5 py-0.5 rounded-xs bg-[#242932] border border-[#444d5d] text-[10.5px] text-[#e2e8f0] truncate">
-                      Style: {activeTextStyle?.name || 'Standard'}
-                    </div>
-                    <MiniBtn icon={<CadToolIcon command="TEXT" size={13} />} label="Single Text" active={activeCommand === 'TEXT'} onClick={() => onExecuteCommand('TEXT')} />
-                    <MiniBtn icon={<Search size={13} className="text-[#38bdf8]" />} label="Find Text" onClick={onOpenFind} />
-                  </div>
-                  <LargeBtn icon={<Edit3 size={22} className="text-[#fde68a]" />} label="Edit Text" active={activeCommand === 'TEXTEDIT'} onClick={() => onExecuteCommand('TEXTEDIT')} />
-                </div>
-              </RibbonGroup>
-
-              <RibbonGroup title="Dimensions">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<CadToolIcon command="DIMLINEAR" size={24} />} label="Linear" active={activeCommand === 'DIMLINEAR'} onClick={() => onExecuteCommand('DIMLINEAR')} />
-                  <div className="flex flex-col justify-between py-0.5 min-w-[130px]">
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => onOpenModal('dimstyle')}
-                      title="Open Dimension Style Manager"
-                      className="px-1.5 py-0.5 rounded-xs bg-[#242932] hover:bg-[#2f3644] border border-[#444d5d] text-[10.5px] text-[#7dd3fc] text-left truncate"
-                    >
-                      Style: {activeDimStyle?.name || 'ISO-25'}
-                    </button>
-                    <div className="grid grid-cols-2 gap-0.5">
-                      <MiniBtn icon={<CadToolIcon command="DIMALIGNED" size={13} />} label="Aligned" active={activeCommand === 'DIMALIGNED'} onClick={() => onExecuteCommand('DIMALIGNED')} />
-                      <MiniBtn icon={<CadToolIcon command="DIMANGULAR" size={13} />} label="Angular" active={activeCommand === 'DIMANGULAR'} onClick={() => onExecuteCommand('DIMANGULAR')} />
-                      <MiniBtn icon={<CadToolIcon command="DIMRADIUS" size={13} />} label="Radius" active={activeCommand === 'DIMRADIUS'} onClick={() => onExecuteCommand('DIMRADIUS')} />
-                      <MiniBtn icon={<CadToolIcon command="DIMDIAMETER" size={13} />} label="Diam" active={activeCommand === 'DIMDIAMETER'} onClick={() => onExecuteCommand('DIMDIAMETER')} />
-                    </div>
-                  </div>
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<CadToolIcon command="DIMCONTINUE" size={13} />} label="Continue" active={activeCommand === 'DIMCONTINUE'} onClick={() => onExecuteCommand('DIMCONTINUE')} />
-                    <MiniBtn icon={<CadToolIcon command="DIMBASELINE" size={13} />} label="Baseline" active={activeCommand === 'DIMBASELINE'} onClick={() => onExecuteCommand('DIMBASELINE')} />
-                    <MiniBtn icon={<CadToolIcon command="DIMORDINATE" size={13} />} label="Ordinate" active={activeCommand === 'DIMORDINATE'} onClick={() => onExecuteCommand('DIMORDINATE')} />
-                  </div>
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<CadToolIcon command="DIMARC" size={13} />} label="Arc Len" active={activeCommand === 'DIMARC'} onClick={() => onExecuteCommand('DIMARC')} />
-                    <MiniBtn icon={<CadToolIcon command="DIMSTYLE" size={13} />} label="DimStyle" onClick={() => onOpenModal('dimstyle')} />
-                  </div>
-                </div>
-              </RibbonGroup>
-
-              <RibbonGroup title="Leaders">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<CadToolIcon command="MLEADER" size={24} />} label="Multileader" active={activeCommand === 'MLEADER'} onClick={() => onExecuteCommand('MLEADER')} />
-                  <LargeBtn icon={<CadToolIcon command="LEADER" size={24} />} label="Leader" active={activeCommand === 'LEADER'} onClick={() => onExecuteCommand('LEADER')} />
-                </div>
-              </RibbonGroup>
-
-              <RibbonGroup title="Tables">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<CadToolIcon command="TABLE" size={24} />} label="Table" active={activeCommand === 'TABLE'} onClick={() => onExecuteCommand('TABLE')} />
-                </div>
-              </RibbonGroup>
-
-              <RibbonGroup title="Markup">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<CadToolIcon command="WIPEOUT" size={24} />} label="Wipeout" active={activeCommand === 'WIPEOUT'} onClick={() => onExecuteCommand('WIPEOUT')} />
-                  <LargeBtn icon={<CadToolIcon command="REVCLOUD" size={24} />} label="Rev Cloud" active={activeCommand === 'REVCLOUD'} onClick={() => onExecuteCommand('REVCLOUD')} />
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<CadToolIcon command="HATCH" size={13} />} label="Hatch" active={activeCommand === 'HATCH'} onClick={() => onExecuteCommand('HATCH')} />
-                    <MiniBtn icon={<CadToolIcon command="BOUNDARY" size={13} />} label="Boundary" active={activeCommand === 'BOUNDARY'} onClick={() => onExecuteCommand('BOUNDARY')} />
-                  </div>
-                </div>
-              </RibbonGroup>
-
-              <RibbonGroup title="Centerlines" last>
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<CadToolIcon command="CENTERMARK" size={24} />} label="Center Mark" active={activeCommand === 'CENTERMARK'} onClick={() => onExecuteCommand('CENTERMARK')} />
-                  <LargeBtn icon={<CadToolIcon command="CENTERLINE" size={24} />} label="Centerline" active={activeCommand === 'CENTERLINE'} onClick={() => onExecuteCommand('CENTERLINE')} />
-                </div>
-              </RibbonGroup>
-            </>
-          )}
-
-          {activeTab === 'View' && (
-            <>
-              <RibbonGroup title="Navigate">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<Hand size={22} className="text-[#38bdf8]" />} label="Pan" active={activeCommand === 'PAN'} onClick={() => onExecuteCommand('PAN')} />
-                  <LargeBtn icon={<Maximize2 size={22} className="text-[#fde68a]" />} label="Extents" onClick={() => onExecuteCommand('ZOOM_EXTENTS')} />
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<ScanSearch size={13} className="text-[#38bdf8]" />} label="Window" active={activeCommand === 'ZOOM_WINDOW'} onClick={() => onExecuteCommand('ZOOM_WINDOW')} />
-                    <MiniBtn icon={<ZoomIn size={13} />} label="Zoom In" onClick={() => onExecuteCommand('ZOOM_IN')} />
-                    <MiniBtn icon={<ZoomOut size={13} />} label="Zoom Out" onClick={() => onExecuteCommand('ZOOM_OUT')} />
-                  </div>
-                </div>
-              </RibbonGroup>
-
-              <RibbonGroup title="Model Viewports">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<LayoutGrid size={22} className="text-[#38bdf8]" />} label="New VP" active={activeCommand === 'MVIEW'} onClick={() => onExecuteCommand('MVIEW')} />
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<Monitor size={13} className="text-[#4ade80]" />} label={isModelSpace ? 'To Paper' : 'To Model'} onClick={onToggleModelPaper} />
-                    <MiniBtn icon={<Maximize2 size={13} />} label="Enter MSPACE" onClick={() => onExecuteCommand('MSPACE')} />
-                    <MiniBtn icon={<FileText size={13} />} label="Exit PSPACE" onClick={() => onExecuteCommand('PSPACE')} />
-                  </div>
-                </div>
-              </RibbonGroup>
-
-              <RibbonGroup title="Palettes">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<Sliders size={22} className="text-[#38bdf8]" />} label="Properties" active={showRightPanels && activeRightTab === 'properties'} onClick={() => onTogglePanelTab('properties')} />
-                  <LargeBtn icon={<Layers size={22} className="text-[#fde68a]" />} label="Layers" active={showRightPanels && activeRightTab === 'layers'} onClick={() => onTogglePanelTab('layers')} />
-                  <LargeBtn icon={<Box size={22} className="text-[#38bdf8]" />} label="Blocks" active={showRightPanels && activeRightTab === 'blocks'} onClick={() => onTogglePanelTab('blocks')} />
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<Compass size={13} />} label="Design" active={showRightPanels && activeRightTab === 'design'} onClick={() => onTogglePanelTab('design')} />
-                    <MiniBtn icon={<Search size={13} />} label="Explorer" active={showRightPanels && activeRightTab === 'explorer'} onClick={() => onTogglePanelTab('explorer')} />
-                  </div>
-                </div>
-              </RibbonGroup>
-
-              <RibbonGroup title="Interface" last>
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn
-                    icon={<FileText size={22} className={showFileTabs ? 'text-[#38bdf8]' : 'text-[#94a3b8]'} />}
-                    label="File Tabs"
-                    active={showFileTabs}
-                    onClick={onToggleFileTabs}
-                  />
-                  <LargeBtn
-                    icon={<Monitor size={22} className={showLayoutTabs ? 'text-[#38bdf8]' : 'text-[#94a3b8]'} />}
-                    label="Layout Tabs"
-                    active={showLayoutTabs}
-                    onClick={onToggleLayoutTabs}
-                  />
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<Palette size={13} />} label="BG Color" onClick={onCycleBgColor} />
-                    <MiniBtn icon={<Wrench size={13} />} label="Toolbars" onClick={() => onOpenModal('toolbar_customize')} />
-                  </div>
-                </div>
-              </RibbonGroup>
-            </>
-          )}
-
-          {activeTab === 'Manage' && (
-            <>
-              <RibbonGroup title="Customization & Settings">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<Settings size={22} className="text-[#38bdf8]" />} label="Options" onClick={() => onOpenModal('settings')} />
-                  <LargeBtn icon={<Wrench size={22} className="text-[#fde68a]" />} label="Toolbars" onClick={() => onOpenModal('toolbar_customize')} />
-                  <LargeBtn icon={<Compass size={22} className="text-[#4ade80]" />} label="Units" onClick={() => onOpenModal('units')} />
-                  <LargeBtn icon={<CadToolIcon command="DIMSTYLE" size={24} />} label="DimStyle" onClick={() => onOpenModal('dimstyle')} />
-                </div>
-              </RibbonGroup>
-              <RibbonGroup title="CAD Standards & Repair" last>
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<CadToolIcon command="JOIN" size={24} />} label="Join" active={activeCommand === 'JOIN'} onClick={() => onExecuteCommand('JOIN')} />
-                  <LargeBtn icon={<CadToolIcon command="ALIGN" size={24} />} label="Align" active={activeCommand === 'ALIGN'} onClick={() => onExecuteCommand('ALIGN')} />
-                  <LargeBtn icon={<HelpCircle size={22} className="text-[#fde68a]" />} label="Cmd Guide" onClick={() => onOpenModal('tool_guide')} />
-                </div>
-              </RibbonGroup>
-            </>
-          )}
-
-          {activeTab === 'Express Tools' && (
-            <>
-              <RibbonGroup title="Blocks">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<CadToolIcon command="EXPLODE" size={24} />} label="Explode" active={activeCommand === 'EXPLODE'} onClick={() => onExecuteCommand('EXPLODE')} />
-                  <LargeBtn icon={<CadToolIcon command="BLOCK" size={24} />} label="Make Blk" active={activeCommand === 'BLOCK'} onClick={() => onExecuteCommand('BLOCK')} />
-                  <LargeBtn icon={<CadToolIcon command="INSERT" size={24} />} label="Insert" active={activeCommand === 'INSERT'} onClick={() => onExecuteCommand('INSERT')} />
-                </div>
-              </RibbonGroup>
-              <RibbonGroup title="Text">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<CadToolIcon command="TEXT" size={24} />} label="Text" active={activeCommand === 'TEXT'} onClick={() => onExecuteCommand('TEXT')} />
-                  <LargeBtn icon={<Edit3 size={22} className="text-[#38bdf8]" />} label="Edit Text" active={activeCommand === 'TEXTEDIT'} onClick={() => onExecuteCommand('TEXTEDIT')} />
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<CadToolIcon command="MTEXT" size={13} />} label="MText" active={activeCommand === 'MTEXT'} onClick={() => onExecuteCommand('MTEXT')} />
-                    <MiniBtn icon={<Search size={13} />} label="Find" onClick={onOpenFind} />
-                  </div>
-                </div>
-              </RibbonGroup>
-              <RibbonGroup title="Modify">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<CadToolIcon command="MOVE" size={13} />} label="Move" active={activeCommand === 'MOVE'} onClick={() => onExecuteCommand('MOVE')} />
-                    <MiniBtn icon={<CadToolIcon command="STRETCH" size={13} />} label="Stretch" active={activeCommand === 'STRETCH'} onClick={() => onExecuteCommand('STRETCH')} />
-                    <MiniBtn icon={<CadToolIcon command="ARRAY" size={13} />} label="Array" active={activeCommand === 'ARRAY'} onClick={() => onExecuteCommand('ARRAY')} />
-                  </div>
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<CadToolIcon command="ALIGN" size={13} />} label="Align" active={activeCommand === 'ALIGN'} onClick={() => onExecuteCommand('ALIGN')} />
-                    <MiniBtn icon={<CadToolIcon command="LENGTHEN" size={13} />} label="Lengthen" active={activeCommand === 'LENGTHEN'} onClick={() => onExecuteCommand('LENGTHEN')} />
-                    <MiniBtn icon={<CadToolIcon command="BREAK" size={13} />} label="Break" active={activeCommand === 'BREAK'} onClick={() => onExecuteCommand('BREAK')} />
-                  </div>
-                </div>
-              </RibbonGroup>
-              <RibbonGroup title="Selection & Layout">
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<Sparkles size={22} className="text-[#38bdf8]" />} label="Quick Sel" onClick={() => onExecuteCommand('QSELECT')} />
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<Compass size={13} className="text-[#fde68a]" />} label="Fence" active={activeCommand === 'FENCE'} onClick={() => onExecuteCommand('FENCE')} />
-                    <MiniBtn icon={<ScanSearch size={13} className="text-[#38bdf8]" />} label="Similar" active={activeCommand === 'SELECTSIMILAR'} onClick={() => onExecuteCommand('SELECTSIMILAR')} />
-                    <MiniBtn icon={<Undo2 size={13} />} label="Previous" onClick={() => onExecuteCommand('SELECTPREV')} />
-                  </div>
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<RefreshCw size={13} />} label="Invert" onClick={() => onExecuteCommand('INVERTSELECT')} />
-                    <MiniBtn icon={<LayoutGrid size={13} />} label="Viewport" active={activeCommand === 'MVIEW'} onClick={() => onExecuteCommand('MVIEW')} />
-                    <MiniBtn icon={<Monitor size={13} />} label="Space" onClick={onToggleModelPaper} />
-                  </div>
-                </div>
-              </RibbonGroup>
-              <RibbonGroup title="Tools" last>
-                <div className="flex items-stretch gap-0.5 h-full">
-                  <LargeBtn icon={<CadToolIcon command="OVERKILL" size={24} />} label="Overkill" onClick={() => onExecuteCommand('OVERKILL')} />
-                  <LargeBtn icon={<CadToolIcon command="CALIBRATE" size={24} />} label="Calibrate" active={activeCommand === 'CALIBRATE'} onClick={() => onExecuteCommand('CALIBRATE')} />
-                  <LargeBtn icon={<CadToolIcon command="MATCHPROP" size={24} />} label="Match Prop" active={activeCommand === 'MATCHPROP'} onClick={() => onExecuteCommand('MATCHPROP')} />
-                  <div className="flex flex-col justify-between py-0.5">
-                    <MiniBtn icon={<Wrench size={13} className="text-[#fde68a]" />} label="Toolbars" onClick={() => onOpenModal('toolbar_customize')} />
-                    <MiniBtn icon={<Settings size={13} className="text-[#cbd5e1]" />} label="Options" onClick={() => onOpenModal('settings')} />
-                  </div>
-                </div>
-              </RibbonGroup>
-            </>
-          )}
+      {/* AutoCAD ">>" Ribbon Overflow Panels Flyout */}
+      {!collapsed && openPopover?.id === '__ribbon_overflow__' && overflowPanels.length > 0 && (
+        <div
+          ref={popoverRef}
+          style={{ right: 6, top: openPopover.top }}
+          onClick={(e) => {
+            const target = e.target as HTMLElement;
+            if (target.closest('button')) {
+              setOpenPopover(null);
+            }
+          }}
+          className="fixed z-50 max-w-[94vw] overflow-x-auto bg-[#343b46] border border-[#5b6678] rounded-xs shadow-2xl p-1 flex flex-nowrap items-stretch gap-1"
+        >
+          {overflowPanels.map((panel, idx) => (
+            <RibbonGroup
+              key={`ov_${panel.id}`}
+              panelId={panel.id}
+              title={panel.title}
+              last={idx === overflowPanels.length - 1}
+            >
+              {panel.renderContent()}
+            </RibbonGroup>
+          ))}
         </div>
       )}
     </div>
   );
 };
 
-const RibbonGroup: React.FC<{ title: string; children: React.ReactNode; last?: boolean }> = ({
+const CollapsedPanelTile: React.FC<{
+  panelId: string;
+  title: string;
+  icon: React.ReactNode;
+  open: boolean;
+  last?: boolean;
+  onClick: (btn: HTMLButtonElement) => void;
+}> = ({ panelId, title, icon, open, last = false, onClick }) => (
+  <div
+    data-ribbon-panel-id={panelId}
+    className={`flex flex-col justify-between px-0.5 shrink-0 h-full ${
+      last ? '' : 'border-r border-[#4a5364]'
+    }`}
+  >
+    <button
+      type="button"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => {
+        const btn = e.currentTarget;
+        btn.blur();
+        onClick(btn);
+      }}
+      title={`Expand ${title} Panel`}
+      aria-expanded={open}
+      className={`flex-1 flex flex-col items-center justify-center gap-0.5 px-1.5 py-1 min-w-[50px] rounded-xs border transition-colors ${
+        open
+          ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-white'
+          : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+      }`}
+    >
+      <span className="flex items-center justify-center h-6">{icon}</span>
+      <span className="text-[10px] leading-tight whitespace-nowrap">{title}</span>
+      <ChevronDown size={9} className="text-[#94a3b8] -mt-0.5" />
+    </button>
+  </div>
+);
+
+const RibbonGroup: React.FC<{ panelId?: string; title: string; children: React.ReactNode; last?: boolean }> = ({
+  panelId,
   title,
   children,
   last = false,
 }) => (
   <div
-    className={`flex flex-col justify-between px-1.5 shrink-0 ${
+    data-ribbon-panel-id={panelId}
+    className={`flex flex-col justify-between px-1.5 shrink-0 h-full ${
       last ? '' : 'border-r border-[#4a5364]'
     }`}
   >
-    <div className="flex-1 flex items-center py-0.5">{children}</div>
-    <div className="text-center text-[9.5px] leading-[13px] text-[#b8c1cf] bg-[#2c323c]/80 -mx-1.5 px-1.5 border-t border-[#404856] tracking-wide">
+    <div className="flex-1 flex items-center py-0.5 min-h-[58px]">{children}</div>
+    <div className="text-center text-[9.5px] leading-[15px] py-[1px] text-[#b8c1cf] bg-[#2c323c]/85 -mx-1.5 px-1.5 border-t border-[#404856] tracking-wide shrink-0 whitespace-nowrap">
       {title}
     </div>
   </div>
@@ -783,7 +1348,7 @@ const LargeBtn: React.FC<{
       e.currentTarget.blur();
       onClick();
     }}
-    className={`flex flex-col items-center justify-center gap-0.5 px-2 min-w-[44px] h-full rounded-xs border transition-colors shrink-0 ${
+    className={`flex flex-col items-center justify-center gap-0.5 px-1 py-0.5 min-w-[38px] min-h-[48px] rounded-xs border transition-colors shrink-0 ${
       active
         ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white'
         : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
@@ -809,7 +1374,7 @@ const MiniBtn: React.FC<{
       e.currentTarget.blur();
       onClick();
     }}
-    className={`flex items-center gap-1 px-1.5 h-[18px] rounded-xs border text-[10px] transition-colors whitespace-nowrap text-left ${
+    className={`flex items-center gap-1 px-1 h-[18px] rounded-xs border text-[10px] transition-colors whitespace-nowrap text-left ${
       active
         ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white font-medium'
         : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#dce3ed]'

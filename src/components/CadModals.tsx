@@ -2312,7 +2312,7 @@ export const ToolbarCustomizeModal: React.FC<{
         </div>
 
         {/* Appearance & Docking Settings */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-[#161a22] border border-[#2f3644] rounded p-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 bg-[#161a22] border border-[#2f3644] rounded p-2.5">
           <label className="flex flex-col justify-center gap-1">
             <span className="text-[10px] text-[#94a3b8] uppercase font-semibold">Visibility</span>
             <span className="flex items-center gap-1.5 cursor-pointer text-[#e2e8f0]">
@@ -2333,9 +2333,28 @@ export const ToolbarCustomizeModal: React.FC<{
               onChange={(e) => patchToolbar({ dock: e.target.value as ToolbarDockSide })}
               className="w-full bg-[#12151b] border border-[#343b48] rounded px-1.5 py-1 text-white"
             >
+              <option value="floating">Floating Strip</option>
               <option value="left">Left Side</option>
               <option value="right">Right Side</option>
               <option value="top">Top Strip</option>
+              <option value="bottom">Bottom Strip</option>
+            </select>
+          </label>
+
+          <label className="space-y-1">
+            <span className="text-[10px] text-[#94a3b8] uppercase font-semibold block">Float Layout</span>
+            <select
+              value={current.floatOrientation || 'horizontal'}
+              disabled={current.dock !== 'floating'}
+              onChange={(e) =>
+                patchToolbar({
+                  floatOrientation: e.target.value === 'vertical' ? 'vertical' : 'horizontal',
+                })
+              }
+              className="w-full bg-[#12151b] border border-[#343b48] rounded px-1.5 py-1 text-white disabled:opacity-45"
+            >
+              <option value="horizontal">Horizontal</option>
+              <option value="vertical">Vertical</option>
             </select>
           </label>
 
@@ -2343,7 +2362,12 @@ export const ToolbarCustomizeModal: React.FC<{
             <span className="text-[10px] text-[#94a3b8] uppercase font-semibold block">Columns</span>
             <select
               value={current.columns}
-              disabled={current.dock === 'top' || current.showLabels}
+              disabled={
+                current.dock === 'top' ||
+                current.dock === 'bottom' ||
+                (current.dock === 'floating' && current.floatOrientation !== 'vertical') ||
+                current.showLabels
+              }
               onChange={(e) => patchToolbar({ columns: Number(e.target.value) === 2 ? 2 : 1 })}
               className="w-full bg-[#12151b] border border-[#343b48] rounded px-1.5 py-1 text-white disabled:opacity-45"
             >

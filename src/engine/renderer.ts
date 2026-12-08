@@ -427,6 +427,9 @@ export function renderCadViewport(
       : transient.selectedIds.size <= 120
         ? Array.from(transient.selectedIds).join(',')
         : `N:${transient.selectedIds.size}`;
+  const layerSig = doc.layers
+    .map((l) => `${l.id}:${l.color}:${l.transparency}:${l.visible ? 1 : 0}:${l.frozen ? 1 : 0}`)
+    .join(',');
   const staticKey = canUseCache
     ? [
         width,
@@ -436,6 +439,7 @@ export function renderCadViewport(
         activeVp?.id || '',
         transient.selectedViewportId || '',
         bgColor,
+        layerSig,
         doc.settings.grid ? 1 : 0,
         doc.settings.gridSpacing,
         doc.settings.lineweightDisplay ? 1 : 0,
@@ -981,7 +985,7 @@ function drawEntity(
   const trans = resolveEntityTransparency(ent, layer, fallbackTransparency);
 
   ctx.save();
-  ctx.globalAlpha = Math.max(0.1, 1 - trans / 100);
+  ctx.globalAlpha = resolveEntityAlpha(ent, layer, fallbackTransparency);
   if (isHovered && !isSelected) {
     if (allowSelectionGlow) {
       ctx.shadowColor = '#38bdf8';

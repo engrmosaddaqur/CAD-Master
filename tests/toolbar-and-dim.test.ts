@@ -1,15 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   DRAW_TOOLS,
   DIMENSION_TOOLS,
   MODIFY_TOOLS,
   ESSENTIAL_TOOLBAR_TOOL_IDS,
+  computeCollapsedRibbonPanelIds,
+  computeRibbonOverflowLayout,
+  getDefaultPanelDockConfig,
   getDefaultSingleToolbarConfig,
   getDefaultToolbarConfig,
   getOrderedToolbarTools,
   getVisibleToolsForToolbar,
+  loadPanelDockConfig,
   loadToolbarConfig,
+  savePanelDockConfig,
   saveToolbarConfig,
 } from '../src/engine/toolbarConfig';
 import {
@@ -56,11 +62,14 @@ function makeLinearDim(overrides: Partial<DimensionEntity> = {}): DimensionEntit
   };
 }
 
-test('Toolbar default configuration exposes all Draw, Modify, and Dimension tools cleanly', () => {
+test('Toolbar default configuration exposes all Draw, Modify, and Dimension tools as undocked horizontal strips', () => {
   const defaults = getDefaultToolbarConfig();
-  assert.equal(defaults.draw.dock, 'left');
-  assert.equal(defaults.modify.dock, 'left');
-  assert.equal(defaults.dimension.dock, 'right');
+  assert.equal(defaults.draw.dock, 'floating');
+  assert.equal(defaults.modify.dock, 'floating');
+  assert.equal(defaults.dimension.dock, 'floating');
+  assert.equal(defaults.draw.floatOrientation, 'horizontal');
+  assert.equal(defaults.modify.floatOrientation, 'horizontal');
+  assert.equal(defaults.dimension.floatOrientation, 'horizontal');
   assert.equal(defaults.draw.visible, true);
   assert.equal(defaults.draw.columns, 1);
 
@@ -126,11 +135,21 @@ test('Toolbar configuration persists to localStorage and sanitizes corrupted val
     assert.deepEqual(loaded.dimension.hiddenToolIds, ['MLEADER']);
     assert.equal(loaded.draw.toolOrder.length, DRAW_TOOLS.length);
 
-    // Corrupted JSON falls back cleanly to defaults
+    // Corrupted JSON falls back cleanly to floating horizontal defaults
     store.set('cadmaster_toolbar_config_v1', '{not-valid-json');
     const fallback = loadToolbarConfig();
-    assert.equal(fallback.draw.dock, 'left');
+    assert.equal(fallback.draw.dock, 'floating');
+    assert.equal(fallback.draw.floatOrientation, 'horizontal');
     assert.equal(fallback.modify.visible, true);
+
+    // Legacy v1 cached configs without layoutVersion: 2 migrate cleanly to floating horizontal strips
+    store.set(
+      'cadmaster_toolbar_config_v1',
+      JSON.stringify({ draw: { id: 'draw', dock: 'left', visible: true } })
+    );
+    const migrated = loadToolbarConfig();
+    assert.equal(migrated.draw.dock, 'floating');
+    assert.equal(migrated.draw.floatOrientation, 'horizontal');
   } finally {
     if (prevWindow === undefined) {
       delete (globalThis as { window?: unknown }).window;
@@ -294,4 +313,139 @@ test('OPTIONS / OP command resolves cleanly and DEFAULT_SETTINGS includes AutoCA
   assert.equal(DEFAULT_SETTINGS.showGrips, true);
   assert.equal(DEFAULT_SETTINGS.applySolidFill, true);
 });
+
+test('Toolbars and Docking Palettes support all dock sides including bottom, left, right, and floating persistence', () => {
+  const store = new Map<string, string>();
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    },
+  };
+
+  try {
+    const cfg = getDefaultToolbarConfig();
+    cfg.draw.dock = 'bottom';
+    cfg.modify.dock = 'floating';
+    cfg.modify.floatX = 120;
+    cfg.modify.floatY = 85;
+    cfg.modify.floatOrientation = 'horizontal';
+    cfg.dimension.dock = 'top';
+
+    assert.equal(saveToolbarConfig(cfg).ok, true);
+    const loadedTb = loadToolbarConfig();
+    assert.equal(loadedTb.draw.dock, 'bottom');
+    assert.equal(loadedTb.modify.dock, 'floating');
+    assert.equal(loadedTb.modify.floatX, 120);
+    assert.equal(loadedTb.modify.floatY, 85);
+    assert.equal(loadedTb.modify.floatOrientation, 'horizontal');
+    assert.equal(loadedTb.dimension.dock, 'top');
+
+    const panelDef = getDefaultPanelDockConfig();
+    assert.equal(panelDef.dock, 'right');
+    assert.equal(panelDef.activeTab, 'layers');
+
+    assert.equal(
+      savePanelDockConfig({
+        ...panelDef,
+        dock: 'left',
+        activeTab: 'properties',
+        width: 312,
+      }).ok,
+      true
+    );
+    const loadedLeft = loadPanelDockConfig();
+    assert.equal(loadedLeft.dock, 'left');
+    assert.equal(loadedLeft.activeTab, 'properties');
+    assert.equal(loadedLeft.width, 312);
+
+    assert.equal(
+      savePanelDockConfig({
+        ...loadedLeft,
+        dock: 'floating',
+        floatX: 64,
+        floatY: 44,
+        floatHeight: 520,
+      }).ok,
+      true
+    );
+    const loadedFloat = loadPanelDockConfig();
+    assert.equal(loadedFloat.dock, 'floating');
+    assert.equal(loadedFloat.floatX, 64);
+    assert.equal(loadedFloat.floatY, 44);
+    assert.equal(loadedFloat.floatHeight, 520);
+
+    // Corrupted panel dock JSON falls back safely
+    store.set('cadmaster_panel_dock_v1', 'invalid-json');
+    const fallbackPanel = loadPanelDockConfig();
+    assert.equal(fallbackPanel.dock, 'right');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
+
+test('Right vertical rotated strip is removed, Ribbon fits horizontally on one row with progressive collapse, and RightPanels exposes dock controls', () => {
+  const appSource = fs.readFileSync('src/App.tsx', 'utf8');
+  assert.equal(appSource.includes('aria-label="Docking Palette Tabs"'), false);
+  assert.equal(appSource.includes("writingMode: 'vertical-rl'"), false);
+
+  const ribbonSource = fs.readFileSync('src/components/CadRibbon.tsx', 'utf8');
+  assert.equal(ribbonSource.includes('h-[78px]'), false);
+  assert.equal(ribbonSource.includes('flex-nowrap items-stretch h-[82px]'), true);
+  assert.equal(ribbonSource.includes('computeCollapsedRibbonPanelIds'), true);
+  assert.equal(ribbonSource.includes('computeRibbonOverflowLayout'), true);
+  assert.equal(ribbonSource.includes('CollapsedPanelTile'), true);
+  assert.equal(ribbonSource.includes('aria-label="More Ribbon Panels"'), true);
+  assert.equal(ribbonSource.includes('&gt;&gt;'), true);
+  assert.equal(ribbonSource.includes('overflow-hidden'), true);
+
+  const toolbarsSource = fs.readFileSync('src/components/VerticalToolbars.tsx', 'utf8');
+  assert.equal(toolbarsSource.includes('<span>{config.title}</span>'), false);
+  assert.equal(toolbarsSource.includes('<span className="truncate">{title}</span>'), false);
+
+  const homePanels = [
+    { id: 'home-draw', expandedWidth: 268, collapsedWidth: 54 },
+    { id: 'home-modify', expandedWidth: 224, collapsedWidth: 58 },
+    { id: 'home-layers', expandedWidth: 184, collapsedWidth: 58 },
+    { id: 'home-annotation', expandedWidth: 162, collapsedWidth: 66 },
+    { id: 'home-block', expandedWidth: 118, collapsedWidth: 54 },
+    { id: 'home-properties', expandedWidth: 148, collapsedWidth: 64 },
+    { id: 'home-groups', expandedWidth: 122, collapsedWidth: 56 },
+    { id: 'home-utilities', expandedWidth: 124, collapsedWidth: 58 },
+    { id: 'home-clipboard', expandedWidth: 112, collapsedWidth: 62 },
+  ];
+
+  // Wide desktop expands all 9 panels with zero overflow
+  assert.equal(computeCollapsedRibbonPanelIds(homePanels, 1500).size, 0);
+  assert.equal(computeRibbonOverflowLayout(homePanels, 1500).overflowIds.size, 0);
+
+  // Typical 1280px window (1270px inner width) collapses Properties, Groups, Utilities, Clipboard on the right
+  const at1280 = computeCollapsedRibbonPanelIds(homePanels, 1270);
+  assert.deepEqual([...at1280], ['home-clipboard', 'home-utilities', 'home-groups', 'home-properties']);
+
+  // Narrower 900px viewport collapses Block & Annotation too so everything fits horizontally in 1 row
+  const at900 = computeCollapsedRibbonPanelIds(homePanels, 900);
+  assert.equal(at900.has('home-block'), true);
+  assert.equal(at900.has('home-annotation'), true);
+  assert.equal(at900.has('home-draw'), false);
+
+  // Very narrow 420px viewport cannot fit all collapsed panels horizontally and places excess panels into ">>" overflow
+  const at420 = computeRibbonOverflowLayout(homePanels, 420, 28);
+  assert.ok(at420.overflowIds.size >= 2);
+  assert.equal(at420.overflowIds.has('home-clipboard'), true);
+  assert.equal(at420.overflowIds.has('home-draw'), false);
+
+  const panelsSource = fs.readFileSync('src/components/RightPanels.tsx', 'utf8');
+  assert.equal(panelsSource.includes('Dock Palette Left'), true);
+  assert.equal(panelsSource.includes('Dock Palette Right'), true);
+  assert.equal(panelsSource.includes('Float Palette'), true);
+});
+
 

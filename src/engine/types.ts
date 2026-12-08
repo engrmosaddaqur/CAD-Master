@@ -335,6 +335,7 @@ export interface Layer {
   linetype: LinetypeName;
   rawLinetype?: string;
   lineweight: number;
+  /** 0..90% transparency (0 = 100% opaque, 90 = 10% opacity) */
   transparency: number;
   visible: boolean;
   frozen: boolean;

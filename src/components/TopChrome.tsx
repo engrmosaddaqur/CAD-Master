@@ -749,11 +749,11 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   const renderMenuBarStrip = (compactPhone = false) => (
     <nav
       aria-label="AutoCAD Classic Menu Bar"
-      className={`flex items-center justify-between gap-2 px-1.5 bg-[#20242c] border-b border-[#303643] overflow-x-auto cad-scroll shrink-0 ${
-        compactPhone ? 'h-7 text-[11.5px]' : 'h-[23px] text-[11.5px]'
+      className={`flex flex-nowrap items-center justify-between gap-x-2 px-1.5 bg-[#20242c] border-b border-[#303643] shrink-0 overflow-x-auto no-scrollbar ${
+        compactPhone ? 'h-[28px] text-[11.5px]' : 'h-[23px] text-[11.5px]'
       }`}
     >
-      <div className="flex items-center gap-0.5 min-w-0">
+      <div className="flex flex-nowrap items-center gap-0.5 min-w-0">
         {Object.keys(menus).map((menuName) => {
           const isOpen = openMenu?.name === menuName;
           return (
@@ -1093,6 +1093,16 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           </div>
 
           <QatBtn
+            icon={<Layers size={13} className={showRightPanels && activeRightTab === 'layers' ? 'text-[#38bdf8]' : undefined} />}
+            title="Layer Properties Manager (LA)"
+            onClick={() => onTogglePanelTab('layers')}
+          />
+          <QatBtn
+            icon={<Sliders size={13} className={showRightPanels && activeRightTab === 'properties' ? 'text-[#38bdf8]' : undefined} />}
+            title="Properties Palette (PR / Ctrl+1)"
+            onClick={() => onTogglePanelTab('properties')}
+          />
+          <QatBtn
             icon={<Settings size={13} />}
             title="Options (OP)"
             onClick={() => onOpenModal('settings')}
@@ -1165,7 +1175,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           onToggleModelPaper={() => onToggleModelPaper?.()}
         />
       ) : !cleanScreen ? (
-        <div className="flex items-center gap-1 px-2 py-1 bg-[#262b34] border-b border-[#1c2026] overflow-x-auto cad-scroll">
+        <div className="flex flex-wrap items-center gap-1 px-2 py-1 bg-[#262b34] border-b border-[#1c2026]">
           <StdBtn icon={<FilePlus size={14} />} title="New Drawing (Ctrl+N)" onClick={() => onFileAction('new_dwg')} />
           <StdBtn icon={<FolderOpen size={14} />} title="Open (.dwg, .dxf, .svg, .pdf)" onClick={() => onFileAction('open')} />
           <StdBtn icon={<Save size={14} />} title="Save Drawing (Ctrl+S)" onClick={() => onFileAction('save')} />

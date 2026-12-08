@@ -19,6 +19,11 @@ import {
   CheckSquare,
   Square,
   Sparkles,
+  GripHorizontal,
+  PanelLeft,
+  PanelRight,
+  ExternalLink,
+  X,
 } from 'lucide-react';
 import {
   formatDimensionText,
@@ -84,6 +89,9 @@ interface RightPanelsProps {
   selectedViewportId?: string | null;
   onSelectViewport?: (vpId: string | null) => void;
   onEnterMspace?: (vpId: string) => void;
+  dockSide?: 'left' | 'right' | 'floating';
+  onChangeDockSide?: (dock: 'left' | 'right' | 'floating') => void;
+  onStartDragPanel?: (clientX: number, clientY: number, grabOffsetX: number, grabOffsetY: number) => void;
 }
 
 const LINETYPES: LinetypeName[] = ['Continuous', 'Dashed', 'Center', 'Hidden', 'Phantom', 'DashDot'];
@@ -101,6 +109,15 @@ const CAD_COLORS = [
   '#94a3b8',
 ];
 
+function normalizeHexColor(raw: string): string {
+  const c = (raw || '').trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(c)) return c.toLowerCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(c)) {
+    return `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}`.toLowerCase();
+  }
+  return '#ffffff';
+}
+
 export const RightPanels: React.FC<RightPanelsProps> = ({
   doc,
   activeTab,
@@ -111,6 +128,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   onInsertBlock,
   onCreateBlockFromSelection,
   onZoomToEntity,
+  onClose,
   multiSelectMode = false,
   onToggleMultiSelect,
   onSelectSimilar,
@@ -121,7 +139,11 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   selectedViewportId = null,
   onSelectViewport,
   onEnterMspace,
+  dockSide = 'right',
+  onChangeDockSide,
+  onStartDragPanel,
 }) => {
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const [newLayerName, setNewLayerName] = useState('');
   const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
   const [editingLayerName, setEditingLayerName] = useState('');
@@ -300,10 +322,135 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
     { id: 'explorer', label: 'Explore', icon: <FolderSearch size={13} /> },
   ];
 
+  const paletteFullTitle =
+    activeTab === 'layers'
+      ? 'Layer Properties Manager'
+      : activeTab === 'properties'
+        ? 'Properties'
+        : activeTab === 'blocks'
+          ? 'Blocks Palette'
+          : activeTab === 'design'
+            ? 'Design & Units'
+            : 'Drawing Explorer';
+
   return (
-    <div className="flex flex-col h-full bg-[#22262f] border-l border-[#343b48] text-xs text-[#d6dbe4] select-none">
+    <div
+      ref={rootRef}
+      className={`flex flex-col h-full bg-[#22262f] text-xs text-[#d6dbe4] select-none ${
+        dockSide === 'left'
+          ? 'border-r border-[#343b48]'
+          : dockSide === 'floating'
+            ? 'border border-[#4b5568] rounded shadow-2xl'
+            : 'border-l border-[#343b48]'
+      }`}
+    >
+      {/* AutoCAD-style Draggable Palette Title Bar */}
+      <div
+        onPointerDown={(e) => {
+          if (!onStartDragPanel || (e.button !== 0 && e.pointerType === 'mouse')) return;
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const rect = rootRef.current?.getBoundingClientRect();
+          const ox = rect ? Math.max(12, Math.min(rect.width - 12, startX - rect.left)) : 40;
+          const oy = rect ? Math.max(8, Math.min(rect.height - 8, startY - rect.top)) : 12;
+          let started = false;
+          const onMove = (ev: PointerEvent) => {
+            if (started) return;
+            if (Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 5) {
+              started = true;
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+              window.removeEventListener('pointercancel', onUp);
+              onStartDragPanel(ev.clientX, ev.clientY, ox, oy);
+            }
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onUp);
+        }}
+        title="Drag to dock Left, Right, or Float"
+        className={`flex items-center justify-between gap-1.5 px-2 h-6 bg-[#171a21] border-b border-[#313846] shrink-0 ${
+          onStartDragPanel ? 'cursor-grab active:cursor-grabbing' : ''
+        }`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <GripHorizontal size={12} className="text-[#38bdf8] shrink-0" />
+          <span className="text-[10.5px] font-semibold text-[#e2e8f0] truncate">
+            {paletteFullTitle}
+          </span>
+        </div>
+        <div
+          className="flex items-center gap-0.5 shrink-0"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {onChangeDockSide && (
+            <>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onChangeDockSide('left')}
+                title="Dock Palette Left"
+                aria-label="Dock Palette Left"
+                className={`p-0.5 rounded transition-colors ${
+                  dockSide === 'left'
+                    ? 'text-[#38bdf8] bg-[#2a3342]'
+                    : 'text-[#94a3b8] hover:text-white hover:bg-[#2a313e]'
+                }`}
+              >
+                <PanelLeft size={11} />
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onChangeDockSide('floating')}
+                title="Float Palette"
+                aria-label="Float Palette"
+                className={`p-0.5 rounded transition-colors ${
+                  dockSide === 'floating'
+                    ? 'text-[#38bdf8] bg-[#2a3342]'
+                    : 'text-[#94a3b8] hover:text-white hover:bg-[#2a313e]'
+                }`}
+              >
+                <ExternalLink size={11} />
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onChangeDockSide('right')}
+                title="Dock Palette Right"
+                aria-label="Dock Palette Right"
+                className={`p-0.5 rounded transition-colors ${
+                  dockSide === 'right'
+                    ? 'text-[#38bdf8] bg-[#2a3342]'
+                    : 'text-[#94a3b8] hover:text-white hover:bg-[#2a313e]'
+                }`}
+              >
+                <PanelRight size={11} />
+              </button>
+            </>
+          )}
+          {onClose && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={onClose}
+              title="Close Palette"
+              aria-label="Close Palette"
+              className="p-0.5 rounded text-[#94a3b8] hover:text-[#fca5a5] hover:bg-[#3a2026] ml-0.5"
+            >
+              <X size={11} />
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Docking Panel Tab Strip */}
-      <div className="grid grid-cols-5 border-b border-[#343b48] bg-[#1b1e25]">
+      <div className="grid grid-cols-5 border-b border-[#343b48] bg-[#1b1e25] shrink-0">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -346,6 +493,9 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             }
           };
 
+          const currentOpacityPct = 100 - targetTransparency;
+          const activeHex = normalizeHexColor(currentActiveLayer?.color || '#ffffff');
+
           return (
           <div className="space-y-2">
             <div className="flex items-center gap-1">
@@ -367,17 +517,17 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               </button>
             </div>
 
-            {/* Global Layer Transparency Control */}
-            <div className="rounded border border-[#323a48] bg-[#1a1f27] p-2 space-y-1.5">
+            {/* Active Layer Color & Opacity Controls */}
+            <div className="rounded border border-[#323a48] bg-[#1a1f27] p-2 space-y-2">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="text-[11px] font-semibold text-[#e2e8f0]">
-                  Layer Transparency
+                  Active Layer Appearance
                 </span>
                 <div className="flex items-center rounded border border-[#323a48] bg-[#13161c] p-0.5 text-[10px]">
                   <button
                     type="button"
                     onClick={() => setTransparencyScope('active')}
-                    title="Adjust the current active layer globally"
+                    title="Adjust the current active layer"
                     className={`px-1.5 py-0.5 rounded-xs transition-colors ${
                       transparencyScope === 'active'
                         ? 'bg-[#38bdf8] text-[#0f172a] font-semibold'
@@ -389,7 +539,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   <button
                     type="button"
                     onClick={() => setTransparencyScope('all')}
-                    title="Adjust transparency across all layers globally"
+                    title="Adjust opacity across all layers globally"
                     className={`px-1.5 py-0.5 rounded-xs transition-colors ${
                       transparencyScope === 'all'
                         ? 'bg-[#38bdf8] text-[#0f172a] font-semibold'
@@ -401,80 +551,136 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <div
-                  title={`Opacity preview: ${100 - targetTransparency}%`}
-                  className="w-5 h-5 rounded-xs border border-[#475569] shrink-0 relative overflow-hidden"
-                  style={{
-                    backgroundImage:
-                      'linear-gradient(45deg, #334155 25%, transparent 25%), linear-gradient(-45deg, #334155 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #334155 75%), linear-gradient(-45deg, transparent 75%, #334155 75%)',
-                    backgroundSize: '6px 6px',
-                    backgroundPosition: '0 0, 0 3px, 3px -3px, -3px 0',
-                  }}
-                >
-                  <div
-                    className="absolute inset-0"
-                    style={{
-                      backgroundColor: currentActiveLayer?.color || '#38bdf8',
-                      opacity: Math.max(0.1, 1 - targetTransparency / 100),
-                    }}
-                  />
+              {/* Active Layer Color Picker */}
+              {currentActiveLayer && (
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className="text-[10px] text-[#94a3b8] shrink-0">Layer Color</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="hidden sm:flex items-center gap-0.5">
+                      {CAD_COLORS.slice(0, 6).map((presetColor) => (
+                        <button
+                          key={presetColor}
+                          type="button"
+                          onClick={() => updateLayer(currentActiveLayer.id, { color: presetColor })}
+                          title={`Set layer ${currentActiveLayer.name} color to ${presetColor}`}
+                          className={`w-3 h-3 rounded-xs border transition-transform ${
+                            activeHex === presetColor.toLowerCase()
+                              ? 'border-white scale-110'
+                              : 'border-[#475569] hover:scale-110'
+                          }`}
+                          style={{ backgroundColor: presetColor }}
+                        />
+                      ))}
+                    </div>
+                    <label
+                      title={`Click to pick color for layer ${currentActiveLayer.name}`}
+                      className="relative flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-[#3e4756] bg-[#12151b] hover:border-[#38bdf8] cursor-pointer transition-colors"
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded-xs border border-[#475569] shrink-0"
+                        style={{ backgroundColor: activeHex }}
+                      />
+                      <span className="text-[10px] font-mono text-[#e2e8f0] uppercase">
+                        {activeHex}
+                      </span>
+                      <input
+                        type="color"
+                        aria-label="Active Layer Color Picker"
+                        value={activeHex}
+                        onChange={(e) => updateLayer(currentActiveLayer.id, { color: e.target.value })}
+                        className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                      />
+                    </label>
+                  </div>
                 </div>
-                <input
-                  type="range"
-                  aria-label="Layer Transparency Slider"
-                  min={0}
-                  max={90}
-                  step={1}
-                  value={targetTransparency}
-                  onPointerDown={() => {
-                    sliderUndoRecordedRef.current = false;
-                  }}
-                  onChange={(e) => {
-                    const shouldRecordUndo = !sliderUndoRecordedRef.current;
-                    sliderUndoRecordedRef.current = true;
-                    applyScopedTransparency(Number(e.target.value), shouldRecordUndo);
-                  }}
-                  className="flex-1 min-w-0 accent-[#38bdf8] cursor-pointer h-1.5"
-                />
-                <div className="flex items-center gap-0.5 bg-[#12151b] border border-[#343c4a] rounded px-1.5 py-0.5 w-14 shrink-0">
+              )}
+
+              {/* Active / Global Layer Opacity Slider */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-[#94a3b8]">Layer Opacity</span>
+                  <span className="text-[#cbd5e1] tabular-nums">
+                    {currentOpacityPct}% <span className="text-[#64748b]">(Transp. {targetTransparency}%)</span>
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div
+                    title={`Opacity preview: ${currentOpacityPct}%`}
+                    className="w-5 h-5 rounded-xs border border-[#475569] shrink-0 relative overflow-hidden"
+                    style={{
+                      backgroundImage:
+                        'linear-gradient(45deg, #334155 25%, transparent 25%), linear-gradient(-45deg, #334155 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #334155 75%), linear-gradient(-45deg, transparent 75%, #334155 75%)',
+                      backgroundSize: '6px 6px',
+                      backgroundPosition: '0 0, 0 3px, 3px -3px, -3px 0',
+                    }}
+                  >
+                    <div
+                      className="absolute inset-0"
+                      style={{
+                        backgroundColor: activeHex,
+                        opacity: Math.max(0.1, currentOpacityPct / 100),
+                      }}
+                    />
+                  </div>
                   <input
-                    type="number"
-                    aria-label="Layer Transparency Percentage"
-                    min={0}
-                    max={90}
-                    step={5}
-                    value={targetTransparency}
-                    onChange={(e) => applyScopedTransparency(Number(e.target.value), true)}
-                    className="w-full bg-transparent text-[#f8fafc] text-right text-[11px] tabular-nums focus:outline-none"
+                    type="range"
+                    aria-label="Active Layer Opacity Slider"
+                    min={10}
+                    max={100}
+                    step={1}
+                    value={currentOpacityPct}
+                    onPointerDown={() => {
+                      sliderUndoRecordedRef.current = false;
+                    }}
+                    onChange={(e) => {
+                      const shouldRecordUndo = !sliderUndoRecordedRef.current;
+                      sliderUndoRecordedRef.current = true;
+                      applyScopedTransparency(100 - Number(e.target.value), shouldRecordUndo);
+                    }}
+                    className="flex-1 min-w-0 accent-[#38bdf8] cursor-pointer h-1.5"
                   />
-                  <span className="text-[#64748b] text-[10px]">%</span>
+                  <div className="flex items-center gap-0.5 bg-[#12151b] border border-[#343c4a] rounded px-1.5 py-0.5 w-14 shrink-0">
+                    <input
+                      type="number"
+                      aria-label="Active Layer Opacity Percentage"
+                      min={10}
+                      max={100}
+                      step={5}
+                      value={currentOpacityPct}
+                      onChange={(e) => applyScopedTransparency(100 - Number(e.target.value), true)}
+                      className="w-full bg-transparent text-[#f8fafc] text-right text-[11px] tabular-nums focus:outline-none"
+                    />
+                    <span className="text-[#64748b] text-[10px]">%</span>
+                  </div>
                 </div>
               </div>
 
               <div className="flex items-center justify-between gap-1">
                 <div className="flex items-center gap-1">
-                  {[0, 25, 50, 75, 90].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => applyScopedTransparency(preset, true)}
-                      className={`px-1.5 py-0.5 rounded-xs text-[10px] border tabular-nums transition-colors ${
-                        targetTransparency === preset &&
-                        (transparencyScope === 'active' || !allMixedTransparency)
-                          ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#7dd3fc]'
-                          : 'bg-[#141820] border-[#2e3542] text-[#94a3b8] hover:text-white hover:border-[#475569]'
-                      }`}
-                    >
-                      {preset}%
-                    </button>
-                  ))}
+                  {[100, 75, 50, 25, 10].map((opacityPreset) => {
+                    const transpVal = 100 - opacityPreset;
+                    return (
+                      <button
+                        key={opacityPreset}
+                        type="button"
+                        onClick={() => applyScopedTransparency(transpVal, true)}
+                        className={`px-1.5 py-0.5 rounded-xs text-[10px] border tabular-nums transition-colors ${
+                          targetTransparency === transpVal &&
+                          (transparencyScope === 'active' || !allMixedTransparency)
+                            ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#7dd3fc]'
+                            : 'bg-[#141820] border-[#2e3542] text-[#94a3b8] hover:text-white hover:border-[#475569]'
+                        }`}
+                      >
+                        {opacityPreset}%
+                      </button>
+                    );
+                  })}
                 </div>
                 {anyLayerTransparent && (
                   <button
                     type="button"
                     onClick={() => updateAllLayersTransparency(0, true)}
-                    title="Reset all layers to 0% transparency (fully opaque)"
+                    title="Reset all layers to 100% opacity (0% transparency)"
                     className="px-1.5 py-0.5 rounded-xs text-[10px] border border-[#3e4756] bg-[#242a35] hover:bg-[#333c4b] text-[#cbd5e1] shrink-0"
                   >
                     Reset All
@@ -510,6 +716,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               {doc.layers.map((layer) => {
                 const isCurrent = doc.activeLayerId === layer.id;
                 const count = doc.entities.filter((e) => e.layerId === layer.id).length;
+                const layerHex = normalizeHexColor(layer.color);
                 return (
                   <div
                     key={layer.id}
@@ -522,68 +729,85 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <button
-                        onClick={() =>
-                          onUpdateDocument((prev) => ({ ...prev, activeLayerId: layer.id }), false)
-                        }
-                        title="Set Current Layer"
-                        className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
-                      >
-                        <span
-                          className={`w-3.5 h-3.5 rounded-sm flex items-center justify-center border ${
-                            isCurrent
-                              ? 'bg-[#38bdf8] border-[#38bdf8] text-[#0f172a]'
-                              : 'border-[#475569] text-transparent'
-                          }`}
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateDocument((prev) => ({ ...prev, activeLayerId: layer.id }), false)
+                          }
+                          title="Set Current Layer"
+                          className="shrink-0"
                         >
-                          <Check size={10} strokeWidth={3} />
-                        </span>
-                        <input
-                          type="color"
-                          value={layer.color}
-                          onChange={(e) => updateLayer(layer.id, { color: e.target.value })}
-                          onClick={(e) => e.stopPropagation()}
-                          title="Layer Color"
-                          className="w-3.5 h-3.5 rounded-sm border-0 bg-transparent p-0 cursor-pointer shrink-0"
-                        />
-                        {editingLayerId === layer.id ? (
+                          <span
+                            className={`w-3.5 h-3.5 rounded-sm flex items-center justify-center border ${
+                              isCurrent
+                                ? 'bg-[#38bdf8] border-[#38bdf8] text-[#0f172a]'
+                                : 'border-[#475569] text-transparent'
+                            }`}
+                          >
+                            <Check size={10} strokeWidth={3} />
+                          </span>
+                        </button>
+                        <label
+                          title={`Change ${layer.name} layer color (${layerHex})`}
+                          className="relative w-4 h-4 rounded-sm border border-[#475569] hover:border-[#38bdf8] cursor-pointer shrink-0 overflow-hidden transition-colors"
+                          style={{ backgroundColor: layerHex }}
+                        >
                           <input
-                            autoFocus
-                            value={editingLayerName}
-                            onChange={(e) => setEditingLayerName(e.target.value)}
-                            onBlur={() => {
-                              if (editingLayerName.trim()) {
-                                updateLayer(layer.id, { name: editingLayerName.trim() });
-                              }
-                              setEditingLayerId(null);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
+                            type="color"
+                            aria-label={`${layer.name} Layer Color Picker`}
+                            value={layerHex}
+                            onChange={(e) => updateLayer(layer.id, { color: e.target.value })}
+                            className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateDocument((prev) => ({ ...prev, activeLayerId: layer.id }), false)
+                          }
+                          title="Set Current Layer"
+                          className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
+                        >
+                          {editingLayerId === layer.id ? (
+                            <input
+                              autoFocus
+                              value={editingLayerName}
+                              onChange={(e) => setEditingLayerName(e.target.value)}
+                              onBlur={() => {
                                 if (editingLayerName.trim()) {
                                   updateLayer(layer.id, { name: editingLayerName.trim() });
                                 }
                                 setEditingLayerId(null);
-                              }
-                            }}
-                            onClick={(e) => e.stopPropagation()}
-                            className="bg-[#111318] border border-[#38bdf8] px-1 py-0.5 text-xs text-white rounded w-24"
-                          />
-                        ) : (
-                          <span
-                            onDoubleClick={(e) => {
-                              e.stopPropagation();
-                              if (layer.id !== '0') {
-                                setEditingLayerId(layer.id);
-                                setEditingLayerName(layer.name);
-                              }
-                            }}
-                            className="truncate font-medium text-[#e2e8f0]"
-                          >
-                            {layer.name}
-                          </span>
-                        )}
-                        <span className="text-[10px] text-[#64748b] tabular-nums shrink-0">({count})</span>
-                      </button>
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  if (editingLayerName.trim()) {
+                                    updateLayer(layer.id, { name: editingLayerName.trim() });
+                                  }
+                                  setEditingLayerId(null);
+                                }
+                              }}
+                              onClick={(e) => e.stopPropagation()}
+                              className="bg-[#111318] border border-[#38bdf8] px-1 py-0.5 text-xs text-white rounded w-24"
+                            />
+                          ) : (
+                            <span
+                              onDoubleClick={(e) => {
+                                e.stopPropagation();
+                                if (layer.id !== '0') {
+                                  setEditingLayerId(layer.id);
+                                  setEditingLayerName(layer.name);
+                                }
+                              }}
+                              className="truncate font-medium text-[#e2e8f0]"
+                            >
+                              {layer.name}
+                            </span>
+                          )}
+                          <span className="text-[10px] text-[#64748b] tabular-nums shrink-0">({count})</span>
+                        </button>
+                      </div>
 
                       <div className="flex items-center gap-0.5 shrink-0">
                         <button
