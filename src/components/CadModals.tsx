@@ -2112,20 +2112,6 @@ export const SAVE_AS_FORMAT_LIST: Array<{
     group: 'dxf',
   },
   {
-    id: 'dws',
-    ext: '.dws',
-    label: 'AutoCAD Drawing Standards (*.dws)',
-    desc: 'Exports layer definitions, colors, linetypes, styles & unit standards.',
-    group: 'dxf',
-  },
-  {
-    id: 'dwt',
-    ext: '.dwt',
-    label: 'AutoCAD Drawing Template (*.dwt)',
-    desc: 'Saves reusable drawing template with layers, blocks, dimStyles, units & layout setup.',
-    group: 'dxf',
-  },
-  {
     id: 'cadmaster',
     ext: '.cadmaster',
     label: 'CAD MASTER Native Project (*.cadmaster)',
@@ -2293,7 +2279,12 @@ export const SaveAsModal: React.FC<{
       return [
         { filename: 'Architectural_Metric_A3.dwt', templateName: 'Metric Building Template', modifiedAt: doc.metadata.modifiedAt, entityCount: doc.entities.length },
         { filename: 'Civil_Alignment_Standards.dws', templateName: 'Layer & Dimension Standards', modifiedAt: doc.metadata.modifiedAt, entityCount: 0 },
-        ...recentFiles.filter((r) => /\.(dwt|dws)$/i.test(r.filename)),
+        ...recentFiles.filter(
+          (r) =>
+            /\.(dwt|dws)$/i.test(r.filename) &&
+            r.filename !== 'Architectural_Metric_A3.dwt' &&
+            r.filename !== 'Civil_Alignment_Standards.dws'
+        ),
       ];
     }
     return recentFiles;
