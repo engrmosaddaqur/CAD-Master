@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBuildingPlanDocument } from '../src/engine/templates';
 import { exportToDxf, importFromDxf, parseNativeDocument, serializeNativeDocument } from '../src/engine/dxf';
+import { auditDocumentEntities, purgeUnusedDocumentItems } from '../src/engine/drawingTools';
 import { generateVectorPdf } from '../src/engine/pdfPrint';
 
 test('Native .cadmaster serialization and deserialization preserves full document integrity', () => {
@@ -29,6 +30,31 @@ test('ASCII DXF export and re-import preserves layers, blocks, and geometry coun
   assert.ok(reimported.importedEntities >= 25);
   assert.ok(reimported.document.layers.some((l) => l.name === 'A-WALL'));
   assert.ok(Object.keys(reimported.document.blocks).includes('DOOR_900'));
+});
+
+test('Multi-version DXF export supports AC1032 (2018), AC1009 (R12 POLYLINE/VERTEX), and DWS standardsOnly', () => {
+  const doc = createBuildingPlanDocument();
+
+  const dxf2018 = exportToDxf(doc, { acadVer: 'AC1032' });
+  assert.ok(dxf2018.dxfText?.includes('$ACADVER\n1\nAC1032'));
+  assert.ok(dxf2018.dxfText?.includes('LWPOLYLINE'));
+
+  const dxfR12 = exportToDxf(doc, { acadVer: 'AC1009' });
+  assert.ok(dxfR12.dxfText?.includes('$ACADVER\n1\nAC1009'));
+  assert.ok(dxfR12.dxfText?.includes('\n0\nPOLYLINE\n'));
+  assert.ok(dxfR12.dxfText?.includes('\n0\nVERTEX\n'));
+  assert.ok(dxfR12.dxfText?.includes('\n0\nSEQEND\n'));
+  assert.equal(dxfR12.dxfText?.includes('\n0\nLWPOLYLINE\n'), false);
+
+  const reimportedR12 = importFromDxf(dxfR12.dxfText!, 'Legacy_R12.dxf');
+  assert.ok(reimportedR12.document);
+  assert.ok(reimportedR12.importedEntities >= 20);
+
+  const dws = exportToDxf(doc, { acadVer: 'AC1032', standardsOnly: true });
+  assert.equal(dws.importedEntities, 0);
+  assert.ok(dws.importedLayers >= doc.layers.length);
+  assert.ok(dws.dxfText?.includes('A-WALL'));
+  assert.equal(dws.dxfText?.includes('\n0\nLINE\n') && !dws.dxfText?.includes('BLOCK'), false);
 });
 
 test('DXF export includes polygon and hatch entities cleanly', () => {
@@ -93,4 +119,65 @@ test('Vector PDF 1.4 generator produces valid PDF structure with xref and vector
   assert.ok(text.includes('xref'));
   assert.ok(text.trimEnd().endsWith('%%EOF'));
   assert.ok(pdfBytes.length > 2000);
+});
+
+test('PURGE removes unused layers/blocks and AUDIT cleans degenerate geometry and orphan layers', () => {
+  const doc = createBuildingPlanDocument();
+  doc.layers.push({
+    id: 'UNUSED_LAYER',
+    name: 'UNUSED_LAYER',
+    color: '#999999',
+    linetype: 'Continuous',
+    lineweight: 0.25,
+    transparency: 0,
+    visible: true,
+    frozen: false,
+    locked: false,
+  });
+  doc.blocks['UNUSED_BLK'] = {
+    name: 'UNUSED_BLK',
+    basePoint: { x: 0, y: 0 },
+    entities: [],
+  };
+
+  const purgeRes = purgeUnusedDocumentItems(doc);
+  assert.equal(purgeRes.purgedLayers, 1);
+  assert.equal(purgeRes.purgedBlocks, 1);
+  assert.equal(purgeRes.nextDoc.layers.some((l) => l.id === 'UNUSED_LAYER'), false);
+  assert.equal(Boolean(purgeRes.nextDoc.blocks['UNUSED_BLK']), false);
+  assert.ok(purgeRes.nextDoc.layers.some((l) => l.id === '0'));
+  assert.ok(purgeRes.nextDoc.blocks['DOOR_900']);
+
+  // Inject zero-length line, NaN circle, and orphan layer reference for AUDIT
+  purgeRes.nextDoc.entities.push(
+    {
+      id: 'bad_zero_line',
+      type: 'line',
+      layerId: '0',
+      color: 'BYLAYER',
+      linetype: 'BYLAYER',
+      lineweight: -1,
+      transparency: 0,
+      p1: { x: 10, y: 10 },
+      p2: { x: 10, y: 10 },
+    },
+    {
+      id: 'orphan_line',
+      type: 'line',
+      layerId: 'MISSING_LAYER',
+      color: 'BYLAYER',
+      linetype: 'BYLAYER',
+      lineweight: -1,
+      transparency: 0,
+      p1: { x: 0, y: 0 },
+      p2: { x: 100, y: 0 },
+    }
+  );
+
+  const auditRes = auditDocumentEntities(purgeRes.nextDoc);
+  assert.equal(auditRes.removedCount, 1);
+  assert.equal(auditRes.fixedCount, 1);
+  assert.equal(auditRes.nextDoc.entities.some((e) => e.id === 'bad_zero_line'), false);
+  const repaired = auditRes.nextDoc.entities.find((e) => e.id === 'orphan_line');
+  assert.ok(repaired && repaired.layerId === '0');
 });

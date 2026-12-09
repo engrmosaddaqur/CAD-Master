@@ -449,6 +449,9 @@ export interface DraftingSettings {
   pickboxSize?: number; // 4..24 px
   gripSize?: number; // 4..16 px
   showGrips?: boolean;
+  selectionCycling?: boolean;
+  lassoSelect?: boolean;
+  selectionPreview?: boolean;
   applySolidFill?: boolean;
   selectionColor: string;
   units: UnitName;
@@ -473,6 +476,9 @@ export interface DrawingMetadata {
   createdAt: string;
   modifiedAt: string;
   templateName?: string;
+  title?: string;
+  subject?: string;
+  keywords?: string;
 }
 
 export interface DrawingDocument {

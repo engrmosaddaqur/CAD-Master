@@ -21,7 +21,7 @@ interface CommandAndStatusProps {
   onRepeatLastCommand: () => void;
   cursorWorld: Point2D;
   settings: DraftingSettings;
-  onToggleSetting: (key: keyof Pick<DraftingSettings, 'snap' | 'grid' | 'ortho' | 'polar' | 'osnap' | 'otrack' | 'dynInput' | 'lineweightDisplay'>) => void;
+  onToggleSetting: (key: keyof Pick<DraftingSettings, 'snap' | 'grid' | 'ortho' | 'polar' | 'osnap' | 'otrack' | 'dynInput' | 'lineweightDisplay' | 'selectionCycling' | 'lassoSelect'>) => void;
   isModelSpace: boolean;
   onToggleModelPaper: () => void;
   zoom: number;
@@ -413,6 +413,38 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                 {selectedCount > 0 ? `MULTI (${selectedCount})` : 'MULTI'}
               </button>
             )}
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleSetting('selectionCycling');
+              }}
+              title="Selection Cycling (SCYCLE): Shows overlapping object picker when clicking stacked entities"
+              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
+                settings.selectionCycling !== false
+                  ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/60'
+                  : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
+              }`}
+            >
+              CYCLE
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleSetting('lassoSelect');
+              }}
+              title="Freehand Lasso Drag (LASSO): Press and drag to select with a freehand boundary (Space switches Box/Lasso while dragging)"
+              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
+                settings.lassoSelect
+                  ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/60'
+                  : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
+              }`}
+            >
+              LASSO
+            </button>
             {onToggleTouchCrosshair && (
               <button
                 type="button"

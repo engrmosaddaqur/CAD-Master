@@ -77,6 +77,7 @@ interface RightPanelsProps {
   onUpdateDocument: (updater: (prev: DrawingDocument) => DrawingDocument, recordUndo?: boolean) => void;
   onInsertBlock: (blockName: string, scale: number, rotation: number) => void;
   onCreateBlockFromSelection: () => void;
+  onImportBlockFromFile?: () => void;
   onZoomToEntity: (entity: CadEntity) => void;
   onClose?: () => void;
   multiSelectMode?: boolean;
@@ -127,6 +128,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   onUpdateDocument,
   onInsertBlock,
   onCreateBlockFromSelection,
+  onImportBlockFromFile,
   onZoomToEntity,
   onClose,
   multiSelectMode = false,
@@ -1556,13 +1558,24 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
         {activeTab === 'blocks' && (
           <div className="space-y-2.5">
-            <button
-              onClick={onCreateBlockFromSelection}
-              disabled={selectedIds.size === 0}
-              className="w-full py-1.5 px-2 bg-[#2c3442] hover:bg-[#38bdf8] hover:text-[#0f172a] disabled:opacity-40 disabled:pointer-events-none border border-[#3e4756] rounded font-medium text-xs transition-colors"
-            >
-              Create Block from Selection ({selectedIds.size})
-            </button>
+            <div className="flex flex-col gap-1.5">
+              <button
+                onClick={onCreateBlockFromSelection}
+                disabled={selectedIds.size === 0}
+                className="w-full py-1.5 px-2 bg-[#2c3442] hover:bg-[#38bdf8] hover:text-[#0f172a] disabled:opacity-40 disabled:pointer-events-none border border-[#3e4756] rounded font-medium text-xs transition-colors"
+              >
+                Create Block from Selection ({selectedIds.size})
+              </button>
+              {onImportBlockFromFile && (
+                <button
+                  type="button"
+                  onClick={onImportBlockFromFile}
+                  className="w-full py-1.5 px-2 bg-[#1c232f] hover:bg-[#38bdf8]/20 border border-[#38bdf8]/45 text-[#7dd3fc] rounded font-medium text-xs transition-colors"
+                >
+                  Insert Block from Computer (.DWG / .DXF)...
+                </button>
+              )}
+            </div>
 
             <div className="grid grid-cols-2 gap-1.5 bg-[#1b1f27] border border-[#2f3643] rounded p-2">
               <label className="text-[10px] text-[#94a3b8]">

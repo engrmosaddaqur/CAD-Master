@@ -235,7 +235,17 @@ export function parseNativeDocument(jsonText: string): DrawingDocument {
   return parsed;
 }
 
-export function exportToDxf(doc: DrawingDocument): DxfConversionReport {
+export type DxfAcadVersion = 'AC1032' | 'AC1027' | 'AC1024' | 'AC1021' | 'AC1018' | 'AC1015' | 'AC1014' | 'AC1009';
+
+export interface DxfExportOptions {
+  acadVer?: DxfAcadVersion;
+  standardsOnly?: boolean;
+}
+
+export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): DxfConversionReport {
+  const acadVer: DxfAcadVersion = options?.acadVer || 'AC1015';
+  const isR12 = acadVer === 'AC1009';
+  const standardsOnly = Boolean(options?.standardsOnly);
   const lines: string[] = [];
   const warnings: string[] = [];
   const skippedTypes: Record<string, number> = {};
@@ -249,7 +259,7 @@ export function exportToDxf(doc: DrawingDocument): DxfConversionReport {
   pair(0, 'SECTION');
   pair(2, 'HEADER');
   pair(9, '$ACADVER');
-  pair(1, 'AC1015'); // AutoCAD 2000/2004/2007 compatible DXF
+  pair(1, acadVer);
   pair(9, '$INSUNITS');
   pair(70, unitNameToInsunits(doc.settings.units));
   pair(9, '$LUNITS');
@@ -343,18 +353,38 @@ export function exportToDxf(doc: DrawingDocument): DxfConversionReport {
         pair(42, (Math.PI * 2).toFixed(6));
         break;
       case 'polyline':
-        pair(0, 'LWPOLYLINE');
-        writeCommon();
-        pair(90, ent.points.length);
-        pair(70, ent.closed ? 1 : 0);
-        ent.points.forEach((p, idx) => {
-          pair(10, p.x.toFixed(6));
-          pair(20, p.y.toFixed(6));
-          const b = ent.bulges?.[idx];
-          if (b && Math.abs(b) > 1e-6) {
-            pair(42, b.toFixed(6));
-          }
-        });
+        if (isR12) {
+          pair(0, 'POLYLINE');
+          writeCommon();
+          pair(66, 1);
+          pair(70, ent.closed ? 1 : 0);
+          ent.points.forEach((p, idx) => {
+            pair(0, 'VERTEX');
+            pair(8, layerName);
+            pair(10, p.x.toFixed(6));
+            pair(20, p.y.toFixed(6));
+            pair(30, 0);
+            const b = ent.bulges?.[idx];
+            if (b && Math.abs(b) > 1e-6) {
+              pair(42, b.toFixed(6));
+            }
+          });
+          pair(0, 'SEQEND');
+          pair(8, layerName);
+        } else {
+          pair(0, 'LWPOLYLINE');
+          writeCommon();
+          pair(90, ent.points.length);
+          pair(70, ent.closed ? 1 : 0);
+          ent.points.forEach((p, idx) => {
+            pair(10, p.x.toFixed(6));
+            pair(20, p.y.toFixed(6));
+            const b = ent.bulges?.[idx];
+            if (b && Math.abs(b) > 1e-6) {
+              pair(42, b.toFixed(6));
+            }
+          });
+        }
         break;
       case 'table': {
         const geo = getTableGridAndTextGeometry(ent);
@@ -384,13 +414,29 @@ export function exportToDxf(doc: DrawingDocument): DxfConversionReport {
       case 'polygon': {
         const segs = getEntitySegments(ent);
         const pts = segs.map((s) => s[0]);
-        pair(0, 'LWPOLYLINE');
-        writeCommon();
-        pair(90, pts.length);
-        pair(70, 1);
-        for (const p of pts) {
-          pair(10, p.x.toFixed(6));
-          pair(20, p.y.toFixed(6));
+        if (isR12) {
+          pair(0, 'POLYLINE');
+          writeCommon();
+          pair(66, 1);
+          pair(70, 1);
+          for (const p of pts) {
+            pair(0, 'VERTEX');
+            pair(8, layerName);
+            pair(10, p.x.toFixed(6));
+            pair(20, p.y.toFixed(6));
+            pair(30, 0);
+          }
+          pair(0, 'SEQEND');
+          pair(8, layerName);
+        } else {
+          pair(0, 'LWPOLYLINE');
+          writeCommon();
+          pair(90, pts.length);
+          pair(70, 1);
+          for (const p of pts) {
+            pair(10, p.x.toFixed(6));
+            pair(20, p.y.toFixed(6));
+          }
         }
         break;
       }
@@ -423,25 +469,52 @@ export function exportToDxf(doc: DrawingDocument): DxfConversionReport {
         pair(50, ent.rotation.toFixed(4));
         break;
       case 'mtext':
-        pair(0, 'MTEXT');
-        writeCommon();
-        pair(10, ent.position.x.toFixed(6));
-        pair(20, ent.position.y.toFixed(6));
-        pair(30, 0);
-        pair(40, ent.height.toFixed(4));
-        pair(41, ent.width.toFixed(4));
-        pair(1, ent.text.replace(/\n/g, '\\P'));
+        if (isR12) {
+          pair(0, 'TEXT');
+          writeCommon();
+          pair(10, ent.position.x.toFixed(6));
+          pair(20, ent.position.y.toFixed(6));
+          pair(30, 0);
+          pair(40, ent.height.toFixed(4));
+          pair(1, ent.text.replace(/\n/g, ' '));
+          pair(50, ent.rotation.toFixed(4));
+        } else {
+          pair(0, 'MTEXT');
+          writeCommon();
+          pair(10, ent.position.x.toFixed(6));
+          pair(20, ent.position.y.toFixed(6));
+          pair(30, 0);
+          pair(40, ent.height.toFixed(4));
+          pair(41, ent.width.toFixed(4));
+          pair(1, ent.text.replace(/\n/g, '\\P'));
+        }
         break;
       case 'spline':
-        pair(0, 'SPLINE');
-        writeCommon();
-        pair(70, ent.closed ? 1 : 0);
-        pair(71, 3);
-        pair(73, ent.controlPoints.length);
-        for (const p of ent.controlPoints) {
-          pair(10, p.x.toFixed(6));
-          pair(20, p.y.toFixed(6));
-          pair(30, 0);
+        if (isR12) {
+          pair(0, 'POLYLINE');
+          writeCommon();
+          pair(66, 1);
+          pair(70, ent.closed ? 1 : 0);
+          for (const [a] of getEntitySegments(ent)) {
+            pair(0, 'VERTEX');
+            pair(8, layerName);
+            pair(10, a.x.toFixed(6));
+            pair(20, a.y.toFixed(6));
+            pair(30, 0);
+          }
+          pair(0, 'SEQEND');
+          pair(8, layerName);
+        } else {
+          pair(0, 'SPLINE');
+          writeCommon();
+          pair(70, ent.closed ? 1 : 0);
+          pair(71, 3);
+          pair(73, ent.controlPoints.length);
+          for (const p of ent.controlPoints) {
+            pair(10, p.x.toFixed(6));
+            pair(20, p.y.toFixed(6));
+            pair(30, 0);
+          }
         }
         break;
       case 'blockref':
@@ -542,11 +615,13 @@ export function exportToDxf(doc: DrawingDocument): DxfConversionReport {
   }
   pair(0, 'ENDSEC');
 
-  // ENTITIES
+  // ENTITIES (omitted when exporting Drawing Standards .DWS unless entities are needed)
   pair(0, 'SECTION');
   pair(2, 'ENTITIES');
-  for (const ent of doc.entities) {
-    writeEntity(ent);
+  if (!standardsOnly) {
+    for (const ent of doc.entities) {
+      writeEntity(ent);
+    }
   }
   pair(0, 'ENDSEC');
   pair(0, 'EOF');
@@ -557,7 +632,7 @@ export function exportToDxf(doc: DrawingDocument): DxfConversionReport {
 
   return {
     dxfText: lines.join('\n'),
-    importedEntities: doc.entities.length,
+    importedEntities: standardsOnly ? 0 : doc.entities.length,
     importedLayers: doc.layers.length,
     importedBlocks: Object.keys(doc.blocks).length,
     warnings,
@@ -575,7 +650,7 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
     }
   }
 
-  const doc = createBlankMetricDocument(filename.replace(/\.dxf$/i, '.cadmaster'));
+  const doc = createBlankMetricDocument(filename.replace(/\.(dxf|dwt|dws)$/i, '.cadmaster'));
   doc.entities = [];
   doc.settings.lineweightDisplay = false;
   const layersMap = new Map<string, Layer>();

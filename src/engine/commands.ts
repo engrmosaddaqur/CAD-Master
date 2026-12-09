@@ -67,6 +67,10 @@ export type CadCommandId =
   | 'SELECT'
   | 'SELECTSIMILAR'
   | 'FENCE'
+  | 'WPOLYGON'
+  | 'CPOLYGON'
+  | 'LASSO'
+  | 'SCYCLE'
   | 'QSELECT'
   | 'SELECTPREV'
   | 'INVERTSELECT'
@@ -96,6 +100,9 @@ export type CadCommandId =
   | 'SVGOUT'
   | 'PNGOUT'
   | 'DWG'
+  | 'DWGPROPS'
+  | 'PURGE'
+  | 'AUDIT'
   | 'PRINT'
   | 'OPTIONS';
 
@@ -716,6 +723,48 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     ],
   },
   {
+    id: 'WPOLYGON',
+    aliases: ['WP', 'WPOLYGON', 'WINDOWPOLYGON'],
+    category: 'view',
+    label: 'Window Polygon',
+    description: 'Draws a closed polygon and selects objects completely enclosed within it',
+    steps: [
+      'Click 3 or more polygon vertices surrounding the target objects.',
+      'Press Space/Enter or click Finish to select fully enclosed objects.',
+    ],
+  },
+  {
+    id: 'CPOLYGON',
+    aliases: ['CPOLY', 'CPOLYGON', 'CROSSINGPOLYGON'],
+    category: 'view',
+    label: 'Crossing Polygon',
+    description: 'Draws a closed polygon and selects objects inside or crossing its boundary',
+    steps: [
+      'Click 3 or more polygon vertices across the target objects.',
+      'Press Space/Enter or click Finish to select enclosed and crossed objects.',
+    ],
+  },
+  {
+    id: 'LASSO',
+    aliases: ['LASSO', 'LSEL'],
+    category: 'view',
+    label: 'Lasso Select Mode',
+    description: 'Toggles freehand Lasso drag selection (Left→Right = Window, Right→Left = Crossing)',
+    steps: [
+      'Run LASSO to toggle freehand Lasso drag mode on/off, or press Space during a drag.',
+    ],
+  },
+  {
+    id: 'SCYCLE',
+    aliases: ['SCYCLE', 'SELECTIONCYCLING', 'CYCLING'],
+    category: 'view',
+    label: 'Selection Cycling',
+    description: 'Toggles the overlapping-object Selection Cycling picker when clicking stacked entities',
+    steps: [
+      'Hover stacked lines/shapes to see the overlap indicator, then click or press Tab to cycle.',
+    ],
+  },
+  {
     id: 'QSELECT',
     aliases: ['QS', 'QUICKSELECT'],
     category: 'view',
@@ -1069,6 +1118,30 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     steps: ['Use Open / Import to edit a .DWG or click Convert .DWG → .DXF.'],
   },
   {
+    id: 'DWGPROPS',
+    aliases: ['DWGPROPS', 'PROPS', 'FILEPROPS'],
+    category: 'file',
+    label: 'Drawing Properties',
+    description: 'Views and edits drawing metadata, units, file path, extents, and entity statistics',
+    steps: ['Edit drawing title, author, subject, or comments and click Save Properties.'],
+  },
+  {
+    id: 'PURGE',
+    aliases: ['PURGE', 'PU'],
+    category: 'manage',
+    label: 'Purge Unused Items',
+    description: 'Removes unused layers and unreferenced block definitions from the drawing',
+    steps: ['Run PURGE to clean up unused layers and blocks immediately.'],
+  },
+  {
+    id: 'AUDIT',
+    aliases: ['AUDIT'],
+    category: 'manage',
+    label: 'Audit Drawing',
+    description: 'Inspects and repairs degenerate geometry or orphaned layer references',
+    steps: ['Run AUDIT to verify drawing integrity and repair any issues.'],
+  },
+  {
     id: 'PRINT',
     aliases: ['PLOT', 'PRINT'],
     category: 'file',
@@ -1282,6 +1355,10 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   PSPACE: 'PSPACE',
   SELECTSIMILAR: 'SIMILAR',
   FENCE: 'FENCE',
+  WPOLYGON: 'W-POLY',
+  CPOLYGON: 'C-POLY',
+  LASSO: 'LASSO',
+  SCYCLE: 'CYCLE',
   QSELECT: 'QSELECT',
   SELECTPREV: 'PREV',
   INVERTSELECT: 'INVERT',
@@ -1289,6 +1366,9 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   DIST: 'DIST',
   AREA: 'AREA',
   ID: 'ID',
+  PURGE: 'PURGE',
+  AUDIT: 'AUDIT',
+  DWGPROPS: 'PROPS',
 };
 
 /**
@@ -1504,7 +1584,11 @@ export function getCommandStepPrompt(
       return withHud(
         c.id,
         `Select objects for block (${c.selectedCount} selected), then click Done:`,
-        [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
+        [
+          { label: `Done (${c.selectedCount})`, value: 'DONE' },
+          { label: 'All', value: 'ALL' },
+          { label: 'Previous (P)', value: 'P' },
+        ]
       );
     case 'INSERT':
       return withHud(c.id, `Specify insertion point for block [${c.textParam}]:`);
@@ -1514,7 +1598,12 @@ export function getCommandStepPrompt(
         return withHud(
           c.id,
           `Select objects (${c.selectedCount} selected), then click Done or press Enter:`,
-          [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
+          [
+            { label: `Done (${c.selectedCount})`, value: 'DONE' },
+            { label: 'All', value: 'ALL' },
+            { label: 'Previous (P)', value: 'P' },
+            { label: 'Last (L)', value: 'L' },
+          ]
         );
       }
       if (c.pointsCount === 0) return withHud(c.id, 'Specify base point:');
@@ -1528,7 +1617,12 @@ export function getCommandStepPrompt(
         return withHud(
           c.id,
           `Select objects (${c.selectedCount} selected), then click Done or press Enter:`,
-          [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
+          [
+            { label: `Done (${c.selectedCount})`, value: 'DONE' },
+            { label: 'All', value: 'ALL' },
+            { label: 'Previous (P)', value: 'P' },
+            { label: 'Last (L)', value: 'L' },
+          ]
         );
       }
       if (c.pointsCount === 0) {
@@ -1546,7 +1640,12 @@ export function getCommandStepPrompt(
         return withHud(
           c.id,
           `Select objects (${c.selectedCount} selected), then click Done or press Enter:`,
-          [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
+          [
+            { label: `Done (${c.selectedCount})`, value: 'DONE' },
+            { label: 'All', value: 'ALL' },
+            { label: 'Previous (P)', value: 'P' },
+            { label: 'Last (L)', value: 'L' },
+          ]
         );
       }
       if (c.pointsCount === 0) {
@@ -1571,7 +1670,12 @@ export function getCommandStepPrompt(
         return withHud(
           c.id,
           `Select objects (${c.selectedCount} selected), then click Done or press Enter:`,
-          [{ label: `Done (${c.selectedCount})`, value: 'DONE' }]
+          [
+            { label: `Done (${c.selectedCount})`, value: 'DONE' },
+            { label: 'All', value: 'ALL' },
+            { label: 'Previous (P)', value: 'P' },
+            { label: 'Last (L)', value: 'L' },
+          ]
         );
       }
       if (c.pointsCount === 0) {
@@ -1746,6 +1850,20 @@ export function getCommandStepPrompt(
         ? withHud(c.id, 'Specify first fence point:')
         : withHud(c.id, 'Specify next fence point (Space/Enter to finish):', [
             ...(c.pointsCount >= 2 ? [{ label: 'Select Crossed', value: '' }] : []),
+            { label: 'Undo', value: 'U' },
+          ]);
+    case 'WPOLYGON':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify first Window Polygon vertex:')
+        : withHud(c.id, 'Specify next Window Polygon vertex (Space/Enter when 3+ pts):', [
+            ...(c.pointsCount >= 3 ? [{ label: 'Select Inside', value: '' }] : []),
+            { label: 'Undo', value: 'U' },
+          ]);
+    case 'CPOLYGON':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify first Crossing Polygon vertex:')
+        : withHud(c.id, 'Specify next Crossing Polygon vertex (Space/Enter when 3+ pts):', [
+            ...(c.pointsCount >= 3 ? [{ label: 'Select Crossed', value: '' }] : []),
             { label: 'Undo', value: 'U' },
           ]);
     case 'DIST':

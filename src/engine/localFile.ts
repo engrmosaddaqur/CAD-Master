@@ -1,4 +1,4 @@
-export type EditableDiskFormat = 'dxf' | 'cadmaster';
+export type EditableDiskFormat = 'dwg' | 'dxf' | 'cadmaster' | 'dwt' | 'dws' | 'json';
 export type ExportDiskFormat = EditableDiskFormat | 'svg' | 'png' | 'pdf';
 
 export interface FileSavePayload {
@@ -158,6 +158,28 @@ export function getElectronFileBridge(): ElectronFileBridge | null {
   return null;
 }
 
+export function isCrossOriginIframe(): boolean {
+  const win = getHostWindow();
+  if (!win) return false;
+  try {
+    if (win.self === win.top) return false;
+    void (win.top as Window).location.href;
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+export function canUseNativeFilePicker(mode: 'open' | 'save'): boolean {
+  if (getElectronFileBridge()) return true;
+  const win = getHostWindow();
+  if (!win || isCrossOriginIframe()) return false;
+  if (mode === 'open') {
+    return typeof win.showOpenFilePicker === 'function';
+  }
+  return typeof win.showSaveFilePicker === 'function';
+}
+
 export function isFileSystemAccessSupported(): boolean {
   const win = getHostWindow();
   return Boolean(win && typeof win.showSaveFilePicker === 'function');
@@ -165,8 +187,22 @@ export function isFileSystemAccessSupported(): boolean {
 
 export function inferEditableDiskFormat(filename: string): EditableDiskFormat | null {
   const lower = filename.trim().toLowerCase();
+  if (lower.endsWith('.dwg')) return 'dwg';
   if (lower.endsWith('.dxf')) return 'dxf';
-  if (lower.endsWith('.cadmaster') || lower.endsWith('.json')) return 'cadmaster';
+  if (lower.endsWith('.dwt')) return 'dwt';
+  if (lower.endsWith('.dws')) return 'dws';
+  if (lower.endsWith('.cadmaster')) return 'cadmaster';
+  if (lower.endsWith('.json')) return 'json';
+  return null;
+}
+
+export function inferExportDiskFormat(filename: string): ExportDiskFormat | null {
+  const editable = inferEditableDiskFormat(filename);
+  if (editable) return editable;
+  const lower = filename.trim().toLowerCase();
+  if (lower.endsWith('.pdf')) return 'pdf';
+  if (lower.endsWith('.svg')) return 'svg';
+  if (lower.endsWith('.png')) return 'png';
   return null;
 }
 
@@ -174,7 +210,7 @@ export function normalizeSaveFilename(baseName: string, format: ExportDiskFormat
   const clean = baseName
     .trim()
     .replace(/[\\/:*?"<>|]+/g, '_')
-    .replace(/\.(dwg|dxf|cadmaster|json|svg|png|pdf)$/i, '')
+    .replace(/\.(dwg|dxf|dwt|dws|cadmaster|json|svg|png|pdf)$/i, '')
     .trim();
   const stem = clean || 'Drawing';
   return `${stem}.${format}`;
@@ -186,10 +222,17 @@ export function triggerBrowserDownload(blob: Blob, filename: string): void {
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  if (a.style) a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  window.setTimeout(() => {
+    try {
+      a.remove();
+    } catch {
+      // ignore if removed
+    }
+    URL.revokeObjectURL(url);
+  }, 5000);
 }
 
 function payloadToBlob(payload: FileSavePayload): Blob {
@@ -206,20 +249,44 @@ function payloadToWriteData(payload: FileSavePayload): string | Uint8Array {
   return payload.text ?? '';
 }
 
+function isEditableDiskFormat(fmt: ExportDiskFormat): fmt is EditableDiskFormat {
+  return fmt === 'dwg' || fmt === 'dxf' || fmt === 'cadmaster' || fmt === 'dwt' || fmt === 'dws' || fmt === 'json';
+}
+
 function getFormatFilters(format: ExportDiskFormat): {
   electronFilters: Array<{ name: string; extensions: string[] }>;
   webTypes: Array<{ description: string; accept: Record<string, string[]> }>;
 } {
   switch (format) {
+    case 'dwg':
+      return {
+        electronFilters: [{ name: 'AutoCAD Drawing (*.dwg)', extensions: ['dwg'] }],
+        webTypes: [{ description: 'AutoCAD Drawing (.dwg)', accept: { 'application/octet-stream': ['.dwg'] } }],
+      };
     case 'dxf':
       return {
         electronFilters: [{ name: 'AutoCAD DXF (*.dxf)', extensions: ['dxf'] }],
         webTypes: [{ description: 'AutoCAD Drawing Exchange (.dxf)', accept: { 'application/dxf': ['.dxf'] } }],
       };
+    case 'dwt':
+      return {
+        electronFilters: [{ name: 'AutoCAD Drawing Template (*.dwt)', extensions: ['dwt'] }],
+        webTypes: [{ description: 'AutoCAD Drawing Template (.dwt)', accept: { 'text/plain': ['.dwt'] } }],
+      };
+    case 'dws':
+      return {
+        electronFilters: [{ name: 'AutoCAD Drawing Standards (*.dws)', extensions: ['dws'] }],
+        webTypes: [{ description: 'AutoCAD Drawing Standards (.dws)', accept: { 'text/plain': ['.dws'] } }],
+      };
     case 'cadmaster':
       return {
         electronFilters: [{ name: 'CAD MASTER Project (*.cadmaster)', extensions: ['cadmaster'] }],
         webTypes: [{ description: 'CAD MASTER Project (.cadmaster)', accept: { 'application/json': ['.cadmaster'] } }],
+      };
+    case 'json':
+      return {
+        electronFilters: [{ name: 'CAD JSON Drawing (*.json)', extensions: ['json'] }],
+        webTypes: [{ description: 'CAD JSON Drawing (.json)', accept: { 'application/json': ['.json'] } }],
       };
     case 'svg':
       return {
@@ -269,10 +336,11 @@ export async function openLocalFileWithPicker(): Promise<OpenLocalFileResult> {
         multiple: false,
         types: [
           {
-            description: 'CAD Drawings & Vector PDF (.dwg, .dxf, .cadmaster, .svg, .pdf)',
+            description: 'CAD Drawings & Vector PDF (.dwg, .dxf, .dwt, .dws, .cadmaster, .json, .svg, .pdf)',
             accept: {
               'application/octet-stream': ['.dwg'],
               'application/dxf': ['.dxf'],
+              'text/plain': ['.dwt', '.dws'],
               'application/json': ['.cadmaster', '.json'],
               'image/svg+xml': ['.svg'],
               'application/pdf': ['.pdf'],
@@ -333,7 +401,7 @@ export async function saveLocalFileWithPicker(
     }
     const finalName = pick.fileName || suggestedName;
     const editableFmt: EditableDiskFormat | null =
-      format === 'dxf' || format === 'cadmaster' ? inferEditableDiskFormat(finalName) || format : null;
+      isEditableDiskFormat(format) ? inferEditableDiskFormat(finalName) || format : null;
     const target: FileSaveTarget | null = editableFmt
       ? {
           kind: 'electron',
@@ -377,7 +445,7 @@ export async function saveLocalFileWithPicker(
       await writable.close();
       const finalName = handle.name || suggestedName;
       const editableFmt: EditableDiskFormat | null =
-        format === 'dxf' || format === 'cadmaster' ? inferEditableDiskFormat(finalName) || format : null;
+        isEditableDiskFormat(format) ? inferEditableDiskFormat(finalName) || format : null;
       const target: FileSaveTarget | null = editableFmt
         ? {
             kind: 'handle',
@@ -409,7 +477,7 @@ export async function saveLocalFileWithPicker(
         recursive: true,
       });
       const editableFmt: EditableDiskFormat | null =
-        format === 'dxf' || format === 'cadmaster' ? inferEditableDiskFormat(suggestedName) || format : null;
+        isEditableDiskFormat(format) ? inferEditableDiskFormat(suggestedName) || format : null;
       const target: FileSaveTarget | null = editableFmt
         ? {
             kind: 'capacitor',
@@ -435,6 +503,108 @@ export async function saveLocalFileWithPicker(
     fileName: suggestedName,
     blockedReason: 'unsupported',
   };
+}
+
+/**
+ * Opens the native OS Save As dialog directly with ALL AutoCAD & export formats selectable
+ * in the OS "Save as type" dropdown (in Electron or standalone Chrome/Edge).
+ */
+export async function saveLocalFileWithNativeMultiDialog(
+  suggestedName: string,
+  defaultFormat: ExportDiskFormat,
+  buildPayloadForFormat: (chosenExt: ExportDiskFormat, finalName: string) => Promise<FileSavePayload> | FileSavePayload
+): Promise<SaveLocalFileResult> {
+  const orderedFormats: ExportDiskFormat[] = [
+    defaultFormat,
+    ...(['dwg', 'dxf', 'dwt', 'dws', 'cadmaster', 'json', 'pdf', 'svg', 'png'] as ExportDiskFormat[]).filter(
+      (f) => f !== defaultFormat
+    ),
+  ];
+  const electronFilters = orderedFormats.flatMap((f) => getFormatFilters(f).electronFilters);
+  const webTypes = orderedFormats.flatMap((f) => getFormatFilters(f).webTypes);
+
+  const bridge = getElectronFileBridge();
+  if (bridge?.saveFileDialog && bridge?.writeFile) {
+    const pick = await bridge.saveFileDialog({
+      defaultPath: suggestedName,
+      filters: electronFilters,
+    });
+    if (pick.canceled || !pick.filePath) {
+      return { status: 'canceled' };
+    }
+    const finalName = pick.fileName || suggestedName;
+    const chosenFmt = inferExportDiskFormat(finalName) || defaultFormat;
+    const payload = await buildPayloadForFormat(chosenFmt, finalName);
+    const writeRes = await bridge.writeFile({
+      filePath: pick.filePath,
+      data: payloadToWriteData(payload),
+    });
+    if (!writeRes.ok) {
+      return { status: 'error', error: writeRes.error || 'Failed to write file to disk.' };
+    }
+    const editableFmt: EditableDiskFormat | null = isEditableDiskFormat(chosenFmt) ? chosenFmt : null;
+    const target: FileSaveTarget | null = editableFmt
+      ? {
+          kind: 'electron',
+          filePath: pick.filePath,
+          fileName: finalName,
+          format: editableFmt,
+        }
+      : null;
+    return { status: 'saved', fileName: finalName, target };
+  }
+
+  const win = getHostWindow();
+  if (win && typeof win.showSaveFilePicker === 'function') {
+    let handle: FilePickerHandle;
+    try {
+      handle = await win.showSaveFilePicker({
+        suggestedName,
+        types: webTypes,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return { status: 'canceled' };
+      }
+      const isIframe =
+        err instanceof Error &&
+        (err.name === 'SecurityError' || /cross.?origin|sub.?frame|user activation/i.test(err.message));
+      return {
+        status: 'error',
+        error: isIframe
+          ? 'Browser OS Save Dialog is blocked inside an embedded preview frame.'
+          : err instanceof Error
+            ? err.message
+            : 'Native Save dialog unavailable.',
+      };
+    }
+
+    try {
+      const finalName = handle.name || suggestedName;
+      const chosenFmt = inferExportDiskFormat(finalName) || defaultFormat;
+      const payload = await buildPayloadForFormat(chosenFmt, finalName);
+      const writable = await handle.createWritable();
+      await writable.write(payload.bytes ? new Uint8Array(payload.bytes) : (payload.text ?? ''));
+      await writable.close();
+      const editableFmt: EditableDiskFormat | null = isEditableDiskFormat(chosenFmt) ? chosenFmt : null;
+      const target: FileSaveTarget | null = editableFmt
+        ? {
+            kind: 'handle',
+            handle,
+            fileName: finalName,
+            format: editableFmt,
+          }
+        : null;
+      return { status: 'saved', fileName: finalName, target };
+    } catch (err) {
+      return {
+        status: 'error',
+        error: err instanceof Error ? err.message : 'Unable to write to the selected file.',
+      };
+    }
+  }
+
+  return { status: 'error', error: 'Native OS Save File Picker is unavailable in this browser.' };
 }
 
 export async function shareLocalFile(

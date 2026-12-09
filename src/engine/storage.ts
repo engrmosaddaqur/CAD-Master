@@ -19,7 +19,9 @@ export interface PersistedTabState {
   isDirty: boolean;
   camera: ViewportCamera;
   diskFilePath?: string;
-  diskFileFormat?: 'dxf' | 'cadmaster';
+  diskFileFormat?: 'dwg' | 'dxf' | 'cadmaster' | 'dwt' | 'dws' | 'json';
+  hasSavedOnce?: boolean;
+  lastSaveFormat?: string;
 }
 
 export interface PersistedWorkspaceState {

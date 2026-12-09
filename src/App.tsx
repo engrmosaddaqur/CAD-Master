@@ -65,13 +65,16 @@ import {
   entityIntersectsFence,
   applySelectionMode,
   selectEntitiesInBox,
+  selectEntitiesInPolygon,
 } from './engine/math';
 import {
   applyMatchPropertiesToEntity,
+  auditDocumentEntities,
   buildCenterLineEntity,
   buildCenterMarkEntities,
   buildRevisionCloudEntity,
   buildTableEntity,
+  purgeUnusedDocumentItems,
   runOverkillCleanup,
 } from './engine/drawingTools';
 import {
@@ -121,6 +124,7 @@ import {
   importFromDxf,
   parseNativeDocument,
   serializeNativeDocument,
+  type DxfAcadVersion,
   type DxfConversionReport,
 } from './engine/dxf';
 import {
@@ -135,6 +139,7 @@ import {
   importFromSvg,
   renderDocumentToPngBlob,
 } from './engine/svgExchange';
+import { generateVectorPdf } from './engine/pdfPrint';
 import {
   deleteRecentFile,
   listRecentFiles,
@@ -146,13 +151,18 @@ import {
   saveWorkspaceState,
 } from './engine/storage';
 import {
+  canUseNativeFilePicker,
   deleteTabFileHandle,
+  inferEditableDiskFormat,
+  isCrossOriginIframe,
   loadTabFileHandle,
   normalizeSaveFilename,
   openLocalFileWithPicker,
   overwriteLocalFileTarget,
+  saveLocalFileWithNativeMultiDialog,
   saveLocalFileWithPicker,
   saveTabFileHandle,
+  shareLocalFile,
   type EditableDiskFormat,
   type ExportDiskFormat,
   type FileSavePayload,
@@ -183,6 +193,7 @@ import type {
   HatchPatternName,
   LayoutTab,
   LineEntity,
+  PageSetup,
   PaperViewport,
   Point2D,
   SnapResult,
@@ -217,6 +228,7 @@ import { CommandAndStatus, type CommandLogEntry } from './components/CommandAndS
 import {
   AboutModal,
   DimStyleModal,
+  DrawingPropertiesModal,
   DrawingUnitsModal,
   DwgCompatibilityModal,
   PrintPlotModal,
@@ -229,6 +241,7 @@ import {
   type ActiveModalType,
   type ApplyUnitSystemPayload,
   type SaveAsFormat,
+  type SaveAsOptions,
 } from './components/CadModals';
 import { MobileBottomDock, type MobileSheetMode } from './components/MobileDrawer';
 
@@ -264,6 +277,8 @@ interface DrawingTab {
   selectedIds: string[];
   diskFilePath?: string;
   diskFileFormat?: EditableDiskFormat;
+  hasSavedOnce?: boolean;
+  lastSaveFormat?: SaveAsFormat;
 }
 
 const MAX_UNDO = 40;
@@ -311,6 +326,10 @@ function isModelDraftingCommand(cmdId: CadCommandId): boolean {
     'SELECT',
     'SELECTSIMILAR',
     'FENCE',
+    'WPOLYGON',
+    'CPOLYGON',
+    'LASSO',
+    'SCYCLE',
     'QSELECT',
     'SELECTPREV',
     'INVERTSELECT',
@@ -334,6 +353,9 @@ function isModelDraftingCommand(cmdId: CadCommandId): boolean {
     'SVGOUT',
     'PNGOUT',
     'DWG',
+    'DWGPROPS',
+    'PURGE',
+    'AUDIT',
     'ID',
     'FIND',
     'MSPACE',
@@ -415,8 +437,29 @@ function computePreviewData(
     return { previewEntities: [{ ...base, type: 'line', p1: c.points[c.points.length - 1], p2: targetPt }], previewHighlightIds: highlights };
   }
   if (c.id === 'FENCE' && c.points.length >= 1) {
+    const fencePts = [...c.points, targetPt];
+    if (fencePts.length >= 2) {
+      for (const ent of visibleEntities) {
+        if (entityIntersectsFence(ent, fencePts, doc.blocks)) {
+          highlights.add(ent.id);
+        }
+      }
+    }
     return {
-      previewEntities: [{ ...base, color: '#f59e0b', type: 'polyline', points: [...c.points, targetPt], closed: false }],
+      previewEntities: [{ ...base, color: '#f59e0b', type: 'polyline', points: fencePts, closed: false }],
+      previewHighlightIds: highlights,
+    };
+  }
+  if ((c.id === 'WPOLYGON' || c.id === 'CPOLYGON') && c.points.length >= 1) {
+    const polyPts = [...c.points, targetPt];
+    if (polyPts.length >= 3 && doc.settings.selectionPreview !== false) {
+      const matched = selectEntitiesInPolygon(visibleEntities, polyPts, c.id === 'CPOLYGON', doc.blocks);
+      for (const ent of matched) {
+        highlights.add(ent.id);
+      }
+    }
+    return {
+      previewEntities: [],
       previewHighlightIds: highlights,
     };
   }
@@ -1205,6 +1248,8 @@ function CadMasterApp() {
         selectedIds: [],
         diskFilePath: t.diskFilePath,
         diskFileFormat: t.diskFileFormat,
+        hasSavedOnce: t.hasSavedOnce,
+        lastSaveFormat: t.lastSaveFormat as SaveAsFormat | undefined,
       }));
     }
     return [
@@ -1216,6 +1261,8 @@ function CadMasterApp() {
         isDirty: false,
         camera: { panX: 160, panY: 560, zoom: 0.055 },
         selectedIds: [],
+        hasSavedOnce: true,
+        lastSaveFormat: 'local',
       },
     ];
   }, [bootWorkspace, initialSampleDoc]);
@@ -1314,6 +1361,14 @@ function CadMasterApp() {
     copyText: string;
   } | null>(null);
   const [measureCopied, setMeasureCopied] = useState(false);
+  const [selectionCycleMenu, setSelectionCycleMenu] = useState<{
+    screenX: number;
+    screenY: number;
+    hits: CadEntity[];
+    additive: boolean;
+    inCmdSelect: boolean;
+  } | null>(null);
+  const [contextOverlapHits, setContextOverlapHits] = useState<CadEntity[]>([]);
 
   const [recoveryDoc, setRecoveryDoc] = useState<DrawingDocument | null>(null);
   const [saveToast, setSaveToast] = useState<{ message: string; kind: 'success' | 'error' } | null>(null);
@@ -1352,10 +1407,18 @@ function CadMasterApp() {
   const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
   const snapResultRef = useRef<SnapResult | null>(null);
   const hoveredIdRef = useRef<string | null>(null);
+  const overlapCountRef = useRef<number>(0);
   const shiftKeyPressedRef = useRef<boolean>(false);
   const hotGripRef = useRef<{ entityId: string; gripIndex: number } | null>(null);
   const hotViewportGripRef = useRef<{ viewportId: string; gripIndex: number } | null>(null);
   const selectionBoxRef = useRef<{ startScreen: Point2D; currentScreen: Point2D; subtract?: boolean } | null>(null);
+  const selectionLassoRef = useRef<{
+    startScreen: Point2D;
+    pointsScreen: Point2D[];
+    isCrossing: boolean;
+    subtract?: boolean;
+  } | null>(null);
+  const selectionCycleHoverIdRef = useRef<string | null>(null);
   const selectionBoxDraggingRef = useRef<boolean>(false);
   const selectionBoxIgnoreNextMouseUpRef = useRef<boolean>(false);
   const previousSelectionIdsRef = useRef<Set<string>>(new Set());
@@ -1391,6 +1454,8 @@ function CadMasterApp() {
     })()
   );
   const importFileObjectRef = useRef<((file: File, target?: FileSaveTarget | null) => Promise<void>) | null>(null);
+  const importFileAsBlockRef = useRef<((file: File) => Promise<void>) | null>(null);
+  const pendingFileOpenModeRef = useRef<'open' | 'insert_block'>('open');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1472,6 +1537,8 @@ function CadMasterApp() {
         camera: t.camera,
         diskFilePath: t.diskFilePath,
         diskFileFormat: t.diskFileFormat,
+        hasSavedOnce: t.hasSavedOnce,
+        lastSaveFormat: t.lastSaveFormat,
       })),
       savedAt: new Date().toISOString(),
     });
@@ -1720,16 +1787,16 @@ function CadMasterApp() {
     (list: DrawingTab[]): DrawingTab[] =>
       list.map((t) =>
         t.id === activeTabIdRef.current
-          ? {
-              ...t,
-              doc: docRef.current,
-              undoStack: undoStackRef.current,
-              redoStack: redoStackRef.current,
-              isDirty: isDirtyRef.current,
-              camera: cameraRef.current,
-              selectedIds: Array.from(selectedIdsRef.current),
-            }
-          : t
+            ? {
+                ...t,
+                doc: docRef.current,
+                undoStack: undoStackRef.current,
+                redoStack: redoStackRef.current,
+                isDirty: isDirtyRef.current,
+                camera: cameraRef.current,
+                selectedIds: Array.from(selectedIdsRef.current),
+              }
+            : t
       ),
     []
   );
@@ -1744,12 +1811,16 @@ function CadMasterApp() {
     activeViewportIdRef.current = null;
     selectedViewportIdRef.current = null;
     hoveredIdRef.current = null;
+    overlapCountRef.current = 0;
     snapResultRef.current = null;
     hotGripRef.current = null;
     hotViewportGripRef.current = null;
     selectionBoxRef.current = null;
+    selectionLassoRef.current = null;
+    selectionCycleHoverIdRef.current = null;
     selectionBoxDraggingRef.current = false;
     selectionBoxIgnoreNextMouseUpRef.current = false;
+    setSelectionCycleMenu(null);
     setIsTwoClickBoxSelecting(false);
     setActiveTabId(target.id);
     setDoc(target.doc);
@@ -1962,12 +2033,16 @@ function CadMasterApp() {
       activeViewportIdRef.current = null;
       selectedViewportIdRef.current = null;
       hoveredIdRef.current = null;
+      overlapCountRef.current = 0;
       snapResultRef.current = null;
       hotGripRef.current = null;
       hotViewportGripRef.current = null;
       selectionBoxRef.current = null;
+      selectionLassoRef.current = null;
+      selectionCycleHoverIdRef.current = null;
       selectionBoxDraggingRef.current = false;
       selectionBoxIgnoreNextMouseUpRef.current = false;
+      setSelectionCycleMenu(null);
       setIsTwoClickBoxSelecting(false);
 
       setDoc(nextDoc);
@@ -2290,7 +2365,45 @@ function CadMasterApp() {
     const hasLinearOrAlignedDim =
       Boolean(lastLinearDimRef.current) ||
       spaceEnts.some((e) => e.type === 'dimension' && (e.subtype === 'linear' || e.subtype === 'aligned'));
-    const isBoxSelectActive = Boolean(selectionBoxRef.current) && (!cmd || isSelectionPhase(cmd));
+    const isBoxSelectActive = Boolean(selectionBoxRef.current || selectionLassoRef.current) && (!cmd || isSelectionPhase(cmd));
+    const mergedHighlightIds = new Set<string>(previewHighlightIds);
+    if (currentDoc.settings.selectionPreview !== false && (!cmd || isSelectionPhase(cmd))) {
+      const activeBox = selectionBoxRef.current;
+      const activeLasso = selectionLassoRef.current;
+      if (activeBox) {
+        const movedPx = Math.hypot(
+          activeBox.currentScreen.x - activeBox.startScreen.x,
+          activeBox.currentScreen.y - activeBox.startScreen.y
+        );
+        if (movedPx >= 4) {
+          const w1 = screenToWorld(activeBox.startScreen, effCam);
+          const w2 = screenToWorld(activeBox.currentScreen, effCam);
+          const worldBox: BBox = {
+            minX: Math.min(w1.x, w2.x),
+            minY: Math.min(w1.y, w2.y),
+            maxX: Math.max(w1.x, w2.x),
+            maxY: Math.max(w1.y, w2.y),
+          };
+          const isCrossing = activeBox.currentScreen.x < activeBox.startScreen.x;
+          for (const ent of selectEntitiesInBox(visEnts, worldBox, isCrossing, currentDoc.blocks)) {
+            mergedHighlightIds.add(ent.id);
+          }
+        }
+      } else if (activeLasso && activeLasso.pointsScreen.length >= 3) {
+        const worldPoly = activeLasso.pointsScreen.map((p) => screenToWorld(p, effCam));
+        for (const ent of selectEntitiesInPolygon(visEnts, worldPoly, activeLasso.isCrossing, currentDoc.blocks)) {
+          mergedHighlightIds.add(ent.id);
+        }
+      }
+    }
+    const selectionPolygonState =
+      cmd && (cmd.id === 'WPOLYGON' || cmd.id === 'CPOLYGON') && cmd.points.length >= 1
+        ? {
+            pointsWorld: cmd.points,
+            cursorWorld: snapResultRef.current ? snapResultRef.current.point : cursorWorldRef.current,
+            isCrossing: cmd.id === 'CPOLYGON',
+          }
+        : null;
     const hudPrompt = getCommandStepPrompt(
       cmd
         ? {
@@ -2318,12 +2431,15 @@ function CadMasterApp() {
 
     renderCadViewport(ctx, rect.width, rect.height, dpr, currentDoc, currentCam, {
       selectedIds: selectedIdsRef.current,
-      hoveredId: hoveredIdRef.current,
-      highlightIds: previewHighlightIds,
+      hoveredId: selectionCycleHoverIdRef.current || hoveredIdRef.current,
+      highlightIds: mergedHighlightIds,
       cursorWorld: cursorWorldRef.current,
       cursorScreen: cursorScreenRef.current,
       snapResult: snapResultRef.current,
       selectionBox: selectionBoxRef.current,
+      selectionLasso: selectionLassoRef.current,
+      selectionPolygon: selectionPolygonState,
+      overlapCount: overlapCountRef.current,
       previewEntities,
       activePrompt: hudPrompt.hudInstruction || undefined,
       basePoint: cmd && cmd.points.length > 0 ? cmd.points[cmd.points.length - 1] : null,
@@ -2654,13 +2770,69 @@ function CadMasterApp() {
     [appendLog, isLayerLocked, updateSpaceEntities]
   );
 
+  const resolveDxfVersionFromSaveAs = (fmt?: SaveAsFormat): DxfAcadVersion => {
+    switch (fmt) {
+      case 'dwg_2018':
+      case 'dxf_2018':
+        return 'AC1032';
+      case 'dwg_2013':
+      case 'dxf_2013':
+        return 'AC1027';
+      case 'dwg_2010':
+      case 'dxf_2010':
+        return 'AC1024';
+      case 'dwg_2007':
+      case 'dxf_2007':
+        return 'AC1021';
+      case 'dwg_2004':
+      case 'dxf_2004':
+        return 'AC1018';
+      case 'dwg_r14':
+        return 'AC1014';
+      case 'dxf_r12':
+        return 'AC1009';
+      case 'dwg_2000':
+      case 'dwg':
+      case 'dxf_2000':
+      case 'dxf':
+      default:
+        return 'AC1015';
+    }
+  };
+
+  const mapSaveAsToDiskExt = (fmt: SaveAsFormat): ExportDiskFormat => {
+    if (fmt === 'dwg' || fmt.startsWith('dwg_')) return 'dwg';
+    if (fmt === 'dxf' || fmt.startsWith('dxf_')) return 'dxf';
+    if (fmt === 'local') return 'cadmaster';
+    return fmt as ExportDiskFormat;
+  };
+
+  const mapExtToDefaultSaveAsFormat = (ext: ExportDiskFormat): SaveAsFormat => {
+    if (ext === 'dwg') return 'dwg_2018';
+    if (ext === 'dxf') return 'dxf_2018';
+    return ext;
+  };
+
   const buildEditableDocumentPayload = useCallback(
-    (targetDoc: DrawingDocument, format: EditableDiskFormat): { payload: FileSavePayload; count: number } | null => {
-      if (format === 'dxf') {
-        const report = exportToDxf(targetDoc);
+    (
+      targetDoc: DrawingDocument,
+      format: EditableDiskFormat,
+      acadVer?: DxfAcadVersion
+    ): { payload: FileSavePayload; count: number } | null => {
+      if (format === 'dwg' || format === 'dxf' || format === 'dwt' || format === 'dws') {
+        const report = exportToDxf(targetDoc, {
+          acadVer: acadVer || (format === 'dwg' ? 'AC1032' : format === 'dxf' ? 'AC1015' : 'AC1027'),
+          standardsOnly: format === 'dws',
+        });
         if (!report.dxfText) return null;
+        const mime =
+          format === 'dwg'
+            ? 'application/octet-stream'
+            : format === 'dxf'
+              ? 'application/dxf'
+              : 'text/plain';
         return {
-          payload: { text: report.dxfText, mimeType: 'application/dxf' },
+          payload: { text: report.dxfText, mimeType: mime },
           count: report.importedEntities,
         };
       }
@@ -2673,7 +2845,12 @@ function CadMasterApp() {
   );
 
   const commitDiskSaveSuccess = useCallback(
-    (savedDoc: DrawingDocument, target: FileSaveTarget | null, customToast?: string) => {
+    (
+      savedDoc: DrawingDocument,
+      target: FileSaveTarget | null,
+      customToast?: string,
+      saveFormatProfile?: SaveAsFormat
+    ) => {
       const saveRes = saveRecentFile(savedDoc);
       saveAutoRecoverySnapshot(savedDoc);
       docRef.current = savedDoc;
@@ -2689,54 +2866,52 @@ function CadMasterApp() {
               ...t,
               doc: savedDoc,
               isDirty: false,
+              hasSavedOnce: true,
+              lastSaveFormat: saveFormatProfile || t.lastSaveFormat,
               diskFilePath: target?.kind === 'electron' ? target.filePath : undefined,
               diskFileFormat: target?.kind === 'electron' ? target.format : undefined,
             }
           : t
       );
+      setTabs(updatedTabs);
       persistWorkspaceNow(updatedTabs, currentTabId);
-      if (!saveRes.ok && customToast) {
+      if (customToast) {
         showSaveToast(customToast, 'success');
-      } else if (customToast) {
-        showSaveToast(customToast, 'success');
+      } else if (!saveRes.ok) {
+        showSaveToast(`Saved "${savedDoc.metadata.filename}".`, 'success');
       }
     },
     [bindTabFileTarget, persistWorkspaceNow, showSaveToast]
   );
 
   const saveDocumentAs = useCallback(
-    async (format: SaveAsFormat, baseName: string, options?: { background?: 'dark' | 'light' }) => {
+    async (
+      format: SaveAsFormat,
+      baseName: string,
+      options?: Partial<SaveAsOptions>
+    ): Promise<boolean> => {
       const currentDoc = docRef.current;
       const cleanBase = baseName.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'Drawing';
 
-      if (format === 'pdf') {
-        setActiveModal('print');
-        return;
-      }
-
-      if (format === 'local') {
-        const lowerCurrent = currentDoc.metadata.filename.toLowerCase();
-        const hasDwgExt = /\.dwg$/i.test(cleanBase);
-        const hasNativeExt = /\.cadmaster$/i.test(cleanBase);
-        const ext = hasDwgExt
-          ? '.dwg'
-          : hasNativeExt
-            ? '.cadmaster'
-            : lowerCurrent.endsWith('.dwg')
-              ? '.dwg'
-              : '.cadmaster';
-        const strippedBase = cleanBase.replace(/\.(dwg|cadmaster)$/i, '') || 'Drawing';
-        const nextFilename = `${strippedBase}${ext}`;
+      if (format === 'local' || options?.destination === 'workspace') {
+        const requestedExt = format === 'local'
+          ? /\.([a-z0-9]+)$/i.test(cleanBase)
+            ? ''
+            : currentDoc.metadata.filename.toLowerCase().endsWith('.dxf')
+              ? '.dxf'
+              : '.cadmaster'
+          : `.${mapSaveAsToDiskExt(format)}`;
+        const nextFilename = requestedExt ? `${cleanBase.replace(/\.(dwg|dxf|dwt|dws|cadmaster|json|svg|png|pdf)$/i, '') || 'Drawing'}${requestedExt}` : cleanBase;
         const nextDoc: DrawingDocument = {
           ...currentDoc,
-          metadata: { ...currentDoc.metadata, filename: nextFilename },
+          metadata: { ...currentDoc.metadata, filename: nextFilename, modifiedAt: new Date().toISOString() },
         };
         const saveRes = saveRecentFile(nextDoc);
         if (!saveRes.ok) {
-          const errMsg = saveRes.error || 'Failed to save drawing to browser cache.';
+          const errMsg = saveRes.error || 'Failed to save drawing to Workspace Library.';
           showSaveToast(errMsg, 'error');
           appendLog(errMsg, 'error');
-          return;
+          return false;
         }
         saveAutoRecoverySnapshot(nextDoc);
         docRef.current = nextDoc;
@@ -2744,108 +2919,169 @@ function CadMasterApp() {
         setDoc(nextDoc);
         setIsDirty(false);
         setRecentRefresh((n) => n + 1);
-        const updatedTabs = tabsRef.current.map((t) =>
-          t.id === activeTabIdRef.current ? { ...t, doc: nextDoc, isDirty: false } : t
+        const currentTabId = activeTabIdRef.current;
+        const updatedTabs: DrawingTab[] = tabsRef.current.map((t) =>
+          t.id === currentTabId
+            ? {
+                ...t,
+                doc: nextDoc,
+                isDirty: false,
+                hasSavedOnce: true,
+                lastSaveFormat: format,
+              }
+            : t
         );
-        persistWorkspaceNow(updatedTabs, activeTabIdRef.current);
-        showSaveToast(`Saved "${nextFilename}" to browser workspace cache.`, 'success');
-        appendLog(`Saved ${nextFilename} to browser cache.`, 'info');
-        return;
+        setTabs(updatedTabs);
+        persistWorkspaceNow(updatedTabs, currentTabId);
+        showSaveToast(`Saved "${nextFilename}" to Workspace Library.`, 'success');
+        appendLog(`Saved ${nextFilename} to Workspace Library.`, 'info');
+        return true;
       }
 
-      if (format === 'dxf' || format === 'cadmaster') {
-        const suggestedName = normalizeSaveFilename(cleanBase, format);
+      const diskExt = mapSaveAsToDiskExt(format);
+      if (
+        diskExt === 'dwg' ||
+        diskExt === 'dxf' ||
+        diskExt === 'dwt' ||
+        diskExt === 'dws' ||
+        diskExt === 'cadmaster' ||
+        diskExt === 'json'
+      ) {
+        const suggestedName = normalizeSaveFilename(cleanBase, diskExt);
         const previewDoc: DrawingDocument = {
           ...currentDoc,
-          metadata: { ...currentDoc.metadata, filename: suggestedName },
+          metadata: { ...currentDoc.metadata, filename: suggestedName, modifiedAt: new Date().toISOString() },
         };
-        const built = buildEditableDocumentPayload(previewDoc, format);
+        const acadVer = resolveDxfVersionFromSaveAs(format);
+        const built = buildEditableDocumentPayload(previewDoc, diskExt, acadVer);
         if (!built) {
-          showSaveToast('Nothing to export to DXF.', 'error');
-          return;
+          showSaveToast(`Nothing to export to .${diskExt.toUpperCase()}.`, 'error');
+          return false;
         }
-        const res = await saveLocalFileWithPicker(suggestedName, format as ExportDiskFormat, () => built.payload);
+        const res = await saveLocalFileWithPicker(suggestedName, diskExt, () => built.payload);
         if (res.status === 'canceled') {
           appendLog('Save cancelled.', 'info');
-          return;
+          return false;
         }
         if (res.status === 'error') {
           showSaveToast(res.error, 'error');
           appendLog(`Save failed: ${res.error}`, 'error');
-          return;
+          return false;
         }
         const finalDoc: DrawingDocument = {
           ...currentDoc,
-          metadata: { ...currentDoc.metadata, filename: res.fileName },
+          metadata: { ...currentDoc.metadata, filename: res.fileName, modifiedAt: new Date().toISOString() },
         };
         if (res.status === 'saved') {
           commitDiskSaveSuccess(
             finalDoc,
             res.target,
-            `Saved "${res.fileName}". Next Ctrl+S will update this same file.`
+            `Saved "${res.fileName}" (${diskExt.toUpperCase()}). Ctrl+S updates this file in-place.`,
+            format
           );
           appendLog(`Saved "${res.fileName}" (${built.count} entities) — same-file Ctrl+S active.`, 'info');
         } else {
-          const hint =
-            res.blockedReason === 'iframe'
-              ? `Downloaded "${res.fileName}". Open in a standalone browser tab or desktop app to pick any folder and update the same file.`
-              : `Downloaded "${res.fileName}". Enable "Ask where to save" in browser settings to pick a folder, or use Chrome/Edge/Desktop app for same-file Ctrl+S.`;
-          commitDiskSaveSuccess(finalDoc, null, hint);
-          appendLog(`Downloaded ${res.fileName} (${built.count} entities).`, 'info');
+          commitDiskSaveSuccess(
+            finalDoc,
+            null,
+            `Saved & downloaded "${res.fileName}" (${built.count} entities).`,
+            format
+          );
+          appendLog(`Saved & downloaded "${res.fileName}" (${built.count} entities).`, 'info');
         }
-        return;
+        return true;
       }
 
-      if (format === 'svg') {
-        const nextFilename = normalizeSaveFilename(cleanBase, 'svg');
-        const { svgText, exportedEntities } = exportToSvg(currentDoc, {
-          background: options?.background || 'dark',
+      if (diskExt === 'pdf') {
+        const suggestedName = normalizeSaveFilename(cleanBase, 'pdf');
+        const activeLay = currentDoc.layouts.find((l) => l.id === currentDoc.activeLayoutId) || currentDoc.layouts[0];
+        const setup: PageSetup = {
+          paperSize: options?.paperSize || (!activeLay?.isModel && activeLay?.paperSize) || 'A3',
+          orientation: options?.orientation || (!activeLay?.isModel && activeLay?.orientation) || 'landscape',
+          plotArea: 'extents',
+          scaleMode: 'fit',
+          customScale: 1,
+          colorMode: options?.colorMode || 'color',
+          useLineweights: true,
+        };
+        const res = await saveLocalFileWithPicker(suggestedName, 'pdf', () => {
+          const pdfBytes = generateVectorPdf(currentDoc, setup);
+          return { bytes: pdfBytes, mimeType: 'application/pdf' };
         });
-        const res = await saveLocalFileWithPicker(nextFilename, 'svg', () => ({
-          text: svgText,
-          mimeType: 'image/svg+xml',
-        }));
-        if (res.status === 'canceled') return;
+        if (res.status === 'canceled') return false;
         if (res.status === 'error') {
           showSaveToast(res.error, 'error');
-          return;
+          return false;
+        }
+        if (options?.alsoSaveWorkspace !== false) {
+          saveRecentFile(currentDoc);
+          setRecentRefresh((n) => n + 1);
+        }
+        showSaveToast(`Exported Vector PDF "${res.fileName}".`, 'success');
+        appendLog(`Exported Vector PDF "${res.fileName}" (${setup.paperSize} ${setup.orientation}).`, 'info');
+        return true;
+      }
+
+      if (diskExt === 'svg') {
+        const nextFilename = normalizeSaveFilename(cleanBase, 'svg');
+        const res = await saveLocalFileWithPicker(nextFilename, 'svg', () => {
+          const { svgText } = exportToSvg(currentDoc, {
+            background: options?.background || 'dark',
+          });
+          return { text: svgText, mimeType: 'image/svg+xml' };
+        });
+        if (res.status === 'canceled') return false;
+        if (res.status === 'error') {
+          showSaveToast(res.error, 'error');
+          return false;
+        }
+        if (options?.alsoSaveWorkspace !== false) {
+          saveRecentFile(currentDoc);
+          setRecentRefresh((n) => n + 1);
         }
         showSaveToast(
           res.status === 'saved' ? `Saved "${res.fileName}".` : `Exported "${res.fileName}".`,
           'success'
         );
-        appendLog(`Exported ${res.fileName} (${exportedEntities} entities).`, 'info');
-        return;
+        appendLog(`Exported ${res.fileName} (Vector SVG).`, 'info');
+        return true;
       }
 
-      if (format === 'png') {
+      if (diskExt === 'png') {
         const nextFilename = normalizeSaveFilename(cleanBase, 'png');
         try {
-          const blob = await renderDocumentToPngBlob(currentDoc, {
-            width: 2400,
-            height: 1600,
-            background: options?.background || 'dark',
+          const res = await saveLocalFileWithPicker(nextFilename, 'png', async () => {
+            const blob = await renderDocumentToPngBlob(currentDoc, {
+              width: 2400,
+              height: 1600,
+              background: options?.background || 'dark',
+            });
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            return { bytes, mimeType: 'image/png' };
           });
-          const bytes = new Uint8Array(await blob.arrayBuffer());
-          const res = await saveLocalFileWithPicker(nextFilename, 'png', () => ({
-            bytes,
-            mimeType: 'image/png',
-          }));
-          if (res.status === 'canceled') return;
+          if (res.status === 'canceled') return false;
           if (res.status === 'error') {
             showSaveToast(res.error, 'error');
-            return;
+            return false;
+          }
+          if (options?.alsoSaveWorkspace !== false) {
+            saveRecentFile(currentDoc);
+            setRecentRefresh((n) => n + 1);
           }
           showSaveToast(
             res.status === 'saved' ? `Saved "${res.fileName}".` : `Exported "${res.fileName}".`,
             'success'
           );
           appendLog(`Exported ${res.fileName} (2400x1600 PNG).`, 'info');
+          return true;
         } catch (err) {
           showSaveToast(`PNG export failed: ${(err as Error).message}`, 'error');
           appendLog(`PNG export failed: ${(err as Error).message}`, 'error');
+          return false;
         }
       }
+
+      return false;
     },
     [appendLog, buildEditableDocumentPayload, commitDiskSaveSuccess, persistWorkspaceNow, showSaveToast]
   );
@@ -2854,7 +3090,10 @@ function CadMasterApp() {
     (cmdId: CadCommandId) => {
       setContextMenu(null);
       setLayoutContextMenu(null);
+      setSelectionCycleMenu(null);
       selectionBoxRef.current = null;
+      selectionLassoRef.current = null;
+      selectionCycleHoverIdRef.current = null;
       selectionBoxDraggingRef.current = false;
       selectionBoxIgnoreNextMouseUpRef.current = false;
       hoveredIdRef.current = null;
@@ -2972,6 +3211,33 @@ function CadMasterApp() {
       }
       if (cmdId === 'QSELECT') {
         setActiveModal('qselect');
+        return;
+      }
+      if (cmdId === 'LASSO') {
+        const nextVal = !currentDoc.settings.lassoSelect;
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: { ...prev.settings, lassoSelect: nextVal },
+          }),
+          false
+        );
+        appendLog(
+          `LASSO: Press-and-drag freehand Lasso selection ${nextVal ? 'ON' : 'OFF'} (or press Space while dragging to flip Box/Lasso).`,
+          'command'
+        );
+        return;
+      }
+      if (cmdId === 'SCYCLE') {
+        const nextVal = currentDoc.settings.selectionCycling === false;
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: { ...prev.settings, selectionCycling: nextVal },
+          }),
+          false
+        );
+        appendLog(`SCYCLE: Selection Cycling overlapping picker ${nextVal ? 'ON' : 'OFF'}.`, 'command');
         return;
       }
       if (cmdId === 'SELECTSIMILAR') {
@@ -3097,18 +3363,25 @@ function CadMasterApp() {
         return;
       }
       if (cmdId === 'OPEN') {
-        void (async () => {
-          const picked = await openLocalFileWithPicker();
-          if (picked.status === 'opened') {
-            await importFileObjectRef.current?.(picked.file, picked.target);
-          } else if (picked.status === 'fallback_input') {
-            fileInputRef.current?.click();
-          }
-        })();
+        pendingFileOpenModeRef.current = 'open';
+        if (canUseNativeFilePicker('open')) {
+          void (async () => {
+            const picked = await openLocalFileWithPicker();
+            if (picked.status === 'opened') {
+              await importFileObjectRef.current?.(picked.file, picked.target);
+            } else if (picked.status === 'fallback_input') {
+              fileInputRef.current?.click();
+            }
+          })();
+        } else {
+          // Synchronous click inside user gesture ensures computer OS file dialog ALWAYS opens even inside iframes
+          fileInputRef.current?.click();
+        }
         return;
       }
       if (cmdId === 'SAVE') {
         const tabId = activeTabIdRef.current;
+        const activeTabObj = tabsRef.current.find((t) => t.id === tabId);
         const existingTarget = tabFileTargetsRef.current.get(tabId);
         if (existingTarget) {
           const nextDoc: DrawingDocument =
@@ -3118,7 +3391,8 @@ function CadMasterApp() {
                   ...currentDoc,
                   metadata: { ...currentDoc.metadata, filename: existingTarget.fileName },
                 };
-          const built = buildEditableDocumentPayload(nextDoc, existingTarget.format);
+          const acadVer = resolveDxfVersionFromSaveAs(activeTabObj?.lastSaveFormat);
+          const built = buildEditableDocumentPayload(nextDoc, existingTarget.format, acadVer);
           if (!built) {
             showSaveToast('Failed to prepare drawing data for save.', 'error');
             return;
@@ -3129,7 +3403,8 @@ function CadMasterApp() {
               commitDiskSaveSuccess(
                 nextDoc,
                 existingTarget,
-                `Saved "${existingTarget.fileName}" (same file updated).`
+                `Saved "${existingTarget.fileName}" (same file updated).`,
+                activeTabObj?.lastSaveFormat
               );
               appendLog(`QSAVE: Updated "${existingTarget.fileName}" cleanly.`, 'info');
             } else {
@@ -3140,33 +3415,174 @@ function CadMasterApp() {
           })();
           return;
         }
-        // AutoCAD behavior: first Save on an unsaved drawing asks where & how to save
+
+        // If previously saved in this tab, save cleanly in the remembered format without re-opening Save As
+        if (activeTabObj?.hasSavedOnce) {
+          const rememberedFmt: SaveAsFormat = activeTabObj.lastSaveFormat || 'dwg_2018';
+          const stem = currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing';
+          void saveDocumentAs(rememberedFmt, stem);
+          return;
+        }
+
+        // First-time Save: open the computer's real OS Save As dialog immediately when supported
+        if (canUseNativeFilePicker('save')) {
+          const defaultFmt = inferEditableDiskFormat(currentDoc.metadata.filename) || 'dwg';
+          const suggested = normalizeSaveFilename(currentDoc.metadata.filename || 'Drawing1.dwg', defaultFmt);
+          void (async () => {
+            const res = await saveLocalFileWithNativeMultiDialog(suggested, defaultFmt, async (chosenExt, finalName) => {
+              const previewDoc: DrawingDocument = {
+                ...currentDoc,
+                metadata: { ...currentDoc.metadata, filename: finalName, modifiedAt: new Date().toISOString() },
+              };
+              if (chosenExt === 'pdf') {
+                const activeLay = previewDoc.layouts.find((l) => l.id === previewDoc.activeLayoutId) || previewDoc.layouts[0];
+                return {
+                  bytes: generateVectorPdf(previewDoc, {
+                    paperSize: (!activeLay?.isModel && activeLay?.paperSize) || 'A3',
+                    orientation: (!activeLay?.isModel && activeLay?.orientation) || 'landscape',
+                    plotArea: 'extents',
+                    scaleMode: 'fit',
+                    customScale: 1,
+                    colorMode: 'color',
+                    useLineweights: true,
+                  }),
+                  mimeType: 'application/pdf',
+                };
+              }
+              if (chosenExt === 'svg') {
+                return { text: exportToSvg(previewDoc, { background: 'dark' }).svgText, mimeType: 'image/svg+xml' };
+              }
+              if (chosenExt === 'png') {
+                const blob = await renderDocumentToPngBlob(previewDoc, { width: 2400, height: 1600, background: 'dark' });
+                return { bytes: new Uint8Array(await blob.arrayBuffer()), mimeType: 'image/png' };
+              }
+              const built = buildEditableDocumentPayload(previewDoc, chosenExt);
+              if (!built) throw new Error('Unable to serialize drawing.');
+              return built.payload;
+            });
+            if (res.status === 'canceled') {
+              appendLog('Save cancelled.', 'info');
+              return;
+            }
+            if (res.status === 'error') {
+              setActiveModal('save_as');
+              return;
+            }
+            if (res.status === 'saved' && res.target) {
+              const chosenExt = res.target.format;
+              const finalDoc: DrawingDocument = {
+                ...currentDoc,
+                metadata: { ...currentDoc.metadata, filename: res.fileName, modifiedAt: new Date().toISOString() },
+              };
+              commitDiskSaveSuccess(
+                finalDoc,
+                res.target,
+                `Saved "${res.fileName}". Ctrl+S updates this file in-place.`,
+                mapExtToDefaultSaveAsFormat(chosenExt)
+              );
+            } else {
+              saveRecentFile(currentDoc);
+              setRecentRefresh((n) => n + 1);
+              showSaveToast(`Saved "${res.fileName}".`, 'success');
+            }
+          })();
+          return;
+        }
+
+        // Sandbox iframe / fallback: open Save Drawing As format modal with .dwg default
         setActiveModal('save_as');
-        appendLog('SAVE: Choose folder, filename, and format to save to your device.', 'command');
+        appendLog('SAVE: Choose filename and format (.dwg, .dxf, .dwt, .dws, .pdf).', 'command');
         return;
       }
       if (cmdId === 'SAVEAS') {
+        if (canUseNativeFilePicker('save')) {
+          const defaultFmt = inferEditableDiskFormat(currentDoc.metadata.filename) || 'dwg';
+          const suggested = normalizeSaveFilename(currentDoc.metadata.filename || 'Drawing1.dwg', defaultFmt);
+          void (async () => {
+            const res = await saveLocalFileWithNativeMultiDialog(suggested, defaultFmt, async (chosenExt, finalName) => {
+              const previewDoc: DrawingDocument = {
+                ...currentDoc,
+                metadata: { ...currentDoc.metadata, filename: finalName, modifiedAt: new Date().toISOString() },
+              };
+              if (chosenExt === 'pdf') {
+                const activeLay = previewDoc.layouts.find((l) => l.id === previewDoc.activeLayoutId) || previewDoc.layouts[0];
+                return {
+                  bytes: generateVectorPdf(previewDoc, {
+                    paperSize: (!activeLay?.isModel && activeLay?.paperSize) || 'A3',
+                    orientation: (!activeLay?.isModel && activeLay?.orientation) || 'landscape',
+                    plotArea: 'extents',
+                    scaleMode: 'fit',
+                    customScale: 1,
+                    colorMode: 'color',
+                    useLineweights: true,
+                  }),
+                  mimeType: 'application/pdf',
+                };
+              }
+              if (chosenExt === 'svg') {
+                return { text: exportToSvg(previewDoc, { background: 'dark' }).svgText, mimeType: 'image/svg+xml' };
+              }
+              if (chosenExt === 'png') {
+                const blob = await renderDocumentToPngBlob(previewDoc, { width: 2400, height: 1600, background: 'dark' });
+                return { bytes: new Uint8Array(await blob.arrayBuffer()), mimeType: 'image/png' };
+              }
+              const built = buildEditableDocumentPayload(previewDoc, chosenExt);
+              if (!built) throw new Error('Unable to serialize drawing.');
+              return built.payload;
+            });
+            if (res.status === 'canceled') {
+              appendLog('Save As cancelled.', 'info');
+              return;
+            }
+            if (res.status === 'error') {
+              setActiveModal('save_as');
+              return;
+            }
+            if (res.status === 'saved' && res.target) {
+              const chosenExt = res.target.format;
+              const finalDoc: DrawingDocument = {
+                ...currentDoc,
+                metadata: { ...currentDoc.metadata, filename: res.fileName, modifiedAt: new Date().toISOString() },
+              };
+              commitDiskSaveSuccess(
+                finalDoc,
+                res.target,
+                `Saved "${res.fileName}". Ctrl+S updates this file in-place.`,
+                mapExtToDefaultSaveAsFormat(chosenExt)
+              );
+            } else {
+              saveRecentFile(currentDoc);
+              setRecentRefresh((n) => n + 1);
+              showSaveToast(`Saved "${res.fileName}".`, 'success');
+            }
+          })();
+          return;
+        }
         setActiveModal('save_as');
         return;
       }
       if (cmdId === 'DXFOUT') {
-        saveDocumentAs('dxf', currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing');
+        void saveDocumentAs('dxf_2018', currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing');
         return;
       }
       if (cmdId === 'SVGOUT') {
-        saveDocumentAs('svg', currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing', {
+        void saveDocumentAs('svg', currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing', {
           background: 'dark',
         });
         return;
       }
       if (cmdId === 'PNGOUT') {
-        saveDocumentAs('png', currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing', {
+        void saveDocumentAs('png', currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing', {
           background: 'dark',
         });
         return;
       }
       if (cmdId === 'DWG') {
         setActiveModal('dwg_notice');
+        return;
+      }
+      if (cmdId === 'DWGPROPS') {
+        setActiveModal('dwg_props');
         return;
       }
       if (cmdId === 'TEXTEDIT') {
@@ -3283,6 +3699,33 @@ function CadMasterApp() {
           appendLog('OVERKILL: No duplicate overlapping objects found.', 'info');
         }
         setLastCommandId('OVERKILL');
+        return;
+      }
+
+      if (cmdId === 'PURGE') {
+        const { nextDoc, purgedLayers, purgedBlocks } = purgeUnusedDocumentItems(currentDoc);
+        if (purgedLayers > 0 || purgedBlocks > 0) {
+          updateDocument(() => nextDoc, true);
+          showSaveToast(`Purged ${purgedLayers} unused layer(s) and ${purgedBlocks} unused block(s).`, 'success');
+          appendLog(`PURGE: Removed ${purgedLayers} unused layer(s) and ${purgedBlocks} block(s).`, 'info');
+        } else {
+          appendLog('PURGE: No unused layers or unreferenced blocks found.', 'info');
+        }
+        setLastCommandId('PURGE');
+        return;
+      }
+
+      if (cmdId === 'AUDIT') {
+        const { nextDoc, fixedCount, removedCount } = auditDocumentEntities(currentDoc);
+        if (fixedCount > 0 || removedCount > 0) {
+          updateDocument(() => nextDoc, true);
+          showSaveToast(`Audit complete: ${fixedCount} fixed, ${removedCount} degenerate removed.`, 'success');
+          appendLog(`AUDIT: Fixed ${fixedCount} entity reference(s), removed ${removedCount} degenerate object(s).`, 'info');
+        } else {
+          showSaveToast('Audit passed: 0 errors found.', 'success');
+          appendLog('AUDIT: 0 errors found in drawing database.', 'info');
+        }
+        setLastCommandId('AUDIT');
         return;
       }
 
@@ -5038,7 +5481,9 @@ function CadMasterApp() {
           break;
         }
 
-        case 'FENCE': {
+        case 'FENCE':
+        case 'WPOLYGON':
+        case 'CPOLYGON': {
           setActiveCommand({ ...c, points: [...c.points, pt] });
           break;
         }
@@ -5431,6 +5876,21 @@ function CadMasterApp() {
         } else {
           appendLog('FENCE: Need at least 2 points.', 'info');
         }
+      } else if (c.id === 'WPOLYGON' || c.id === 'CPOLYGON') {
+        if (c.points.length >= 3) {
+          const isCrossing = c.id === 'CPOLYGON';
+          const matched = selectEntitiesInPolygon(visibleEntities, c.points, isCrossing, docRef.current.blocks);
+          const next = new Set(multiSelectMode ? selectedIdsRef.current : []);
+          for (const ent of matched) next.add(ent.id);
+          selectedIdsRef.current = next;
+          setSelectedIds(next);
+          appendLog(
+            `${c.id}: Selected ${matched.length} ${isCrossing ? 'enclosed/crossed' : 'enclosed'} object(s) (${next.size} total).`,
+            'command'
+          );
+        } else {
+          appendLog(`${c.id}: Need at least 3 vertices.`, 'info');
+        }
       } else {
         appendLog(`${c.id}: Finished.`, 'info');
       }
@@ -5459,9 +5919,54 @@ function CadMasterApp() {
 
       const up = trimmed.toUpperCase();
       const c = activeCommand;
-      if ((up === 'DONE' || trimmed === '') && isSelectionPhase(activeCommand)) {
-        confirmSelectionStep();
-        return;
+      if (isSelectionPhase(activeCommand)) {
+        if (up === 'ALL') {
+          const next = new Set(visibleEntities.map((e) => e.id));
+          selectedIdsRef.current = next;
+          setSelectedIds(next);
+          const updatedCmd = { ...activeCommand, selectedIdsAtStart: Array.from(next) };
+          activeCommandRef.current = updatedCmd;
+          setActiveCommand(updatedCmd);
+          appendLog(`${activeCommand.id}: Added all ${next.size} visible object(s) to selection.`, 'info');
+          return;
+        }
+        if (up === 'P' || up === 'PREV' || up === 'PREVIOUS') {
+          const validIds = new Set(visibleEntities.map((e) => e.id));
+          const prevRestored = Array.from(previousSelectionIdsRef.current).filter((id) => validIds.has(id));
+          if (prevRestored.length === 0) {
+            appendLog(`${activeCommand.id}: No previous selection set available.`, 'info');
+            return;
+          }
+          const next = new Set(selectedIdsRef.current);
+          for (const id of prevRestored) next.add(id);
+          selectedIdsRef.current = next;
+          setSelectedIds(next);
+          const updatedCmd = { ...activeCommand, selectedIdsAtStart: Array.from(next) };
+          activeCommandRef.current = updatedCmd;
+          setActiveCommand(updatedCmd);
+          appendLog(`${activeCommand.id}: Added ${prevRestored.length} previous object(s) (${next.size} total).`, 'info');
+          return;
+        }
+        if (up === 'L' || up === 'LAST') {
+          const lastEnt = [...visibleEntities].reverse().find((e) => !(e.type === 'point' && e.isDefpoint));
+          if (!lastEnt) {
+            appendLog(`${activeCommand.id}: No objects exist in active space.`, 'info');
+            return;
+          }
+          const next = new Set(selectedIdsRef.current);
+          next.add(lastEnt.id);
+          selectedIdsRef.current = next;
+          setSelectedIds(next);
+          const updatedCmd = { ...activeCommand, selectedIdsAtStart: Array.from(next) };
+          activeCommandRef.current = updatedCmd;
+          setActiveCommand(updatedCmd);
+          appendLog(`${activeCommand.id}: Added last object (${lastEnt.type.toUpperCase()}) (${next.size} total).`, 'info');
+          return;
+        }
+        if (up === 'DONE' || trimmed === '') {
+          confirmSelectionStep();
+          return;
+        }
       }
 
       if (trimmed === '') {
@@ -5868,8 +6373,15 @@ function CadMasterApp() {
         setLayoutContextMenu(null);
         setEditingLayoutId(null);
         setSearchHighlightWorld(null);
-        if (selectionBoxRef.current) {
+        if (selectionCycleMenu) {
+          setSelectionCycleMenu(null);
+          selectionCycleHoverIdRef.current = null;
+          scheduleCanvasRender();
+          return;
+        }
+        if (selectionBoxRef.current || selectionLassoRef.current) {
           selectionBoxRef.current = null;
+          selectionLassoRef.current = null;
           selectionBoxDraggingRef.current = false;
           selectionBoxIgnoreNextMouseUpRef.current = false;
           setIsTwoClickBoxSelecting(false);
@@ -6022,6 +6534,30 @@ function CadMasterApp() {
         }
       }
       const isSpace = e.key === ' ' || e.code === 'Space';
+      if (isSpace && !inInput && (selectionBoxRef.current || selectionLassoRef.current)) {
+        e.preventDefault();
+        if (selectionBoxRef.current) {
+          const box = selectionBoxRef.current;
+          selectionLassoRef.current = {
+            startScreen: box.startScreen,
+            pointsScreen: [box.startScreen, box.currentScreen],
+            isCrossing: box.currentScreen.x < box.startScreen.x,
+            subtract: box.subtract,
+          };
+          selectionBoxRef.current = null;
+        } else if (selectionLassoRef.current) {
+          const lasso = selectionLassoRef.current;
+          const tail = lasso.pointsScreen[lasso.pointsScreen.length - 1] || lasso.startScreen;
+          selectionBoxRef.current = {
+            startScreen: lasso.startScreen,
+            currentScreen: tail,
+            subtract: lasso.subtract,
+          };
+          selectionLassoRef.current = null;
+        }
+        scheduleCanvasRender();
+        return;
+      }
       if ((e.key === 'Enter' || isSpace) && !inInput && !activeModal && !textModalPrompt && !arrayModalOpen) {
         e.preventDefault();
         setContextMenu(null);
@@ -6091,6 +6627,7 @@ function CadMasterApp() {
     lastCommandId,
     selectedIds,
     selectedViewportId,
+    selectionCycleMenu,
     startCommand,
     textModalPrompt,
     updateDocument,
@@ -6145,10 +6682,12 @@ function CadMasterApp() {
     updateCoordDom(snap ? snap.point : w, currentDoc.settings);
 
     if (!cmd || isSelectionPhase(cmd) || PICK_TARGET_COMMANDS.has(cmd.id)) {
-      const hit = hitTestEntities(w, visibleEntities, resolvedHitPx / effCam.zoom, currentDoc.blocks);
-      hoveredIdRef.current = hit?.id || null;
+      const hits = hitTestAllEntities(w, visibleEntities, resolvedHitPx / effCam.zoom, currentDoc.blocks);
+      hoveredIdRef.current = hits[0]?.id || null;
+      overlapCountRef.current = hits.length;
     } else {
       hoveredIdRef.current = null;
+      overlapCountRef.current = 0;
     }
 
     scheduleCanvasRender();
@@ -6220,17 +6759,74 @@ function CadMasterApp() {
     );
   };
 
+  const applyLassoSelectionRange = (
+    pointsScr: Point2D[],
+    isCrossing: boolean,
+    keepExisting: boolean,
+    subtractMode = false
+  ) => {
+    if (pointsScr.length < 3) return;
+    const currentDoc = docRef.current;
+    const effCam = getEffectiveCamera(currentDoc, cameraRef.current, activeViewportIdRef.current);
+    const worldPoly = pointsScr.map((p) => screenToWorld(p, effCam));
+    const matched = selectEntitiesInPolygon(visibleEntities, worldPoly, isCrossing, currentDoc.blocks);
+    const next = new Set(subtractMode || keepExisting ? selectedIdsRef.current : []);
+    if (subtractMode) {
+      for (const m of matched) next.delete(m.id);
+    } else {
+      for (const m of matched) next.add(m.id);
+    }
+    selectedIdsRef.current = next;
+    setSelectedIds(next);
+    if (activeCommand && isSelectionPhase(activeCommand)) {
+      const updatedCmd = { ...activeCommand, selectedIdsAtStart: Array.from(next) };
+      activeCommandRef.current = updatedCmd;
+      setActiveCommand(updatedCmd);
+    }
+    appendLog(
+      `${isCrossing ? 'Crossing Lasso' : 'Window Lasso'}${subtractMode ? ' Subtract' : ''}: ${
+        subtractMode ? 'removed' : 'selected'
+      } ${matched.length} object(s) (${next.size} total).`,
+      'info'
+    );
+  };
+
+  const selectEntityViaPick = (pickedId: string, additive: boolean, inCmdSelect: boolean) => {
+    if (!inCmdSelect && selectedViewportIdRef.current) {
+      selectedViewportIdRef.current = null;
+      setSelectedViewportId(null);
+    }
+    const prev = selectedIdsRef.current;
+    const next = new Set(additive || inCmdSelect ? prev : []);
+    if ((additive || inCmdSelect) && prev.has(pickedId)) {
+      next.delete(pickedId);
+    } else {
+      next.add(pickedId);
+    }
+    selectedIdsRef.current = next;
+    setSelectedIds(next);
+    if (inCmdSelect && activeCommandRef.current && isSelectionPhase(activeCommandRef.current)) {
+      const updatedCmd = { ...activeCommandRef.current, selectedIdsAtStart: Array.from(next) };
+      activeCommandRef.current = updatedCmd;
+      setActiveCommand(updatedCmd);
+    }
+    scheduleCanvasRender();
+  };
+
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (Date.now() - lastTouchEndAtRef.current < 500) return;
     setContextMenu(null);
     setLayoutContextMenu(null);
+    setSelectionCycleMenu(null);
+    selectionCycleHoverIdRef.current = null;
     const scr = getCanvasPoint(e.clientX, e.clientY);
 
     // Middle click or active PAN tool -> Pan viewport
     if (e.button === 1 || (e.button === 0 && activeCommand?.id === 'PAN')) {
       e.preventDefault();
-      if (selectionBoxRef.current) {
+      if (selectionBoxRef.current || selectionLassoRef.current) {
         selectionBoxRef.current = null;
+        selectionLassoRef.current = null;
         selectionBoxDraggingRef.current = false;
         selectionBoxIgnoreNextMouseUpRef.current = false;
         setIsTwoClickBoxSelecting(false);
@@ -6263,6 +6859,7 @@ function CadMasterApp() {
         }
       }
       selectionBoxRef.current = null;
+      selectionLassoRef.current = null;
       selectionBoxDraggingRef.current = false;
       selectionBoxIgnoreNextMouseUpRef.current = true;
       setIsTwoClickBoxSelecting(false);
@@ -6270,26 +6867,41 @@ function CadMasterApp() {
       return;
     }
 
-    // If in object-selection phase of a Modify/Block/Join/Array command, click object OR click empty to start Window/Crossing box
-    if (activeCommand && isSelectionPhase(activeCommand)) {
-      const pickPx = currentDoc.settings.pickboxSize ?? 10;
-      const hit = hitTestEntities(w, visibleEntities, (pickPx + 1) / effCam.zoom, currentDoc.blocks);
-      if (hit) {
-        const next = new Set(selectedIdsRef.current);
-        if (next.has(hit.id)) next.delete(hit.id);
-        else next.add(hit.id);
-        selectedIdsRef.current = next;
-        setSelectedIds(next);
-        const updatedCmd = { ...activeCommand, selectedIdsAtStart: Array.from(next) };
-        activeCommandRef.current = updatedCmd;
-        setActiveCommand(updatedCmd);
-        scheduleCanvasRender();
+    const startBoxOrLasso = () => {
+      const useLasso = Boolean(currentDoc.settings.lassoSelect || (e.ctrlKey && e.altKey));
+      if (useLasso) {
+        selectionLassoRef.current = {
+          startScreen: scr,
+          pointsScreen: [scr],
+          isCrossing: false,
+          subtract: e.altKey,
+        };
       } else {
         selectionBoxRef.current = { startScreen: scr, currentScreen: scr, subtract: e.altKey };
-        selectionBoxDraggingRef.current = true;
-        selectionBoxIgnoreNextMouseUpRef.current = false;
-        setIsTwoClickBoxSelecting(true);
+      }
+      selectionBoxDraggingRef.current = true;
+      selectionBoxIgnoreNextMouseUpRef.current = false;
+      setIsTwoClickBoxSelecting(true);
+      scheduleCanvasRender();
+    };
+
+    // If in object-selection phase of a Modify/Block/Join/Array command, click object OR click/drag empty to start Box/Lasso
+    if (activeCommand && isSelectionPhase(activeCommand)) {
+      const pickPx = currentDoc.settings.pickboxSize ?? 10;
+      const hits = hitTestAllEntities(w, visibleEntities, (pickPx + 1) / effCam.zoom, currentDoc.blocks);
+      if (hits.length > 1 && currentDoc.settings.selectionCycling !== false && !e.altKey) {
+        setSelectionCycleMenu({
+          screenX: e.clientX,
+          screenY: e.clientY,
+          hits,
+          additive: true,
+          inCmdSelect: true,
+        });
         scheduleCanvasRender();
+      } else if (hits[0]) {
+        selectEntityViaPick(hits[0].id, true, true);
+      } else {
+        startBoxOrLasso();
       }
       return;
     }
@@ -6347,21 +6959,21 @@ function CadMasterApp() {
       }
     }
 
-    // Otherwise hit-test entity, Paper Viewport border, or start AutoCAD two-click Window / Crossing selection box
+    // Otherwise hit-test entity (with Selection Cycling for overlaps), Paper Viewport border, or start Box/Lasso selection
     const pickPx = currentDoc.settings.pickboxSize ?? 10;
-    const hit = hitTestEntities(w, visibleEntities, pickPx / effCam.zoom, currentDoc.blocks);
-    if (hit) {
-      if (selectedViewportIdRef.current) {
-        selectedViewportIdRef.current = null;
-        setSelectedViewportId(null);
-      }
-      const additive = e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode;
-      setSelectedIds((prev) => {
-        const next = new Set(additive ? prev : []);
-        if (additive && prev.has(hit.id)) next.delete(hit.id);
-        else next.add(hit.id);
-        return next;
+    const hits = hitTestAllEntities(w, visibleEntities, pickPx / effCam.zoom, currentDoc.blocks);
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode;
+    if (hits.length > 1 && currentDoc.settings.selectionCycling !== false && !e.altKey) {
+      setSelectionCycleMenu({
+        screenX: e.clientX,
+        screenY: e.clientY,
+        hits,
+        additive,
+        inCmdSelect: false,
       });
+      scheduleCanvasRender();
+    } else if (hits[0]) {
+      selectEntityViaPick(hits[0].id, additive, false);
     } else if (inPaperSpace) {
       const { height: sheetH } = getPaperSheetSizeMm(lay);
       const hitVp = hitTestPaperViewportBorder(w, lay, sheetH, 10 / cameraRef.current.zoom);
@@ -6373,18 +6985,10 @@ function CadMasterApp() {
         }
         scheduleCanvasRender();
       } else {
-        selectionBoxRef.current = { startScreen: scr, currentScreen: scr, subtract: e.altKey };
-        selectionBoxDraggingRef.current = true;
-        selectionBoxIgnoreNextMouseUpRef.current = false;
-        setIsTwoClickBoxSelecting(true);
-        scheduleCanvasRender();
+        startBoxOrLasso();
       }
     } else {
-      selectionBoxRef.current = { startScreen: scr, currentScreen: scr, subtract: e.altKey };
-      selectionBoxDraggingRef.current = true;
-      selectionBoxIgnoreNextMouseUpRef.current = false;
-      setIsTwoClickBoxSelecting(true);
-      scheduleCanvasRender();
+      startBoxOrLasso();
     }
   };
 
@@ -6439,6 +7043,23 @@ function CadMasterApp() {
 
     if (selectionBoxRef.current) {
       selectionBoxRef.current = { ...selectionBoxRef.current, currentScreen: scr, subtract: e.altKey };
+    } else if (selectionLassoRef.current) {
+      const lasso = selectionLassoRef.current;
+      const lastPt = lasso.pointsScreen[lasso.pointsScreen.length - 1] || lasso.startScreen;
+      let nextPts = lasso.pointsScreen;
+      if (Math.hypot(scr.x - lastPt.x, scr.y - lastPt.y) >= 6) {
+        nextPts = [...lasso.pointsScreen, scr];
+      }
+      const nextCrossing =
+        lasso.pointsScreen.length <= 2
+          ? scr.x < lasso.startScreen.x
+          : lasso.isCrossing;
+      selectionLassoRef.current = {
+        ...lasso,
+        pointsScreen: nextPts,
+        isCrossing: nextCrossing,
+        subtract: e.altKey,
+      };
     }
 
     const { w, snap, effCam } = updatePointerAndSnap(scr);
@@ -6601,6 +7222,27 @@ function CadMasterApp() {
 
     if (selectionBoxIgnoreNextMouseUpRef.current) {
       selectionBoxIgnoreNextMouseUpRef.current = false;
+      return;
+    }
+
+    if (selectionLassoRef.current) {
+      const lasso = selectionLassoRef.current;
+      const tail = lasso.pointsScreen[lasso.pointsScreen.length - 1] || lasso.startScreen;
+      const movedPx = Math.hypot(tail.x - lasso.startScreen.x, tail.y - lasso.startScreen.y);
+      const keepExisting = e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode || isSelectionPhase(activeCommand);
+      if (lasso.pointsScreen.length >= 3 && movedPx >= 10) {
+        applyLassoSelectionRange(lasso.pointsScreen, lasso.isCrossing, keepExisting, e.altKey);
+      } else if (!isSelectionPhase(activeCommand) && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        setSelectedIds(new Set());
+        if (selectedViewportIdRef.current) {
+          selectedViewportIdRef.current = null;
+          setSelectedViewportId(null);
+        }
+      }
+      selectionLassoRef.current = null;
+      selectionBoxDraggingRef.current = false;
+      setIsTwoClickBoxSelecting(false);
+      scheduleCanvasRender();
       return;
     }
 
@@ -6963,10 +7605,37 @@ function CadMasterApp() {
           headerBytes[3] === 0x30;   // '0'
 
         if (lower.endsWith('.dwg') || hasDwgMagic) {
+          const textProbe = new TextDecoder('utf-8').decode(new Uint8Array(buf, 0, Math.min(256, buf.byteLength))).trimStart();
+          if (lower.endsWith('.dwg') && textProbe.startsWith('{')) {
+            const loaded = parseNativeDocument(await file.text());
+            const preserved: DrawingDocument = {
+              ...loaded,
+              metadata: { ...loaded.metadata, filename: file.name },
+            };
+            applyImportedDocument(preserved, initialTarget);
+            appendLog(`Opened "${file.name}" (${preserved.entities.length} entities).`, 'info');
+            return;
+          }
+          if (lower.endsWith('.dwg') && /^0\s*\r?\n\s*SECTION\b/i.test(textProbe)) {
+            const text = await file.text();
+            const dxfRep = importFromDxf(text, file.name);
+            if (dxfRep.document) {
+              const preserved: DrawingDocument = {
+                ...dxfRep.document,
+                metadata: { ...dxfRep.document.metadata, filename: file.name },
+              };
+              applyImportedDocument(preserved, initialTarget);
+              appendLog(
+                `Opened DWG "${file.name}" (${dxfRep.importedEntities} entities, ${dxfRep.importedLayers} layers).`,
+                'info'
+              );
+              return;
+            }
+          }
           appendLog(`Parsing AutoCAD binary "${file.name}" via LibreDWG WASM...`, 'command');
           const report = await importFromDwg(buf, file.name);
           if (report.document) {
-            applyImportedDocument(report.document, null);
+            applyImportedDocument(report.document, initialTarget);
             appendLog(
               `Imported DWG "${file.name}" (${report.dwgVersion || 'DWG'}): ${report.importedEntities} entities, ${report.importedLayers} layers, ${report.importedBlocks} blocks.`,
               'info'
@@ -6984,15 +7653,21 @@ function CadMasterApp() {
           return;
         }
 
-        if (lower.endsWith('.dxf')) {
-          let report: DxfConversionReport & { dwgVersion?: string };
+        if (lower.endsWith('.dxf') || lower.endsWith('.dwt') || lower.endsWith('.dws')) {
+          let report: (DxfConversionReport & { dwgVersion?: string }) | null = null;
           if (isBinaryDxf(buf)) {
             appendLog(`Parsing Binary DXF "${file.name}" via LibreDWG WASM...`, 'command');
             report = await importDxfViaLibreDwg(buf, file.name);
           } else {
             const text = new TextDecoder('utf-8').decode(buf);
+            if (text.trimStart().startsWith('{')) {
+              const loaded = parseNativeDocument(text);
+              applyImportedDocument(loaded, initialTarget);
+              appendLog(`Opened "${file.name}" (${loaded.entities.length} entities).`, 'info');
+              return;
+            }
             report = importFromDxf(text, file.name);
-            if (report.importedEntities === 0 && text.trim().length > 0) {
+            if (report.importedEntities === 0 && text.trim().length > 0 && lower.endsWith('.dxf')) {
               try {
                 const fallback = await importDxfViaLibreDwg(text, file.name);
                 if (fallback.importedEntities > 0) report = fallback;
@@ -7001,10 +7676,10 @@ function CadMasterApp() {
               }
             }
           }
-          if (report.document) {
+          if (report?.document) {
             applyImportedDocument(report.document, initialTarget);
             appendLog(
-              `Imported DXF "${file.name}": ${report.importedEntities} entities, ${report.importedLayers} layers, ${report.importedBlocks} blocks.`,
+              `Imported "${file.name}": ${report.importedEntities} entities, ${report.importedLayers} layers, ${report.importedBlocks} blocks.`,
               'info'
             );
             if (report.warnings.length > 0) {
@@ -7064,11 +7739,149 @@ function CadMasterApp() {
   );
   importFileObjectRef.current = importFileObject;
 
+  const importFileAsBlock = useCallback(
+    async (file: File) => {
+      const lower = file.name.toLowerCase();
+      setImportingLabel(`Importing "${file.name}" as block...`);
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
+      try {
+        const buf = await file.arrayBuffer();
+        const headerBytes = new Uint8Array(buf, 0, Math.min(6, buf.byteLength));
+        const hasDwgMagic =
+          headerBytes.length >= 4 &&
+          headerBytes[0] === 0x41 &&
+          headerBytes[1] === 0x43 &&
+          headerBytes[2] === 0x31 &&
+          headerBytes[3] === 0x30;
+        let importedDoc: DrawingDocument | null = null;
+        const textProbe = new TextDecoder('utf-8').decode(new Uint8Array(buf, 0, Math.min(256, buf.byteLength))).trimStart();
+
+        if (lower.endsWith('.dwg') || hasDwgMagic) {
+          if (lower.endsWith('.dwg') && textProbe.startsWith('{')) {
+            importedDoc = parseNativeDocument(await file.text());
+          } else if (lower.endsWith('.dwg') && /^0\s*\r?\n\s*SECTION\b/i.test(textProbe)) {
+            importedDoc = importFromDxf(await file.text(), file.name).document || null;
+          } else {
+            importedDoc = (await importFromDwg(buf, file.name)).document || null;
+          }
+        } else if (lower.endsWith('.dxf') || lower.endsWith('.dwt') || lower.endsWith('.dws')) {
+          if (isBinaryDxf(buf)) {
+            importedDoc = (await importDxfViaLibreDwg(buf, file.name)).document || null;
+          } else {
+            const text = await file.text();
+            importedDoc = text.trimStart().startsWith('{')
+              ? parseNativeDocument(text)
+              : importFromDxf(text, file.name).document || null;
+          }
+        } else if (lower.endsWith('.svg')) {
+          importedDoc = importFromSvg(await file.text(), file.name).document || null;
+        } else if (lower.endsWith('.pdf')) {
+          importedDoc = (await importFromPdf(buf, file.name)).document || null;
+        } else {
+          importedDoc = parseNativeDocument(await file.text());
+        }
+
+        if (!importedDoc || importedDoc.entities.length === 0) {
+          showSaveToast(`No insertable entities found in "${file.name}".`, 'error');
+          return;
+        }
+
+        const bbox = getDocumentBBox(importedDoc.entities, importedDoc.blocks);
+        const basePoint = bbox
+          ? { x: bbox.minX, y: bbox.minY }
+          : { x: 0, y: 0 };
+        const rawName = (file.name.replace(/\.[^.]+$/, '') || 'IMPORTED_BLOCK').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        let blkName = rawName;
+        let suffix = 2;
+        while (docRef.current.blocks[blkName]) {
+          blkName = `${rawName}_${suffix++}`;
+        }
+
+        const clonedEnts: CadEntity[] = importedDoc.entities.map((e) => ({
+          ...e,
+          id: createId(e.type),
+        }));
+        updateDocument(
+          (prev) => {
+            const existingLayerIds = new Set(prev.layers.map((l) => l.id));
+            const mergedLayers = [...prev.layers];
+            for (const l of importedDoc!.layers) {
+              if (!existingLayerIds.has(l.id)) {
+                existingLayerIds.add(l.id);
+                mergedLayers.push(l);
+              }
+            }
+            return {
+              ...prev,
+              layers: mergedLayers,
+              blocks: {
+                ...prev.blocks,
+                ...importedDoc!.blocks,
+                [blkName]: {
+                  name: blkName,
+                  basePoint,
+                  description: `Imported from ${file.name}`,
+                  entities: clonedEnts,
+                },
+              },
+            };
+          },
+          true
+        );
+
+        setLastCommandId('INSERT');
+        setActiveCommand({
+          id: 'INSERT',
+          step: 0,
+          points: [],
+          refs: [],
+          selectedIdsAtStart: [],
+          numericParam: 1,
+          numericParam2: 0,
+          textParam: blkName,
+          targetEntityIds: [],
+        });
+        showSaveToast(`Loaded "${blkName}" (${clonedEnts.length} obj). Click on canvas to place block.`, 'success');
+        appendLog(`INSERT BLOCK "${blkName}": Click insertion point on drawing canvas.`, 'command');
+      } catch (err) {
+        appendLog(`Failed to import block from "${file.name}": ${(err as Error).message}`, 'error');
+        showSaveToast(`Block import failed: ${(err as Error).message}`, 'error');
+      } finally {
+        setImportingLabel(null);
+      }
+    },
+    [appendLog, showSaveToast, updateDocument]
+  );
+  importFileAsBlockRef.current = importFileAsBlock;
+
+  const triggerInsertFileDialog = useCallback(() => {
+    pendingFileOpenModeRef.current = 'insert_block';
+    if (canUseNativeFilePicker('open')) {
+      void (async () => {
+        const picked = await openLocalFileWithPicker();
+        if (picked.status === 'opened') {
+          pendingFileOpenModeRef.current = 'open';
+          await importFileAsBlockRef.current?.(picked.file);
+        } else if (picked.status === 'fallback_input') {
+          fileInputRef.current?.click();
+        }
+      })();
+    } else {
+      fileInputRef.current?.click();
+    }
+  }, []);
+
   // File Open / Export handlers
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    const mode = pendingFileOpenModeRef.current;
+    pendingFileOpenModeRef.current = 'open';
     if (!file) return;
-    await importFileObject(file, null);
+    if (mode === 'insert_block') {
+      await importFileAsBlock(file);
+    } else {
+      await importFileObject(file, null);
+    }
     e.target.value = '';
   };
 
@@ -7221,6 +8034,7 @@ function CadMasterApp() {
         appendLog(`INSERT: Click insertion point for "${blkName}".`, 'command');
       }}
       onCreateBlockFromSelection={() => startCommand('BLOCK')}
+      onImportBlockFromFile={triggerInsertFileDialog}
       onClose={() => setShowRightPanels(false)}
       multiSelectMode={multiSelectMode}
       onToggleMultiSelect={() => setMultiSelectMode((v) => !v)}
@@ -7255,7 +8069,7 @@ function CadMasterApp() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".cadmaster,.json,.dxf,.dwg,.svg,.pdf,*/*"
+        accept=".cadmaster,.json,.dxf,.dwt,.dws,.dwg,.svg,.pdf,*/*"
         onChange={handleFileSelected}
         className="hidden"
       />
@@ -7311,17 +8125,86 @@ function CadMasterApp() {
           }
         }}
         onExecuteCommand={startCommand}
+        recentFiles={listRecentFiles()}
+        onOpenRecentFile={(fn) => {
+          const loaded = loadRecentFile(fn);
+          if (loaded) {
+            applyImportedDocument(loaded);
+            setTabs((prev) =>
+              prev.map((t) =>
+                t.id === activeTabIdRef.current
+                  ? { ...t, hasSavedOnce: true, lastSaveFormat: 'local' }
+                  : t
+              )
+            );
+            showSaveToast(`Opened "${fn}" from Recent Drawings.`, 'success');
+          } else {
+            showSaveToast(`Could not locate "${fn}" in workspace storage.`, 'error');
+          }
+        }}
         onFileAction={(act) => {
+          const stem = docRef.current.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing';
           if (act === 'new') loadTemplate('blank');
           if (act === 'new_dwg') createNewDwgTab();
           if (act === 'templates') setActiveModal('templates');
           if (act === 'open') startCommand('OPEN');
-          if (act === 'close_tab') closeTab(activeTabId);
+          if (act === 'insert_file') triggerInsertFileDialog();
+          if (act === 'close_tab' || act === 'exit') closeTab(activeTabId);
           if (act === 'save') startCommand('SAVE');
           if (act === 'saveas') startCommand('SAVEAS');
-          if (act === 'export_dxf') handleExportDxf();
+          if (act === 'saveas_modal') setActiveModal('save_as');
+          if (act === 'export_dwg_2018') void saveDocumentAs('dwg_2018', stem);
+          if (act === 'export_dwg_2007') void saveDocumentAs('dwg_2007', stem);
+          if (act === 'export_dxf' || act === 'export_dxf_2018') void saveDocumentAs('dxf_2018', stem);
+          if (act === 'export_dxf_2007') void saveDocumentAs('dxf_2007', stem);
+          if (act === 'export_dxf_r12') void saveDocumentAs('dxf_r12', stem);
+          if (act === 'export_dwt') void saveDocumentAs('dwt', stem);
+          if (act === 'export_dws') void saveDocumentAs('dws', stem);
+          if (act === 'export_cadmaster') void saveDocumentAs('cadmaster', stem);
+          if (act === 'export_json') void saveDocumentAs('json', stem);
+          if (act === 'export_pdf') void saveDocumentAs('pdf', stem);
           if (act === 'export_svg') handleExportSvg();
           if (act === 'export_png') handleExportPng();
+          if (act === 'export_layout_model') {
+            const cur = docRef.current;
+            const lay = cur.layouts.find((l) => l.id === cur.activeLayoutId);
+            if (!lay || lay.isModel) {
+              showSaveToast('Switch to a Paper Layout tab first to export Layout to Model.', 'error');
+              return;
+            }
+            const clonedDoc: DrawingDocument = {
+              ...cur,
+              metadata: {
+                ...cur.metadata,
+                filename: `${lay.name.replace(/\s+/g, '_')}_Model.cadmaster`,
+              },
+              entities: (lay.paperEntities || []).map((e) => ({ ...e, id: createId(e.type) })),
+              activeLayoutId: cur.layouts.find((l) => l.isModel)?.id || 'model',
+            };
+            applyImportedDocument(clonedDoc, null);
+            showSaveToast(`Exported "${lay.name}" into new Model Space drawing.`, 'success');
+          }
+          if (act === 'share_transmit') {
+            const payload = serializeNativeDocument(docRef.current);
+            const fileOut = normalizeSaveFilename(stem, 'cadmaster');
+            void shareLocalFile(fileOut, { text: payload, mimeType: 'application/json' }).then((res) => {
+              if (res.shared) {
+                showSaveToast(`Shared "${fileOut}".`, 'success');
+              } else {
+                void saveDocumentAs('cadmaster', stem);
+              }
+            });
+          }
+          if (act === 'recover_autosave') {
+            const snap = loadAutoRecoverySnapshot();
+            if (snap) {
+              applyImportedDocument(snap, null);
+              showSaveToast(`Recovered autosave "${snap.metadata.filename}".`, 'success');
+            } else {
+              showSaveToast('No autosave snapshot available.', 'error');
+            }
+          }
+          if (act === 'drawing_props') setActiveModal('dwg_props');
           if (act === 'dwg_info') setActiveModal('dwg_notice');
           if (act === 'print') setActiveModal('print');
         }}
@@ -7664,8 +8547,11 @@ function CadMasterApp() {
             style={{ backgroundColor: doc.settings.backgroundColor || '#000000' }}
             onContextMenu={(e) => {
               e.preventDefault();
-              if (selectionBoxRef.current) {
+              setSelectionCycleMenu(null);
+              selectionCycleHoverIdRef.current = null;
+              if (selectionBoxRef.current || selectionLassoRef.current) {
                 selectionBoxRef.current = null;
+                selectionLassoRef.current = null;
                 selectionBoxDraggingRef.current = false;
                 selectionBoxIgnoreNextMouseUpRef.current = false;
                 setIsTwoClickBoxSelecting(false);
@@ -7675,10 +8561,13 @@ function CadMasterApp() {
                 const effCam = getEffectiveCamera();
                 const scr = getCanvasPoint(e.clientX, e.clientY);
                 const w = screenToWorld(scr, effCam);
-                const hit = hitTestEntities(w, visibleEntities, 14 / effCam.zoom, doc.blocks);
-                if (hit && !selectedIds.has(hit.id)) {
-                  setSelectedIds(new Set([hit.id]));
+                const hits = hitTestAllEntities(w, visibleEntities, 14 / effCam.zoom, doc.blocks);
+                setContextOverlapHits(hits);
+                if (hits[0] && !selectedIds.has(hits[0].id)) {
+                  setSelectedIds(new Set([hits[0].id]));
                 }
+              } else {
+                setContextOverlapHits([]);
               }
               setContextMenu({ x: e.clientX, y: e.clientY });
             }}
@@ -7727,6 +8616,7 @@ function CadMasterApp() {
               onMouseLeave={() => {
                 cursorScreenRef.current = null;
                 hoveredIdRef.current = null;
+                overlapCountRef.current = 0;
                 snapResultRef.current = null;
                 if (!gripDragRef.current?.active) {
                   hotGripRef.current = null;
@@ -7843,7 +8733,7 @@ function CadMasterApp() {
                         Done ({activeCommand.selectedIdsAtStart.length})
                       </button>
                     )}
-                    {activeCommand.points.length > 0 && ['LINE', 'PLINE', 'MLINE', 'SPLINE', 'BOUNDARY', 'AREA'].includes(activeCommand.id) && (
+                    {activeCommand.points.length > 0 && ['LINE', 'PLINE', 'MLINE', 'SPLINE', 'BOUNDARY', 'AREA', 'FENCE', 'WPOLYGON', 'CPOLYGON'].includes(activeCommand.id) && (
                       <button
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
@@ -7869,7 +8759,9 @@ function CadMasterApp() {
                     )}
                     {!isSelectionPhase(activeCommand) &&
                       ((activeCommand.id === 'LINE' && activeCommand.points.length >= 2) ||
-                        (activeCommand.id === 'AREA' && activeCommand.points.length >= 3) ||
+                        (activeCommand.id === 'FENCE' && activeCommand.points.length >= 2) ||
+                        ((activeCommand.id === 'AREA' || activeCommand.id === 'WPOLYGON' || activeCommand.id === 'CPOLYGON') &&
+                          activeCommand.points.length >= 3) ||
                         (activeCommand.id === 'ALIGN' && activeCommand.step >= 1 && activeCommand.points.length === 2) ||
                         (['PLINE', 'MLINE', 'SPLINE', 'LEADER', 'MLEADER', 'BOUNDARY', 'COPY'].includes(activeCommand.id) &&
                           activeCommand.points.length >= 1)) && (
@@ -7879,7 +8771,13 @@ function CadMasterApp() {
                           onClick={() => finishMultiPointCommand(false)}
                           className="px-2 py-0.5 rounded bg-[#38bdf8] text-[#0f172a] text-[11px] font-semibold hover:bg-[#7dd3fc] whitespace-nowrap"
                         >
-                          {activeCommand.id === 'AREA' ? 'Compute' : activeCommand.id === 'ALIGN' ? 'Move (2pt)' : 'Finish'}
+                          {activeCommand.id === 'AREA'
+                            ? 'Compute'
+                            : activeCommand.id === 'ALIGN'
+                              ? 'Move (2pt)'
+                              : activeCommand.id === 'WPOLYGON' || activeCommand.id === 'CPOLYGON' || activeCommand.id === 'FENCE'
+                                ? 'Select'
+                                : 'Finish'}
                         </button>
                       )}
                     <button
@@ -8600,11 +9498,94 @@ function CadMasterApp() {
               </div>
             )}
 
+            {/* Selection Cycling Overlapping Object Picker */}
+            {selectionCycleMenu && (
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                style={{
+                  left: Math.max(8, Math.min(selectionCycleMenu.screenX + 12, window.innerWidth - 236)),
+                  top: Math.max(8, Math.min(selectionCycleMenu.screenY + 12, window.innerHeight - 240)),
+                }}
+                className="fixed z-50 w-56 bg-[#171b23]/98 border border-[#38bdf8]/65 rounded shadow-2xl overflow-hidden text-xs"
+              >
+                <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#1e2430] border-b border-[#2e3543]">
+                  <span className="font-semibold text-[11px] text-[#e2e8f0]">
+                    Selection ({selectionCycleMenu.hits.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectionCycleMenu(null);
+                      selectionCycleHoverIdRef.current = null;
+                      scheduleCanvasRender();
+                    }}
+                    className="p-0.5 rounded text-[#94a3b8] hover:text-white hover:bg-[#2d3544]"
+                    aria-label="Close selection picker"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+                <div className="max-h-48 overflow-y-auto cad-scroll divide-y divide-[#232936]">
+                  {selectionCycleMenu.hits.map((ent) => {
+                    const lay = doc.layers.find((l) => l.id === ent.layerId);
+                    const swatchColor =
+                      ent.color && ent.color !== 'BYLAYER' && ent.color !== 'BYBLOCK'
+                        ? ent.color
+                        : lay?.color || '#cbd5e1';
+                    const isSelected = selectedIds.has(ent.id);
+                    return (
+                      <button
+                        key={ent.id}
+                        type="button"
+                        onMouseEnter={() => {
+                          selectionCycleHoverIdRef.current = ent.id;
+                          scheduleCanvasRender();
+                        }}
+                        onMouseLeave={() => {
+                          if (selectionCycleHoverIdRef.current === ent.id) {
+                            selectionCycleHoverIdRef.current = null;
+                            scheduleCanvasRender();
+                          }
+                        }}
+                        onClick={() => {
+                          selectEntityViaPick(
+                            ent.id,
+                            selectionCycleMenu.additive,
+                            selectionCycleMenu.inCmdSelect
+                          );
+                          setSelectionCycleMenu(null);
+                          selectionCycleHoverIdRef.current = null;
+                          scheduleCanvasRender();
+                        }}
+                        className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left transition-colors ${
+                          isSelected
+                            ? 'bg-[#38bdf8]/15 text-[#7dd3fc]'
+                            : 'text-[#e2e8f0] hover:bg-[#262d3b]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-xs border border-white/30 shrink-0"
+                            style={{ backgroundColor: swatchColor }}
+                          />
+                          <span className="font-medium truncate">{ent.type.toUpperCase()}</span>
+                        </span>
+                        <span className="text-[10px] font-mono-cad text-[#94a3b8] truncate max-w-[92px]">
+                          {lay?.name || ent.layerId}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Right-Click / Long-Press Context Menu */}
             {contextMenu && (
               <div
-                style={{ left: Math.min(contextMenu.x, window.innerWidth - 190), top: Math.min(contextMenu.y, window.innerHeight - 280) }}
-                className="fixed z-50 w-48 bg-[#1f242e] border border-[#3c4556] rounded shadow-2xl py-1 text-xs"
+                style={{ left: Math.min(contextMenu.x, window.innerWidth - 196), top: Math.min(contextMenu.y, window.innerHeight - 320) }}
+                className="fixed z-50 w-52 bg-[#1f242e] border border-[#3c4556] rounded shadow-2xl py-1 text-xs"
               >
                 <CtxItem
                   label={`Repeat ${lastCommandId}`}
@@ -8622,11 +9603,41 @@ function CadMasterApp() {
                     }}
                   />
                 )}
+                {contextOverlapHits.length > 1 && (
+                  <CtxItem
+                    label={`Select Overlapping (${contextOverlapHits.length})...`}
+                    onClick={() => {
+                      const pos = { x: contextMenu.x, y: contextMenu.y };
+                      setContextMenu(null);
+                      setSelectionCycleMenu({
+                        screenX: pos.x,
+                        screenY: pos.y,
+                        hits: contextOverlapHits,
+                        additive: multiSelectMode,
+                        inCmdSelect: isSelectionPhase(activeCommand),
+                      });
+                    }}
+                  />
+                )}
                 <CtxItem
                   label={multiSelectMode ? 'Auto Multi-Select: ON' : 'Auto Multi-Select: OFF'}
                   onClick={() => {
                     setContextMenu(null);
                     setMultiSelectMode((v) => !v);
+                  }}
+                />
+                <CtxItem
+                  label={doc.settings.lassoSelect ? 'Lasso Drag: ON' : 'Lasso Drag: OFF'}
+                  onClick={() => {
+                    setContextMenu(null);
+                    startCommand('LASSO');
+                  }}
+                />
+                <CtxItem
+                  label={doc.settings.selectionCycling !== false ? 'Selection Cycling: ON' : 'Selection Cycling: OFF'}
+                  onClick={() => {
+                    setContextMenu(null);
+                    startCommand('SCYCLE');
                   }}
                 />
                 <div className="my-1 border-t border-[#2f3644]" />
@@ -8635,6 +9646,20 @@ function CadMasterApp() {
                   onClick={() => {
                     setContextMenu(null);
                     startCommand('SELECTALL');
+                  }}
+                />
+                <CtxItem
+                  label="Window Polygon (WP)"
+                  onClick={() => {
+                    setContextMenu(null);
+                    startCommand('WPOLYGON');
+                  }}
+                />
+                <CtxItem
+                  label="Crossing Polygon (CPOLY)"
+                  onClick={() => {
+                    setContextMenu(null);
+                    startCommand('CPOLYGON');
                   }}
                 />
                 <CtxItem
@@ -9125,7 +10150,10 @@ function CadMasterApp() {
         promptOptions={activePromptInfo.options}
         onSubmitInput={handleCommandLineSubmit}
         onCancelCommand={() => {
+          setSelectionCycleMenu(null);
           selectionBoxRef.current = null;
+          selectionLassoRef.current = null;
+          selectionCycleHoverIdRef.current = null;
           selectionBoxDraggingRef.current = false;
           selectionBoxIgnoreNextMouseUpRef.current = false;
           setIsTwoClickBoxSelecting(false);
@@ -9299,6 +10327,7 @@ function CadMasterApp() {
             setRecentRefresh((n) => n + 1);
             showSaveToast(`Removed "${fn}" from local storage.`, 'success');
           }}
+          onBrowseComputer={() => startCommand('OPEN')}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -9308,24 +10337,52 @@ function CadMasterApp() {
           onExportSvg={handleExportSvg}
           onExportPng={handleExportPng}
           onExportNative={() =>
-            saveDocumentAs('cadmaster', doc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing')
+            saveDocumentAs('dwg_2018', doc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing')
           }
-          onImportFile={() => fileInputRef.current?.click()}
+          onImportFile={() => startCommand('OPEN')}
           onConvertDwgToDxf={() => dwgConvertInputRef.current?.click()}
           onClose={() => setActiveModal(null)}
         />
       )}
       {activeModal === 'save_as' && (
         <SaveAsModal
+          doc={doc}
           filename={doc.metadata.filename}
+          recentFiles={listRecentFiles()}
+          initialFormat={tabs.find((t) => t.id === activeTabId)?.lastSaveFormat}
           linkedFileLabel={(() => {
             const t = tabFileTargetsRef.current.get(activeTabId);
             return t ? (t.kind === 'electron' ? t.filePath : t.fileName) : null;
           })()}
-          onSaveFormat={(format, baseName, options) => {
-            void saveDocumentAs(format, baseName, options);
-          }}
+          nativePickerBlockedNote={isCrossOriginIframe()}
+          onSaveFormat={(format, baseName, options) => saveDocumentAs(format, baseName, options)}
           onConvertDwgToDxf={() => dwgConvertInputRef.current?.click()}
+          onOpenPrintModal={() => setActiveModal('print')}
+          onDeleteRecent={(fn) => {
+            deleteRecentFile(fn);
+            setRecentRefresh((n) => n + 1);
+            showSaveToast(`Removed "${fn}" from Workspace History.`, 'success');
+          }}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+      {activeModal === 'dwg_props' && (
+        <DrawingPropertiesModal
+          doc={doc}
+          linkedFileLabel={(() => {
+            const t = tabFileTargetsRef.current.get(activeTabId);
+            return t ? (t.kind === 'electron' ? t.filePath : t.fileName) : null;
+          })()}
+          onSaveMetadata={(patch) => {
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                metadata: { ...prev.metadata, ...patch },
+              }),
+              true
+            );
+            showSaveToast('Updated Drawing Properties.', 'success');
+          }}
           onClose={() => setActiveModal(null)}
         />
       )}

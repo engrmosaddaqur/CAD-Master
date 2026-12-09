@@ -12,6 +12,7 @@ import type {
   ArcEntity,
   CadEntity,
   CircleEntity,
+  DrawingDocument,
   HatchEntity,
   LineEntity,
   Point2D,
@@ -432,3 +433,131 @@ export function runOverkillCleanup(
   }
   return { cleaned, removedCount };
 }
+
+/**
+ * PURGE: removes unused non-0 layers (except active layer) and unreferenced block definitions.
+ */
+export function purgeUnusedDocumentItems(doc: DrawingDocument): {
+  nextDoc: DrawingDocument;
+  purgedLayers: number;
+  purgedBlocks: number;
+} {
+  const usedLayerIds = new Set<string>(['0', doc.activeLayerId]);
+  const visitedLayerBlocks = new Set<string>();
+  const collectLayers = (list?: CadEntity[]) => {
+    if (!list) return;
+    for (const ent of list) {
+      usedLayerIds.add(ent.layerId);
+      if (ent.type === 'blockref' && !visitedLayerBlocks.has(ent.blockName)) {
+        visitedLayerBlocks.add(ent.blockName);
+        const blk = doc.blocks[ent.blockName];
+        if (blk) collectLayers(blk.entities);
+      }
+    }
+  };
+  collectLayers(doc.entities);
+  for (const lay of doc.layouts || []) {
+    collectLayers(lay.paperEntities);
+  }
+
+  const usedBlockNames = new Set<string>();
+  const collectBlocks = (list?: CadEntity[]) => {
+    if (!list) return;
+    for (const ent of list) {
+      if (ent.type === 'blockref' && !usedBlockNames.has(ent.blockName)) {
+        usedBlockNames.add(ent.blockName);
+        const blk = doc.blocks[ent.blockName];
+        if (blk) collectBlocks(blk.entities);
+      }
+    }
+  };
+  collectBlocks(doc.entities);
+  for (const lay of doc.layouts || []) {
+    collectBlocks(lay.paperEntities);
+  }
+
+  const nextLayers = doc.layers.filter((l) => l.id === '0' || l.name === '0' || usedLayerIds.has(l.id));
+  const purgedLayers = Math.max(0, doc.layers.length - nextLayers.length);
+
+  const nextBlocks: typeof doc.blocks = {};
+  let purgedBlocks = 0;
+  for (const [name, blk] of Object.entries(doc.blocks)) {
+    if (usedBlockNames.has(name)) {
+      nextBlocks[name] = blk;
+    } else {
+      purgedBlocks++;
+    }
+  }
+
+  return {
+    nextDoc: {
+      ...doc,
+      layers: nextLayers,
+      blocks: nextBlocks,
+    },
+    purgedLayers,
+    purgedBlocks,
+  };
+}
+
+/**
+ * AUDIT: validates entities for NaN/degenerate geometry and orphaned layer references, repairing cleanly.
+ */
+export function auditDocumentEntities(doc: DrawingDocument): {
+  nextDoc: DrawingDocument;
+  fixedCount: number;
+  removedCount: number;
+} {
+  const layerIds = new Set(doc.layers.map((l) => l.id));
+  const fallbackLayer = doc.layers.find((l) => l.id === '0' || l.name === '0')?.id || doc.layers[0]?.id || '0';
+  let fixedCount = 0;
+  let removedCount = 0;
+
+  const isFinitePt = (p?: Point2D) => Boolean(p && Number.isFinite(p.x) && Number.isFinite(p.y));
+
+  const validateList = (list: CadEntity[]): CadEntity[] => {
+    const out: CadEntity[] = [];
+    for (const ent of list) {
+      let degenerate = false;
+      if (ent.type === 'line') {
+        if (!isFinitePt(ent.p1) || !isFinitePt(ent.p2) || dist(ent.p1, ent.p2) < 1e-6) degenerate = true;
+      } else if (ent.type === 'circle' || ent.type === 'arc') {
+        if (!isFinitePt(ent.center) || !Number.isFinite(ent.radius) || ent.radius <= 1e-6) degenerate = true;
+      } else if (ent.type === 'polyline' || ent.type === 'mline' || ent.type === 'leader') {
+        if (!ent.points || ent.points.length < 2 || ent.points.some((p) => !isFinitePt(p))) degenerate = true;
+      } else if (ent.type === 'rect') {
+        if (!isFinitePt(ent.p1) || !isFinitePt(ent.p2) || (Math.abs(ent.p1.x - ent.p2.x) < 1e-6 && Math.abs(ent.p1.y - ent.p2.y) < 1e-6)) {
+          degenerate = true;
+        }
+      }
+      if (degenerate) {
+        removedCount++;
+        continue;
+      }
+      if (!layerIds.has(ent.layerId)) {
+        fixedCount++;
+        out.push({ ...ent, layerId: fallbackLayer });
+      } else {
+        out.push(ent);
+      }
+    }
+    return out;
+  };
+
+  const nextEntities = validateList(doc.entities);
+  const nextLayouts = (doc.layouts || []).map((lay) => ({
+    ...lay,
+    paperEntities: lay.paperEntities ? validateList(lay.paperEntities) : lay.paperEntities,
+  }));
+
+  return {
+    nextDoc: {
+      ...doc,
+      entities: nextEntities,
+      layouts: nextLayouts,
+    },
+    fixedCount,
+    removedCount,
+  };
+}
+

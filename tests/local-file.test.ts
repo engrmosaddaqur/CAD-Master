@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  canUseNativeFilePicker,
   inferEditableDiskFormat,
+  inferExportDiskFormat,
+  isCrossOriginIframe,
   normalizeSaveFilename,
   openLocalFileWithPicker,
   overwriteLocalFileTarget,
+  saveLocalFileWithNativeMultiDialog,
   saveLocalFileWithPicker,
   type FilePickerHandle,
 } from '../src/engine/localFile';
@@ -41,12 +45,86 @@ function withMockWindow(mockWin: Record<string, unknown>, fn: () => Promise<void
 test('inferEditableDiskFormat and normalizeSaveFilename handle CAD extensions cleanly', () => {
   assert.equal(inferEditableDiskFormat('Plan.dxf'), 'dxf');
   assert.equal(inferEditableDiskFormat('Tower.CADMASTER'), 'cadmaster');
-  assert.equal(inferEditableDiskFormat('Legacy.dwg'), null);
+  assert.equal(inferEditableDiskFormat('Company.DWT'), 'dwt');
+  assert.equal(inferEditableDiskFormat('Office.dws'), 'dws');
+  assert.equal(inferEditableDiskFormat('Exchange.JSON'), 'json');
+  assert.equal(inferEditableDiskFormat('Legacy.dwg'), 'dwg');
   assert.equal(inferEditableDiskFormat('Export.svg'), null);
 
+  assert.equal(inferExportDiskFormat('Drawing1.dwg'), 'dwg');
+  assert.equal(inferExportDiskFormat('Sheet.PDF'), 'pdf');
+  assert.equal(inferExportDiskFormat('Vector.svg'), 'svg');
+  assert.equal(inferExportDiskFormat('Raster.PNG'), 'png');
+  assert.equal(inferExportDiskFormat('Unknown.txt'), null);
+
+  assert.equal(normalizeSaveFilename('Drawing1.dwg', 'dwg'), 'Drawing1.dwg');
   assert.equal(normalizeSaveFilename('Drawing1.dwg', 'dxf'), 'Drawing1.dxf');
+  assert.equal(normalizeSaveFilename('Template1.dwg', 'dwt'), 'Template1.dwt');
+  assert.equal(normalizeSaveFilename('Standards1.dxf', 'dws'), 'Standards1.dws');
+  assert.equal(normalizeSaveFilename('Schema1.cadmaster', 'json'), 'Schema1.json');
   assert.equal(normalizeSaveFilename('My/Plan:v2', 'cadmaster'), 'My_Plan_v2.cadmaster');
   assert.equal(normalizeSaveFilename('   ', 'dxf'), 'Drawing.dxf');
+});
+
+test('saveLocalFileWithPicker and overwriteLocalFileTarget support DWT, DWS, and JSON handles', async () => {
+  const written: Array<{ name: string; content: string }> = [];
+  const createHandle = (name: string): FilePickerHandle => ({
+    name,
+    queryPermission: async () => 'granted',
+    createWritable: async () => ({
+      write: async (data) => {
+        written.push({ name, content: typeof data === 'string' ? data : '' });
+      },
+      close: async () => {},
+    }),
+    getFile: async () => new File([''], name),
+  });
+
+  let nextName = 'IsoMetric.dwt';
+  const mockWin = {
+    setTimeout: globalThis.setTimeout,
+    showSaveFilePicker: async () => createHandle(nextName),
+  };
+
+  await withMockWindow(mockWin, async () => {
+    const dwtRes = await saveLocalFileWithPicker('IsoMetric', 'dwt', () => ({
+      text: '0\nSECTION\n2\nHEADER\n0\nENDSEC\n0\nEOF',
+      mimeType: 'application/dxf',
+    }));
+    assert.equal(dwtRes.status, 'saved');
+    if (dwtRes.status === 'saved' && dwtRes.target) {
+      assert.equal(dwtRes.target.format, 'dwt');
+      assert.equal(dwtRes.target.fileName, 'IsoMetric.dwt');
+      const ov = await overwriteLocalFileTarget(dwtRes.target, {
+        text: 'DWT_UPDATED',
+        mimeType: 'application/dxf',
+      });
+      assert.equal(ov.ok, true);
+    }
+
+    nextName = 'CadStandards.dws';
+    const dwsRes = await saveLocalFileWithPicker('CadStandards', 'dws', () => ({
+      text: '0\nSECTION\n2\nTABLES\n0\nENDSEC\n0\nEOF',
+      mimeType: 'application/dxf',
+    }));
+    assert.equal(dwsRes.status, 'saved');
+    if (dwsRes.status === 'saved' && dwsRes.target) {
+      assert.equal(dwsRes.target.format, 'dws');
+    }
+
+    nextName = 'DocBackup.json';
+    const jsonRes = await saveLocalFileWithPicker('DocBackup', 'json', () => ({
+      text: '{"entities":[]}',
+      mimeType: 'application/json',
+    }));
+    assert.equal(jsonRes.status, 'saved');
+    if (jsonRes.status === 'saved' && jsonRes.target) {
+      assert.equal(jsonRes.target.format, 'json');
+    }
+
+    assert.equal(written.length, 4);
+    assert.equal(written[1].content, 'DWT_UPDATED');
+  });
 });
 
 test('Electron bridge saves to chosen folder, respects cancel, and overwrites same file on Ctrl+S', async () => {
@@ -202,5 +280,90 @@ test('Browser File System Access API picks folder, overwrites same handle, respe
     if (iframeRes.status === 'downloaded') {
       assert.equal(iframeRes.blockedReason, 'iframe');
     }
+  });
+});
+
+test('canUseNativeFilePicker respects cross-origin iframe restrictions and Electron bridge', async () => {
+  const sameOriginWin: Record<string, unknown> = {
+    showOpenFilePicker: async () => [],
+    showSaveFilePicker: async () => ({}),
+  };
+  sameOriginWin.self = sameOriginWin;
+  sameOriginWin.top = sameOriginWin;
+
+  await withMockWindow(sameOriginWin, async () => {
+    assert.equal(isCrossOriginIframe(), false);
+    assert.equal(canUseNativeFilePicker('open'), true);
+    assert.equal(canUseNativeFilePicker('save'), true);
+  });
+
+  const crossOriginWin: Record<string, unknown> = {
+    self: {},
+    top: {
+      get location() {
+        throw new Error('Blocked cross-origin frame access');
+      },
+    },
+    showOpenFilePicker: async () => [],
+    showSaveFilePicker: async () => ({}),
+  };
+
+  await withMockWindow(crossOriginWin, async () => {
+    assert.equal(isCrossOriginIframe(), true);
+    assert.equal(canUseNativeFilePicker('open'), false);
+    assert.equal(canUseNativeFilePicker('save'), false);
+  });
+});
+
+test('saveLocalFileWithNativeMultiDialog saves .dwg and dynamically resolves chosen extension from OS dialog', async () => {
+  const written: Array<{ name: string; content: string }> = [];
+  let chosenHandleName = 'Drawing1.dwg';
+
+  const createHandle = (name: string): FilePickerHandle => ({
+    name,
+    createWritable: async () => ({
+      write: async (data) => {
+        written.push({ name, content: typeof data === 'string' ? data : '' });
+      },
+      close: async () => {},
+    }),
+  });
+
+  let receivedFilterCount = 0;
+  const mockWin = {
+    setTimeout: globalThis.setTimeout,
+    showSaveFilePicker: async (opts?: { types?: Array<{ accept: Record<string, string[]> }> }) => {
+      receivedFilterCount = opts?.types?.length ?? 0;
+      return createHandle(chosenHandleName);
+    },
+  };
+
+  await withMockWindow(mockWin, async () => {
+    const requestedExts: string[] = [];
+    const dwgRes = await saveLocalFileWithNativeMultiDialog('Drawing1.dwg', 'dwg', (chosenExt) => {
+      requestedExts.push(chosenExt);
+      return { text: `FORMAT:${chosenExt}`, mimeType: 'application/octet-stream' };
+    });
+    assert.equal(receivedFilterCount, 9);
+    assert.equal(dwgRes.status, 'saved');
+    assert.deepEqual(requestedExts, ['dwg']);
+    if (dwgRes.status === 'saved' && dwgRes.target) {
+      assert.equal(dwgRes.target.format, 'dwg');
+      assert.equal(dwgRes.target.fileName, 'Drawing1.dwg');
+    }
+
+    chosenHandleName = 'Drawing1_Print.pdf';
+    const pdfRes = await saveLocalFileWithNativeMultiDialog('Drawing1.dwg', 'dwg', (chosenExt) => {
+      requestedExts.push(chosenExt);
+      return { text: `FORMAT:${chosenExt}`, mimeType: 'application/pdf' };
+    });
+    assert.equal(pdfRes.status, 'saved');
+    assert.deepEqual(requestedExts, ['dwg', 'pdf']);
+    if (pdfRes.status === 'saved') {
+      assert.equal(pdfRes.target, null);
+    }
+
+    assert.equal(written[0].content, 'FORMAT:dwg');
+    assert.equal(written[1].content, 'FORMAT:pdf');
   });
 });

@@ -8,8 +8,10 @@ import {
   computeDimensionMeasurement,
   degToRad,
   dist,
+  entityInsidePolygon,
   entityIntersectsBox,
   entityIntersectsFence,
+  entityIntersectsPolygon,
   explodeEntity,
   extendArcToBoundary,
   extendLineToBoundary,
@@ -19,10 +21,13 @@ import {
   getDimensionGeometry,
   getEntityGrips,
   hitTestAllEntities,
+  hitTestEntities,
   joinEntitiesWithReport,
   lengthenEntityByDelta,
   mirrorEntity,
   offsetEntity,
+  selectEntitiesInBox,
+  selectEntitiesInPolygon,
   stretchEntity,
   trimArcAtPick,
   trimCircleAtPick,
@@ -48,10 +53,12 @@ import type {
   EllipseEntity,
   HatchEntity,
   LineEntity,
+  PointEntity,
   PolygonEntity,
   PolylineEntity,
   RayEntity,
   RectEntity,
+  TextEntity,
   XLineEntity,
 } from '../src/engine/types';
 
@@ -683,6 +690,147 @@ test('Enhanced selection tools support Fence crossing, overlapping hit cycling, 
   });
   assert.match(fencePrompt2.hudInstruction, /^Fence Select: Specify next fence point/i);
 });
+
+test('Priority hit-testing, polygon/lasso selection, xline/ray crossing, defpoint exclusion, and QSelect filters', () => {
+  // 1. Foreground edge/line always beats hatch/wipeout interior fill, while empty interior still hits hatch/wipeout
+  const bgHatch: HatchEntity = {
+    ...base,
+    id: 'bg_hatch',
+    type: 'hatch',
+    boundary: [
+      { x: 0, y: 0 },
+      { x: 200, y: 0 },
+      { x: 200, y: 200 },
+      { x: 0, y: 200 },
+    ],
+    pattern: 'SOLID',
+    scale: 100,
+    angle: 0,
+  };
+  const wipeoutPoly: PolylineEntity = {
+    ...base,
+    id: 'bg_wipeout',
+    type: 'polyline',
+    points: [
+      { x: 300, y: 0 },
+      { x: 500, y: 0 },
+      { x: 500, y: 200 },
+      { x: 300, y: 200 },
+    ],
+    closed: true,
+    wipeout: true,
+  };
+  const fgLine: LineEntity = {
+    ...base,
+    id: 'fg_line',
+    type: 'line',
+    p1: { x: 20, y: 100 },
+    p2: { x: 180, y: 100 },
+  };
+  const hitsOnFg = hitTestAllEntities({ x: 100, y: 100 }, [bgHatch, fgLine], 8);
+  assert.equal(hitsOnFg[0]?.id, 'fg_line');
+  assert.equal(hitsOnFg[1]?.id, 'bg_hatch');
+  assert.equal(hitTestEntities({ x: 100, y: 100 }, [bgHatch, fgLine], 8)?.id, 'fg_line');
+  // Empty interior away from edge still picks hatch or wipeout
+  assert.equal(hitTestEntities({ x: 100, y: 40 }, [bgHatch, fgLine], 8)?.id, 'bg_hatch');
+  assert.equal(hitTestEntities({ x: 400, y: 100 }, [wipeoutPoly], 8)?.id, 'bg_wipeout');
+
+  // 2. XLine & Ray accurate crossing box + Defpoint exclusion in small sets (<64)
+  const xl: XLineEntity = { ...base, id: 'xl_sel', type: 'xline', origin: { x: 0, y: 0 }, direction: { x: 1, y: 0 } };
+  const ry: RayEntity = { ...base, id: 'ry_sel', type: 'ray', origin: { x: 100, y: 50 }, direction: { x: 1, y: 0 } };
+  assert.equal(entityIntersectsBox(xl, { minX: 10, minY: 20, maxX: 50, maxY: 60 }), false);
+  assert.equal(entityIntersectsBox(xl, { minX: -50, minY: -10, maxX: 50, maxY: 10 }), true);
+  assert.equal(entityIntersectsBox(ry, { minX: -50, minY: 40, maxX: 50, maxY: 60 }), false);
+  assert.equal(entityIntersectsBox(ry, { minX: 150, minY: 40, maxX: 250, maxY: 60 }), true);
+
+  const defPt: PointEntity = { ...base, id: 'dp1', type: 'point', position: { x: 25, y: 25 }, isDefpoint: true };
+  const realPt: PointEntity = { ...base, id: 'rp1', type: 'point', position: { x: 25, y: 25 } };
+  const boxMatched = selectEntitiesInBox([defPt, realPt], { minX: 0, minY: 0, maxX: 50, maxY: 50 }, false);
+  assert.deepEqual(
+    boxMatched.map((e) => e.id),
+    ['rp1']
+  );
+
+  // 3. Concave polygon Window vs Crossing selection (WPOLYGON / CPOLYGON / LASSO)
+  const concaveL = [
+    { x: 0, y: 0 },
+    { x: 200, y: 0 },
+    { x: 200, y: 100 },
+    { x: 100, y: 100 },
+    { x: 100, y: 200 },
+    { x: 0, y: 200 },
+  ];
+  const insideArm: LineEntity = { ...base, id: 'pa_in', type: 'line', p1: { x: 20, y: 20 }, p2: { x: 80, y: 180 } };
+  const inNotchBox: RectEntity = { ...base, id: 'pa_notch', type: 'rect', p1: { x: 130, y: 130 }, p2: { x: 180, y: 180 } };
+  const crossingNotch: LineEntity = { ...base, id: 'pa_cross', type: 'line', p1: { x: 50, y: 50 }, p2: { x: 180, y: 180 } };
+  const noteInside: TextEntity = { ...base, id: 'pa_txt', type: 'text', position: { x: 30, y: 30 }, text: 'OK', height: 10, rotation: 0, align: 'left', styleId: 'STANDARD' };
+
+  assert.equal(entityInsidePolygon(insideArm, concaveL), true);
+  assert.equal(entityInsidePolygon(inNotchBox, concaveL), false);
+  assert.equal(entityInsidePolygon(crossingNotch, concaveL), false);
+  assert.equal(entityIntersectsPolygon(crossingNotch, concaveL), true);
+  assert.equal(entityIntersectsPolygon(inNotchBox, concaveL), false);
+
+  const wPolySel = selectEntitiesInPolygon([insideArm, inNotchBox, crossingNotch, noteInside], concaveL, false);
+  assert.deepEqual(
+    wPolySel.map((e) => e.id),
+    ['pa_in', 'pa_txt']
+  );
+  const cPolySel = selectEntitiesInPolygon([insideArm, inNotchBox, crossingNotch, noteInside], concaveL, true);
+  assert.deepEqual(
+    cPolySel.map((e) => e.id),
+    ['pa_in', 'pa_cross', 'pa_txt']
+  );
+
+  // Also test spatial-index >= 64 path in selectEntitiesInPolygon
+  const manyLines: LineEntity[] = Array.from({ length: 70 }, (_, idx) => ({
+    ...base,
+    id: `ml_${idx}`,
+    type: 'line',
+    p1: { x: 10 + idx * 0.5, y: 20 },
+    p2: { x: 10 + idx * 0.5, y: 40 },
+  }));
+  const largePolySel = selectEntitiesInPolygon(manyLines, concaveL, false);
+  assert.equal(largePolySel.length, 70);
+
+  // 4. New selection command aliases & inline prompt options (ALL, P, L)
+  assert.equal(resolveCommandInput('WP')?.id, 'WPOLYGON');
+  assert.equal(resolveCommandInput('CPOLY')?.id, 'CPOLYGON');
+  assert.equal(resolveCommandInput('LSEL')?.id, 'LASSO');
+  assert.equal(resolveCommandInput('SELECTIONCYCLING')?.id, 'SCYCLE');
+
+  const moveSel = getCommandStepPrompt({
+    id: 'MOVE',
+    step: 0,
+    pointsCount: 0,
+    selectedCount: 0,
+    targetCount: 0,
+    numericParam: 0,
+    numericParam2: 0,
+    textParam: '',
+  });
+  assert.ok(moveSel.options?.some((o) => o.value === 'ALL'));
+  assert.ok(moveSel.options?.some((o) => o.value === 'P'));
+  assert.ok(moveSel.options?.some((o) => o.value === 'L'));
+
+  // 5. Extended Quick Select filtering by linetype and locked layers
+  const qsLocked: LineEntity = { ...base, id: 'qsl', layerId: 'LOCKED_L', linetype: 'Dashed', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } };
+  const qsOpen: LineEntity = { ...base, id: 'qso', layerId: 'WALL', linetype: 'Dashed', type: 'line', p1: { x: 0, y: 5 }, p2: { x: 10, y: 5 } };
+  const qsOtherLt: LineEntity = { ...base, id: 'qsc', layerId: 'WALL', linetype: 'Continuous', type: 'line', p1: { x: 0, y: 10 }, p2: { x: 10, y: 10 } };
+  const qsFiltered = filterEntitiesForQuickSelect([qsLocked, qsOpen, qsOtherLt], {
+    entityType: 'ALL',
+    layerId: 'ALL',
+    color: 'ALL',
+    linetype: 'Dashed',
+    excludeLocked: true,
+    lockedLayerIds: new Set(['LOCKED_L']),
+  });
+  assert.deepEqual(
+    qsFiltered.map((e) => e.id),
+    ['qso']
+  );
+});
+
 
 
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft, Trash2, ArrowUp, ArrowDown, RotateCcw, SlidersHorizontal, Share2 } from 'lucide-react';
+import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft, Trash2, ArrowUp, ArrowDown, RotateCcw, SlidersHorizontal, Share2, Clock, HardDrive, FolderOpen, FileText, Monitor, Save } from 'lucide-react';
 import { generateVectorPdf, PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
 import { saveLocalFileWithPicker, shareLocalFile } from '../engine/localFile';
 import { getPaperSheetFitCamera, renderCadViewport } from '../engine/renderer';
@@ -53,6 +53,7 @@ export type ActiveModalType =
   | 'settings'
   | 'templates'
   | 'dwg_notice'
+  | 'dwg_props'
   | 'save_as'
   | 'tool_guide'
   | 'toolbar_customize'
@@ -1096,6 +1097,9 @@ export const WorkspaceSettingsModal: React.FC<{
     gripSize: doc.settings.gripSize ?? 8,
     showGrips: doc.settings.showGrips !== false,
     applySolidFill: doc.settings.applySolidFill !== false,
+    selectionCycling: doc.settings.selectionCycling !== false,
+    lassoSelect: Boolean(doc.settings.lassoSelect),
+    selectionPreview: doc.settings.selectionPreview !== false,
   }));
   const [draftPreset, setDraftPreset] = useState<'drafting' | 'classic'>(workspacePreset);
   const [draftFileTabs, setDraftFileTabs] = useState<boolean>(showFileTabs);
@@ -1591,8 +1595,32 @@ export const WorkspaceSettingsModal: React.FC<{
                     />
                     <span>Use Shift to add disabled (Auto Multi-Select ON)</span>
                   </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.selectionCycling !== false}
+                      onChange={(e) => patchDraft({ selectionCycling: e.target.checked })}
+                    />
+                    <span>Selection Cycling (overlapping object picker)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draftSettings.lassoSelect)}
+                      onChange={(e) => patchDraft({ lassoSelect: e.target.checked })}
+                    />
+                    <span>Press-and-Drag Freehand Lasso (Space flips Box/Lasso)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.selectionPreview !== false}
+                      onChange={(e) => patchDraft({ selectionPreview: e.target.checked })}
+                    />
+                    <span>Rollover &amp; Window/Lasso Pre-Selection Highlight</span>
+                  </label>
                   <div className="text-[10.5px] text-[#7e8b9f]">
-                    Left-to-Right box selects fully enclosed objects (Window); Right-to-Left selects intersecting objects (Crossing).
+                    Left-to-Right selects enclosed objects (Window); Right-to-Left selects intersecting objects (Crossing). Hold Alt while dragging to subtract.
                   </div>
                 </div>
               </div>
@@ -1699,8 +1727,9 @@ export const TemplatesModal: React.FC<{
   onLoadTemplate: (key: 'dwg' | 'building' | 'blank' | 'flange' | 'railway') => void;
   onLoadRecent: (filename: string) => void;
   onDeleteRecent?: (filename: string) => void;
+  onBrowseComputer?: () => void;
   onClose: () => void;
-}> = ({ recentFiles, onLoadTemplate, onLoadRecent, onDeleteRecent, onClose }) => {
+}> = ({ recentFiles, onLoadTemplate, onLoadRecent, onDeleteRecent, onBrowseComputer, onClose }) => {
   const templates = [
     {
       key: 'dwg' as const,
@@ -1733,7 +1762,22 @@ export const TemplatesModal: React.FC<{
     <ModalShell title="New Drawing Templates & Local Storage Files" onClose={onClose} width="max-w-xl">
       <div className="space-y-4 text-xs">
         <div>
-          <div className="text-[11px] font-semibold text-[#94a3b8] mb-2">ENGINEERING TEMPLATES</div>
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="text-[11px] font-semibold text-[#94a3b8]">ENGINEERING TEMPLATES</div>
+            {onBrowseComputer && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onBrowseComputer();
+                }}
+                className="px-2.5 py-1 rounded bg-[#232934] hover:bg-[#313a4a] border border-[#38bdf8]/50 text-[#38bdf8] text-[11px] font-medium flex items-center gap-1"
+              >
+                <FolderOpen size={12} />
+                Browse Computer (.DWT / .DXF / .DWG)...
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {templates.map((t) => (
               <button
@@ -1913,199 +1957,810 @@ export const DwgCompatibilityModal: React.FC<{
   </ModalShell>
 );
 
-export type SaveAsFormat = 'local' | 'dxf' | 'cadmaster' | 'svg' | 'pdf' | 'png';
+export type SaveAsFormat =
+  | 'dwg_2018'
+  | 'dwg_2013'
+  | 'dwg_2010'
+  | 'dwg_2007'
+  | 'dwg_2004'
+  | 'dwg_2000'
+  | 'dwg_r14'
+  | 'dwg'
+  | 'dxf_2018'
+  | 'dxf_2013'
+  | 'dxf_2010'
+  | 'dxf_2007'
+  | 'dxf_2004'
+  | 'dxf_2000'
+  | 'dxf_r12'
+  | 'dwt'
+  | 'dws'
+  | 'cadmaster'
+  | 'json'
+  | 'pdf'
+  | 'svg'
+  | 'png'
+  | 'local'
+  | 'dxf';
+
+export interface SaveAsOptions {
+  background: 'dark' | 'light';
+  paperSize: PaperSizeName;
+  orientation: 'landscape' | 'portrait';
+  colorMode: 'color' | 'monochrome';
+  alsoSaveWorkspace: boolean;
+  destination: 'disk' | 'workspace';
+}
+
+export const SAVE_AS_FORMAT_LIST: Array<{
+  id: SaveAsFormat;
+  ext: string;
+  label: string;
+  desc: string;
+  group: 'dwg' | 'dxf' | 'cad' | 'export' | 'cache';
+}> = [
+  {
+    id: 'dwg_2018',
+    ext: '.dwg',
+    label: 'AutoCAD 2018 Drawing (*.dwg)',
+    desc: 'Saves with .dwg extension (AC1032 drawing schema, full round-trip in CAD MASTER; use .dxf for desktop AutoCAD).',
+    group: 'dwg',
+  },
+  {
+    id: 'dwg_2013',
+    ext: '.dwg',
+    label: 'AutoCAD 2013/LT2013 Drawing (*.dwg)',
+    desc: 'Saves with .dwg extension (AC1027 drawing schema, full round-trip in CAD MASTER).',
+    group: 'dwg',
+  },
+  {
+    id: 'dwg_2010',
+    ext: '.dwg',
+    label: 'AutoCAD 2010/LT2010 Drawing (*.dwg)',
+    desc: 'Saves with .dwg extension (AC1024 drawing schema).',
+    group: 'dwg',
+  },
+  {
+    id: 'dwg_2007',
+    ext: '.dwg',
+    label: 'AutoCAD 2007/LT2007 Drawing (*.dwg)',
+    desc: 'Saves with .dwg extension (AC1021 drawing schema).',
+    group: 'dwg',
+  },
+  {
+    id: 'dwg_2004',
+    ext: '.dwg',
+    label: 'AutoCAD 2004/LT2004 Drawing (*.dwg)',
+    desc: 'Saves with .dwg extension (AC1018 drawing schema).',
+    group: 'dwg',
+  },
+  {
+    id: 'dwg_2000',
+    ext: '.dwg',
+    label: 'AutoCAD 2000/LT2000 Drawing (*.dwg)',
+    desc: 'Saves with .dwg extension (AC1015 drawing schema).',
+    group: 'dwg',
+  },
+  {
+    id: 'dwg_r14',
+    ext: '.dwg',
+    label: 'AutoCAD R14/LT98/LT97 Drawing (*.dwg)',
+    desc: 'Saves with .dwg extension (AC1014 legacy drawing schema).',
+    group: 'dwg',
+  },
+  {
+    id: 'dws',
+    ext: '.dws',
+    label: 'AutoCAD Drawing Standards (*.dws)',
+    desc: 'Exports layer definitions, colors, linetypes, styles & unit standards.',
+    group: 'dxf',
+  },
+  {
+    id: 'dwt',
+    ext: '.dwt',
+    label: 'AutoCAD Drawing Template (*.dwt)',
+    desc: 'Saves reusable drawing template with layers, blocks, dimStyles, units & layout setup.',
+    group: 'dxf',
+  },
+  {
+    id: 'dxf_2018',
+    ext: '.dxf',
+    label: 'AutoCAD 2018 DXF (*.dxf)',
+    desc: 'Latest AutoCAD AC1032 ASCII DXF — full layers, blocks, hatches, dimensions & splines.',
+    group: 'dxf',
+  },
+  {
+    id: 'dxf_2013',
+    ext: '.dxf',
+    label: 'AutoCAD 2013/LT2013 DXF (*.dxf)',
+    desc: 'AutoCAD AC1027 DXF format for AutoCAD 2013–2017 & Civil 3D.',
+    group: 'dxf',
+  },
+  {
+    id: 'dxf_2010',
+    ext: '.dxf',
+    label: 'AutoCAD 2010/LT2010 DXF (*.dxf)',
+    desc: 'AutoCAD AC1024 DXF format for AutoCAD 2010–2012.',
+    group: 'dxf',
+  },
+  {
+    id: 'dxf_2007',
+    ext: '.dxf',
+    label: 'AutoCAD 2007/LT2007 DXF (*.dxf)',
+    desc: 'Widely supported AutoCAD AC1021 DXF format.',
+    group: 'dxf',
+  },
+  {
+    id: 'dxf_2004',
+    ext: '.dxf',
+    label: 'AutoCAD 2004/LT2004 DXF (*.dxf)',
+    desc: 'AutoCAD AC1018 DXF format.',
+    group: 'dxf',
+  },
+  {
+    id: 'dxf_2000',
+    ext: '.dxf',
+    label: 'AutoCAD 2000/LT2000 DXF (*.dxf)',
+    desc: 'Classic AutoCAD AC1015 DXF format for legacy CAD & CAM/CNC workflows.',
+    group: 'dxf',
+  },
+  {
+    id: 'dxf_r12',
+    ext: '.dxf',
+    label: 'AutoCAD R12/LT2 DXF (*.dxf)',
+    desc: 'Legacy AC1009 DXF (uses classic POLYLINE/VERTEX for maximum CNC & legacy compatibility).',
+    group: 'dxf',
+  },
+  {
+    id: 'dws',
+    ext: '.dws',
+    label: 'AutoCAD Drawing Standards (*.dws)',
+    desc: 'Exports layer definitions, colors, linetypes, styles & unit standards.',
+    group: 'dxf',
+  },
+  {
+    id: 'dwt',
+    ext: '.dwt',
+    label: 'AutoCAD Drawing Template (*.dwt)',
+    desc: 'Saves reusable drawing template with layers, blocks, dimStyles, units & layout setup.',
+    group: 'dxf',
+  },
+  {
+    id: 'cadmaster',
+    ext: '.cadmaster',
+    label: 'CAD MASTER Native Project (*.cadmaster)',
+    desc: 'Lossless project file preserving all entities, paper viewports, associative dims & styles.',
+    group: 'cad',
+  },
+  {
+    id: 'json',
+    ext: '.json',
+    label: 'CAD JSON Drawing (*.json)',
+    desc: 'Readable structured JSON drawing archive for external pipelines and backups.',
+    group: 'cad',
+  },
+  {
+    id: 'pdf',
+    ext: '.pdf',
+    label: 'Adobe PDF Vector Plot (*.pdf)',
+    desc: 'Exports scaled Vector PDF 1.4 directly to your selected folder.',
+    group: 'export',
+  },
+  {
+    id: 'svg',
+    ext: '.svg',
+    label: 'Scalable Vector Graphics (*.svg)',
+    desc: 'Layered vector SVG for Illustrator, Inkscape, and laser cutting.',
+    group: 'export',
+  },
+  {
+    id: 'png',
+    ext: '.png',
+    label: 'High-Res PNG Blueprint (*.png)',
+    desc: 'Crisp 2400×1600 raster snapshot image.',
+    group: 'export',
+  },
+  {
+    id: 'local',
+    ext: 'CACHE',
+    label: 'Workspace Library Only (Browser Storage)',
+    desc: 'Saves cleanly inside CAD MASTER Workspace Library & Recent Files.',
+    group: 'cache',
+  },
+];
+
+function formatExtensionLabel(format: SaveAsFormat, currentFilename: string): string {
+  if (format === 'local') {
+    const m = /\.([a-z0-9]+)$/i.exec(currentFilename);
+    return m ? `.${m[1].toLowerCase()}` : '.dwg';
+  }
+  if (format === 'dwg' || format.startsWith('dwg_')) return '.dwg';
+  if (format === 'dxf' || format.startsWith('dxf_')) return '.dxf';
+  return `.${format}`;
+}
 
 export const SaveAsModal: React.FC<{
+  doc: DrawingDocument;
   filename: string;
+  recentFiles: RecentFileEntry[];
+  initialFormat?: SaveAsFormat;
   linkedFileLabel?: string | null;
-  onSaveFormat: (format: SaveAsFormat, baseName: string, options: { background: 'dark' | 'light' }) => void;
+  nativePickerBlockedNote?: boolean;
+  onSaveFormat: (format: SaveAsFormat, baseName: string, options: SaveAsOptions) => Promise<boolean> | boolean | void;
   onConvertDwgToDxf: () => void;
+  onOpenPrintModal?: () => void;
+  onDeleteRecent?: (filename: string) => void;
   onClose: () => void;
-}> = ({ filename, linkedFileLabel, onSaveFormat, onConvertDwgToDxf, onClose }) => {
+}> = ({
+  doc,
+  filename,
+  recentFiles,
+  initialFormat,
+  linkedFileLabel,
+  nativePickerBlockedNote,
+  onSaveFormat,
+  onConvertDwgToDxf,
+  onOpenPrintModal,
+  onDeleteRecent,
+  onClose,
+}) => {
   const initialBase = filename.replace(/\.[^.]+$/, '') || 'Drawing';
-  const defaultFmt: SaveAsFormat = filename.toLowerCase().endsWith('.cadmaster') ? 'cadmaster' : 'dxf';
-  const [baseName, setBaseName] = useState(initialBase);
-  const [format, setFormat] = useState<SaveAsFormat>(defaultFmt);
-  const [background, setBackground] = useState<'dark' | 'light'>('dark');
+  const resolvedDefaultFmt: SaveAsFormat =
+    initialFormat && initialFormat !== 'dxf'
+      ? initialFormat
+      : filename.toLowerCase().endsWith('.dwg')
+        ? 'dwg_2018'
+        : filename.toLowerCase().endsWith('.cadmaster')
+          ? 'cadmaster'
+          : filename.toLowerCase().endsWith('.dwt')
+            ? 'dwt'
+            : filename.toLowerCase().endsWith('.dws')
+              ? 'dws'
+              : filename.toLowerCase().endsWith('.json')
+                ? 'json'
+                : 'dxf_2018';
 
-  const formatOptions: Array<{
-    id: SaveAsFormat;
-    ext: string;
-    title: string;
-    desc: string;
-    badge?: string;
-  }> = [
-    {
-      id: 'dxf',
-      ext: '.DXF',
-      title: 'AutoCAD Drawing Exchange (.dxf)',
-      desc: 'Choose any folder on your device. Preserves layers, blocks, hatches, text & dimensions; future Ctrl+S updates this same file.',
-      badge: 'AutoCAD Standard',
-    },
-    {
-      id: 'cadmaster',
-      ext: '.CADMASTER',
-      title: 'CAD MASTER Native Project (.cadmaster)',
-      desc: 'Choose any folder on your device. Lossless project archive with full dimension styles & layouts; future Ctrl+S updates this same file.',
-      badge: 'Lossless Native',
-    },
-    {
-      id: 'svg',
-      ext: '.SVG',
-      title: 'Scalable Vector Graphics (.svg)',
-      desc: 'Layered vector CAD output for Illustrator, Inkscape, web publishing, and laser cutters.',
-    },
-    {
-      id: 'pdf',
-      ext: '.PDF',
-      title: 'Vector Plot PDF (.pdf)',
-      desc: 'Open Page Setup & Plot dialog to export scaled A0–A4 architectural/engineering PDF sheets.',
-    },
-    {
-      id: 'png',
-      ext: '.PNG',
-      title: 'High-Res Blueprint Image (.png)',
-      desc: 'Crisp 2400×1600 raster drawing snapshot for reports, email sharing, and previews.',
-    },
-    {
-      id: 'local',
-      ext: 'CACHE',
-      title: 'Browser Workspace Cache Only',
-      desc: 'Quickly saves inside browser storage only (does not write a file to your folders).',
-    },
-  ];
+  const [place, setPlace] = useState<'disk' | 'workspace' | 'history' | 'templates'>(
+    resolvedDefaultFmt === 'local' ? 'workspace' : 'disk'
+  );
+  const [baseName, setBaseName] = useState(initialBase);
+  const [format, setFormat] = useState<SaveAsFormat>(resolvedDefaultFmt);
+  const [background, setBackground] = useState<'dark' | 'light'>('dark');
+  const [paperSize, setPaperSize] = useState<PaperSizeName>('A3');
+  const [orientation, setOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const [colorMode, setColorMode] = useState<'color' | 'monochrome'>('color');
+  const [alsoSaveWorkspace, setAlsoSaveWorkspace] = useState<boolean>(true);
+  const [updatePreview, setUpdatePreview] = useState<boolean>(true);
+  const [selectedFileRow, setSelectedFileRow] = useState<string | null>(null);
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = previewCanvasRef.current;
+    if (!canvas || !updatePreview) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.fillStyle = '#0f1319';
+    ctx.fillRect(0, 0, w, h);
+
+    const bbox = getDocumentBBox(doc.entities, doc.blocks);
+    if (!bbox || doc.entities.length === 0) {
+      ctx.fillStyle = '#475569';
+      ctx.font = '11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Empty Drawing', w / 2, h / 2);
+      return;
+    }
+    const spanX = Math.max(10, bbox.maxX - bbox.minX);
+    const spanY = Math.max(10, bbox.maxY - bbox.minY);
+    const zoom = Math.min((w - 24) / spanX, (h - 20) / spanY);
+    const cx = (bbox.minX + bbox.maxX) / 2;
+    const cy = (bbox.minY + bbox.maxY) / 2;
+    const previewCam = {
+      zoom,
+      panX: w / 2 - cx * zoom,
+      panY: h / 2 + cy * zoom,
+    };
+    const previewDoc: DrawingDocument = {
+      ...doc,
+      activeLayoutId: 'model',
+      settings: {
+        ...doc.settings,
+        backgroundColor: '#0f1319',
+        grid: false,
+      },
+    };
+    renderCadViewport(ctx, w, h, 1, previewDoc, previewCam, {
+      selectedIds: new Set(),
+      hoveredId: null,
+      cursorWorld: null,
+      cursorScreen: null,
+      snapResult: null,
+      selectionBox: null,
+      previewEntities: [],
+      showCrosshair: false,
+    });
+  }, [doc, updatePreview]);
+
+  const activeFormatMeta = useMemo(
+    () => SAVE_AS_FORMAT_LIST.find((f) => f.id === format) || SAVE_AS_FORMAT_LIST[0],
+    [format]
+  );
+
+  const displayedFiles = useMemo(() => {
+    if (place === 'templates') {
+      return [
+        { filename: 'Architectural_Metric_A3.dwt', templateName: 'Metric Building Template', modifiedAt: doc.metadata.modifiedAt, entityCount: doc.entities.length },
+        { filename: 'Civil_Alignment_Standards.dws', templateName: 'Layer & Dimension Standards', modifiedAt: doc.metadata.modifiedAt, entityCount: 0 },
+        ...recentFiles.filter((r) => /\.(dwt|dws)$/i.test(r.filename)),
+      ];
+    }
+    return recentFiles;
+  }, [doc.entities.length, doc.metadata.modifiedAt, place, recentFiles]);
 
   const handleConfirm = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanBase = baseName.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'Drawing';
-    onSaveFormat(format, cleanBase, { background });
+    const destination: 'disk' | 'workspace' =
+      place === 'workspace' || format === 'local' ? 'workspace' : 'disk';
+    void onSaveFormat(format, cleanBase, {
+      background,
+      paperSize,
+      orientation,
+      colorMode,
+      alsoSaveWorkspace,
+      destination,
+    });
     onClose();
   };
 
   return (
-    <ModalShell title="Save Drawing As" onClose={onClose} width="max-w-xl">
-      <form onSubmit={handleConfirm} className="space-y-3.5 text-xs">
-        {filename.toLowerCase().endsWith('.dwg') && (
-          <div className="px-2.5 py-2 rounded bg-[#f59e0b]/12 border border-[#f59e0b]/40 text-[#fde68a] text-[11px]">
-            Opened from binary <strong>.DWG</strong>: saving as <strong>.DXF</strong> exports full AutoCAD-compatible geometry and links future <strong>Ctrl+S</strong> saves directly to that file.
+    <ModalShell title="Save Drawing As" onClose={onClose} width="max-w-3xl">
+      <form onSubmit={handleConfirm} className="space-y-2.5 text-xs">
+        {/* Top "Save in:" Folder Bar */}
+        <div className="flex flex-wrap items-center gap-2 bg-[#161a21] border border-[#2f3644] rounded px-2.5 py-1.5">
+          <span className="text-[#94a3b8] font-medium whitespace-nowrap">Save in:</span>
+          <select
+            value={place}
+            onChange={(e) => {
+              const nextPlace = e.target.value as typeof place;
+              setPlace(nextPlace);
+              if (nextPlace === 'templates' && format !== 'dwt' && format !== 'dws') {
+                setFormat('dwt');
+              } else if (nextPlace === 'workspace' && format !== 'local' && format !== 'cadmaster') {
+                setFormat('local');
+              } else if (nextPlace === 'disk' && format === 'local') {
+                setFormat('dwg_2018');
+              }
+            }}
+            className="flex-1 min-w-[180px] bg-[#11141a] border border-[#363e4d] rounded px-2 py-1 text-[#e2e8f0] focus:outline-none focus:border-[#38bdf8]"
+          >
+            <option value="disk">This Device / Choose Folder (Disk Export)</option>
+            <option value="workspace">Workspace Library (Saved Browser Drawings)</option>
+            <option value="history">History (Recent Drawings)</option>
+            <option value="templates">Drawing Templates &amp; Standards (.dwt / .dws)</option>
+          </select>
+
+          {selectedFileRow && onDeleteRecent && place !== 'templates' && (
+            <button
+              type="button"
+              onClick={() => {
+                onDeleteRecent(selectedFileRow);
+                setSelectedFileRow(null);
+              }}
+              title="Remove selected from Workspace History"
+              className="px-2 py-1 rounded bg-[#232934] hover:bg-[#3f1d24] border border-[#3a4252] text-[#fca5a5] flex items-center gap-1"
+            >
+              <Trash2 size={12} />
+            </button>
+          )}
+        </div>
+
+        {nativePickerBlockedNote && (
+          <div className="px-2.5 py-1.5 rounded bg-[#2c210b] border border-[#f59e0b]/40 text-[#fde68a] text-[10.5px]">
+            Embedded browser preview blocks OS folder-save pickers, so saving here downloads straight to your Downloads folder. Open in Desktop or a standalone browser tab for the native OS Save As dialog.
           </div>
         )}
+
         {linkedFileLabel && (
           <div className="px-2.5 py-1.5 rounded bg-[#0f2936] border border-[#0284c7]/50 text-[#7dd3fc] text-[11px] flex items-center justify-between gap-2">
             <span className="truncate">
-              Current file: <strong className="text-white">{linkedFileLabel}</strong>
+              Linked disk file: <strong className="text-white">{linkedFileLabel}</strong>
             </span>
             <span className="text-[10px] text-[#38bdf8] shrink-0">Ctrl+S updates in-place</span>
           </div>
         )}
 
-        <Field label="File Name">
-          <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              autoFocus
-              value={baseName}
-              onChange={(e) => setBaseName(e.target.value)}
-              className="flex-1 bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white focus:outline-none focus:border-[#38bdf8]"
-            />
-            <span className="px-2.5 py-1.5 rounded bg-[#181c23] border border-[#343b48] font-mono-cad text-[#38bdf8] font-semibold">
-              {format === 'local' ? (filename.toLowerCase().endsWith('.dwg') ? '.dwg' : '.cadmaster') : `.${format}`}
-            </span>
+        {/* 3-Column AutoCAD Save Drawing As Explorer */}
+        <div className="grid grid-cols-1 md:grid-cols-[100px_1fr_196px] gap-2.5">
+          {/* Left Places Sidebar */}
+          <div className="flex md:flex-col gap-1 bg-[#141820] border border-[#2c3340] rounded p-1.5">
+            {(
+              [
+                { id: 'history', label: 'History', icon: <Clock size={15} /> },
+                { id: 'workspace', label: 'Workspace', icon: <FolderOpen size={15} /> },
+                { id: 'templates', label: 'Templates', icon: <FileText size={15} /> },
+                { id: 'disk', label: 'This Device', icon: <HardDrive size={15} /> },
+              ] as const
+            ).map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  setPlace(p.id);
+                  if (p.id === 'templates') setFormat('dwt');
+                  else if (p.id === 'workspace') setFormat('local');
+                  else if (p.id === 'disk' && format === 'local') setFormat('dwg_2018');
+                }}
+                className={`flex-1 md:flex-none flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded text-[10.5px] transition-colors border ${
+                  place === p.id
+                    ? 'bg-[#38bdf8]/15 border-[#38bdf8]/70 text-[#7dd3fc] font-semibold'
+                    : 'bg-transparent border-transparent text-[#94a3b8] hover:bg-[#1f2531] hover:text-white'
+                }`}
+              >
+                {p.icon}
+                <span>{p.label}</span>
+              </button>
+            ))}
           </div>
-        </Field>
 
-        <div className="space-y-1.5">
-          <div className="text-[11px] text-[#94a3b8]">Save as type</div>
-          <div className="space-y-1.5 max-h-64 overflow-y-auto cad-scroll pr-0.5">
-            {formatOptions.map((opt) => {
-              const selected = format === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setFormat(opt.id)}
-                  className={`w-full text-left p-2.5 rounded border transition-colors flex items-start justify-between gap-3 ${
-                    selected
-                      ? 'bg-[#38bdf8]/15 border-[#38bdf8] text-white'
-                      : 'bg-[#181c23] border-[#313846] text-[#cbd5e1] hover:bg-[#222833]'
-                  }`}
-                >
-                  <div className="space-y-0.5">
-                    <div className="font-semibold flex items-center gap-2">
-                      <span>{opt.title}</span>
-                      {opt.badge && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/20 text-[#38bdf8] text-[10px] font-medium">
-                          {opt.badge}
+          {/* Center Saved Files List */}
+          <div className="bg-[#12161d] border border-[#2e3542] rounded flex flex-col h-52">
+            <div className="px-2.5 py-1.5 bg-[#181c24] border-b border-[#2b3240] flex items-center justify-between text-[10.5px] text-[#94a3b8]">
+              <span>
+                {place === 'disk'
+                  ? 'Saved Drawings (click name to reuse or type a new name below)'
+                  : place === 'templates'
+                    ? 'Templates & Standards'
+                    : 'Saved Workspace Drawings'}
+              </span>
+              <span className="font-mono-cad">{displayedFiles.length} item(s)</span>
+            </div>
+            <div className="flex-1 overflow-y-auto cad-scroll divide-y divide-[#1f2530]">
+              {displayedFiles.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center px-4 text-[#64748b] text-[11px]">
+                  <p>No saved drawings in Workspace History yet.</p>
+                  <p className="mt-1 text-[10px]">Type a file name below and click Save to store on your device &amp; history.</p>
+                </div>
+              ) : (
+                displayedFiles.map((entry) => {
+                  const isSel = selectedFileRow === entry.filename;
+                  const extLower = entry.filename.split('.').pop()?.toLowerCase() || '';
+                  return (
+                    <button
+                      key={entry.filename}
+                      type="button"
+                      onClick={() => {
+                        setSelectedFileRow(entry.filename);
+                        setBaseName(entry.filename.replace(/\.[^.]+$/, '') || 'Drawing');
+                        if (entry.filename.toLowerCase().endsWith('.dwg')) setFormat('dwg_2018');
+                        else if (entry.filename.toLowerCase().endsWith('.dwt')) setFormat('dwt');
+                        else if (entry.filename.toLowerCase().endsWith('.dws')) setFormat('dws');
+                        else if (entry.filename.toLowerCase().endsWith('.cadmaster')) setFormat('cadmaster');
+                        else if (entry.filename.toLowerCase().endsWith('.json')) setFormat('json');
+                        else if (entry.filename.toLowerCase().endsWith('.dxf')) setFormat('dxf_2018');
+                      }}
+                      className={`w-full px-2.5 py-1.5 text-left flex items-center justify-between gap-2 transition-colors ${
+                        isSel ? 'bg-[#38bdf8]/20 text-white' : 'text-[#cbd5e1] hover:bg-[#1b212d]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="px-1 py-0.5 rounded bg-[#222936] text-[9px] font-mono-cad text-[#38bdf8] uppercase shrink-0">
+                          {extLower || 'cad'}
                         </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-[#94a3b8] leading-snug">{opt.desc}</div>
-                  </div>
-                  <span className="font-mono-cad text-[11px] font-semibold text-[#38bdf8] shrink-0">
-                    {opt.ext}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {(format === 'svg' || format === 'png') && (
-          <div className="flex items-center justify-between p-2 rounded bg-[#181c23] border border-[#2f3643]">
-            <span className="text-[#94a3b8]">Export Background Theme</span>
-            <div className="flex items-center gap-1">
-              {(['dark', 'light'] as const).map((bg) => (
-                <button
-                  key={bg}
-                  type="button"
-                  onClick={() => setBackground(bg)}
-                  className={`px-2.5 py-1 rounded border capitalize ${
-                    background === bg
-                      ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
-                      : 'bg-[#13161c] border-[#343b48] text-[#94a3b8]'
-                  }`}
-                >
-                  {bg}
-                </button>
-              ))}
+                        <span className="truncate font-medium text-[11.5px]">{entry.filename}</span>
+                      </div>
+                      <span className="text-[10px] text-[#64748b] shrink-0 font-mono-cad">
+                        {entry.entityCount} obj
+                      </span>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
-        )}
 
-        <div className="p-2 rounded bg-[#161a21] border border-[#2f3643] flex items-center justify-between gap-2 text-[11px] text-[#94a3b8]">
-          <span>
-            Need AutoCAD compatibility? Save as <strong className="text-[#e2e8f0]">.DXF</strong> (opens directly in AutoCAD) or convert an existing binary <strong className="text-[#e2e8f0]">.DWG</strong> file.
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onConvertDwgToDxf();
-            }}
-            className="px-2 py-1 rounded bg-[#2c3442] hover:bg-[#3b4556] text-[#38bdf8] whitespace-nowrap shrink-0"
-          >
-            .DWG → .DXF
-          </button>
+          {/* Right Preview & Options Column */}
+          <div className="bg-[#141820] border border-[#2e3542] rounded p-2 flex flex-col justify-between gap-2">
+            <div>
+              <div className="text-[11px] font-semibold text-[#94a3b8] mb-1">Preview</div>
+              <div className="rounded border border-[#2c3442] overflow-hidden bg-[#0f1319] flex items-center justify-center">
+                {updatePreview ? (
+                  <canvas ref={previewCanvasRef} width={180} height={116} className="block w-full h-[116px]" />
+                ) : (
+                  <div className="h-[116px] flex items-center justify-center text-[10px] text-[#64748b]">
+                    Preview paused
+                  </div>
+                )}
+              </div>
+              <div className="mt-1.5 grid grid-cols-3 gap-1 text-[10px] text-[#94a3b8] font-mono-cad">
+                <div className="bg-[#1a1f29] rounded px-1.5 py-0.5 text-center">
+                  {doc.entities.length} obj
+                </div>
+                <div className="bg-[#1a1f29] rounded px-1.5 py-0.5 text-center">
+                  {doc.layers.length} lay
+                </div>
+                <div className="bg-[#1a1f29] rounded px-1.5 py-0.5 text-center uppercase">
+                  {doc.settings.units}
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-[#282f3c] pt-1.5 space-y-1 text-[10.5px] text-[#cbd5e1]">
+              <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={updatePreview}
+                  onChange={(e) => setUpdatePreview(e.target.checked)}
+                />
+                <span>Live thumbnail preview</span>
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={alsoSaveWorkspace}
+                  onChange={(e) => setAlsoSaveWorkspace(e.target.checked)}
+                />
+                <span>Also update Workspace copy</span>
+              </label>
+            </div>
+          </div>
         </div>
 
+        {/* File Name + Files of Type (matching Screenshot 2) */}
+        <div className="bg-[#161a21] border border-[#2e3542] rounded p-2.5 space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-[90px_1fr] items-center gap-2">
+            <label className="text-[11px] font-medium text-[#cbd5e1]">File name:</label>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                autoFocus
+                value={baseName}
+                onChange={(e) => setBaseName(e.target.value)}
+                className="flex-1 bg-[#101319] border border-[#384152] rounded px-2.5 py-1.5 text-white focus:outline-none focus:border-[#38bdf8]"
+              />
+              <span className="px-2.5 py-1.5 rounded bg-[#1d232e] border border-[#343c4a] font-mono-cad text-[#38bdf8] font-semibold">
+                {formatExtensionLabel(format, filename)}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-[90px_1fr] items-center gap-2">
+            <label className="text-[11px] font-medium text-[#cbd5e1]">Files of type:</label>
+            <select
+              value={format}
+              onChange={(e) => {
+                const next = e.target.value as SaveAsFormat;
+                setFormat(next);
+                if (next === 'local') setPlace('workspace');
+                else if (next === 'dwt' || next === 'dws') setPlace('templates');
+                else if (place === 'workspace') setPlace('disk');
+              }}
+              className="w-full bg-[#101319] border border-[#384152] rounded px-2.5 py-1.5 text-white focus:outline-none focus:border-[#38bdf8]"
+            >
+              {SAVE_AS_FORMAT_LIST.map((opt) => (
+                <option key={opt.id} value={opt.id} className="bg-[#161a21] text-white">
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="text-[11px] text-[#94a3b8] pl-0 sm:pl-[98px]">{activeFormatMeta.desc}</div>
+
+          {(format === 'svg' || format === 'png') && (
+            <div className="flex items-center justify-between pt-1.5 border-t border-[#262c38]">
+              <span className="text-[#94a3b8] text-[11px]">Export Background Theme</span>
+              <div className="flex items-center gap-1">
+                {(['dark', 'light'] as const).map((bg) => (
+                  <button
+                    key={bg}
+                    type="button"
+                    onClick={() => setBackground(bg)}
+                    className={`px-2.5 py-1 rounded border capitalize text-[11px] ${
+                      background === bg
+                        ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                        : 'bg-[#11141a] border-[#343b48] text-[#94a3b8]'
+                    }`}
+                  >
+                    {bg}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {format === 'pdf' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#262c38] text-[11px]">
+              <div className="flex items-center gap-2">
+                <span className="text-[#94a3b8]">Paper:</span>
+                <select
+                  value={paperSize}
+                  onChange={(e) => setPaperSize(e.target.value as PaperSizeName)}
+                  className="bg-[#11141a] border border-[#343b48] rounded px-2 py-0.5 text-white"
+                >
+                  {(['A4', 'A3', 'A2', 'A1', 'A0'] as PaperSizeName[]).map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+                <select
+                  value={orientation}
+                  onChange={(e) => setOrientation(e.target.value as 'landscape' | 'portrait')}
+                  className="bg-[#11141a] border border-[#343b48] rounded px-2 py-0.5 text-white"
+                >
+                  <option value="landscape">Landscape</option>
+                  <option value="portrait">Portrait</option>
+                </select>
+                <select
+                  value={colorMode}
+                  onChange={(e) => setColorMode(e.target.value as 'color' | 'monochrome')}
+                  className="bg-[#11141a] border border-[#343b48] rounded px-2 py-0.5 text-white"
+                >
+                  <option value="color">Color</option>
+                  <option value="monochrome">Monochrome</option>
+                </select>
+              </div>
+              {onOpenPrintModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenPrintModal();
+                  }}
+                  className="text-[#38bdf8] hover:underline"
+                >
+                  Full Page Setup...
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Footer note + Save / Cancel */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex items-center gap-2 text-[11px] text-[#94a3b8]">
+            {format.startsWith('dwg') ? (
+              <span className="text-[#fde68a]">
+                <strong>.DWG</strong> saves cleanly for CAD MASTER round-trip; for desktop Autodesk AutoCAD, export <strong>.DXF</strong>.
+              </span>
+            ) : (
+              <span>Pick any AutoCAD .DWG / .DXF release (R12–2018), .DWT, .DWS, .CADMASTER, .PDF, .SVG, or .PNG.</span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onConvertDwgToDxf();
+              }}
+              className="px-2 py-0.5 rounded bg-[#232934] hover:bg-[#313a4a] text-[#38bdf8] border border-[#364052] whitespace-nowrap"
+            >
+              .DWG → .DXF
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="submit"
+              className="px-5 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold flex items-center gap-1.5"
+            >
+              <Save size={14} />
+              {place === 'workspace' || format === 'local' ? 'Save to Workspace' : 'Save'}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-1.5 rounded bg-[#2c3340] hover:bg-[#374050] text-[#cbd5e1]"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
+export const DrawingPropertiesModal: React.FC<{
+  doc: DrawingDocument;
+  linkedFileLabel?: string | null;
+  onSaveMetadata: (patch: Partial<DrawingDocument['metadata']>) => void;
+  onClose: () => void;
+}> = ({ doc, linkedFileLabel, onSaveMetadata, onClose }) => {
+  const [title, setTitle] = useState(doc.metadata.title || '');
+  const [subject, setSubject] = useState(doc.metadata.subject || '');
+  const [author, setAuthor] = useState(doc.metadata.author || '');
+  const [keywords, setKeywords] = useState(doc.metadata.keywords || '');
+  const [description, setDescription] = useState(doc.metadata.description || '');
+  const bbox = useMemo(() => getDocumentBBox(doc.entities, doc.blocks), [doc.entities, doc.blocks]);
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSaveMetadata({ title, subject, author, keywords, description });
+    onClose();
+  };
+
+  return (
+    <ModalShell title={`Drawing Properties — ${doc.metadata.filename}`} onClose={onClose} width="max-w-lg">
+      <form onSubmit={handleSave} className="space-y-3 text-xs">
+        <div className="grid grid-cols-2 gap-2 bg-[#151920] border border-[#2d3442] rounded p-2.5 text-[11px]">
+          <div>
+            <span className="text-[#94a3b8]">File Name:</span>{' '}
+            <strong className="text-white">{doc.metadata.filename}</strong>
+          </div>
+          <div>
+            <span className="text-[#94a3b8]">Units:</span>{' '}
+            <strong className="text-[#38bdf8] uppercase">{doc.settings.units}</strong>
+          </div>
+          <div className="col-span-2 truncate">
+            <span className="text-[#94a3b8]">Disk Location:</span>{' '}
+            <span className="text-[#cbd5e1]">{linkedFileLabel || 'Workspace / Unlinked'}</span>
+          </div>
+          <div>
+            <span className="text-[#94a3b8]">Model Objects:</span>{' '}
+            <strong className="text-white">{doc.entities.length}</strong>
+          </div>
+          <div>
+            <span className="text-[#94a3b8]">Layers / Blocks:</span>{' '}
+            <strong className="text-white">{doc.layers.length} / {Object.keys(doc.blocks).length}</strong>
+          </div>
+          {bbox && (
+            <div className="col-span-2 font-mono-cad text-[10.5px] text-[#94a3b8]">
+              Extents: ({bbox.minX.toFixed(1)}, {bbox.minY.toFixed(1)}) → ({bbox.maxX.toFixed(1)}, {bbox.maxY.toFixed(1)})
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <Field label="Title">
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1.5 text-white"
+            />
+          </Field>
+          <Field label="Author">
+            <input
+              type="text"
+              value={author}
+              onChange={(e) => setAuthor(e.target.value)}
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1.5 text-white"
+            />
+          </Field>
+          <Field label="Subject">
+            <input
+              type="text"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1.5 text-white"
+            />
+          </Field>
+          <Field label="Keywords">
+            <input
+              type="text"
+              value={keywords}
+              onChange={(e) => setKeywords(e.target.value)}
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1.5 text-white"
+            />
+          </Field>
+        </div>
+
+        <Field label="Comments / Description">
+          <textarea
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1.5 text-white resize-none"
+          />
+        </Field>
+
         <div className="flex justify-end gap-2 pt-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3.5 py-1.5 rounded bg-[#2c3340] hover:bg-[#374050] text-[#cbd5e1]"
-          >
+          <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded bg-[#2c3340] hover:bg-[#374050] text-[#cbd5e1]">
             Cancel
           </button>
-          <button
-            type="submit"
-            className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold flex items-center gap-1.5"
-          >
-            <Download size={14} />
-            {format === 'pdf'
-              ? 'Continue to Plot Setup'
-              : format === 'local'
-                ? 'Save to Browser Cache'
-                : `Choose Location & Save .${format.toUpperCase()}`}
+          <button type="submit" className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold">
+            Save Properties
           </button>
         </div>
       </form>
@@ -2509,6 +3164,8 @@ export const QSelectModal: React.FC<{
   const [entityType, setEntityType] = useState<'ALL' | CadEntity['type']>('ALL');
   const [layerId, setLayerId] = useState<'ALL' | string>('ALL');
   const [color, setColor] = useState<'ALL' | string>('ALL');
+  const [linetype, setLinetype] = useState<'ALL' | string>('ALL');
+  const [excludeLocked, setExcludeLocked] = useState(false);
   const [mode, setMode] = useState<'replace' | 'add' | 'remove'>('replace');
 
   const typeCounts = useMemo(() => {
@@ -2529,9 +3186,31 @@ export const QSelectModal: React.FC<{
     return Array.from(set).sort();
   }, [entities]);
 
+  const distinctLinetypes = useMemo(() => {
+    const set = new Set<string>();
+    for (const ent of entities) {
+      if (ent.type === 'point' && ent.isDefpoint) continue;
+      set.add(ent.linetype || 'BYLAYER');
+    }
+    return Array.from(set).sort();
+  }, [entities]);
+
+  const lockedLayerIds = useMemo(
+    () => new Set(layers.filter((l) => l.locked).map((l) => l.id)),
+    [layers]
+  );
+
   const matched = useMemo(
-    () => filterEntitiesForQuickSelect(entities, { entityType, layerId, color }),
-    [color, entities, entityType, layerId]
+    () =>
+      filterEntitiesForQuickSelect(entities, {
+        entityType,
+        layerId,
+        color,
+        linetype,
+        excludeLocked,
+        lockedLayerIds,
+      }),
+    [color, entities, entityType, excludeLocked, layerId, linetype, lockedLayerIds]
   );
 
   return (
@@ -2561,26 +3240,52 @@ export const QSelectModal: React.FC<{
             <option value="ALL">All Layers</option>
             {layers.map((l) => (
               <option key={l.id} value={l.id}>
-                {l.name}
+                {l.name}{l.locked ? ' (Locked)' : ''}
               </option>
             ))}
           </select>
         </Field>
 
-        <Field label="Color">
-          <select
-            value={color}
-            onChange={(e) => setColor(e.target.value)}
-            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white"
-          >
-            <option value="ALL">All Colors</option>
-            {distinctColors.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="Color">
+            <select
+              value={color}
+              onChange={(e) => setColor(e.target.value)}
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white"
+            >
+              <option value="ALL">All Colors</option>
+              {distinctColors.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Linetype">
+            <select
+              value={linetype}
+              onChange={(e) => setLinetype(e.target.value)}
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white"
+            >
+              <option value="ALL">All Linetypes</option>
+              {distinctLinetypes.map((lt) => (
+                <option key={lt} value={lt}>
+                  {lt}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        <label className="flex items-center gap-2 cursor-pointer text-[11px] text-[#cbd5e1]">
+          <input
+            type="checkbox"
+            checked={excludeLocked}
+            onChange={(e) => setExcludeLocked(e.target.checked)}
+          />
+          <span>Exclude objects on locked layers</span>
+        </label>
 
         <Field label="How to Apply">
           <div className="grid grid-cols-3 gap-1.5">

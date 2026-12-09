@@ -48,6 +48,9 @@ export interface RenderTransientState {
   cursorScreen: Point2D | null;
   snapResult: SnapResult | null;
   selectionBox: { startScreen: Point2D; currentScreen: Point2D; subtract?: boolean } | null;
+  selectionLasso?: { pointsScreen: Point2D[]; isCrossing: boolean; subtract?: boolean } | null;
+  selectionPolygon?: { pointsWorld: Point2D[]; cursorWorld: Point2D; isCrossing: boolean } | null;
+  overlapCount?: number;
   previewEntities: CadEntity[];
   activePrompt?: string;
   basePoint?: Point2D | null;
@@ -374,7 +377,8 @@ function drawHighlightedOverlayEntities(
   transient: RenderTransientState,
   hiddenLayerIds?: ReadonlySet<string>
 ) {
-  const hoveredId = transient.hoveredId;
+  const showPreview = doc.settings.selectionPreview !== false;
+  const hoveredId = showPreview ? transient.hoveredId : null;
   const hlIds = transient.highlightIds;
   if (!hoveredId && (!hlIds || hlIds.size === 0)) return;
   const layerMap = new Map(doc.layers.map((l) => [l.id, l]));
@@ -675,9 +679,69 @@ export function renderCadViewport(
         : isCrossing
           ? 'rgba(74, 222, 128, 0.92)'
           : 'rgba(125, 211, 252, 0.92)';
-      const label = isCrossing ? (subtract ? 'Crossing -' : 'Crossing') : subtract ? 'Window -' : 'Window';
+      const hitCount = transient.highlightIds?.size ?? 0;
+      const baseLabel = isCrossing ? (subtract ? 'Crossing -' : 'Crossing') : subtract ? 'Window -' : 'Window';
+      const label = hitCount > 0 ? `${baseLabel} (${hitCount})` : baseLabel;
       ctx.fillText(label, x + 5, y + 4);
     }
+    ctx.restore();
+  }
+
+  // Freehand Lasso Selection Polygon
+  if (transient.selectionLasso && transient.selectionLasso.pointsScreen.length >= 2) {
+    const { pointsScreen, isCrossing, subtract } = transient.selectionLasso;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pointsScreen[0].x, pointsScreen[0].y);
+    for (let i = 1; i < pointsScreen.length; i++) {
+      ctx.lineTo(pointsScreen[i].x, pointsScreen[i].y);
+    }
+    if (pointsScreen.length >= 3) {
+      ctx.closePath();
+      ctx.fillStyle = subtract
+        ? 'rgba(249, 115, 22, 0.15)'
+        : isCrossing
+          ? 'rgba(34, 197, 94, 0.15)'
+          : 'rgba(56, 189, 248, 0.15)';
+      ctx.fill();
+    }
+    ctx.strokeStyle = subtract ? '#f97316' : isCrossing ? '#22c55e' : '#38bdf8';
+    ctx.lineWidth = 1.35;
+    if (isCrossing) ctx.setLineDash([6, 4]);
+    ctx.stroke();
+
+    const lastPt = pointsScreen[pointsScreen.length - 1];
+    ctx.setLineDash([]);
+    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = subtract ? '#fb923c' : isCrossing ? '#4ade80' : '#7dd3fc';
+    const hitCount = transient.highlightIds?.size ?? 0;
+    const lassoLabel = `${isCrossing ? 'Crossing Lasso' : 'Window Lasso'}${subtract ? ' -' : ''}${
+      hitCount > 0 ? ` (${hitCount})` : ''
+    }`;
+    ctx.fillText(lassoLabel, lastPt.x + 12, lastPt.y - 10);
+    ctx.restore();
+  }
+
+  // Window Polygon (WPOLYGON) / Crossing Polygon (CPOLYGON) Shading
+  if (transient.selectionPolygon && transient.selectionPolygon.pointsWorld.length >= 1) {
+    const { pointsWorld, cursorWorld, isCrossing } = transient.selectionPolygon;
+    const allPts = [...pointsWorld, cursorWorld].map((p) => worldToScreen(p, overlayCamera));
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(allPts[0].x, allPts[0].y);
+    for (let i = 1; i < allPts.length; i++) {
+      ctx.lineTo(allPts[i].x, allPts[i].y);
+    }
+    if (allPts.length >= 3) {
+      ctx.closePath();
+      ctx.fillStyle = isCrossing ? 'rgba(34, 197, 94, 0.14)' : 'rgba(56, 189, 248, 0.14)';
+      ctx.fill();
+    }
+    ctx.strokeStyle = isCrossing ? '#22c55e' : '#38bdf8';
+    ctx.lineWidth = 1.3;
+    if (isCrossing) ctx.setLineDash([6, 4]);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -751,6 +815,29 @@ export function renderCadViewport(
       lightBg,
       doc.settings.pickboxSize ?? 10
     );
+
+    // AutoCAD Selection Cycling Double-Square Overlap Indicator
+    if (
+      (transient.overlapCount ?? 0) > 1 &&
+      doc.settings.selectionCycling !== false &&
+      !transient.selectionBox &&
+      !transient.selectionLasso
+    ) {
+      const bx = transient.cursorScreen.x + 12;
+      const by = transient.cursorScreen.y - 20;
+      ctx.save();
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.fillStyle = 'rgba(22, 26, 33, 0.85)';
+      ctx.lineWidth = 1.1;
+      ctx.fillRect(bx, by, 9, 9);
+      ctx.strokeRect(bx, by, 9, 9);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.fillRect(bx + 4, by - 4, 9, 9);
+      ctx.strokeRect(bx + 4, by - 4, 9, 9);
+      ctx.restore();
+    }
+
     if ((doc.settings.dynInput || transient.activePrompt) && transient.cursorWorld) {
       drawDynamicHud(
         ctx,

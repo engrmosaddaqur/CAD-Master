@@ -1198,7 +1198,10 @@ export function distanceToEntity(p: Point2D, entity: CadEntity, blocks?: Record<
       const cy = Math.max(last.y - h, Math.min(p.y, last.y + h));
       minD = Math.min(minD, dist(p, { x: cx, y: cy }));
     }
-    if (entity.type === 'hatch' && pointInPolygon(p, entity.boundary)) {
+    if (
+      (entity.type === 'hatch' && pointInPolygon(p, entity.boundary)) ||
+      (entity.type === 'polyline' && (entity.wipeout || entity.filled) && entity.points.length >= 3 && pointInPolygon(p, entity.points))
+    ) {
       return 0;
     }
     return minD;
@@ -1278,14 +1281,52 @@ export function distanceToEntity(p: Point2D, entity: CadEntity, blocks?: Record<
   }
 }
 
+function measureEntityHit(
+  p: Point2D,
+  ent: CadEntity,
+  toleranceWorld: number,
+  blocks?: Record<string, BlockDefinition>
+): { d: number; isFillInterior: boolean } {
+  if (ent.type === 'hatch') {
+    const segs = getEntitySegments(ent);
+    let minD = Infinity;
+    for (const [a, b] of segs) {
+      minD = Math.min(minD, closestPointOnSegment(p, a, b).distance);
+    }
+    if (minD <= toleranceWorld) {
+      return { d: minD, isFillInterior: false };
+    }
+    if (pointInPolygon(p, ent.boundary)) {
+      return { d: 0, isFillInterior: true };
+    }
+    return { d: minD, isFillInterior: false };
+  }
+  if (ent.type === 'polyline' && (ent.wipeout || ent.filled) && ent.points.length >= 3) {
+    const segs = getEntitySegments(ent);
+    let minD = Infinity;
+    for (const [a, b] of segs) {
+      minD = Math.min(minD, closestPointOnSegment(p, a, b).distance);
+    }
+    if (minD <= toleranceWorld) {
+      return { d: minD, isFillInterior: false };
+    }
+    if (pointInPolygon(p, ent.points)) {
+      return { d: 0, isFillInterior: true };
+    }
+    return { d: minD, isFillInterior: false };
+  }
+  return { d: distanceToEntity(p, ent, blocks), isFillInterior: false };
+}
+
 export function hitTestEntities(
   p: Point2D,
   entities: CadEntity[],
   toleranceWorld: number,
   blocks?: Record<string, BlockDefinition>
 ): CadEntity | null {
-  let best: CadEntity | null = null;
-  let bestDist = toleranceWorld;
+  let bestDirect: CadEntity | null = null;
+  let bestDirectDist = toleranceWorld;
+  let bestFill: CadEntity | null = null;
 
   if (entities.length >= 64) {
     const idx = getCachedSpatialIndex(entities, blocks, getCachedEntityBBox);
@@ -1293,13 +1334,15 @@ export function hitTestEntities(
     for (let k = candidates.length - 1; k >= 0; k--) {
       const ent = entities[candidates[k]];
       if (ent.type === 'point' && ent.isDefpoint) continue;
-      const d = distanceToEntity(p, ent, blocks);
-      if (d <= bestDist) {
-        bestDist = d;
-        best = ent;
+      const { d, isFillInterior } = measureEntityHit(p, ent, toleranceWorld, blocks);
+      if (isFillInterior) {
+        if (!bestFill) bestFill = ent;
+      } else if (d <= bestDirectDist) {
+        bestDirectDist = d;
+        bestDirect = ent;
       }
     }
-    return best;
+    return bestDirect ?? bestFill;
   }
 
   for (let i = entities.length - 1; i >= 0; i--) {
@@ -1308,21 +1351,23 @@ export function hitTestEntities(
     if (ent.type !== 'xline' && ent.type !== 'ray') {
       const b = getCachedEntityBBox(ent, blocks);
       if (
-        b.maxX < p.x - bestDist ||
-        b.minX > p.x + bestDist ||
-        b.maxY < p.y - bestDist ||
-        b.minY > p.y + bestDist
+        b.maxX < p.x - toleranceWorld ||
+        b.minX > p.x + toleranceWorld ||
+        b.maxY < p.y - toleranceWorld ||
+        b.minY > p.y + toleranceWorld
       ) {
         continue;
       }
     }
-    const d = distanceToEntity(p, ent, blocks);
-    if (d <= bestDist) {
-      bestDist = d;
-      best = ent;
+    const { d, isFillInterior } = measureEntityHit(p, ent, toleranceWorld, blocks);
+    if (isFillInterior) {
+      if (!bestFill) bestFill = ent;
+    } else if (d <= bestDirectDist) {
+      bestDirectDist = d;
+      bestDirect = ent;
     }
   }
-  return best;
+  return bestDirect ?? bestFill;
 }
 
 export function hitTestAllEntities(
@@ -1331,7 +1376,7 @@ export function hitTestAllEntities(
   toleranceWorld: number,
   blocks?: Record<string, BlockDefinition>
 ): CadEntity[] {
-  const hits: Array<{ ent: CadEntity; d: number; order: number }> = [];
+  const hits: Array<{ ent: CadEntity; d: number; order: number; isFillInterior: boolean }> = [];
 
   if (entities.length >= 64) {
     const idx = getCachedSpatialIndex(entities, blocks, getCachedEntityBBox);
@@ -1340,12 +1385,15 @@ export function hitTestAllEntities(
       const order = candidates[k];
       const ent = entities[order];
       if (ent.type === 'point' && ent.isDefpoint) continue;
-      const d = distanceToEntity(p, ent, blocks);
+      const { d, isFillInterior } = measureEntityHit(p, ent, toleranceWorld, blocks);
       if (d <= toleranceWorld) {
-        hits.push({ ent, d, order });
+        hits.push({ ent, d, order, isFillInterior });
       }
     }
-    hits.sort((a, b) => (Math.abs(a.d - b.d) > 1e-6 ? a.d - b.d : b.order - a.order));
+    hits.sort((a, b) => {
+      if (a.isFillInterior !== b.isFillInterior) return a.isFillInterior ? 1 : -1;
+      return Math.abs(a.d - b.d) > 1e-6 ? a.d - b.d : b.order - a.order;
+    });
     return hits.map((h) => h.ent);
   }
 
@@ -1363,12 +1411,15 @@ export function hitTestAllEntities(
         continue;
       }
     }
-    const d = distanceToEntity(p, ent, blocks);
+    const { d, isFillInterior } = measureEntityHit(p, ent, toleranceWorld, blocks);
     if (d <= toleranceWorld) {
-      hits.push({ ent, d, order: i });
+      hits.push({ ent, d, order: i, isFillInterior });
     }
   }
-  hits.sort((a, b) => (Math.abs(a.d - b.d) > 1e-6 ? a.d - b.d : b.order - a.order));
+  hits.sort((a, b) => {
+    if (a.isFillInterior !== b.isFillInterior) return a.isFillInterior ? 1 : -1;
+    return Math.abs(a.d - b.d) > 1e-6 ? a.d - b.d : b.order - a.order;
+  });
   return hits.map((h) => h.ent);
 }
 
@@ -1391,8 +1442,10 @@ export function selectEntitiesInBox(
     }
     return matched;
   }
-  return entities.filter((ent) =>
-    isCrossing ? entityIntersectsBox(ent, box, blocks) : entityInsideBox(ent, box, blocks)
+  return entities.filter(
+    (ent) =>
+      !(ent.type === 'point' && ent.isDefpoint) &&
+      (isCrossing ? entityIntersectsBox(ent, box, blocks) : entityInsideBox(ent, box, blocks))
   );
 }
 
@@ -1528,6 +1581,23 @@ export function entityIntersectsBox(entity: CadEntity, box: BBox, blocks?: Recor
       geom.textCenter.y >= box.minY &&
       geom.textCenter.y <= box.maxY
     );
+  }
+  if (entity.type === 'xline' || entity.type === 'ray') {
+    const pStart =
+      entity.type === 'xline'
+        ? sub(entity.origin, scaleVec(entity.direction, 1e6))
+        : entity.origin;
+    const pEnd = add(entity.origin, scaleVec(entity.direction, 1e6));
+    if (
+      entity.type === 'ray' &&
+      entity.origin.x >= box.minX &&
+      entity.origin.x <= box.maxX &&
+      entity.origin.y >= box.minY &&
+      entity.origin.y <= box.maxY
+    ) {
+      return true;
+    }
+    return boxEdges.some(([ba, bb]) => Boolean(segmentIntersection(pStart, pEnd, ba, bb)));
   }
   return true;
 }
@@ -1667,10 +1737,165 @@ export function entityIntersectsFence(
   return false;
 }
 
+function getEntityPolygonSamplePoints(
+  entity: CadEntity,
+  blocks?: Record<string, BlockDefinition>,
+  depth = 0
+): Point2D[] {
+  if (entity.type === 'point') return [entity.position];
+  if (entity.type === 'circle') {
+    const pts: Point2D[] = [];
+    for (let i = 0; i < 16; i++) {
+      pts.push(polarPoint(entity.center, entity.radius, (i * Math.PI * 2) / 16));
+    }
+    return pts;
+  }
+  if (entity.type === 'arc') {
+    const sweep = arcSweep(entity.startAngle, entity.endAngle);
+    const pts: Point2D[] = [];
+    for (let i = 0; i <= 16; i++) {
+      pts.push(polarPoint(entity.center, entity.radius, entity.startAngle + (sweep * i) / 16));
+    }
+    return pts;
+  }
+  if (entity.type === 'ellipse') {
+    return getEllipsePoints(entity, 24);
+  }
+  if (entity.type === 'blockref') {
+    const def = blocks?.[entity.blockName];
+    if (!def || def.entities.length === 0 || depth >= 8) return [entity.position];
+    const pts: Point2D[] = [];
+    for (const child of def.entities) {
+      const tr = transformEntityForBlock(child, entity, def.basePoint);
+      pts.push(...getEntityPolygonSamplePoints(tr, blocks, depth + 1));
+    }
+    return pts;
+  }
+  if (entity.type === 'dimension') {
+    const geom = getDimensionGeometry(entity);
+    const pts: Point2D[] = [geom.textCenter];
+    for (const [a, b] of geom.segments) {
+      pts.push(a, b);
+    }
+    return pts;
+  }
+  const segs = getEntitySegments(entity);
+  if (segs.length > 0) {
+    const pts: Point2D[] = [];
+    for (const [a, b] of segs) {
+      pts.push(a, midpoint(a, b), b);
+    }
+    return pts;
+  }
+  const b = getCachedEntityBBox(entity, blocks);
+  return [
+    { x: b.minX, y: b.minY },
+    { x: b.maxX, y: b.minY },
+    { x: b.maxX, y: b.maxY },
+    { x: b.minX, y: b.maxY },
+  ];
+}
+
+export function entityInsidePolygon(
+  entity: CadEntity,
+  polygon: Point2D[],
+  blocks?: Record<string, BlockDefinition>,
+  depth = 0
+): boolean {
+  if (polygon.length < 3) return false;
+  if (entity.type === 'xline' || entity.type === 'ray') return false;
+  if (entity.type === 'point' && entity.isDefpoint) return false;
+
+  const samples = getEntityPolygonSamplePoints(entity, blocks, depth);
+  if (samples.length === 0) return false;
+  for (const pt of samples) {
+    if (!pointInPolygon(pt, polygon)) return false;
+  }
+
+  // Ensure no boundary segment crosses out of a concave polygon
+  const closedLoop = [...polygon, polygon[0]];
+  if (entityIntersectsFence(entity, closedLoop, blocks, depth)) {
+    // Only reject edge-based entities if an interior vertex/edge crosses the boundary
+    const segs = getEntitySegments(entity);
+    if (segs.length > 0) {
+      for (const [a, b] of segs) {
+        for (let i = 0; i < polygon.length; i++) {
+          const pa = polygon[i];
+          const pb = polygon[(i + 1) % polygon.length];
+          if (segmentIntersection(a, b, pa, pb)) return false;
+        }
+      }
+    } else if (entity.type === 'circle' || entity.type === 'arc' || entity.type === 'ellipse') {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function entityIntersectsPolygon(
+  entity: CadEntity,
+  polygon: Point2D[],
+  blocks?: Record<string, BlockDefinition>,
+  depth = 0
+): boolean {
+  if (polygon.length < 3) return false;
+  if (entity.type === 'point' && entity.isDefpoint) return false;
+
+  const samples = getEntityPolygonSamplePoints(entity, blocks, depth);
+  for (const pt of samples) {
+    if (pointInPolygon(pt, polygon)) return true;
+  }
+
+  const closedLoop = [...polygon, polygon[0]];
+  return entityIntersectsFence(entity, closedLoop, blocks, depth);
+}
+
+export function selectEntitiesInPolygon(
+  entities: CadEntity[],
+  polygon: Point2D[],
+  isCrossing: boolean,
+  blocks?: Record<string, BlockDefinition>
+): CadEntity[] {
+  if (polygon.length < 3) return [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const pt of polygon) {
+    if (pt.x < minX) minX = pt.x;
+    if (pt.y < minY) minY = pt.y;
+    if (pt.x > maxX) maxX = pt.x;
+    if (pt.y > maxY) maxY = pt.y;
+  }
+
+  if (entities.length >= 64) {
+    const idx = getCachedSpatialIndex(entities, blocks, getCachedEntityBBox);
+    const candidates = idx.queryBBox(minX, minY, maxX, maxY, true);
+    const matched: CadEntity[] = [];
+    for (let k = 0; k < candidates.length; k++) {
+      const ent = entities[candidates[k]];
+      if (ent.type === 'point' && ent.isDefpoint) continue;
+      if (isCrossing ? entityIntersectsPolygon(ent, polygon, blocks) : entityInsidePolygon(ent, polygon, blocks)) {
+        matched.push(ent);
+      }
+    }
+    return matched;
+  }
+
+  return entities.filter(
+    (ent) =>
+      !(ent.type === 'point' && ent.isDefpoint) &&
+      (isCrossing ? entityIntersectsPolygon(ent, polygon, blocks) : entityInsidePolygon(ent, polygon, blocks))
+  );
+}
+
 export interface QuickSelectCriteria {
   entityType: 'ALL' | CadEntity['type'];
   layerId: 'ALL' | string;
   color: 'ALL' | string;
+  linetype?: 'ALL' | string;
+  excludeLocked?: boolean;
+  lockedLayerIds?: ReadonlySet<string>;
 }
 
 export function filterEntitiesForQuickSelect(
@@ -1679,9 +1904,13 @@ export function filterEntitiesForQuickSelect(
 ): CadEntity[] {
   return entities.filter((ent) => {
     if (ent.type === 'point' && ent.isDefpoint) return false;
+    if (criteria.excludeLocked && criteria.lockedLayerIds?.has(ent.layerId)) return false;
     if (criteria.entityType !== 'ALL' && ent.type !== criteria.entityType) return false;
     if (criteria.layerId !== 'ALL' && ent.layerId !== criteria.layerId) return false;
     if (criteria.color !== 'ALL' && ent.color.toUpperCase() !== criteria.color.toUpperCase()) return false;
+    if (criteria.linetype && criteria.linetype !== 'ALL' && ent.linetype.toUpperCase() !== criteria.linetype.toUpperCase()) {
+      return false;
+    }
     return true;
   });
 }

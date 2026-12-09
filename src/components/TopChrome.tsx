@@ -48,10 +48,17 @@ import {
   Check,
   Terminal,
   Maximize,
+  Share2,
+  ShieldCheck,
+  FileCode,
+  Clock,
+  LogOut,
+  Paperclip,
 } from 'lucide-react';
 import { CadBrandLogo, CadToolIcon } from './CadIcons';
 import { CadRibbon, type RibbonTabId } from './CadRibbon';
 import { getCommandSuggestions, type CadCommandId } from '../engine/commands';
+import type { RecentFileEntry } from '../engine/storage';
 import type { DrawingDocument } from '../engine/types';
 import type { RightPanelTab } from './RightPanels';
 
@@ -92,12 +99,31 @@ interface TopChromeProps {
       | 'close_tab'
       | 'save'
       | 'saveas'
+      | 'saveas_modal'
+      | 'insert_file'
+      | 'export_dwg_2018'
+      | 'export_dwg_2007'
       | 'export_dxf'
+      | 'export_dxf_2018'
+      | 'export_dxf_2007'
+      | 'export_dxf_r12'
+      | 'export_dwt'
+      | 'export_dws'
+      | 'export_cadmaster'
+      | 'export_json'
+      | 'export_pdf'
       | 'export_svg'
       | 'export_png'
+      | 'export_layout_model'
+      | 'share_transmit'
+      | 'recover_autosave'
+      | 'drawing_props'
       | 'dwg_info'
       | 'print'
+      | 'exit'
   ) => void;
+  recentFiles?: RecentFileEntry[];
+  onOpenRecentFile?: (filename: string) => void;
   onEditAction: (action: 'undo' | 'redo' | 'cut_clip' | 'copy_clip' | 'paste_clip' | 'select_all' | 'deselect') => void;
   onSetActiveLayer: (layerId: string) => void;
   onToggleActiveLayerProp?: (prop: 'visible' | 'frozen' | 'locked') => void;
@@ -164,6 +190,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   onChangePlatformMode,
   onExecuteCommand,
   onFileAction,
+  recentFiles = [],
+  onOpenRecentFile,
   onEditAction,
   onSetActiveLayer,
   onToggleActiveLayerProp,
@@ -257,26 +285,67 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     setOpenSubIdx(null);
   };
 
+  const recentMenuItems: MenuItemDef[] = recentFiles.slice(0, 9).map((rf, idx) => ({
+    label: `${idx + 1}  ${rf.filename}`,
+    shortcut: `${rf.entityCount} obj`,
+    divider: idx === 0,
+    icon: <Clock size={12} className="text-[#475569]" />,
+    action: () => onOpenRecentFile?.(rf.filename),
+  }));
+
   const menus: Record<string, MenuItemDef[]> = {
     File: [
       { label: 'New...', shortcut: 'Ctrl+N', icon: <FilePlus size={13} />, action: () => onFileAction('new_dwg') },
-      { label: 'New Blank Metric', icon: <FileText size={13} />, action: () => onFileAction('new') },
       { label: 'New from Template...', icon: <Grid size={13} />, action: () => onFileAction('templates') },
-      { label: 'Open (.dwg / .dxf / .svg / .pdf)...', shortcut: 'Ctrl+O', icon: <FolderOpen size={13} />, action: () => onFileAction('open') },
+      { label: 'New Blank Metric', icon: <FileText size={13} />, action: () => onFileAction('new') },
+      { label: 'Open...', shortcut: 'Ctrl+O', icon: <FolderOpen size={13} />, action: () => onFileAction('open') },
       { label: 'Close', shortcut: 'Ctrl+W', icon: <X size={13} />, action: () => onFileAction('close_tab') },
+      { label: 'Import...', divider: true, icon: <Download size={13} />, action: () => onFileAction('open') },
+      { label: 'Attach / Insert File as Block...', icon: <Paperclip size={13} />, action: () => onFileAction('insert_file') },
       { label: 'Save', shortcut: 'Ctrl+S', divider: true, icon: <Save size={13} />, action: () => onFileAction('save') },
       { label: 'Save As...', shortcut: 'Ctrl+Shift+S', icon: <SaveAll size={13} />, action: () => onFileAction('saveas') },
+      { label: 'Save As (CAD Format Options)...', icon: <Sliders size={13} />, action: () => onFileAction('saveas_modal') },
       {
         label: 'Export',
-        icon: <Download size={13} />,
+        divider: true,
+        icon: <FileCode size={13} />,
         submenu: [
-          { label: 'AutoCAD .DXF...', action: () => onFileAction('export_dxf') },
-          { label: 'Vector .SVG...', action: () => onFileAction('export_svg') },
-          { label: 'High-Res .PNG...', action: () => onFileAction('export_png') },
+          { label: 'AutoCAD 2018 Drawing (.dwg)', action: () => onFileAction('export_dwg_2018') },
+          { label: 'AutoCAD 2007 Drawing (.dwg)', action: () => onFileAction('export_dwg_2007') },
+          { label: 'AutoCAD 2018 DXF (.dxf)', divider: true, action: () => onFileAction('export_dxf_2018') },
+          { label: 'AutoCAD 2007 DXF (.dxf)', action: () => onFileAction('export_dxf_2007') },
+          { label: 'AutoCAD R12 DXF (.dxf)', action: () => onFileAction('export_dxf_r12') },
+          { label: 'Drawing Template (.dwt)', divider: true, action: () => onFileAction('export_dwt') },
+          { label: 'Drawing Standards (.dws)', action: () => onFileAction('export_dws') },
+          { label: 'CAD MASTER Native (.cadmaster)', divider: true, action: () => onFileAction('export_cadmaster') },
+          { label: 'CAD JSON Archive (.json)', action: () => onFileAction('export_json') },
+          { label: 'Vector PDF (.pdf)', divider: true, action: () => onFileAction('export_pdf') },
+          { label: 'Vector SVG (.svg)', action: () => onFileAction('export_svg') },
+          { label: 'High-Res PNG (.png)', action: () => onFileAction('export_png') },
         ],
       },
+      { label: 'Export Layout to Model...', icon: <Maximize2 size={13} />, action: () => onFileAction('export_layout_model') },
       { label: 'DWG Converter & Formats...', icon: <RefreshCw size={13} />, action: () => onFileAction('dwg_info') },
-      { label: 'Plot...', shortcut: 'Ctrl+P', divider: true, icon: <Printer size={13} />, action: () => onFileAction('print') },
+      { label: 'eTransmit / Share...', divider: true, icon: <Share2 size={13} />, action: () => onFileAction('share_transmit') },
+      { label: 'Page Setup Manager...', divider: true, icon: <Sliders size={13} />, action: () => onFileAction('print') },
+      { label: 'Plot Preview', icon: <Eye size={13} />, action: () => onFileAction('print') },
+      { label: 'Plot...', shortcut: 'Ctrl+P', icon: <Printer size={13} />, action: () => onFileAction('print') },
+      { label: 'Publish (Quick Vector PDF)...', icon: <FileText size={13} />, action: () => onFileAction('export_pdf') },
+      {
+        label: 'Drawing Utilities',
+        divider: true,
+        icon: <Wrench size={13} />,
+        submenu: [
+          { label: 'Purge Unused Layers & Blocks', shortcut: 'PURGE', action: () => onExecuteCommand('PURGE') },
+          { label: 'Audit & Fix Geometry', shortcut: 'AUDIT', action: () => onExecuteCommand('AUDIT') },
+          { label: 'Overkill (Duplicates)', shortcut: 'OVERKILL', action: () => onExecuteCommand('OVERKILL') },
+          { label: 'Drawing Units...', shortcut: 'UN', divider: true, action: () => onOpenModal('units') },
+          { label: 'Recover Autosave Snapshot', divider: true, action: () => onFileAction('recover_autosave') },
+        ],
+      },
+      { label: 'Drawing Properties...', shortcut: 'PROPS', icon: <ShieldCheck size={13} />, action: () => onFileAction('drawing_props') },
+      ...recentMenuItems,
+      { label: 'Exit / Close Tab', shortcut: 'Ctrl+Q', divider: true, icon: <LogOut size={13} />, action: () => onFileAction('exit') },
     ],
     Edit: [
       { label: 'Undo', shortcut: 'Ctrl+Z', disabled: !canUndo, icon: <Undo2 size={13} />, action: () => onEditAction('undo') },
@@ -368,9 +437,10 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Docking Palettes', checked: showRightPanels, icon: <Sliders size={13} />, action: onToggleRightPanels },
     ],
     Insert: [
-      { label: 'Block...', shortcut: 'I', icon: <Box size={13} />, action: () => onTogglePanelTab('blocks') },
+      { label: 'Block Palette...', shortcut: 'I', icon: <Box size={13} />, action: () => onTogglePanelTab('blocks') },
+      { label: 'Insert File as Block (.DWG/.DXF/.SVG)...', icon: <FolderOpen size={13} />, action: () => onFileAction('insert_file') },
       { label: 'Create Block...', shortcut: 'B', isCadIcon: true, icon: <CadToolIcon command="BLOCK" size={13} />, action: onCreateBlock },
-      { label: 'Import .DWG / .DXF / .SVG...', divider: true, icon: <FolderOpen size={13} />, action: () => onFileAction('open') },
+      { label: 'Open / Import Drawing...', divider: true, icon: <Download size={13} />, action: () => onFileAction('open') },
     ],
     Format: [
       { label: 'Layer...', shortcut: 'LA', icon: <Layers size={13} />, action: () => onTogglePanelTab('layers') },
@@ -623,15 +693,15 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     const items = menus[openMenu.name];
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-    const dropdownWidth = 252;
+    const dropdownWidth = openMenu.name === 'File' ? 276 : 252;
     const clampedLeft = Math.max(4, Math.min(openMenu.left, vw - dropdownWidth - 4));
     const activeSubItem = openSubIdx !== null ? items[openSubIdx] : null;
-    const flipSubLeft = clampedLeft + dropdownWidth + 204 > vw;
+    const flipSubLeft = clampedLeft + dropdownWidth + 224 > vw;
 
     return (
       <div
         style={{ left: clampedLeft, top: Math.min(openMenu.top, vh - 180), width: dropdownWidth }}
-        className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 max-h-[80vh] overflow-y-auto text-[#1e242d]"
+        className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 max-h-[84vh] overflow-y-auto text-[#1e242d]"
       >
         {items.map((item, idx) => {
           const hasSub = Boolean(item.submenu && item.submenu.length > 0);
@@ -705,9 +775,9 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                 ) : (
                   <div
                     style={{
-                      left: flipSubLeft ? Math.max(4, clampedLeft - 208) : clampedLeft + dropdownWidth - 2,
-                      top: Math.min(openMenu.top + Math.min(idx * 25, 280), vh - 180),
-                      width: 208,
+                      left: flipSubLeft ? Math.max(4, clampedLeft - 224) : clampedLeft + dropdownWidth - 2,
+                      top: Math.min(openMenu.top + Math.min(idx * 24, 340), vh - 260),
+                      width: 224,
                     }}
                     className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 text-[#1e242d]"
                   >
@@ -892,13 +962,16 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             {[
               { label: 'New Drawing', action: () => onFileAction('new_dwg') },
               { label: 'New from Template...', action: () => onFileAction('templates') },
-              { label: 'Open (.dwg / .dxf / .svg / .pdf)...', action: () => onFileAction('open') },
+              { label: 'Open (.dwg / .dxf / .dwt / .svg / .pdf)...', action: () => onFileAction('open') },
+              { label: 'Save', action: () => onFileAction('save') },
               { label: 'Save As (Choose Format)...', action: () => onFileAction('saveas') },
-              { label: 'Export AutoCAD .DXF...', action: () => onFileAction('export_dxf') },
+              { label: 'Export AutoCAD 2018 .DXF...', action: () => onFileAction('export_dxf_2018') },
+              { label: 'Export Vector .PDF...', action: () => onFileAction('export_pdf') },
               { label: 'Export Vector .SVG...', action: () => onFileAction('export_svg') },
               { label: 'Export High-Res .PNG...', action: () => onFileAction('export_png') },
+              { label: 'Drawing Properties...', action: () => onFileAction('drawing_props') },
               { label: 'DWG Converter & Formats...', action: () => onFileAction('dwg_info') },
-              { label: 'Plot / Vector PDF...', action: () => onFileAction('print') },
+              { label: 'Plot / Page Setup...', action: () => onFileAction('print') },
               {
                 label: workspaceMode === 'fastview' ? 'Switch to CAD Edit Mode' : 'Switch to DWG FastView Mode',
                 action: onToggleWorkspaceMode,
