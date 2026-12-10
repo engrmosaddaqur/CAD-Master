@@ -160,17 +160,27 @@ export function exportToSvg(
 
       case 'table': {
         const geom = getTableGridAndTextGeometry(ent);
+        for (const cp of geom.cellPolys) {
+          if (cp.fill && cp.corners.length >= 3) {
+            const ptsAttr = cp.corners.map((p) => `${p.x.toFixed(3)},${(-p.y).toFixed(3)}`).join(' ');
+            out.push(`<polygon points="${ptsAttr}" fill="${escapeXml(cp.fill)}" fill-opacity="0.45" stroke="none" />`);
+          }
+        }
+        const borderCommon = ent.borderColor
+          ? common.replace(/stroke="[^"]*"/, `stroke="${escapeXml(ent.borderColor)}"`)
+          : common;
         for (const [a, bPt] of geom.lines) {
           out.push(
-            `<line x1="${a.x.toFixed(3)}" y1="${(-a.y).toFixed(3)}" x2="${bPt.x.toFixed(3)}" y2="${(-bPt.y).toFixed(3)}" ${common} />`
+            `<line x1="${a.x.toFixed(3)}" y1="${(-a.y).toFixed(3)}" x2="${bPt.x.toFixed(3)}" y2="${(-bPt.y).toFixed(3)}" ${borderCommon} />`
           );
         }
         for (const cell of geom.cellTexts) {
           const cx = cell.center.x.toFixed(3);
           const cy = (-cell.center.y).toFixed(3);
           const rot = ent.rotation ? ` transform="rotate(${(-ent.rotation).toFixed(2)} ${cx} ${cy})"` : '';
+          const cellFill = cell.textColor ? resolveSvgStroke(cell.textColor, layer, bg) : stroke;
           out.push(
-            `<text x="${cx}" y="${cy}" font-size="${cell.height.toFixed(2)}" font-family="sans-serif" fill="${escapeXml(stroke)}" text-anchor="middle" dominant-baseline="central"${rot}>${escapeXml(cell.text)}</text>`
+            `<text x="${cx}" y="${cy}" font-size="${cell.height.toFixed(2)}" font-family="sans-serif" fill="${escapeXml(cellFill)}" text-anchor="middle" dominant-baseline="central"${rot}>${escapeXml(cell.text)}</text>`
           );
         }
         break;
@@ -222,9 +232,25 @@ export function exportToSvg(
       case 'hatch': {
         if (ent.boundary.length < 3) break;
         const ptsAttr = ent.boundary.map((p) => `${p.x.toFixed(3)},${(-p.y).toFixed(3)}`).join(' ');
+        if (ent.backgroundColor) {
+          out.push(
+            `<polygon points="${ptsAttr}" fill="${escapeXml(ent.backgroundColor)}" fill-opacity="0.35" stroke="none" />`
+          );
+        }
         const fillOpacity = ent.pattern === 'SOLID' ? 0.35 : 0.14;
         out.push(
           `<polygon points="${ptsAttr}" fill="${escapeXml(stroke)}" fill-opacity="${fillOpacity}" stroke="${escapeXml(stroke)}" stroke-width="${sw}" />`
+        );
+        break;
+      }
+
+      case 'attdef': {
+        if (ent.invisible) break;
+        const px = ent.position.x.toFixed(3);
+        const py = (-ent.position.y).toFixed(3);
+        const rot = ent.rotation ? ` transform="rotate(${(-ent.rotation).toFixed(2)} ${px} ${py})"` : '';
+        out.push(
+          `<text x="${px}" y="${py}" font-size="${ent.height.toFixed(2)}" font-family="sans-serif" fill="${escapeXml(stroke)}"${rot}>${escapeXml(ent.defaultValue || `[${ent.tag}]`)}</text>`
         );
         break;
       }
@@ -250,10 +276,19 @@ export function exportToSvg(
           const ptsAttr = ent.points.map((p) => `${p.x.toFixed(3)},${(-p.y).toFixed(3)}`).join(' ');
           out.push(`<polyline points="${ptsAttr}" ${common} />`);
         }
+        if (ent.branches) {
+          for (const br of ent.branches) {
+            if (br.length >= 2) {
+              const ptsAttr = br.map((p) => `${p.x.toFixed(3)},${(-p.y).toFixed(3)}`).join(' ');
+              out.push(`<polyline points="${ptsAttr}" ${common} />`);
+            }
+          }
+        }
         if (ent.text && ent.points.length >= 1) {
           const last = ent.points[ent.points.length - 1];
+          const textClr = ent.textColor ? resolveSvgStroke(ent.textColor, layer, bg) : stroke;
           out.push(
-            `<text x="${last.x.toFixed(3)}" y="${(-last.y).toFixed(3)}" font-size="${ent.textHeight.toFixed(2)}" font-family="sans-serif" fill="${escapeXml(stroke)}">${escapeXml(ent.text)}</text>`
+            `<text x="${last.x.toFixed(3)}" y="${(-last.y).toFixed(3)}" font-size="${ent.textHeight.toFixed(2)}" font-family="sans-serif" fill="${escapeXml(textClr)}">${escapeXml(ent.text)}</text>`
           );
         }
         break;
@@ -362,6 +397,7 @@ export function exportToSvg(
   };
 
   for (const ent of doc.entities) {
+    if (ent.isMarkup && doc.settings.showMarkups === false) continue;
     const layer = layerMap.get(ent.layerId);
     if (layer && (!layer.visible || layer.frozen)) continue;
     const chunks = renderEntitySvg(ent, layer);
@@ -688,6 +724,7 @@ export function importFromSvg(svgText: string, filename = 'Imported.svg'): DxfCo
       visible: true,
       frozen: false,
       locked: false,
+      plot: true,
     };
     layersMap.set(key, created);
     doc.layers.push(created);

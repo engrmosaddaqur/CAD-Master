@@ -10,11 +10,15 @@ import {
 } from './math';
 import type {
   ArcEntity,
+  BlockDefinition,
   CadEntity,
   CircleEntity,
   DrawingDocument,
+  EntityGroup,
+  ExternalReference,
   HatchEntity,
   LineEntity,
+  LinetypeDefinition,
   Point2D,
   PolylineEntity,
   TableEntity,
@@ -93,12 +97,17 @@ export function generateHatchWorldSegments(
   const span = Math.max(1e-3, Math.hypot(maxX - minX, maxY - minY));
   const rawStep = Math.max(span / 120, (hatch.scale || 100) * 0.65);
 
+  const originOffset = hatch.origin || { x: 0, y: 0 };
+  const hatchStyle = hatch.hatchStyle ?? 0; // 0 = Normal, 1 = Outer, 2 = Ignore
+  const effectiveHoles = hatchStyle === 2 ? undefined : hatch.holes;
+
   const out: Array<[Point2D, Point2D]> = [];
   const emitFamily = (angRad: number, spacing: number, dashOn = 0, dashOff = 0) => {
     const ux = Math.cos(angRad);
     const uy = Math.sin(angRad);
     const nx = -uy;
     const ny = ux;
+    const originShiftN = originOffset.x * nx + originOffset.y * ny;
     const corners: Point2D[] = [
       { x: minX, y: minY },
       { x: maxX, y: minY },
@@ -113,9 +122,12 @@ export function generateHatchWorldSegments(
       if (n > maxN) maxN = n;
     }
     const effSpacing = Math.max(span / 140, spacing);
-    for (let d = minN; d <= maxN && out.length < maxSegments; d += effSpacing) {
+    const startIdx = Math.floor((minN - originShiftN) / effSpacing) - 1;
+    const endIdx = Math.ceil((maxN - originShiftN) / effSpacing) + 1;
+    for (let k = startIdx; k <= endIdx && out.length < maxSegments; k++) {
+      const d = originShiftN + k * effSpacing;
       const origin = { x: nx * d, y: ny * d };
-      const clipped = clipLineWithPolygon(origin, { x: ux, y: uy }, hatch.boundary, hatch.holes);
+      const clipped = clipLineWithPolygon(origin, { x: ux, y: uy }, hatch.boundary, effectiveHoles);
       for (const [a, b] of clipped) {
         if (dashOn > 1e-5 && dashOff > 1e-5) {
           const segLen = dist(a, b);
@@ -560,4 +572,131 @@ export function auditDocumentEntities(doc: DrawingDocument): {
     removedCount,
   };
 }
+
+export const STANDARD_LINETYPE_CATALOG: LinetypeDefinition[] = [
+  { name: 'Continuous', baseType: 'Continuous', description: 'Solid continuous line', dashes: [], isIso: false },
+  { name: 'Dashed', baseType: 'Dashed', description: 'ACAD Dashed __ __ __', dashes: [12, 6], isIso: false },
+  { name: 'Dashed2', baseType: 'Dashed', description: 'ACAD Dashed 0.5x _ _ _', dashes: [6, 3], isIso: false },
+  { name: 'Hidden', baseType: 'Hidden', description: 'ACAD Hidden - - - -', dashes: [6, 4], isIso: false },
+  { name: 'Hidden2', baseType: 'Hidden', description: 'ACAD Hidden 0.5x - - -', dashes: [3, 2], isIso: false },
+  { name: 'Center', baseType: 'Center', description: 'ACAD Center ____ _ ____', dashes: [18, 4, 4, 4], isIso: false },
+  { name: 'Center2', baseType: 'Center', description: 'ACAD Center 0.5x ___ _ ___', dashes: [9, 2, 2, 2], isIso: false },
+  { name: 'DashDot', baseType: 'DashDot', description: 'ACAD DashDot ____ . ____', dashes: [12, 4, 1.5, 4], isIso: false },
+  { name: 'Phantom', baseType: 'Phantom', description: 'ACAD Phantom ____ _ _ ____', dashes: [18, 4, 3, 4, 3, 4], isIso: false },
+  { name: 'Phantom2', baseType: 'Phantom', description: 'ACAD Phantom 0.5x ___ _ _', dashes: [9, 2, 1.5, 2, 1.5, 2], isIso: false },
+  { name: 'ACAD_ISO02W100', baseType: 'Dashed', description: 'ISO dash __ __ __', dashes: [12, 3], isIso: true },
+  { name: 'ACAD_ISO04W100', baseType: 'DashDot', description: 'ISO long-dash dot', dashes: [24, 3, 1, 3], isIso: true },
+  { name: 'ACAD_ISO05W100', baseType: 'Phantom', description: 'ISO long-dash double-dot', dashes: [24, 3, 1, 3, 1, 3], isIso: true },
+  { name: 'Divide', baseType: 'Phantom', description: 'Divide ____ . . ____', dashes: [14, 4, 1.5, 4, 1.5, 4], isIso: false },
+  { name: 'Border', baseType: 'Center', description: 'Border ____ ____ .', dashes: [14, 3, 14, 3, 1.5, 3], isIso: false },
+  { name: 'Tracks', baseType: 'Hidden', description: 'Railway sleepers/tracks', dashes: [4, 4], isIso: false },
+  { name: 'ZigZag', baseType: 'DashDot', description: 'Electrical/zig-zag', dashes: [8, 2, 3, 2], isIso: false },
+];
+
+export function exportTableToCsv(table: TableEntity): string {
+  return table.cells
+    .map((row) =>
+      row
+        .map((cell) => {
+          const s = String(cell ?? '');
+          return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        })
+        .join(',')
+    )
+    .join('\n');
+}
+
+export function parseTableCsv(csvText: string): string[][] {
+  const rows: string[][] = [];
+  let currentRow: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < csvText.length; i++) {
+    const ch = csvText[i];
+    if (inQuotes) {
+      if (ch === '"' && csvText[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      currentRow.push(current);
+      current = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && csvText[i + 1] === '\n') i++;
+      currentRow.push(current);
+      if (currentRow.length > 0) rows.push(currentRow);
+      currentRow = [];
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  currentRow.push(current);
+  if (currentRow.some((c) => c !== '') || rows.length === 0) rows.push(currentRow);
+  const maxCols = Math.max(1, ...rows.map((r) => r.length));
+  return rows.map((r) => Array.from({ length: maxCols }, (_, idx) => r[idx] ?? ''));
+}
+
+export function createGroupFromIds(
+  name: string,
+  entityIds: string[],
+  existingGroups: EntityGroup[] = [],
+  description?: string
+): EntityGroup {
+  const cleanName = name.trim() || `*A${existingGroups.length + 1}`;
+  return {
+    id: createId('grp'),
+    name: cleanName,
+    entityIds: Array.from(new Set(entityIds)),
+    selectable: true,
+    description,
+    unnamed: cleanName.startsWith('*'),
+  };
+}
+
+export function bindXrefAsBlock(
+  doc: DrawingDocument,
+  xrefId: string
+): DrawingDocument {
+  const xref = (doc.xrefs || []).find((x) => x.id === xrefId);
+  if (!xref) return doc;
+  const blockName = xref.name.replace(/[^A-Za-z0-9_-]/g, '_').toUpperCase() || `XREF_${xref.id}`;
+  const blkDef: BlockDefinition = {
+    name: blockName,
+    basePoint: { x: 0, y: 0 },
+    description: `Bound from external reference ${xref.fileName}`,
+    entities: xref.entities,
+  };
+  const blkRef: CadEntity = {
+    id: createId('blkref'),
+    type: 'blockref',
+    layerId: doc.activeLayerId || '0',
+    color: 'BYLAYER',
+    linetype: 'BYLAYER',
+    lineweight: -1,
+    transparency: 0,
+    blockName,
+    position: { ...xref.position },
+    scaleX: xref.scaleX,
+    scaleY: xref.scaleY,
+    rotation: xref.rotation,
+  };
+  return {
+    ...doc,
+    blocks: {
+      ...doc.blocks,
+      ...(xref.blocks || {}),
+      [blockName]: blkDef,
+    },
+    entities: [...doc.entities, blkRef],
+    xrefs: (doc.xrefs || []).filter((x) => x.id !== xrefId),
+  };
+}
+
 

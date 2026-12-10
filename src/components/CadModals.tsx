@@ -2173,6 +2173,7 @@ export const SaveAsModal: React.FC<{
   linkedFileLabel?: string | null;
   nativePickerBlockedNote?: boolean;
   onSaveFormat: (format: SaveAsFormat, baseName: string, options: SaveAsOptions) => Promise<boolean> | boolean | void;
+  onOpenOsDialog?: () => void;
   onConvertDwgToDxf: () => void;
   onOpenPrintModal?: () => void;
   onDeleteRecent?: (filename: string) => void;
@@ -2185,30 +2186,27 @@ export const SaveAsModal: React.FC<{
   linkedFileLabel,
   nativePickerBlockedNote,
   onSaveFormat,
+  onOpenOsDialog,
   onConvertDwgToDxf,
   onOpenPrintModal,
   onDeleteRecent,
   onClose,
 }) => {
-  const initialBase = filename.replace(/\.[^.]+$/, '') || 'Drawing';
+  const initialBase = filename.replace(/\.[^.]+$/, '') || 'Drawing1';
   const resolvedDefaultFmt: SaveAsFormat =
     initialFormat && initialFormat !== 'dxf'
       ? initialFormat
-      : filename.toLowerCase().endsWith('.dwg')
-        ? 'dwg_2018'
-        : filename.toLowerCase().endsWith('.cadmaster')
-          ? 'cadmaster'
-          : filename.toLowerCase().endsWith('.dwt')
-            ? 'dwt'
-            : filename.toLowerCase().endsWith('.dws')
-              ? 'dws'
-              : filename.toLowerCase().endsWith('.json')
-                ? 'json'
-                : 'dxf_2018';
+      : filename.toLowerCase().endsWith('.dxf')
+        ? 'dxf_2018'
+        : filename.toLowerCase().endsWith('.dwt')
+          ? 'dwt'
+          : filename.toLowerCase().endsWith('.dws')
+            ? 'dws'
+            : filename.toLowerCase().endsWith('.json')
+              ? 'json'
+              : 'dwg_2018';
 
-  const [place, setPlace] = useState<'disk' | 'workspace' | 'history' | 'templates'>(
-    resolvedDefaultFmt === 'local' ? 'workspace' : 'disk'
-  );
+  const [place, setPlace] = useState<'disk' | 'workspace' | 'history' | 'templates'>('disk');
   const [baseName, setBaseName] = useState(initialBase);
   const [format, setFormat] = useState<SaveAsFormat>(resolvedDefaultFmt);
   const [background, setBackground] = useState<'dark' | 'light'>('dark');
@@ -2292,7 +2290,7 @@ export const SaveAsModal: React.FC<{
 
   const handleConfirm = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanBase = baseName.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'Drawing';
+    const cleanBase = baseName.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'Drawing1';
     const destination: 'disk' | 'workspace' =
       place === 'workspace' || format === 'local' ? 'workspace' : 'disk';
     void onSaveFormat(format, cleanBase, {
@@ -2333,6 +2331,18 @@ export const SaveAsModal: React.FC<{
             <option value="templates">Drawing Templates &amp; Standards (.dwt / .dws)</option>
           </select>
 
+          {!nativePickerBlockedNote && onOpenOsDialog && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenOsDialog();
+              }}
+              className="px-2.5 py-1 rounded bg-[#0f2936] hover:bg-[#163a4d] border border-[#0284c7]/60 text-[#7dd3fc] font-medium whitespace-nowrap"
+            >
+              OS Save Dialog...
+            </button>
+          )}
           {selectedFileRow && onDeleteRecent && place !== 'templates' && (
             <button
               type="button"
@@ -2349,8 +2359,20 @@ export const SaveAsModal: React.FC<{
         </div>
 
         {nativePickerBlockedNote && (
-          <div className="px-2.5 py-1.5 rounded bg-[#2c210b] border border-[#f59e0b]/40 text-[#fde68a] text-[10.5px]">
-            Embedded browser preview blocks OS folder-save pickers, so saving here downloads straight to your Downloads folder. Open in Desktop or a standalone browser tab for the native OS Save As dialog.
+          <div className="px-2.5 py-1.5 rounded bg-[#2c210b] border border-[#f59e0b]/40 text-[#fde68a] text-[10.5px] flex items-center justify-between gap-2">
+            <span>
+              Embedded preview blocks folder pickers; saving downloads straight to your Downloads folder.
+            </span>
+            {typeof window !== 'undefined' && (
+              <a
+                href={window.location.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2 py-0.5 rounded bg-[#f59e0b] text-[#0f172a] font-semibold whitespace-nowrap shrink-0 hover:bg-[#fbbf24]"
+              >
+                Open Full Window
+              </a>
+            )}
           </div>
         )}
 

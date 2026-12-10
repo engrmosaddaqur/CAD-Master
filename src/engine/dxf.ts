@@ -11,7 +11,9 @@ import {
   unitNameToInsunits,
 } from './units';
 import type {
+  BlockAttributeDef,
   BlockDefinition,
+  BlockRefEntity,
   CadEntity,
   DrawingDocument,
   HatchPatternName,
@@ -280,11 +282,61 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
   pair(10, ext.maxX.toFixed(6));
   pair(20, ext.maxY.toFixed(6));
   pair(30, 0);
+  pair(9, '$LTSCALE');
+  pair(40, (doc.settings.ltscale ?? 1).toFixed(4));
   pair(0, 'ENDSEC');
 
-  // TABLES (LTYPE + LAYER)
+  // TABLES (LTYPE + LAYER + STYLE)
   pair(0, 'SECTION');
   pair(2, 'TABLES');
+
+  const ltDefs = [...(doc.linetypeDefs || [])];
+  const seenLtNames = new Set(ltDefs.map((d) => d.name.toUpperCase()));
+  if (doc.linetypes) {
+    for (const [rawName, pattern] of Object.entries(doc.linetypes)) {
+      const upper = rawName.toUpperCase();
+      if (seenLtNames.has(upper) || !Array.isArray(pattern) || pattern.length === 0) continue;
+      seenLtNames.add(upper);
+      ltDefs.push({
+        name: upper,
+        baseType: 'Dashed',
+        description: upper,
+        dashes: pattern,
+        isIso: upper.includes('ISO'),
+      });
+    }
+  }
+  pair(0, 'TABLE');
+  pair(2, 'LTYPE');
+  pair(70, Math.max(1, ltDefs.length));
+  if (ltDefs.length === 0) {
+    pair(0, 'LTYPE');
+    pair(2, 'CONTINUOUS');
+    pair(70, 0);
+    pair(3, 'Solid line');
+    pair(72, 65);
+    pair(73, 0);
+    pair(40, '0.0');
+  } else {
+    for (const ltDef of ltDefs) {
+      pair(0, 'LTYPE');
+      pair(2, ltDef.name.toUpperCase());
+      pair(70, 0);
+      pair(3, ltDef.description || ltDef.name);
+      pair(72, 65);
+      pair(73, ltDef.dashes.length);
+      const totalLen = ltDef.dashes.reduce((s, v) => s + Math.abs(v), 0);
+      pair(40, totalLen.toFixed(4));
+      ltDef.dashes.forEach((seg, si) => {
+        // Alternate dash (+) and gap (-) for DXF LTYPE format unless caller already signed segments
+        const hasNegative = ltDef.dashes.some((v) => v < 0);
+        const signed = hasNegative ? seg : si % 2 === 1 ? -Math.abs(seg) : Math.abs(seg);
+        pair(49, signed.toFixed(4));
+      });
+    }
+  }
+  pair(0, 'ENDTAB');
+
   pair(0, 'TABLE');
   pair(2, 'LAYER');
   pair(70, doc.layers.length);
@@ -295,6 +347,22 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
     const aci = hexToAci(layer.color);
     pair(62, layer.visible ? aci : -aci);
     pair(6, layer.linetype.toUpperCase());
+    pair(290, layer.plot === false ? 0 : 1);
+  }
+  pair(0, 'ENDTAB');
+
+  pair(0, 'TABLE');
+  pair(2, 'STYLE');
+  pair(70, doc.textStyles.length);
+  for (const ts of doc.textStyles) {
+    pair(0, 'STYLE');
+    pair(2, ts.name);
+    pair(70, ts.vertical ? 4 : 0);
+    pair(40, (ts.height || 0).toFixed(4));
+    pair(41, (ts.widthFactor || 1).toFixed(4));
+    pair(50, (ts.obliqueAngle || 0).toFixed(4));
+    pair(71, (ts.backwards ? 2 : 0) | (ts.upsideDown ? 4 : 0));
+    pair(3, ts.fontFamily || 'Arial');
   }
   pair(0, 'ENDTAB');
   pair(0, 'ENDSEC');
@@ -517,9 +585,30 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
           }
         }
         break;
-      case 'blockref':
+      case 'attdef':
+        pair(0, 'ATTDEF');
+        writeCommon();
+        pair(10, ent.position.x.toFixed(6));
+        pair(20, ent.position.y.toFixed(6));
+        pair(30, 0);
+        pair(40, ent.height.toFixed(4));
+        pair(1, ent.defaultValue);
+        pair(2, ent.tag);
+        pair(3, ent.prompt || ent.tag);
+        pair(50, (ent.rotation || 0).toFixed(4));
+        pair(
+          70,
+          (ent.invisible ? 1 : 0) |
+            (ent.constant ? 2 : 0) |
+            (ent.preset ? 8 : 0)
+        );
+        break;
+      case 'blockref': {
+        const blkDef = doc.blocks[ent.blockName];
+        const attrEntries = Object.entries(ent.attributes || {});
         pair(0, 'INSERT');
         writeCommon();
+        if (attrEntries.length > 0) pair(66, 1);
         pair(2, ent.blockName);
         pair(10, ent.position.x.toFixed(6));
         pair(20, ent.position.y.toFixed(6));
@@ -527,7 +616,33 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
         pair(41, ent.scaleX.toFixed(6));
         pair(42, ent.scaleY.toFixed(6));
         pair(50, ent.rotation.toFixed(4));
+        if (attrEntries.length > 0) {
+          const rad = degToRad(ent.rotation || 0);
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          for (const [tag, val] of attrEntries) {
+            const defAttr = blkDef?.attributes?.find((a) => a.tag === tag);
+            const meta = ent.attributeMeta?.[tag];
+            const lx = ((defAttr?.position?.x ?? 0) - (blkDef?.basePoint.x ?? 0)) * ent.scaleX + (meta?.offset?.x ?? 0);
+            const ly = ((defAttr?.position?.y ?? 0) - (blkDef?.basePoint.y ?? 0)) * ent.scaleY + (meta?.offset?.y ?? 0);
+            const wx = ent.position.x + lx * cos - ly * sin;
+            const wy = ent.position.y + lx * sin + ly * cos;
+            pair(0, 'ATTRIB');
+            pair(8, layerName);
+            pair(10, wx.toFixed(6));
+            pair(20, wy.toFixed(6));
+            pair(30, 0);
+            pair(40, ((defAttr?.height ?? 150) * Math.abs(ent.scaleY || 1)).toFixed(4));
+            pair(1, val);
+            pair(2, tag);
+            pair(50, ((defAttr?.rotation ?? 0) + (ent.rotation || 0)).toFixed(4));
+            pair(70, (meta?.visible === false || defAttr?.invisible) ? 1 : 0);
+          }
+          pair(0, 'SEQEND');
+          pair(8, layerName);
+        }
         break;
+      }
       case 'dimension':
         pair(0, 'DIMENSION');
         writeCommon();
@@ -564,6 +679,7 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
         writeCommon();
         pair(2, ent.pattern);
         pair(70, ent.pattern === 'SOLID' ? 1 : 0);
+        pair(75, ent.hatchStyle ?? 0);
         pair(91, 1);
         pair(92, 2);
         pair(93, ent.boundary.length);
@@ -573,6 +689,10 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
         }
         pair(52, ent.angle.toFixed(4));
         pair(41, ent.scale.toFixed(4));
+        if (ent.origin) {
+          pair(43, ent.origin.x.toFixed(6));
+          pair(44, ent.origin.y.toFixed(6));
+        }
         break;
       case 'xline':
       case 'ray':
@@ -591,6 +711,18 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
           pair(10, p.x.toFixed(6));
           pair(20, p.y.toFixed(6));
         }
+        if (ent.branches) {
+          for (const br of ent.branches) {
+            if (br.length < 2) continue;
+            pair(0, 'LEADER');
+            writeCommon();
+            pair(76, br.length);
+            for (const p of br) {
+              pair(10, p.x.toFixed(6));
+              pair(20, p.y.toFixed(6));
+            }
+          }
+        }
         break;
       default: {
         const t = (ent as CadEntity).type;
@@ -606,11 +738,31 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
     pair(0, 'BLOCK');
     pair(8, '0');
     pair(2, blk.name);
-    pair(70, 0);
+    pair(70, blk.attributes && blk.attributes.length > 0 ? 2 : 0);
     pair(10, blk.basePoint.x.toFixed(6));
     pair(20, blk.basePoint.y.toFixed(6));
     pair(30, 0);
     for (const child of blk.entities) writeEntity(child);
+    if (blk.attributes) {
+      for (const attr of blk.attributes) {
+        pair(0, 'ATTDEF');
+        pair(8, '0');
+        pair(10, (attr.position?.x ?? 0).toFixed(6));
+        pair(20, (attr.position?.y ?? 0).toFixed(6));
+        pair(30, 0);
+        pair(40, (attr.height || 150).toFixed(4));
+        pair(1, attr.defaultValue);
+        pair(2, attr.tag);
+        pair(3, attr.prompt || attr.tag);
+        pair(50, (attr.rotation || 0).toFixed(4));
+        pair(
+          70,
+          (attr.invisible ? 1 : 0) |
+            (attr.constant ? 2 : 0) |
+            (attr.preset ? 8 : 0)
+        );
+      }
+    }
     pair(0, 'ENDBLK');
   }
   pair(0, 'ENDSEC');
@@ -670,6 +822,7 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
       visible: true,
       frozen: false,
       locked: false,
+      plot: true,
     };
     layersMap.set(key, created);
     doc.layers.push(created);
@@ -683,6 +836,7 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
   let importedBlocks = 0;
   const skippedTypes: Record<string, number> = {};
   const warnings: string[] = [];
+  let lastInsertedBlockRef: BlockRefEntity | null = null;
 
   const readEntityBlock = (entityType: string, startIdx: number): { entity: CadEntity | null; nextIdx: number } => {
     const props: Array<{ code: number; value: string }> = [];
@@ -979,6 +1133,28 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
           },
           nextIdx: j,
         };
+      case 'ATTDEF': {
+        const flags = parseInt(first(70, '0'), 10);
+        return {
+          entity: {
+            ...base,
+            id: createId('att'),
+            type: 'attdef',
+            tag: first(2, 'TAG').trim() || 'TAG',
+            prompt: first(3, first(2, 'Prompt')),
+            defaultValue: cleanAutoCadText(first(1, '')),
+            position: { x: num(10), y: num(20) },
+            height: Math.max(1, num(40, 150)),
+            rotation: num(50, 0),
+            align: 'left',
+            styleId: 'txt_standard',
+            invisible: (flags & 1) === 1,
+            constant: (flags & 2) === 2,
+            preset: (flags & 8) === 8,
+          },
+          nextIdx: j,
+        };
+      }
       case 'HATCH': {
         const xs = allNum(10);
         const ys = allNum(20);
@@ -986,6 +1162,9 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
         if (pts.length < 3) return { entity: null, nextIdx: j };
         const rawPat = first(2, 'ANSI31');
         const solidFlag = parseInt(first(70, '0'), 10);
+        const hatchStyleRaw = parseInt(first(75, '0'), 10);
+        const hatchStyle: 0 | 1 | 2 = hatchStyleRaw === 1 ? 1 : hatchStyleRaw === 2 ? 2 : 0;
+        const hasOrigin = props.some((pr) => pr.code === 43);
         return {
           entity: {
             ...base,
@@ -996,6 +1175,8 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
             patternNameRaw: rawPat,
             scale: Math.max(0.05, num(41, 100)),
             angle: num(52, 45),
+            hatchStyle,
+            origin: hasOrigin ? { x: num(43), y: num(44) } : undefined,
           },
           nextIdx: j,
         };
@@ -1112,11 +1293,13 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
         let colorNum = 7;
         let lt = 'Continuous';
         let flags = 0;
+        let plotFlag = 1;
         while (idx < pairs.length && pairs[idx].code !== 0) {
           if (pairs[idx].code === 2) name = pairs[idx].value;
           if (pairs[idx].code === 62) colorNum = parseInt(pairs[idx].value, 10);
           if (pairs[idx].code === 6) lt = pairs[idx].value;
           if (pairs[idx].code === 70) flags = parseInt(pairs[idx].value, 10);
+          if (pairs[idx].code === 290) plotFlag = parseInt(pairs[idx].value, 10);
           idx++;
         }
         const layer = ensureLayer(name);
@@ -1124,10 +1307,45 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
         layer.visible = colorNum >= 0;
         layer.frozen = (flags & 1) === 1;
         layer.locked = (flags & 4) === 4;
+        layer.plot = plotFlag !== 0;
         const cleanLt = lt.trim();
         layer.rawLinetype = cleanLt;
         layer.linetype = normalizeLinetype(cleanLt, doc.linetypes?.[cleanLt.toUpperCase()]);
         importedLayers++;
+        continue;
+      }
+      if (tableType === 'STYLE' && p.code === 0 && p.value === 'STYLE') {
+        idx++;
+        let tsName = '';
+        let tsFont = 'Arial';
+        let tsHeight = 0;
+        let tsWidth = 1;
+        let tsOblique = 0;
+        let tsFlags = 0;
+        let tsGenFlags = 0;
+        while (idx < pairs.length && pairs[idx].code !== 0) {
+          if (pairs[idx].code === 2) tsName = pairs[idx].value.trim();
+          if (pairs[idx].code === 3) tsFont = pairs[idx].value.trim() || tsFont;
+          if (pairs[idx].code === 40) tsHeight = parseFloat(pairs[idx].value) || 0;
+          if (pairs[idx].code === 41) tsWidth = parseFloat(pairs[idx].value) || 1;
+          if (pairs[idx].code === 50) tsOblique = parseFloat(pairs[idx].value) || 0;
+          if (pairs[idx].code === 70) tsFlags = parseInt(pairs[idx].value, 10) || 0;
+          if (pairs[idx].code === 71) tsGenFlags = parseInt(pairs[idx].value, 10) || 0;
+          idx++;
+        }
+        if (tsName && !doc.textStyles.some((ts) => ts.name.toLowerCase() === tsName.toLowerCase())) {
+          doc.textStyles.push({
+            id: createId('txtstyle'),
+            name: tsName,
+            fontFamily: tsFont,
+            height: Math.max(0, tsHeight),
+            widthFactor: Math.max(0.2, tsWidth),
+            obliqueAngle: tsOblique,
+            backwards: (tsGenFlags & 2) === 2,
+            upsideDown: (tsGenFlags & 4) === 4,
+            vertical: (tsFlags & 4) === 4,
+          });
+        }
         continue;
       }
     }
@@ -1144,10 +1362,30 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
         idx++;
       }
       const blkEnts: CadEntity[] = [];
+      const blkAttrs: BlockAttributeDef[] = [];
       while (idx < pairs.length && !(pairs[idx].code === 0 && pairs[idx].value === 'ENDBLK')) {
         if (pairs[idx].code === 0) {
           const res = readEntityBlock(pairs[idx].value, idx + 1);
-          if (res.entity) blkEnts.push(res.entity);
+          if (res.entity) {
+            if (res.entity.type === 'attdef') {
+              blkAttrs.push({
+                tag: res.entity.tag,
+                prompt: res.entity.prompt,
+                defaultValue: res.entity.defaultValue,
+                position: res.entity.position,
+                height: res.entity.height,
+                rotation: res.entity.rotation,
+                align: res.entity.align,
+                invisible: res.entity.invisible,
+                constant: res.entity.constant,
+                preset: res.entity.preset,
+                lockPosition: res.entity.lockPosition,
+                styleId: res.entity.styleId,
+              });
+            } else {
+              blkEnts.push(res.entity);
+            }
+          }
           idx = res.nextIdx;
         } else {
           idx++;
@@ -1158,6 +1396,7 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
           name: blkName,
           basePoint: { x: bx, y: by },
           entities: blkEnts,
+          ...(blkAttrs.length > 0 ? { attributes: blkAttrs } : {}),
         };
         doc.blocks[blkName] = blk;
         importedBlocks++;
@@ -1167,6 +1406,34 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
     }
 
     if (section === 'ENTITIES' && p.code === 0) {
+      if (p.value === 'ATTRIB' && lastInsertedBlockRef) {
+        idx++;
+        let tag = '';
+        let val = '';
+        let attrFlags = 0;
+        while (idx < pairs.length && pairs[idx].code !== 0) {
+          if (pairs[idx].code === 2) tag = pairs[idx].value.trim();
+          if (pairs[idx].code === 1) val = cleanAutoCadText(pairs[idx].value);
+          if (pairs[idx].code === 70) attrFlags = parseInt(pairs[idx].value, 10) || 0;
+          idx++;
+        }
+        if (tag) {
+          lastInsertedBlockRef.attributes = {
+            ...(lastInsertedBlockRef.attributes || {}),
+            [tag]: val,
+          };
+          lastInsertedBlockRef.attributeMeta = {
+            ...(lastInsertedBlockRef.attributeMeta || {}),
+            [tag]: { visible: (attrFlags & 1) !== 1 },
+          };
+        }
+        continue;
+      }
+      if (p.value === 'SEQEND') {
+        lastInsertedBlockRef = null;
+        idx++;
+        continue;
+      }
       if (p.value === 'POLYLINE') {
         // Legacy DXF POLYLINE + VERTEX sequence
         idx++;
@@ -1211,12 +1478,18 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
             closed,
           });
         }
+        lastInsertedBlockRef = null;
         idx++;
         continue;
       }
 
       const res = readEntityBlock(p.value, idx + 1);
-      if (res.entity) doc.entities.push(res.entity);
+      if (res.entity) {
+        doc.entities.push(res.entity);
+        lastInsertedBlockRef = res.entity.type === 'blockref' ? res.entity : null;
+      } else if (p.value !== 'ATTRIB') {
+        lastInsertedBlockRef = null;
+      }
       idx = res.nextIdx;
       continue;
     }

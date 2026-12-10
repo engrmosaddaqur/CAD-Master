@@ -36,18 +36,34 @@ import type {
 
 let libreDwgPromise: Promise<LibreDwgEx> | null = null;
 
+export interface DwgImportProgress {
+  stage: 'wasm' | 'reading' | 'converting' | 'mapping' | 'fallback';
+  label: string;
+  detail?: string;
+  percent?: number;
+  entityCount?: number;
+}
+
 function getCandidateWasmDirs(): string[] {
-  if (typeof window === 'undefined') {
+  const loc = typeof globalThis !== 'undefined' ? (globalThis as { location?: Location }).location : undefined;
+  if (!loc) {
     return ['./public/wasm', './node_modules/@mlightcad/libredwg-web/wasm'];
   }
   const candidates: string[] = [];
+  if (loc.origin && loc.origin !== 'null' && loc.protocol !== 'file:') {
+    try {
+      candidates.push(new URL('/wasm', loc.origin).href.replace(/\/$/, ''));
+    } catch {
+      // Ignore malformed origin URL
+    }
+  }
   try {
-    const resolved = new URL('wasm', window.location.href).href.replace(/\/$/, '');
+    const resolved = new URL('wasm', loc.href).href.replace(/\/$/, '');
     candidates.push(resolved);
   } catch {
     // Ignore malformed base URL
   }
-  if (window.location.protocol === 'file:') {
+  if (loc.protocol === 'file:') {
     candidates.push('./wasm', 'wasm');
   } else {
     candidates.push('/wasm', './wasm');
@@ -59,10 +75,11 @@ export async function getLibreDwg(): Promise<LibreDwgEx> {
   if (!libreDwgPromise) {
     libreDwgPromise = (async () => {
       const dirs = getCandidateWasmDirs();
+      const loc = typeof globalThis !== 'undefined' ? (globalThis as { location?: Location }).location : undefined;
       let lastErr: unknown = null;
       for (const dir of dirs) {
         try {
-          if (typeof window !== 'undefined' && window.location.protocol !== 'file:') {
+          if (loc && loc.protocol !== 'file:') {
             const probe = await fetch(`${dir}/libredwg-web.wasm`, { method: 'HEAD' }).catch(() => null);
             if (probe && !probe.ok) continue;
           }
@@ -248,7 +265,7 @@ function evaluateDwgBSpline(
   if (spans.length < 2) return null;
 
   const spanCount = spans.length - 1;
-  const effSamples = Math.max(3, Math.min(samplesPerSpan, Math.ceil(140 / spanCount)));
+  const effSamples = spanCount > 240 ? 1 : Math.max(3, Math.min(samplesPerSpan, Math.ceil(140 / spanCount)));
   const out: Point2D[] = [];
 
   for (let sIdx = 0; sIdx < spanCount; sIdx++) {
@@ -680,9 +697,69 @@ function mapSingleDwgEntity(
     case 'POLYLINE2D':
     case 'POLYLINE3D': {
       const flag = Number(e.flag || 0);
-      const rawVerts: Array<{ x?: number; y?: number; bulge?: number; flag?: number }> = Array.isArray(e.vertices)
-        ? e.vertices
-        : [];
+      const rawVerts: Array<{
+        x?: number;
+        y?: number;
+        bulge?: number;
+        flag?: number;
+        polyfaceIndex0?: number;
+        polyfaceIndex1?: number;
+        polyfaceIndex2?: number;
+        polyfaceIndex3?: number;
+      }> = Array.isArray(e.vertices) ? e.vertices : [];
+
+      // Handle Polyface Mesh (flag bit 64): vertices flagged 64|128 define 3D vertex coords,
+      // while records flagged 128 without 64 store 1-based vertex indices per face.
+      if ((flag & 64) === 64) {
+        const meshCoords: Point2D[] = [];
+        const faceRecords: Array<{
+          polyfaceIndex0?: number;
+          polyfaceIndex1?: number;
+          polyfaceIndex2?: number;
+          polyfaceIndex3?: number;
+        }> = [];
+        for (const v of rawVerts) {
+          const vf = Number(v.flag || 0);
+          if ((vf & 128) !== 0 && (vf & 64) === 0) {
+            faceRecords.push(v);
+          } else {
+            meshCoords.push({
+              x: (Number(v.x) || 0) * (flipOcsX && ent.type === 'POLYLINE2D' ? -1 : 1),
+              y: Number(v.y) || 0,
+            });
+          }
+        }
+        if (faceRecords.length > 0 && meshCoords.length >= 2) {
+          const out: CadEntity[] = [];
+          const seenEdges = new Set<string>();
+          const maxEdges = 15000;
+          for (const rec of faceRecords) {
+            if (out.length >= maxEdges) break;
+            const idxs = [rec.polyfaceIndex0, rec.polyfaceIndex1, rec.polyfaceIndex2, rec.polyfaceIndex3]
+              .map((n) => Math.abs(Math.trunc(Number(n) || 0)))
+              .filter((n) => n >= 1 && n <= meshCoords.length);
+            for (let k = 0; k < idxs.length; k++) {
+              const aIdx = idxs[k] - 1;
+              const bIdx = idxs[(k + 1) % idxs.length] - 1;
+              if (aIdx === bIdx) continue;
+              const lo = Math.min(aIdx, bIdx);
+              const hi = Math.max(aIdx, bIdx);
+              const edgeKey = `${lo}:${hi}`;
+              if (seenEdges.has(edgeKey)) continue;
+              seenEdges.add(edgeKey);
+              out.push({
+                ...base,
+                id: createId('pfedge'),
+                type: 'line',
+                p1: meshCoords[aIdx],
+                p2: meshCoords[bIdx],
+              });
+            }
+          }
+          if (out.length > 0) return out;
+        }
+      }
+
       const filteredVerts =
         (flag & 64) === 64
           ? rawVerts.filter((v) => ((Number(v.flag || 0) & 128) === 0 || (Number(v.flag || 0) & 64) !== 0))
@@ -1475,6 +1552,100 @@ function mapSingleDwgEntity(
       ];
     }
 
+    case 'ARCALIGNEDTEXT': {
+      const txt = cleanAutoCadText(String(e.text ?? ''));
+      if (!txt || !e.center) return [];
+      const cx = (Number(e.center.x) || 0) * (flipOcsX ? -1 : 1);
+      const cy = Number(e.center.y) || 0;
+      const r = Math.max(0.01, (Number(e.radius) || 10) + (Number(e.offsetFromArc) || 0));
+      const sa = Number(e.startAngle) || 0;
+      let ea = Number(e.endAngle) || sa + Math.PI / 2;
+      if (ea < sa) ea += Math.PI * 2;
+      const midAng = (sa + ea) / 2;
+      const pos = { x: cx + r * Math.cos(midAng), y: cy + r * Math.sin(midAng) };
+      const tangentDeg = radToDeg(midAng + Math.PI / 2);
+      const th = Math.max(0.01, Number(e.textSize) || ctx.defaultTextHeight);
+      return [
+        {
+          ...base,
+          id: createId('arctxt'),
+          type: 'text',
+          position: pos,
+          height: th,
+          text: txt,
+          rotation: e.textPosition === 2 ? tangentDeg : tangentDeg + 180,
+          align: 'center',
+          verticalAlign: 'middle',
+          styleId: 'txt_standard',
+        },
+      ];
+    }
+
+    case 'TOLERANCE': {
+      const p = e.insertionPoint;
+      const rawTxt = String(e.text ?? '');
+      const cleanTxt = cleanAutoCadText(rawTxt.replace(/%%v/gi, ' | ').replace(/\\P/gi, ' ')).trim();
+      if (!p || !cleanTxt) return [];
+      const dir = e.xAxisDirection || { x: 1, y: 0 };
+      const ang = Math.atan2(Number(dir.y) || 0, Number(dir.x) || 1);
+      return [
+        {
+          ...base,
+          id: createId('tol'),
+          type: 'text',
+          position: { x: Number(p.x) || 0, y: Number(p.y) || 0 },
+          height: ctx.defaultTextHeight,
+          text: `[${cleanTxt}]`,
+          rotation: radToDeg(ang),
+          align: 'left',
+          verticalAlign: 'middle',
+          styleId: 'txt_standard',
+        },
+      ];
+    }
+
+    case 'MESH': {
+      const verts = e.vertices as Float64Array | number[] | undefined;
+      const faces = e.faces as Uint32Array | number[] | undefined;
+      if (!verts || !faces || verts.length < 6 || faces.length < 4) return [];
+      const vertCount = Math.floor(verts.length / 3);
+      const out: CadEntity[] = [];
+      const seenEdges = new Set<string>();
+      const maxEdges = 15000;
+      let i = 0;
+      while (i < faces.length && out.length < maxEdges) {
+        const cnt = Math.trunc(Number(faces[i]) || 0);
+        i++;
+        if (cnt < 2 || cnt > 64 || i + cnt > faces.length) break;
+        for (let k = 0; k < cnt; k++) {
+          const aIdx = Math.trunc(Number(faces[i + k]));
+          const bIdx = Math.trunc(Number(faces[i + ((k + 1) % cnt)]));
+          if (aIdx < 0 || aIdx >= vertCount || bIdx < 0 || bIdx >= vertCount || aIdx === bIdx) continue;
+          const lo = Math.min(aIdx, bIdx);
+          const hi = Math.max(aIdx, bIdx);
+          const edgeKey = `${lo}:${hi}`;
+          if (seenEdges.has(edgeKey)) continue;
+          seenEdges.add(edgeKey);
+          out.push({
+            ...base,
+            id: createId('mesh'),
+            type: 'line',
+            p1: { x: Number(verts[aIdx * 3]) || 0, y: Number(verts[aIdx * 3 + 1]) || 0 },
+            p2: { x: Number(verts[bIdx * 3]) || 0, y: Number(verts[bIdx * 3 + 1]) || 0 },
+          });
+        }
+        i += cnt;
+      }
+      return out;
+    }
+
+    case 'ACAD_PROXY_ENTITY': {
+      const dxfName = e.originalDxfName ? `:${String(e.originalDxfName)}` : '';
+      const key = `ACAD_PROXY_ENTITY${dxfName}`;
+      skippedTypes[key] = (skippedTypes[key] || 0) + 1;
+      return [];
+    }
+
     case 'VIEWPORT':
       // Viewports are mapped onto LayoutTab.viewports in mapDwgDatabaseToDocument
       return [];
@@ -2070,25 +2241,64 @@ export function mapDwgDatabaseToDocument(
 
 export async function importFromDwg(
   bytes: ArrayBuffer | Uint8Array,
-  filename = 'Imported.dwg'
+  filename = 'Imported.dwg',
+  onProgress?: (progress: DwgImportProgress) => void
 ): Promise<DxfConversionReport & { dwgVersion?: string }> {
+  const sizeMb = (bytes.byteLength / (1024 * 1024)).toFixed(1);
+  onProgress?.({
+    stage: 'wasm',
+    label: `Initializing DWG engine for "${filename}"...`,
+    detail: `${sizeMb} MB binary DWG`,
+    percent: 10,
+  });
   const libredwg = await getLibreDwg();
   const buf = toArrayBuffer(bytes);
+  onProgress?.({
+    stage: 'reading',
+    label: `Decoding DWG binary structure (${sizeMb} MB)...`,
+    detail: filename,
+    percent: 32,
+  });
   const dwgPtr = libredwg.dwg_read_data(buf, Dwg_File_Type.DWG);
 
   if (dwgPtr) {
     try {
       const version = libredwg.dwg_get_version_type(dwgPtr);
+      onProgress?.({
+        stage: 'converting',
+        label: `Extracting ${String(version)} entities & blocks...`,
+        detail: `${sizeMb} MB · Model & Paper Space`,
+        percent: 58,
+      });
       const { database, stats } = libredwg.convertEx(dwgPtr);
+      onProgress?.({
+        stage: 'mapping',
+        label: `Building CAD scene geometry...`,
+        detail: `${database.entities?.length ?? 0} raw entity records`,
+        percent: 82,
+        entityCount: database.entities?.length ?? 0,
+      });
       const report = mapDwgDatabaseToDocument(database, filename, String(version));
       if (stats.unknownEntityCount > 0) {
         report.warnings.push(`${stats.unknownEntityCount} unknown DWG entity object(s) omitted.`);
       }
+      onProgress?.({
+        stage: 'mapping',
+        label: `Loaded ${report.importedEntities.toLocaleString()} entities`,
+        detail: `${report.importedLayers} layers · ${report.importedBlocks} blocks`,
+        percent: 98,
+        entityCount: report.importedEntities,
+      });
       if (report.importedEntities > 0) {
         return report;
       }
       // If direct convertEx yielded 0 entities, attempt DWG->DXF recovery before returning empty
       try {
+        onProgress?.({
+          stage: 'fallback',
+          label: `Running DXF recovery pass on "${filename}"...`,
+          percent: 88,
+        });
         const dxfBytes = libredwg.dwg_write_dxf(buf);
         if (dxfBytes && dxfBytes.length > 0) {
           const dxfText = new TextDecoder('utf-8').decode(dxfBytes);
@@ -2115,6 +2325,11 @@ export async function importFromDwg(
 
   // Fallback: attempt direct DWG->DXF translation if dwg_read_data pointer returned null
   try {
+    onProgress?.({
+      stage: 'fallback',
+      label: `Recovering "${filename}" via DWG-to-DXF translator...`,
+      percent: 65,
+    });
     const dxfBytes = libredwg.dwg_write_dxf(buf);
     if (dxfBytes && dxfBytes.length > 0) {
       const dxfText = new TextDecoder('utf-8').decode(dxfBytes);
@@ -2138,21 +2353,195 @@ export async function importFromDwg(
 
 export async function importDxfViaLibreDwg(
   content: string | ArrayBuffer | Uint8Array,
-  filename = 'Imported.dxf'
+  filename = 'Imported.dxf',
+  onProgress?: (progress: DwgImportProgress) => void
 ): Promise<DxfConversionReport & { dwgVersion?: string }> {
+  onProgress?.({
+    stage: 'wasm',
+    label: `Initializing CAD parser for "${filename}"...`,
+    percent: 15,
+  });
   const libredwg = await getLibreDwg();
   const payload = typeof content === 'string' ? content : toArrayBuffer(content);
+  onProgress?.({
+    stage: 'reading',
+    label: `Decoding DXF structure...`,
+    percent: 45,
+  });
   const dwgPtr = libredwg.dwg_read_data(payload, Dwg_File_Type.DXF);
   if (!dwgPtr) {
     throw new Error('LibreDWG could not parse this DXF file.');
   }
   try {
     const version = libredwg.dwg_get_version_type(dwgPtr);
+    onProgress?.({
+      stage: 'converting',
+      label: `Converting DXF entities & blocks...`,
+      percent: 70,
+    });
     const { database } = libredwg.convertEx(dwgPtr);
+    onProgress?.({
+      stage: 'mapping',
+      label: `Building CAD scene geometry...`,
+      percent: 90,
+      entityCount: database.entities?.length ?? 0,
+    });
     return mapDwgDatabaseToDocument(database, filename, String(version));
   } finally {
     libredwg.dwg_free(dwgPtr);
   }
+}
+
+interface PendingWorkerJob {
+  resolve: (report: DxfConversionReport & { dwgVersion?: string }) => void;
+  reject: (err: Error) => void;
+  onProgress?: (progress: DwgImportProgress) => void;
+}
+
+let cachedWorker: Worker | null = null;
+let cachedWorkerReadyPromise: Promise<Worker> | null = null;
+let workerJobSeq = 1;
+const pendingWorkerJobs = new Map<number, PendingWorkerJob>();
+
+function resetDwgWorker(reason?: string): void {
+  if (cachedWorker) {
+    try {
+      cachedWorker.terminate();
+    } catch {
+      // ignore
+    }
+    cachedWorker = null;
+  }
+  cachedWorkerReadyPromise = null;
+  for (const job of pendingWorkerJobs.values()) {
+    job.reject(new Error(reason || 'DWG background worker terminated unexpectedly.'));
+  }
+  pendingWorkerJobs.clear();
+}
+
+function acquireDwgWorker(): Promise<Worker> {
+  if (typeof Worker === 'undefined') {
+    return Promise.reject(new Error('Web Workers are unavailable in this environment.'));
+  }
+  if (cachedWorkerReadyPromise) return cachedWorkerReadyPromise;
+
+  cachedWorkerReadyPromise = new Promise<Worker>((resolve, reject) => {
+    try {
+      const worker = new Worker(new URL('./dwgWorker.ts', import.meta.url), { type: 'module' });
+      let readySettled = false;
+      const bootTimer = globalThis.setTimeout(() => {
+        if (!readySettled) {
+          readySettled = true;
+          try {
+            worker.terminate();
+          } catch {
+            // ignore
+          }
+          cachedWorker = null;
+          cachedWorkerReadyPromise = null;
+          reject(new Error('DWG worker initialization timed out.'));
+        }
+      }, 4500);
+
+      worker.onmessage = (ev: MessageEvent<any>) => {
+        const msg = ev.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'ready') {
+          if (!readySettled) {
+            readySettled = true;
+            globalThis.clearTimeout(bootTimer);
+            cachedWorker = worker;
+            resolve(worker);
+          }
+          return;
+        }
+        const job = pendingWorkerJobs.get(msg.id);
+        if (!job) return;
+        if (msg.type === 'progress') {
+          job.onProgress?.(msg.progress);
+        } else if (msg.type === 'result') {
+          pendingWorkerJobs.delete(msg.id);
+          job.resolve(msg.report);
+        } else if (msg.type === 'error') {
+          pendingWorkerJobs.delete(msg.id);
+          job.reject(new Error(msg.message || 'Failed to parse DWG file.'));
+        }
+      };
+
+      worker.onerror = (ev) => {
+        if (!readySettled) {
+          readySettled = true;
+          globalThis.clearTimeout(bootTimer);
+          cachedWorker = null;
+          cachedWorkerReadyPromise = null;
+          reject(new Error(ev.message || 'Failed to start DWG worker.'));
+        } else {
+          resetDwgWorker(ev.message || 'DWG worker crashed (possibly out of memory on very large file).');
+        }
+      };
+    } catch (err) {
+      cachedWorkerReadyPromise = null;
+      reject(err instanceof Error ? err : new Error('Failed to create DWG worker.'));
+    }
+  });
+
+  return cachedWorkerReadyPromise;
+}
+
+async function runInDwgWorker(
+  mode: 'dwg' | 'binary-dxf',
+  bytes: ArrayBuffer | Uint8Array,
+  filename: string,
+  onProgress?: (progress: DwgImportProgress) => void
+): Promise<DxfConversionReport & { dwgVersion?: string }> {
+  const buf = toArrayBuffer(bytes);
+  let worker: Worker;
+  try {
+    worker = await acquireDwgWorker();
+  } catch {
+    // Seamless main-thread fallback if Workers cannot initialize (e.g. Node tests or restricted CSP)
+    return mode === 'binary-dxf'
+      ? importDxfViaLibreDwg(buf, filename, onProgress)
+      : importFromDwg(buf, filename, onProgress);
+  }
+
+  // Transfer zero-copy when buffer is dedicated; slice if shared view
+  const transferBuf =
+    bytes instanceof Uint8Array &&
+    (bytes.byteOffset !== 0 || bytes.byteLength !== bytes.buffer.byteLength)
+      ? buf
+      : buf;
+
+  return new Promise((resolve, reject) => {
+    const id = workerJobSeq++;
+    pendingWorkerJobs.set(id, { resolve, reject, onProgress });
+    try {
+      worker.postMessage({ id, mode, buffer: transferBuf, filename }, [transferBuf]);
+    } catch (err) {
+      pendingWorkerJobs.delete(id);
+      reject(err instanceof Error ? err : new Error('Failed to send DWG bytes to worker.'));
+    }
+  });
+}
+
+export async function importFromDwgAsync(
+  bytes: ArrayBuffer | Uint8Array,
+  filename = 'Imported.dwg',
+  onProgress?: (progress: DwgImportProgress) => void
+): Promise<DxfConversionReport & { dwgVersion?: string }> {
+  return runInDwgWorker('dwg', bytes, filename, onProgress);
+}
+
+export async function importDxfViaLibreDwgAsync(
+  content: string | ArrayBuffer | Uint8Array,
+  filename = 'Imported.dxf',
+  onProgress?: (progress: DwgImportProgress) => void
+): Promise<DxfConversionReport & { dwgVersion?: string }> {
+  if (typeof content === 'string') {
+    const encoded = new TextEncoder().encode(content);
+    return runInDwgWorker('binary-dxf', encoded, filename, onProgress);
+  }
+  return runInDwgWorker('binary-dxf', content, filename, onProgress);
 }
 
 export async function convertDwgToDxf(

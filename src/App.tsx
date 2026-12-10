@@ -66,6 +66,8 @@ import {
   applySelectionMode,
   selectEntitiesInBox,
   selectEntitiesInPolygon,
+  addBranchToLeader,
+  removeBranchFromLeader,
 } from './engine/math';
 import {
   applyMatchPropertiesToEntity,
@@ -129,9 +131,10 @@ import {
 } from './engine/dxf';
 import {
   convertDwgToDxf,
-  importDxfViaLibreDwg,
-  importFromDwg,
+  importDxfViaLibreDwgAsync,
+  importFromDwgAsync,
   isBinaryDxf,
+  type DwgImportProgress,
 } from './engine/dwg';
 import {
   exportToSvg,
@@ -151,6 +154,7 @@ import {
   saveWorkspaceState,
 } from './engine/storage';
 import {
+  canAttemptNativeSaveDialog,
   canUseNativeFilePicker,
   deleteTabFileHandle,
   inferEditableDiskFormat,
@@ -190,8 +194,10 @@ import type {
   CadEntity,
   DimensionEntity,
   DrawingDocument,
+  HatchEntity,
   HatchPatternName,
   LayoutTab,
+  LeaderEntity,
   LineEntity,
   PageSetup,
   PaperViewport,
@@ -224,6 +230,8 @@ import {
   type WorkspaceToolbarConfig,
 } from './engine/toolbarConfig';
 import { RightPanels, type RightPanelTab } from './components/RightPanels';
+import { CadSystemModals, type ActiveCadSystemModal } from './components/CadSystemModals';
+import { NavigationOverlay } from './components/NavigationOverlay';
 import { CommandAndStatus, type CommandLogEntry } from './components/CommandAndStatus';
 import {
   AboutModal,
@@ -465,6 +473,48 @@ function computePreviewData(
   }
   if ((c.id === 'PLINE' || c.id === 'SPLINE' || c.id === 'LEADER' || c.id === 'MLEADER') && c.points.length >= 1) {
     return { previewEntities: [{ ...base, type: 'polyline', points: [...c.points, targetPt], closed: false }], previewHighlightIds: highlights };
+  }
+  if ((c.id === 'MARKUP_CALLOUT' || c.id === 'MARKUP_FREEHAND') && c.points.length >= 1) {
+    return {
+      previewEntities: [{ ...base, color: '#f43f5e', type: 'polyline', points: [...c.points, targetPt], closed: false }],
+      previewHighlightIds: highlights,
+    };
+  }
+  if (c.id === 'MARKUP_HIGHLIGHT' && c.points.length === 1) {
+    return {
+      previewEntities: [{ ...base, color: '#facc15', type: 'rect', p1: c.points[0], p2: targetPt }],
+      previewHighlightIds: highlights,
+    };
+  }
+  if (c.id === 'ADD_LEADER') {
+    if (c.targetEntityIds[0]) {
+      highlights.add(c.targetEntityIds[0]);
+      const leader = spaceEntities.find((e): e is LeaderEntity => e.id === c.targetEntityIds[0] && e.type === 'leader');
+      if (leader && leader.points.length >= 1) {
+        const anchor = leader.points[leader.points.length - 2] || leader.points[0];
+        return {
+          previewEntities: [{ ...base, color: '#4ade80', type: 'line', p1: targetPt, p2: anchor }],
+          previewHighlightIds: highlights,
+        };
+      }
+    } else {
+      const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
+      if (hit?.type === 'leader') highlights.add(hit.id);
+    }
+    return { previewEntities: [], previewHighlightIds: highlights };
+  }
+  if (c.id === 'REMOVE_LEADER' || c.id === 'EATTEDIT' || c.id === 'HATCHEDIT' || c.id === 'TABLEEDIT') {
+    const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
+    if (
+      hit &&
+      ((c.id === 'REMOVE_LEADER' && hit.type === 'leader') ||
+        (c.id === 'EATTEDIT' && hit.type === 'blockref') ||
+        (c.id === 'HATCHEDIT' && hit.type === 'hatch') ||
+        (c.id === 'TABLEEDIT' && hit.type === 'table'))
+    ) {
+      highlights.add(hit.id);
+    }
+    return { previewEntities: [], previewHighlightIds: highlights };
   }
   if (c.id === 'WIPEOUT' && c.points.length >= 1) {
     return {
@@ -1261,8 +1311,8 @@ function CadMasterApp() {
         isDirty: false,
         camera: { panX: 160, panY: 560, zoom: 0.055 },
         selectedIds: [],
-        hasSavedOnce: true,
-        lastSaveFormat: 'local',
+        hasSavedOnce: false,
+        lastSaveFormat: 'dwg_2018',
       },
     ];
   }, [bootWorkspace, initialSampleDoc]);
@@ -1333,6 +1383,27 @@ function CadMasterApp() {
   const [findMatchIndex, setFindMatchIndex] = useState(0);
   const [searchHighlightWorld, setSearchHighlightWorld] = useState<Point2D | null>(null);
   const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
+  const [systemModalState, setSystemModalState] = useState<{
+    modal: Exclude<ActiveCadSystemModal, null>;
+    entityId?: string;
+    blockName?: string;
+    attdefPoint?: Point2D;
+  } | null>(null);
+  const openSystemModal = useCallback(
+    (
+      modal: Exclude<ActiveCadSystemModal, null>,
+      opts?: { entityId?: string; blockName?: string; attdefPoint?: Point2D }
+    ) => {
+      setSystemModalState({ modal, ...opts });
+    },
+    []
+  );
+  const [viewHistory, setViewHistory] = useState<ViewportCamera[]>([]);
+  const [viewFuture, setViewFuture] = useState<ViewportCamera[]>([]);
+  const recordCameraHistory = useCallback((prevCam: ViewportCamera) => {
+    setViewHistory((h) => [...h.slice(-24), { ...prevCam }]);
+    setViewFuture([]);
+  }, []);
   const [toolbarConfig, setToolbarConfig] = useState<WorkspaceToolbarConfig>(() => loadToolbarConfig());
   const [toolbarCustomizeTab, setToolbarCustomizeTab] = useState<ToolbarId>('draw');
   const [textModalPrompt, setTextModalPrompt] = useState<{
@@ -1351,6 +1422,8 @@ function CadMasterApp() {
     return navigator.maxTouchPoints > 0 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
   });
   const [importingLabel, setImportingLabel] = useState<string | null>(null);
+  const [importingDetail, setImportingDetail] = useState<string | null>(null);
+  const [importingPercent, setImportingPercent] = useState<number | null>(null);
   const [touchBoxSelectMode, setTouchBoxSelectMode] = useState(false);
   const [multiSelectMode, setMultiSelectMode] = useState(true);
   const [showHudGuide, setShowHudGuide] = useState(false);
@@ -1426,8 +1499,14 @@ function CadMasterApp() {
   const selectionCycleIndexRef = useRef<number>(0);
   const touchAnchorScreenRef = useRef<Point2D | null>(null);
   const isPanningRef = useRef<boolean>(false);
+  const isWheelZoomingRef = useRef<boolean>(false);
+  const wheelThrottleTimerRef = useRef<number | null>(null);
   const rafIdRef = useRef<number | null>(null);
   const cameraSyncTimerRef = useRef<number | null>(null);
+  const visibleEntitiesRef = useRef<CadEntity[]>([]);
+  const hasLinearOrAlignedDimRef = useRef<boolean>(false);
+  const cachedVisDocRef = useRef<DrawingDocument | null>(null);
+  const cachedVisVpIdRef = useRef<string | null>(null);
   const coordReadoutRef = useRef<HTMLDivElement | null>(null);
   const dwgCounterRef = useRef<number>(
     initialTabs.reduce((max, t) => {
@@ -1770,6 +1849,9 @@ function CadMasterApp() {
       if (cameraSyncTimerRef.current !== null) {
         window.clearTimeout(cameraSyncTimerRef.current);
       }
+      if (wheelThrottleTimerRef.current !== null) {
+        window.clearTimeout(wheelThrottleTimerRef.current);
+      }
       if (rafIdRef.current !== null) {
         window.cancelAnimationFrame(rafIdRef.current);
       }
@@ -1867,6 +1949,8 @@ function CadMasterApp() {
         isDirty: false,
         camera: freshCamera,
         selectedIds: [],
+        hasSavedOnce: false,
+        lastSaveFormat: 'dwg_2018',
       };
       setTabs((prev) => [...snapshotCurrentTabIntoTabs(prev), newTab]);
       restoreTabState(newTab);
@@ -1902,6 +1986,8 @@ function CadMasterApp() {
           isDirty: false,
           camera: freshCamera,
           selectedIds: [],
+          hasSavedOnce: false,
+          lastSaveFormat: 'dwg_2018',
         };
         setTabs([replacement]);
         restoreTabState(replacement);
@@ -1934,7 +2020,8 @@ function CadMasterApp() {
       setDoc(next);
       setIsDirty(true);
       if (recordUndo) {
-        const nextUndo = [...undoStackRef.current.slice(-(MAX_UNDO - 1)), prev];
+        const undoLimit = prev.entities.length > 100000 ? 3 : prev.entities.length > 25000 ? 8 : MAX_UNDO;
+        const nextUndo = [...undoStackRef.current.slice(-(undoLimit - 1)), prev];
         undoStackRef.current = nextUndo;
         redoStackRef.current = [];
         setUndoStack(nextUndo);
@@ -1993,7 +2080,7 @@ function CadMasterApp() {
     const rightHudPad = width < 640 ? 64 : 72;
     const availW = Math.max(120, width - rightHudPad);
     const rawZoom = Math.min((availW * 0.8) / w, (height * 0.82) / h);
-    const zoom = Number.isFinite(rawZoom) && rawZoom > 0 ? Math.max(1e-7, Math.min(10000, rawZoom)) : 0.25;
+    const zoom = Number.isFinite(rawZoom) && rawZoom > 0 ? Math.max(1e-9, Math.min(10000, rawZoom)) : 0.25;
     const cx = (bbox.minX + bbox.maxX) / 2;
     const cy = (bbox.minY + bbox.maxY) / 2;
     return {
@@ -2282,10 +2369,11 @@ function CadMasterApp() {
       }
 
       const nextCam = computeModelFitCamera(d, rect.width, rect.height);
+      if (!targetDoc) recordCameraHistory(cameraRef.current);
       cameraRef.current = nextCam;
       setCamera(nextCam);
     },
-    [computeModelFitCamera, updateDocument]
+    [computeModelFitCamera, recordCameraHistory, updateDocument]
   );
 
   // Fit initial Building Plan cleanly on mount
@@ -2336,12 +2424,28 @@ function CadMasterApp() {
     const cmd = activeCommandRef.current;
     const vpId = activeViewportIdRef.current;
     const effCam = getEffectiveCamera(currentDoc, currentCam, vpId);
-    const spaceEnts = getSpaceEntities(currentDoc, vpId);
     const layerMap = new Map(currentDoc.layers.map((l) => [l.id, l]));
-    const visEnts = spaceEnts.filter((e) => {
-      const l = layerMap.get(e.layerId);
-      return !l || (l.visible && !l.frozen);
-    });
+    let spaceEnts: CadEntity[];
+    let visEnts: CadEntity[];
+    let spaceHasLinearDim: boolean;
+    if (cachedVisDocRef.current === currentDoc && cachedVisVpIdRef.current === vpId) {
+      spaceEnts = getSpaceEntities(currentDoc, vpId);
+      visEnts = visibleEntitiesRef.current;
+      spaceHasLinearDim = hasLinearOrAlignedDimRef.current;
+    } else {
+      spaceEnts = getSpaceEntities(currentDoc, vpId);
+      visEnts = spaceEnts.filter((e) => {
+        const l = layerMap.get(e.layerId);
+        return !l || (l.visible && !l.frozen);
+      });
+      spaceHasLinearDim = spaceEnts.some(
+        (e) => e.type === 'dimension' && (e.subtype === 'linear' || e.subtype === 'aligned')
+      );
+      cachedVisDocRef.current = currentDoc;
+      cachedVisVpIdRef.current = vpId;
+      visibleEntitiesRef.current = visEnts;
+      hasLinearOrAlignedDimRef.current = spaceHasLinearDim;
+    }
     const baseProps = {
       layerId: currentDoc.activeLayerId,
       color: 'BYLAYER',
@@ -2362,9 +2466,7 @@ function CadMasterApp() {
       shiftKeyPressedRef.current
     );
     const spec = getCommandCursorSpec(cmd?.id ?? null, cmd?.step ?? 0, cmd?.points.length ?? 0, Boolean(cmd?.dimSelectObj));
-    const hasLinearOrAlignedDim =
-      Boolean(lastLinearDimRef.current) ||
-      spaceEnts.some((e) => e.type === 'dimension' && (e.subtype === 'linear' || e.subtype === 'aligned'));
+    const hasLinearOrAlignedDim = Boolean(lastLinearDimRef.current) || spaceHasLinearDim;
     const isBoxSelectActive = Boolean(selectionBoxRef.current || selectionLassoRef.current) && (!cmd || isSelectionPhase(cmd));
     const mergedHighlightIds = new Set<string>(previewHighlightIds);
     if (currentDoc.settings.selectionPreview !== false && (!cmd || isSelectionPhase(cmd))) {
@@ -2513,7 +2615,7 @@ function CadMasterApp() {
       }
 
       const cam = cameraRef.current;
-      const newZoom = Math.max(1e-7, Math.min(10000, cam.zoom * factor));
+      const newZoom = Math.max(1e-9, Math.min(10000, cam.zoom * factor));
       const ratio = newZoom / cam.zoom;
       cameraRef.current = {
         zoom: newZoom,
@@ -2541,9 +2643,10 @@ function CadMasterApp() {
       panX: rect.width / 2 - cx * zoom,
       panY: rect.height / 2 + cy * zoom,
     };
+    recordCameraHistory(cameraRef.current);
     cameraRef.current = nextCam;
     setCamera(nextCam);
-  }, [doc.blocks]);
+  }, [doc.blocks, recordCameraHistory]);
 
   const baseEntityProps = useCallback(
     () => ({
@@ -2565,11 +2668,18 @@ function CadMasterApp() {
     const layerMap = new Map(doc.layers.map((l) => [l.id, l]));
     const activeLay = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
     const spaceEnts = !activeLay || activeLay.isModel || activeViewportId ? doc.entities : (activeLay.paperEntities || []);
-    return spaceEnts.filter((e) => {
+    const vis = spaceEnts.filter((e) => {
       const l = layerMap.get(e.layerId);
       return !l || (l.visible && !l.frozen);
     });
-  }, [activeViewportId, doc.activeLayoutId, doc.entities, doc.layers, doc.layouts]);
+    visibleEntitiesRef.current = vis;
+    hasLinearOrAlignedDimRef.current = spaceEnts.some(
+      (e) => e.type === 'dimension' && (e.subtype === 'linear' || e.subtype === 'aligned')
+    );
+    cachedVisDocRef.current = doc;
+    cachedVisVpIdRef.current = activeViewportId;
+    return vis;
+  }, [activeViewportId, doc, doc.activeLayoutId, doc.entities, doc.layers, doc.layouts]);
 
   useEffect(() => {
     const prev = prevActiveSelectionSnapshotRef.current;
@@ -2953,12 +3063,21 @@ function CadMasterApp() {
           metadata: { ...currentDoc.metadata, filename: suggestedName, modifiedAt: new Date().toISOString() },
         };
         const acadVer = resolveDxfVersionFromSaveAs(format);
-        const built = buildEditableDocumentPayload(previewDoc, diskExt, acadVer);
-        if (!built) {
-          showSaveToast(`Nothing to export to .${diskExt.toUpperCase()}.`, 'error');
+        let builtEntityCount = currentDoc.entities.length;
+        let res: Awaited<ReturnType<typeof saveLocalFileWithPicker>>;
+        try {
+          res = await saveLocalFileWithPicker(suggestedName, diskExt, () => {
+            const built = buildEditableDocumentPayload(previewDoc, diskExt, acadVer);
+            if (!built) {
+              throw new Error(`Nothing to export to .${diskExt.toUpperCase()}.`);
+            }
+            builtEntityCount = built.count;
+            return built.payload;
+          });
+        } catch (err) {
+          showSaveToast(err instanceof Error ? err.message : `Nothing to export to .${diskExt.toUpperCase()}.`, 'error');
           return false;
         }
-        const res = await saveLocalFileWithPicker(suggestedName, diskExt, () => built.payload);
         if (res.status === 'canceled') {
           appendLog('Save cancelled.', 'info');
           return false;
@@ -2979,15 +3098,15 @@ function CadMasterApp() {
             `Saved "${res.fileName}" (${diskExt.toUpperCase()}). Ctrl+S updates this file in-place.`,
             format
           );
-          appendLog(`Saved "${res.fileName}" (${built.count} entities) — same-file Ctrl+S active.`, 'info');
+          appendLog(`Saved "${res.fileName}" (${builtEntityCount} entities) — same-file Ctrl+S active.`, 'info');
         } else {
           commitDiskSaveSuccess(
             finalDoc,
             null,
-            `Saved & downloaded "${res.fileName}" (${built.count} entities).`,
+            `Saved & downloaded "${res.fileName}" (${builtEntityCount} entities).`,
             format
           );
-          appendLog(`Saved & downloaded "${res.fileName}" (${built.count} entities).`, 'info');
+          appendLog(`Saved & downloaded "${res.fileName}" (${builtEntityCount} entities).`, 'info');
         }
         return true;
       }
@@ -3331,7 +3450,94 @@ function CadMasterApp() {
         setActiveModal('settings');
         return;
       }
-      if (workspaceMode === 'fastview' && isModelDraftingCommand(cmdId) && !['DIST', 'AREA', 'ZOOM_WINDOW'].includes(cmdId)) {
+      if (cmdId === 'STYLE') { openSystemModal('style'); return; }
+      if (cmdId === 'LTYPE') { openSystemModal('ltype'); return; }
+      if (cmdId === 'LWEIGHT') { openSystemModal('lweight'); return; }
+      if (cmdId === 'LAYERSTATE') { openSystemModal('layerstate'); return; }
+      if (cmdId === 'BEDIT') { openSystemModal('bedit'); return; }
+      if (cmdId === 'WBLOCK') { openSystemModal('wblock'); return; }
+      if (cmdId === 'MLEADERSTYLE') { openSystemModal('mleaderstyle'); return; }
+      if (cmdId === 'GROUP') { openSystemModal('group'); return; }
+      if (cmdId === 'XREF' || cmdId === 'ATTACH') { openSystemModal('xref'); return; }
+      if (cmdId === 'VISUALSTYLES') { openSystemModal('visualstyles'); return; }
+      if (cmdId === 'CANNOSCALE') { openSystemModal('cannoscale'); return; }
+      if (cmdId === 'VIEW') { openSystemModal('view'); return; }
+      if (cmdId === 'VIEW_PREV') {
+        if (viewHistory.length > 0) {
+          const prevCam = viewHistory[viewHistory.length - 1];
+          setViewFuture((f) => [...f, { ...cameraRef.current }]);
+          setViewHistory((h) => h.slice(0, -1));
+          cameraRef.current = prevCam;
+          setCamera(prevCam);
+          appendLog('VIEW_PREV: Restored previous camera view.', 'info');
+        } else {
+          appendLog('VIEW_PREV: No previous view in history.', 'info');
+        }
+        return;
+      }
+      if (cmdId === 'VIEW_NEXT') {
+        if (viewFuture.length > 0) {
+          const nextCam = viewFuture[viewFuture.length - 1];
+          setViewHistory((h) => [...h, { ...cameraRef.current }]);
+          setViewFuture((f) => f.slice(0, -1));
+          cameraRef.current = nextCam;
+          setCamera(nextCam);
+          appendLog('VIEW_NEXT: Restored next camera view.', 'info');
+        } else {
+          appendLog('VIEW_NEXT: Already at newest view.', 'info');
+        }
+        return;
+      }
+      if (cmdId === 'UNGROUP') {
+        const selIds = selectedIdsRef.current;
+        if (selIds.size === 0) {
+          openSystemModal('group');
+          return;
+        }
+        const existingGroups = currentDoc.groups || [];
+        const matchedGroupIds = new Set(
+          existingGroups.filter((g) => g.entityIds.some((eid) => selIds.has(eid))).map((g) => g.id)
+        );
+        if (matchedGroupIds.size === 0) {
+          appendLog('UNGROUP: Selected entities do not belong to any group.', 'info');
+          return;
+        }
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            groups: (prev.groups || []).filter((g) => !matchedGroupIds.has(g.id)),
+            entities: prev.entities.map((e) => (e.groupId && matchedGroupIds.has(e.groupId) ? { ...e, groupId: undefined } : e)),
+          }),
+          true
+        );
+        appendLog(`UNGROUP: Dissolved ${matchedGroupIds.size} group(s).`, 'command');
+        return;
+      }
+      if (cmdId === 'EATTEDIT' && selectedIds.size === 1) {
+        const sid = Array.from(selectedIds)[0];
+        const ent = spaceEnts.find((e) => e.id === sid);
+        if (ent?.type === 'blockref') {
+          openSystemModal('eattedit', { entityId: ent.id });
+          return;
+        }
+      }
+      if (cmdId === 'HATCHEDIT' && selectedIds.size === 1) {
+        const sid = Array.from(selectedIds)[0];
+        const ent = spaceEnts.find((e) => e.id === sid);
+        if (ent?.type === 'hatch') {
+          openSystemModal('hatchedit', { entityId: ent.id });
+          return;
+        }
+      }
+      if (cmdId === 'TABLEEDIT' && selectedIds.size === 1) {
+        const sid = Array.from(selectedIds)[0];
+        const ent = spaceEnts.find((e) => e.id === sid);
+        if (ent?.type === 'table') {
+          openSystemModal('tableedit', { entityId: ent.id });
+          return;
+        }
+      }
+      if (workspaceMode === 'fastview' && isModelDraftingCommand(cmdId) && !['DIST', 'AREA', 'ZOOM_WINDOW', 'MARKUP_CALLOUT', 'MARKUP_HIGHLIGHT', 'MARKUP_STAMP', 'MARKUP_FREEHAND'].includes(cmdId)) {
         setWorkspaceMode('edit');
         appendLog(`Switched to CAD Edit Mode for ${cmdId}.`, 'info');
       }
@@ -3416,18 +3622,12 @@ function CadMasterApp() {
           return;
         }
 
-        // If previously saved in this tab, save cleanly in the remembered format without re-opening Save As
-        if (activeTabObj?.hasSavedOnce) {
-          const rememberedFmt: SaveAsFormat = activeTabObj.lastSaveFormat || 'dwg_2018';
-          const stem = currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing';
-          void saveDocumentAs(rememberedFmt, stem);
-          return;
-        }
-
-        // First-time Save: open the computer's real OS Save As dialog immediately when supported
-        if (canUseNativeFilePicker('save')) {
-          const defaultFmt = inferEditableDiskFormat(currentDoc.metadata.filename) || 'dwg';
-          const suggested = normalizeSaveFilename(currentDoc.metadata.filename || 'Drawing1.dwg', defaultFmt);
+        // First-time Save (no linked disk file handle): open OS Save dialog directly when available
+        const rawInferred = inferEditableDiskFormat(currentDoc.metadata.filename);
+        const defaultFmt: EditableDiskFormat =
+          rawInferred === 'dxf' || rawInferred === 'dwt' || rawInferred === 'dws' ? rawInferred : 'dwg';
+        const suggested = normalizeSaveFilename(currentDoc.metadata.filename || 'Drawing1.dwg', defaultFmt);
+        if (canAttemptNativeSaveDialog()) {
           void (async () => {
             const res = await saveLocalFileWithNativeMultiDialog(suggested, defaultFmt, async (chosenExt, finalName) => {
               const previewDoc: DrawingDocument = {
@@ -3489,15 +3689,23 @@ function CadMasterApp() {
           return;
         }
 
-        // Sandbox iframe / fallback: open Save Drawing As format modal with .dwg default
+        if (activeTabObj?.hasSavedOnce && activeTabObj.lastSaveFormat && activeTabObj.lastSaveFormat !== 'local') {
+          const stem = currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing1';
+          void saveDocumentAs(activeTabObj.lastSaveFormat, stem);
+          return;
+        }
+
+        // Sandbox iframe / fallback: open Save Drawing As dialog with .dwg default
         setActiveModal('save_as');
         appendLog('SAVE: Choose filename and format (.dwg, .dxf, .dwt, .dws, .pdf).', 'command');
         return;
       }
       if (cmdId === 'SAVEAS') {
-        if (canUseNativeFilePicker('save')) {
-          const defaultFmt = inferEditableDiskFormat(currentDoc.metadata.filename) || 'dwg';
-          const suggested = normalizeSaveFilename(currentDoc.metadata.filename || 'Drawing1.dwg', defaultFmt);
+        const rawInferred = inferEditableDiskFormat(currentDoc.metadata.filename);
+        const defaultFmt: EditableDiskFormat =
+          rawInferred === 'dxf' || rawInferred === 'dwt' || rawInferred === 'dws' ? rawInferred : 'dwg';
+        const suggested = normalizeSaveFilename(currentDoc.metadata.filename || 'Drawing1.dwg', defaultFmt);
+        if (canAttemptNativeSaveDialog()) {
           void (async () => {
             const res = await saveLocalFileWithNativeMultiDialog(suggested, defaultFmt, async (chosenExt, finalName) => {
               const previewDoc: DrawingDocument = {
@@ -3851,6 +4059,12 @@ function CadMasterApp() {
 
       let initialPoints: Point2D[] = [];
       let initialTargets: string[] = [];
+      if (effectiveCmdId === 'ADD_LEADER' && selectedIds.size === 1) {
+        const targetEnt = spaceEnts.find((e) => e.id === selArr[0]);
+        if (targetEnt?.type === 'leader') {
+          initialTargets = [targetEnt.id];
+        }
+      }
       if (
         (effectiveCmdId === 'DIMRADIUS' ||
           effectiveCmdId === 'DIMDIAMETER' ||
@@ -3909,6 +4123,7 @@ function CadMasterApp() {
       lastLinearDim,
       openBlockPromptForSelection,
       openEditTextForEntity,
+      openSystemModal,
       runJoinForIds,
       saveDocumentAs,
       selectedIds,
@@ -3916,7 +4131,10 @@ function CadMasterApp() {
       setShowRightPanels,
       showSaveToast,
       switchLayout,
+      updateDocument,
       updateSpaceEntities,
+      viewFuture,
+      viewHistory,
       visibleEntities,
       workspaceMode,
       zoomByFactor,
@@ -4367,24 +4585,36 @@ function CadMasterApp() {
 
         case 'INSERT': {
           const blkName = c.textParam || Object.keys(doc.blocks)[0];
-          if (blkName && doc.blocks[blkName]) {
+          const blkDef = blkName ? doc.blocks[blkName] : undefined;
+          if (blkName && blkDef) {
+            const initAttrs: Record<string, string> = {};
+            if (blkDef.attributes) {
+              for (const def of blkDef.attributes) {
+                initAttrs[def.tag] = def.defaultValue || '';
+              }
+            }
+            const insertedId = createId('blk');
             updateSpaceEntities(
               (ents) => [
                 ...ents,
                 {
                   ...baseProps,
-                  id: createId('blk'),
+                  id: insertedId,
                   type: 'blockref',
                   blockName: blkName,
                   position: pt,
                   scaleX: c.numericParam || 1,
                   scaleY: c.numericParam || 1,
                   rotation: c.numericParam2 || 0,
+                  attributes: Object.keys(initAttrs).length > 0 ? initAttrs : undefined,
                 },
               ],
               true
             );
             appendLog(`Inserted block "${blkName}" at (${pt.x.toFixed(1)}, ${pt.y.toFixed(1)}).`, 'info');
+            if (blkDef.attributes && blkDef.attributes.length > 0) {
+              openSystemModal('eattedit', { entityId: insertedId });
+            }
           }
           setActiveCommand(null);
           break;
@@ -5663,6 +5893,174 @@ function CadMasterApp() {
           }
           break;
         }
+
+        case 'ATTDEF': {
+          openSystemModal('attdef', { attdefPoint: pt });
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'EATTEDIT': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
+          if (hit?.type === 'blockref') {
+            openSystemModal('eattedit', { entityId: hit.id });
+            setActiveCommand(null);
+          } else {
+            appendLog('EATTEDIT: Click on an inserted Block Reference.', 'error');
+          }
+          break;
+        }
+
+        case 'HATCHEDIT': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
+          if (hit?.type === 'hatch') {
+            openSystemModal('hatchedit', { entityId: hit.id });
+            setActiveCommand(null);
+          } else {
+            appendLog('HATCHEDIT: Click directly on a Hatch pattern.', 'error');
+          }
+          break;
+        }
+
+        case 'TABLEEDIT': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
+          if (hit?.type === 'table') {
+            openSystemModal('tableedit', { entityId: hit.id });
+            setActiveCommand(null);
+          } else {
+            appendLog('TABLEEDIT: Click directly on a Table.', 'error');
+          }
+          break;
+        }
+
+        case 'ADD_LEADER': {
+          if (c.targetEntityIds.length === 0) {
+            const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
+            if (hit?.type === 'leader') {
+              setActiveCommand({ ...c, targetEntityIds: [hit.id] });
+              appendLog('ADD_LEADER: Leader picked. Click new arrow tip location(s), press ESC when done.', 'command');
+            } else {
+              appendLog('ADD_LEADER: Click on an existing Leader / Multileader first.', 'error');
+            }
+          } else {
+            const targetId = c.targetEntityIds[0];
+            updateSpaceEntities(
+              (ents) => ents.map((e) => (e.id === targetId && e.type === 'leader' ? addBranchToLeader(e, pt) : e)),
+              true
+            );
+            appendLog('ADD_LEADER: Added new leader branch arm.', 'info');
+          }
+          break;
+        }
+
+        case 'REMOVE_LEADER': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
+          if (hit?.type === 'leader') {
+            const branches = hit.branches || [];
+            if (branches.length === 0) {
+              appendLog('REMOVE_LEADER: This leader has no secondary branches left to remove.', 'info');
+              break;
+            }
+            let bestIdx = branches.length - 1;
+            let bestD = Infinity;
+            branches.forEach((b, idx) => {
+              b.forEach((p) => {
+                const d = dist(pickWorld, p);
+                if (d < bestD) {
+                  bestD = d;
+                  bestIdx = idx;
+                }
+              });
+            });
+            updateSpaceEntities(
+              (ents) => ents.map((e) => (e.id === hit.id && e.type === 'leader' ? removeBranchFromLeader(e, bestIdx) : e)),
+              true
+            );
+            appendLog(`REMOVE_LEADER: Removed branch arm #${bestIdx + 1}.`, 'info');
+          } else {
+            appendLog('REMOVE_LEADER: Click near a Multileader branch arm.', 'error');
+          }
+          break;
+        }
+
+        case 'MARKUP_CALLOUT':
+        case 'MARKUP_FREEHAND': {
+          setActiveCommand({ ...c, points: [...c.points, pt] });
+          break;
+        }
+
+        case 'MARKUP_HIGHLIGHT': {
+          if (c.points.length === 0) {
+            setActiveCommand({ ...c, points: [pt] });
+          } else {
+            const p0 = c.points[0];
+            const boundary: Point2D[] = [
+              { x: Math.min(p0.x, pt.x), y: Math.min(p0.y, pt.y) },
+              { x: Math.max(p0.x, pt.x), y: Math.min(p0.y, pt.y) },
+              { x: Math.max(p0.x, pt.x), y: Math.max(p0.y, pt.y) },
+              { x: Math.min(p0.x, pt.x), y: Math.max(p0.y, pt.y) },
+            ];
+            const hl: HatchEntity = {
+              ...baseProps,
+              id: createId('mkhl'),
+              type: 'hatch',
+              boundary,
+              pattern: 'SOLID',
+              scale: 1,
+              angle: 0,
+              color: '#facc15',
+              transparency: 65,
+              isMarkup: true,
+              markupStatus: 'open',
+              markupAuthor: currentDoc.metadata.author || 'Reviewer',
+            };
+            updateSpaceEntities((ents) => [...ents, hl], true);
+            appendLog('MARKUP_HIGHLIGHT: Created translucent highlight region.', 'info');
+            setActiveCommand(null);
+          }
+          break;
+        }
+
+        case 'MARKUP_STAMP': {
+          const defaultStamp = c.textParam || 'APPROVED';
+          setTextModalPrompt({
+            title: 'Markup Review Stamp',
+            defaultVal: defaultStamp,
+            hint: 'e.g. APPROVED, REVISED, HOLD, AS-BUILT',
+            onConfirm: (stampTxt) => {
+              const clean = (stampTxt || defaultStamp).trim().toUpperCase();
+              updateSpaceEntities(
+                (ents, prev) => {
+                  const styleHeight =
+                    prev.textStyles.find((s) => s.id === prev.activeTextStyleId)?.height || 220;
+                  return [
+                    ...ents,
+                    {
+                      ...baseProps,
+                      id: createId('mkst'),
+                      type: 'text',
+                      position: pt,
+                      text: `[${clean}]`,
+                      height: styleHeight * 1.25,
+                      rotation: 0,
+                      align: 'center',
+                      styleId: prev.activeTextStyleId || 'txt_standard',
+                      color: '#ef4444',
+                      isMarkup: true,
+                      markupStatus: 'open',
+                      markupAuthor: prev.metadata.author || 'Reviewer',
+                      markupNote: `Stamp: ${clean}`,
+                    },
+                  ];
+                },
+                true
+              );
+              appendLog(`MARKUP_STAMP: Placed [${clean}] stamp.`, 'info');
+            },
+          });
+          setActiveCommand(null);
+          break;
+        }
       }
     },
     [
@@ -5678,6 +6076,7 @@ function CadMasterApp() {
       isLayerLocked,
       lastLinearDim,
       openEditTextForEntity,
+      openSystemModal,
       selectedIds,
       updateDocument,
       updateSpaceEntities,
@@ -5891,6 +6290,60 @@ function CadMasterApp() {
         } else {
           appendLog(`${c.id}: Need at least 3 vertices.`, 'info');
         }
+      } else if (c.id === 'MARKUP_CALLOUT' && c.points.length >= 2) {
+        const pts = [...c.points];
+        setTextModalPrompt({
+          title: 'Markup Callout Note',
+          defaultVal: 'CHECK DIMENSION / REVISE',
+          onConfirm: (txt) => {
+            updateSpaceEntities(
+              (ents, prev) => {
+                const styleHeight =
+                  prev.dimStyles.find((d) => d.id === prev.activeDimStyleId)?.textHeight || 180;
+                return [
+                  ...ents,
+                  {
+                    ...baseProps,
+                    id: createId('mkcall'),
+                    type: 'leader',
+                    points: pts,
+                    text: txt,
+                    textHeight: styleHeight,
+                    isMulti: true,
+                    boxed: true,
+                    color: '#f43f5e',
+                    isMarkup: true,
+                    markupStatus: 'open',
+                    markupAuthor: prev.metadata.author || 'Reviewer',
+                    markupNote: txt,
+                  },
+                ];
+              },
+              true
+            );
+            appendLog('MARKUP_CALLOUT: Added redline markup callout.', 'info');
+          },
+        });
+      } else if (c.id === 'MARKUP_FREEHAND' && c.points.length >= 2) {
+        updateSpaceEntities(
+          (ents, prev) => [
+            ...ents,
+            {
+              ...baseProps,
+              id: createId('mkfh'),
+              type: 'polyline',
+              points: c.points,
+              closed: false,
+              color: '#f43f5e',
+              lineweight: 0.5,
+              isMarkup: true,
+              markupStatus: 'open',
+              markupAuthor: prev.metadata.author || 'Reviewer',
+            },
+          ],
+          true
+        );
+        appendLog('MARKUP_FREEHAND: Added redline markup sketch.', 'info');
       } else {
         appendLog(`${c.id}: Finished.`, 'info');
       }
@@ -6664,6 +7117,15 @@ function CadMasterApp() {
     const w = screenToWorld(scr, effCam);
     cursorWorldRef.current = w;
 
+    if (isPanningRef.current || isWheelZoomingRef.current) {
+      snapResultRef.current = null;
+      hoveredIdRef.current = null;
+      overlapCountRef.current = 0;
+      updateCoordDom(w, currentDoc.settings);
+      scheduleCanvasRender();
+      return { w, snap: null, effCam };
+    }
+
     const cmd = activeCommandRef.current;
     const lastPt = cmd && cmd.points.length > 0 ? cmd.points[cmd.points.length - 1] : null;
     const shouldSnap = Boolean(cmd || gripDragRef.current?.active || viewportGripDragRef.current?.active);
@@ -6712,11 +7174,26 @@ function CadMasterApp() {
     };
     const isCrossing = endScr.x < startScr.x;
     const matched = selectEntitiesInBox(visibleEntities, box, isCrossing, currentDoc.blocks);
+    const expandGroupIds = (baseIds: Set<string>): Set<string> => {
+      if (currentDoc.settings.pickStyleGroup === false || !currentDoc.groups || currentDoc.groups.length === 0) {
+        return baseIds;
+      }
+      const expanded = new Set(baseIds);
+      for (const g of currentDoc.groups) {
+        if (g.selectable === false) continue;
+        if (g.entityIds.some((eid) => baseIds.has(eid))) {
+          for (const eid of g.entityIds) expanded.add(eid);
+        }
+      }
+      return expanded;
+    };
+
     const next = new Set(subtractMode || keepExisting ? selectedIdsRef.current : []);
+    const matchedGroupExpanded = expandGroupIds(new Set(matched.map((m) => m.id)));
     if (subtractMode) {
-      for (const m of matched) next.delete(m.id);
+      for (const id of matchedGroupExpanded) next.delete(id);
     } else {
-      for (const m of matched) next.add(m.id);
+      for (const id of matchedGroupExpanded) next.add(id);
     }
 
     const lay = currentDoc.layouts.find((l) => l.id === currentDoc.activeLayoutId) || currentDoc.layouts[0];
@@ -6771,10 +7248,19 @@ function CadMasterApp() {
     const worldPoly = pointsScr.map((p) => screenToWorld(p, effCam));
     const matched = selectEntitiesInPolygon(visibleEntities, worldPoly, isCrossing, currentDoc.blocks);
     const next = new Set(subtractMode || keepExisting ? selectedIdsRef.current : []);
+    const expanded = new Set(matched.map((m) => m.id));
+    if (currentDoc.settings.pickStyleGroup !== false && currentDoc.groups && currentDoc.groups.length > 0) {
+      for (const g of currentDoc.groups) {
+        if (g.selectable === false) continue;
+        if (g.entityIds.some((eid) => expanded.has(eid))) {
+          for (const eid of g.entityIds) expanded.add(eid);
+        }
+      }
+    }
     if (subtractMode) {
-      for (const m of matched) next.delete(m.id);
+      for (const id of expanded) next.delete(id);
     } else {
-      for (const m of matched) next.add(m.id);
+      for (const id of expanded) next.add(id);
     }
     selectedIdsRef.current = next;
     setSelectedIds(next);
@@ -6796,12 +7282,21 @@ function CadMasterApp() {
       selectedViewportIdRef.current = null;
       setSelectedViewportId(null);
     }
+    const currentDoc = docRef.current;
+    const targetIds = new Set<string>([pickedId]);
+    if (currentDoc.settings.pickStyleGroup !== false && currentDoc.groups && currentDoc.groups.length > 0) {
+      for (const g of currentDoc.groups) {
+        if (g.selectable !== false && g.entityIds.includes(pickedId)) {
+          for (const eid of g.entityIds) targetIds.add(eid);
+        }
+      }
+    }
     const prev = selectedIdsRef.current;
     const next = new Set(additive || inCmdSelect ? prev : []);
     if ((additive || inCmdSelect) && prev.has(pickedId)) {
-      next.delete(pickedId);
+      for (const tid of targetIds) next.delete(tid);
     } else {
-      next.add(pickedId);
+      for (const tid of targetIds) next.add(tid);
     }
     selectedIdsRef.current = next;
     setSelectedIds(next);
@@ -7201,7 +7696,8 @@ function CadMasterApp() {
       viewportGripDragRef.current = null;
       hotViewportGripRef.current = null;
       setDoc(docRef.current);
-      setUndoStack((u) => [...u.slice(-(MAX_UNDO - 1)), snapDoc]);
+      const undoLimit = snapDoc.entities.length > 100000 ? 3 : snapDoc.entities.length > 25000 ? 8 : MAX_UNDO;
+      setUndoStack((u) => [...u.slice(-(undoLimit - 1)), snapDoc]);
       setRedoStack([]);
       setIsDirty(true);
       scheduleCanvasRender();
@@ -7213,7 +7709,8 @@ function CadMasterApp() {
       gripDragRef.current = null;
       hotGripRef.current = null;
       setDoc(docRef.current);
-      setUndoStack((u) => [...u.slice(-(MAX_UNDO - 1)), snapDoc]);
+      const undoLimit = snapDoc.entities.length > 100000 ? 3 : snapDoc.entities.length > 25000 ? 8 : MAX_UNDO;
+      setUndoStack((u) => [...u.slice(-(undoLimit - 1)), snapDoc]);
       setRedoStack([]);
       setIsDirty(true);
       scheduleCanvasRender();
@@ -7321,12 +7818,41 @@ function CadMasterApp() {
     if (hit && (hit.type === 'text' || hit.type === 'mtext' || hit.type === 'leader' || hit.type === 'dimension')) {
       setSelectedIds(new Set([hit.id]));
       openEditTextForEntity(hit);
+    } else if (hit?.type === 'hatch') {
+      setSelectedIds(new Set([hit.id]));
+      openSystemModal('hatchedit', { entityId: hit.id });
+    } else if (hit?.type === 'table') {
+      setSelectedIds(new Set([hit.id]));
+      openSystemModal('tableedit', { entityId: hit.id });
+    } else if (hit?.type === 'attdef') {
+      setSelectedIds(new Set([hit.id]));
+      setRightTab('properties');
+      setShowRightPanels(true);
+    } else if (hit?.type === 'blockref') {
+      setSelectedIds(new Set([hit.id]));
+      const blkDef = currentDoc.blocks[hit.blockName];
+      if ((blkDef?.attributes && blkDef.attributes.length > 0) || (hit.attributes && Object.keys(hit.attributes).length > 0)) {
+        openSystemModal('eattedit', { entityId: hit.id });
+      } else {
+        openSystemModal('bedit', { blockName: hit.blockName });
+      }
     }
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     const scr = getCanvasPoint(e.clientX, e.clientY);
     const factor = e.deltaY < 0 ? 1.14 : 0.87;
+    if (docRef.current.entities.length > 3500) {
+      isWheelZoomingRef.current = true;
+      if (wheelThrottleTimerRef.current !== null) {
+        window.clearTimeout(wheelThrottleTimerRef.current);
+      }
+      wheelThrottleTimerRef.current = window.setTimeout(() => {
+        wheelThrottleTimerRef.current = null;
+        isWheelZoomingRef.current = false;
+        scheduleCanvasRender();
+      }, 140);
+    }
     zoomByFactor(factor, scr);
   };
 
@@ -7409,7 +7935,7 @@ function CadMasterApp() {
         const dy = mid.y - touchStateRef.current.lastMid.y;
         const factor = newDist / Math.max(10, touchStateRef.current.pinchDist);
         const cam = cameraRef.current;
-        const newZoom = Math.max(1e-7, Math.min(10000, cam.zoom * factor));
+        const newZoom = Math.max(1e-9, Math.min(10000, cam.zoom * factor));
         const ratio = newZoom / cam.zoom;
         cameraRef.current = {
           zoom: newZoom,
@@ -7591,8 +8117,16 @@ function CadMasterApp() {
   const importFileObject = useCallback(
     async (file: File, initialTarget: FileSaveTarget | null = null) => {
       const lower = file.name.toLowerCase();
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
       setImportingLabel(`Loading "${file.name}"...`);
-      // Yield a paint frame so the loading banner displays smoothly before heavy WASM/DXF parsing
+      setImportingDetail(file.size >= 1024 * 512 ? `${sizeMb} MB` : null);
+      setImportingPercent(null);
+      const handleDwgProgress = (p: DwgImportProgress) => {
+        setImportingLabel(p.label);
+        setImportingDetail(p.detail || null);
+        setImportingPercent(p.percent ?? null);
+      };
+      // Yield a paint frame so the loading banner displays smoothly before heavy parsing
       await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
       try {
         const buf = await file.arrayBuffer();
@@ -7632,12 +8166,12 @@ function CadMasterApp() {
               return;
             }
           }
-          appendLog(`Parsing AutoCAD binary "${file.name}" via LibreDWG WASM...`, 'command');
-          const report = await importFromDwg(buf, file.name);
+          appendLog(`Parsing AutoCAD binary "${file.name}" via LibreDWG worker...`, 'command');
+          const report = await importFromDwgAsync(buf, file.name, handleDwgProgress);
           if (report.document) {
             applyImportedDocument(report.document, initialTarget);
             appendLog(
-              `Imported DWG "${file.name}" (${report.dwgVersion || 'DWG'}): ${report.importedEntities} entities, ${report.importedLayers} layers, ${report.importedBlocks} blocks.`,
+              `Imported DWG "${file.name}" (${report.dwgVersion || 'DWG'}): ${report.importedEntities.toLocaleString()} entities, ${report.importedLayers} layers, ${report.importedBlocks} blocks.`,
               'info'
             );
             if (report.importedEntities === 0) {
@@ -7656,8 +8190,8 @@ function CadMasterApp() {
         if (lower.endsWith('.dxf') || lower.endsWith('.dwt') || lower.endsWith('.dws')) {
           let report: (DxfConversionReport & { dwgVersion?: string }) | null = null;
           if (isBinaryDxf(buf)) {
-            appendLog(`Parsing Binary DXF "${file.name}" via LibreDWG WASM...`, 'command');
-            report = await importDxfViaLibreDwg(buf, file.name);
+            appendLog(`Parsing Binary DXF "${file.name}" via LibreDWG worker...`, 'command');
+            report = await importDxfViaLibreDwgAsync(buf, file.name, handleDwgProgress);
           } else {
             const text = new TextDecoder('utf-8').decode(buf);
             if (text.trimStart().startsWith('{')) {
@@ -7669,7 +8203,7 @@ function CadMasterApp() {
             report = importFromDxf(text, file.name);
             if (report.importedEntities === 0 && text.trim().length > 0 && lower.endsWith('.dxf')) {
               try {
-                const fallback = await importDxfViaLibreDwg(text, file.name);
+                const fallback = await importDxfViaLibreDwgAsync(text, file.name, handleDwgProgress);
                 if (fallback.importedEntities > 0) report = fallback;
               } catch {
                 // Keep primary ASCII DXF report
@@ -7679,7 +8213,7 @@ function CadMasterApp() {
           if (report?.document) {
             applyImportedDocument(report.document, initialTarget);
             appendLog(
-              `Imported "${file.name}": ${report.importedEntities} entities, ${report.importedLayers} layers, ${report.importedBlocks} blocks.`,
+              `Imported "${file.name}": ${report.importedEntities.toLocaleString()} entities, ${report.importedLayers} layers, ${report.importedBlocks} blocks.`,
               'info'
             );
             if (report.warnings.length > 0) {
@@ -7733,6 +8267,8 @@ function CadMasterApp() {
         appendLog(`Failed to open "${file.name}": ${(err as Error).message}`, 'error');
       } finally {
         setImportingLabel(null);
+        setImportingDetail(null);
+        setImportingPercent(null);
       }
     },
     [appendLog, applyImportedDocument]
@@ -7743,6 +8279,13 @@ function CadMasterApp() {
     async (file: File) => {
       const lower = file.name.toLowerCase();
       setImportingLabel(`Importing "${file.name}" as block...`);
+      setImportingDetail(null);
+      setImportingPercent(null);
+      const handleDwgProgress = (p: DwgImportProgress) => {
+        setImportingLabel(p.label);
+        setImportingDetail(p.detail || null);
+        setImportingPercent(p.percent ?? null);
+      };
       await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
       try {
         const buf = await file.arrayBuffer();
@@ -7762,11 +8305,11 @@ function CadMasterApp() {
           } else if (lower.endsWith('.dwg') && /^0\s*\r?\n\s*SECTION\b/i.test(textProbe)) {
             importedDoc = importFromDxf(await file.text(), file.name).document || null;
           } else {
-            importedDoc = (await importFromDwg(buf, file.name)).document || null;
+            importedDoc = (await importFromDwgAsync(buf, file.name, handleDwgProgress)).document || null;
           }
         } else if (lower.endsWith('.dxf') || lower.endsWith('.dwt') || lower.endsWith('.dws')) {
           if (isBinaryDxf(buf)) {
-            importedDoc = (await importDxfViaLibreDwg(buf, file.name)).document || null;
+            importedDoc = (await importDxfViaLibreDwgAsync(buf, file.name, handleDwgProgress)).document || null;
           } else {
             const text = await file.text();
             importedDoc = text.trimStart().startsWith('{')
@@ -8043,6 +8586,8 @@ function CadMasterApp() {
       onZoomToEntity={zoomToEntity}
       onOpenUnits={() => setActiveModal('units')}
       onOpenDimStyle={() => startCommand('DIMSTYLE')}
+      onOpenSystemModal={openSystemModal}
+      onRunCommand={startCommand}
       activeViewportId={activeViewportId}
       selectedViewportId={selectedViewportId}
       onSelectViewport={(vpId) => {
@@ -8308,6 +8853,16 @@ function CadMasterApp() {
           }))
         }
         onResetToolbars={() => setToolbarConfig(getDefaultToolbarConfig())}
+        onOpenSystemModal={(m) => openSystemModal(m)}
+        onToggleShowMarkups={() =>
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              settings: { ...prev.settings, showMarkups: prev.settings.showMarkups === false },
+            }),
+            false
+          )
+        }
       />
 
       {/* DWG FastView Multi-Drawing Tabs Strip */}
@@ -8594,9 +9149,22 @@ function CadMasterApp() {
             )}
             {importingLabel && (
               <div className="pointer-events-none absolute inset-0 z-30 bg-black/65 flex items-center justify-center">
-                <div className="px-4 py-2.5 rounded-md bg-[#161a21] border border-[#38bdf8]/60 shadow-xl flex items-center gap-2.5 text-xs font-medium text-[#e2e8f0]">
-                  <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-[#38bdf8] border-t-transparent animate-spin" />
-                  <span>{importingLabel}</span>
+                <div className="min-w-[260px] max-w-[380px] px-4 py-3 rounded-md bg-[#161a21] border border-[#38bdf8]/60 shadow-xl flex flex-col gap-2 text-xs text-[#e2e8f0]">
+                  <div className="flex items-center gap-2.5 font-medium">
+                    <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-[#38bdf8] border-t-transparent animate-spin shrink-0" />
+                    <span className="truncate">{importingLabel}</span>
+                  </div>
+                  {importingPercent !== null && (
+                    <div className="w-full h-1.5 rounded-full bg-[#242c39] overflow-hidden">
+                      <div
+                        className="h-full bg-[#38bdf8] transition-all duration-150"
+                        style={{ width: `${Math.max(4, Math.min(100, importingPercent))}%` }}
+                      />
+                    </div>
+                  )}
+                  {importingDetail && (
+                    <div className="text-[11px] text-[#94a3b8] truncate">{importingDetail}</div>
+                  )}
                 </div>
               </div>
             )}
@@ -8606,6 +9174,57 @@ function CadMasterApp() {
                   Drop .DWG, .DXF, .SVG, or .CADMASTER file to open
                 </div>
               </div>
+            )}
+            {resolvedPlatform !== 'phone' && !cleanScreen && (
+              <NavigationOverlay
+                visibleCube={doc.settings.viewCubeVisible !== false}
+                visibleNavBar={doc.settings.navBarVisible !== false}
+                findBarOpen={findBarOpen}
+                viewRotationDeg={doc.settings.viewRotationDeg || 0}
+                visualStyle={doc.settings.visualStyle || '2d_wireframe'}
+                activeCommand={activeCommand?.id || null}
+                canViewPrev={viewHistory.length > 0}
+                canViewNext={viewFuture.length > 0}
+                onPanCardinal={(dxFactor, dyFactor) => {
+                  const rect = containerRef.current?.getBoundingClientRect();
+                  const w = rect?.width || 800;
+                  const h = rect?.height || 600;
+                  recordCameraHistory(cameraRef.current);
+                  const nextCam = {
+                    ...cameraRef.current,
+                    panX: cameraRef.current.panX + dxFactor * w * 0.25,
+                    panY: cameraRef.current.panY + dyFactor * h * 0.25,
+                  };
+                  cameraRef.current = nextCam;
+                  setCamera(nextCam);
+                }}
+                onZoomExtents={() => zoomExtents()}
+                onRotateView={(deltaDeg) => {
+                  updateDocument(
+                    (prev) => ({
+                      ...prev,
+                      settings: {
+                        ...prev.settings,
+                        viewRotationDeg: (((prev.settings.viewRotationDeg || 0) + deltaDeg) % 360 + 360) % 360,
+                      },
+                    }),
+                    false
+                  );
+                }}
+                onResetRotation={() => {
+                  updateDocument(
+                    (prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, viewRotationDeg: 0 },
+                    }),
+                    false
+                  );
+                  zoomExtents();
+                }}
+                onRunCommand={startCommand}
+                onOpenVisualStyles={() => openSystemModal('visualstyles')}
+                onOpenNamedViews={() => openSystemModal('view')}
+              />
             )}
             <canvas
               ref={canvasRef}
@@ -9966,7 +10585,9 @@ function CadMasterApp() {
             </div>
             <div className="text-[10px] text-[#64748b] hidden sm:block whitespace-nowrap ml-2">
               {isModelSpace
-                ? `Model Space · ${doc.entities.length} objects · Units: ${doc.settings.units}`
+                ? `Model Space · ${doc.entities.length.toLocaleString()} objects${
+                    doc.entities.length >= 5000 ? ' · Spatial LOD' : ''
+                  } · Units: ${doc.settings.units}`
                 : activeViewportId
                   ? `Paper Space · ${activeLayout?.name} · VP Active (MSPACE)`
                   : `Paper Space · ${activeLayout?.name} · ${activeLayout?.paperSize} ${activeLayout?.orientation} (${activeLayout?.viewports.length || 0} VP)`}
@@ -10192,7 +10813,7 @@ function CadMasterApp() {
         onOpenSettings={() => setActiveModal('settings')}
         onOpenUnits={() => setActiveModal('units')}
         compact={resolvedPlatform === 'phone'}
-        directTypeEnabled={!activeModal && !textModalPrompt && !arrayModalOpen && !findBarOpen}
+        directTypeEnabled={!activeModal && !systemModalState && !textModalPrompt && !arrayModalOpen && !findBarOpen}
         multiSelectMode={multiSelectMode}
         selectedCount={selectedIds.size}
         onToggleMultiSelect={() => setMultiSelectMode((v) => !v)}
@@ -10202,6 +10823,16 @@ function CadMasterApp() {
         showCommandLine={showCommandLine && !cleanScreen}
         cleanScreen={cleanScreen}
         onToggleCleanScreen={() => setCleanScreen((v) => !v)}
+        onOpenSystemModal={(m) => openSystemModal(m)}
+        onToggleExtendedSetting={(key) =>
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              settings: { ...prev.settings, [key]: prev.settings[key] === false },
+            }),
+            false
+          )
+        }
       />
 
       {/* ANDROID PHONE TOUCH BOTTOM DOCK & DRAWERS */}
@@ -10356,6 +10987,7 @@ function CadMasterApp() {
           })()}
           nativePickerBlockedNote={isCrossOriginIframe()}
           onSaveFormat={(format, baseName, options) => saveDocumentAs(format, baseName, options)}
+          onOpenOsDialog={canAttemptNativeSaveDialog() ? () => startCommand('SAVEAS') : undefined}
           onConvertDwgToDxf={() => dwgConvertInputRef.current?.click()}
           onOpenPrintModal={() => setActiveModal('print')}
           onDeleteRecent={(fn) => {
@@ -10412,6 +11044,28 @@ function CadMasterApp() {
         <ToolGuideModal onRunCommand={startCommand} onClose={() => setActiveModal(null)} />
       )}
       {activeModal === 'about' && <AboutModal onClose={() => setActiveModal(null)} />}
+
+      {systemModalState && (
+        <CadSystemModals
+          modal={systemModalState.modal}
+          doc={doc}
+          camera={camera}
+          selectedIds={selectedIds}
+          attdefTargetPoint={systemModalState.attdefPoint}
+          targetEntityId={systemModalState.entityId}
+          targetBlockName={systemModalState.blockName}
+          onUpdate={updateDocument}
+          onUpdateSpaceEntities={(updater, rec) => updateSpaceEntities((ents) => updater(ents), rec)}
+          onSelectIds={setSelectedIds}
+          onApplyCamera={(cam) => {
+            recordCameraHistory(cameraRef.current);
+            cameraRef.current = cam;
+            setCamera(cam);
+          }}
+          onNotify={(msg, kind) => showSaveToast(msg, kind === 'error' ? 'error' : 'success')}
+          onClose={() => setSystemModalState(null)}
+        />
+      )}
 
       {/* Text / Block / Dimension Edit Input Modal */}
       {textModalPrompt && (

@@ -1,5 +1,6 @@
 import type {
   ArcEntity,
+  AttDefEntity,
   BlockDefinition,
   BlockRefEntity,
   BBox,
@@ -10,8 +11,11 @@ import type {
   DimensionStyle,
   DimensionToleranceMode,
   DraftingSettings,
+  DrawingDocument,
   EllipseEntity,
   HatchPatternName,
+  Layer,
+  LeaderEntity,
   LineEntity,
   LinearUnitFormat,
   MLineEntity,
@@ -603,55 +607,159 @@ export function tessellatePolylineSegments(
 
 export function getTableGridAndTextGeometry(table: TableEntity): {
   lines: Array<[Point2D, Point2D]>;
-  cellTexts: Array<{ text: string; center: Point2D; height: number; isHeader: boolean }>;
+  cellTexts: Array<{
+    text: string;
+    center: Point2D;
+    height: number;
+    isHeader: boolean;
+    isTitle: boolean;
+    row: number;
+    col: number;
+    align: 'left' | 'center' | 'right';
+    colWidth: number;
+    textColor?: string;
+  }>;
+  cellPolys: Array<{ row: number; col: number; corners: Point2D[]; fill?: string; textColor?: string }>;
   corners: Point2D[];
 } {
   const cols = Math.max(1, table.cols);
   const rows = Math.max(1, table.rows);
   const colWidths = Array.from({ length: cols }, (_, c) => Math.max(1, table.colWidths[c] || 300));
   const rowHeights = Array.from({ length: rows }, (_, r) => Math.max(1, table.rowHeights[r] || 100));
-  const totalW = colWidths.reduce((s, w) => s + w, 0);
-  const totalH = rowHeights.reduce((s, h) => s + h, 0);
+  const colOffsets: number[] = [0];
+  for (let c = 0; c < cols; c++) colOffsets.push(colOffsets[c] + colWidths[c]);
+  const rowOffsets: number[] = [0];
+  for (let r = 0; r < rows; r++) rowOffsets.push(rowOffsets[r] + rowHeights[r]);
+  const totalW = colOffsets[cols];
+  const totalH = rowOffsets[rows];
   const rotRad = degToRad(table.rotation || 0);
   const toWorld = (lx: number, ly: number): Point2D =>
     rotatePoint({ x: table.position.x + lx, y: table.position.y + ly }, table.position, rotRad);
 
+  const merges = (table.mergedRanges || []).filter(
+    (m) => m.r1 >= 0 && m.c1 >= 0 && m.r2 < rows && m.c2 < cols && (m.r2 > m.r1 || m.c2 > m.c1)
+  );
+  const findMerge = (r: number, c: number) =>
+    merges.find((m) => r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2) || null;
+
   const lines: Array<[Point2D, Point2D]> = [];
-  let y = 0;
+  // Horizontal lines coalesced across contiguous visible cells
   for (let r = 0; r <= rows; r++) {
-    lines.push([toWorld(0, -y), toWorld(totalW, -y)]);
-    if (r < rows) y += rowHeights[r];
+    const y = rowOffsets[r];
+    let segStartCol: number | null = null;
+    for (let c = 0; c <= cols; c++) {
+      let drawSeg = false;
+      if (c < cols) {
+        if (r === 0 || r === rows) {
+          drawSeg = true;
+        } else {
+          const mAbove = findMerge(r - 1, c);
+          const mBelow = findMerge(r, c);
+          drawSeg = !(mAbove && mBelow && mAbove === mBelow);
+        }
+      }
+      if (drawSeg) {
+        if (segStartCol === null) segStartCol = c;
+      } else if (segStartCol !== null) {
+        lines.push([toWorld(colOffsets[segStartCol], -y), toWorld(colOffsets[c], -y)]);
+        segStartCol = null;
+      }
+    }
   }
-  let x = 0;
+  // Vertical lines coalesced across contiguous visible cells
   for (let c = 0; c <= cols; c++) {
-    lines.push([toWorld(x, 0), toWorld(x, -totalH)]);
-    if (c < cols) x += colWidths[c];
+    const x = colOffsets[c];
+    let segStartRow: number | null = null;
+    for (let r = 0; r <= rows; r++) {
+      let drawSeg = false;
+      if (r < rows) {
+        if (c === 0 || c === cols) {
+          drawSeg = true;
+        } else {
+          const mLeft = findMerge(r, c - 1);
+          const mRight = findMerge(r, c);
+          drawSeg = !(mLeft && mRight && mLeft === mRight);
+        }
+      }
+      if (drawSeg) {
+        if (segStartRow === null) segStartRow = r;
+      } else if (segStartRow !== null) {
+        lines.push([toWorld(x, -rowOffsets[segStartRow]), toWorld(x, -rowOffsets[r])]);
+        segStartRow = null;
+      }
+    }
   }
 
-  const cellTexts: Array<{ text: string; center: Point2D; height: number; isHeader: boolean }> = [];
-  let ry = 0;
+  const headerRowIdx = table.titleRow ? (table.headerRow ? 1 : -1) : table.headerRow ? 0 : -1;
+  const cellTexts: Array<{
+    text: string;
+    center: Point2D;
+    height: number;
+    isHeader: boolean;
+    isTitle: boolean;
+    row: number;
+    col: number;
+    align: 'left' | 'center' | 'right';
+    colWidth: number;
+    textColor?: string;
+  }> = [];
+  const cellPolys: Array<{ row: number; col: number; corners: Point2D[]; fill?: string; textColor?: string }> = [];
+
   for (let r = 0; r < rows; r++) {
-    const rh = rowHeights[r];
-    let cx = 0;
     for (let c = 0; c < cols; c++) {
-      const cw = colWidths[c];
-      const txt = table.cells?.[r]?.[c] ?? '';
-      if (txt) {
-        cellTexts.push({
-          text: txt,
-          center: toWorld(cx + cw / 2, -(ry + rh / 2)),
-          height: table.textHeight,
-          isHeader: Boolean(table.headerRow && r === 0),
+      const m = findMerge(r, c);
+      if (m && (r !== m.r1 || c !== m.c1)) continue;
+      const rEnd = m ? m.r2 : r;
+      const cEnd = m ? m.c2 : c;
+      const x0 = colOffsets[c];
+      const x1 = colOffsets[cEnd + 1];
+      const y0 = rowOffsets[r];
+      const y1 = rowOffsets[rEnd + 1];
+      const cellW = x1 - x0;
+      const cellH = y1 - y0;
+      const key = `${r},${c}`;
+      const isTitle = Boolean(table.titleRow && r === 0);
+      const isHeader = r === headerRowIdx;
+      const fill = table.cellFills?.[key] || (isTitle || isHeader ? table.headerFillColor : undefined);
+      const textColor = table.cellTextColors?.[key];
+      if (fill || textColor || isTitle || isHeader) {
+        cellPolys.push({
+          row: r,
+          col: c,
+          corners: [toWorld(x0, -y0), toWorld(x1, -y0), toWorld(x1, -y1), toWorld(x0, -y1)],
+          fill,
+          textColor,
         });
       }
-      cx += cw;
+      const txt = table.cells?.[r]?.[c] ?? '';
+      if (txt) {
+        const align = table.cellAlignments?.[key] || 'center';
+        const tx =
+          align === 'left'
+            ? x0 + Math.min(cellW * 0.15, table.textHeight * 0.6)
+            : align === 'right'
+              ? x1 - Math.min(cellW * 0.15, table.textHeight * 0.6)
+              : x0 + cellW / 2;
+        cellTexts.push({
+          text: txt,
+          center: toWorld(tx, -(y0 + cellH / 2)),
+          height: isTitle ? table.textHeight * 1.15 : table.textHeight,
+          isHeader,
+          isTitle,
+          row: r,
+          col: c,
+          align,
+          colWidth: cellW,
+          textColor,
+        });
+      }
     }
-    ry += rh;
   }
 
   return {
     lines,
     cellTexts,
+    cellPolys,
     corners: [toWorld(0, 0), toWorld(totalW, 0), toWorld(totalW, -totalH), toWorld(0, -totalH)],
   };
 }
@@ -712,6 +820,13 @@ function computeEntitySegmentsUncached(
       const segs: Array<[Point2D, Point2D]> = [];
       for (let i = 0; i < entity.points.length - 1; i++) {
         segs.push([entity.points[i], entity.points[i + 1]]);
+      }
+      if (entity.branches) {
+        for (const br of entity.branches) {
+          for (let i = 0; i < br.length - 1; i++) {
+            segs.push([br[i], br[i + 1]]);
+          }
+        }
       }
       return segs;
     }
@@ -943,11 +1058,20 @@ export function transformEntityForBlock(
         width: child.width > 0 ? Math.max(0.01, child.width * Math.abs(sx)) : 0,
         rotation: child.rotation + rotDeg,
       };
+    case 'attdef':
+      return {
+        ...child,
+        ...shared,
+        position: mapPt(child.position),
+        height: Math.max(0.01, child.height * Math.abs(sy)),
+        rotation: child.rotation + rotDeg,
+      };
     case 'leader':
       return {
         ...child,
         ...shared,
         points: child.points.map(mapPt),
+        ...(child.branches ? { branches: child.branches.map((br) => br.map(mapPt)) } : {}),
         textHeight: Math.max(0.01, child.textHeight * Math.abs(sy)),
       };
     case 'table':
@@ -1098,6 +1222,18 @@ export function getEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDe
       ].map((c) => add(entity.position, c));
       return expandPoints(corners);
     }
+    case 'attdef': {
+      const label = entity.tag || entity.defaultValue || 'TAG';
+      const w = Math.max(label.length, 2) * entity.height * 0.7;
+      const rad = degToRad(entity.rotation || 0);
+      const corners = [
+        rotatePoint({ x: 0, y: 0 }, { x: 0, y: 0 }, rad),
+        rotatePoint({ x: w, y: 0 }, { x: 0, y: 0 }, rad),
+        rotatePoint({ x: w, y: entity.height * 1.25 }, { x: 0, y: 0 }, rad),
+        rotatePoint({ x: 0, y: entity.height * 1.25 }, { x: 0, y: 0 }, rad),
+      ].map((c) => add(entity.position, c));
+      return expandPoints(corners);
+    }
     case 'blockref': {
       const def = blocks?.[entity.blockName];
       if (!def || def.entities.length === 0 || depth >= 8) {
@@ -1108,22 +1244,11 @@ export function getEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDe
           maxY: entity.position.y,
         };
       }
-      let minX = Infinity,
-        minY = Infinity,
-        maxX = -Infinity,
-        maxY = -Infinity;
-      let hasChild = false;
-      for (const child of def.entities) {
-        if (child.type === 'xline' || child.type === 'ray') continue;
-        const transformed = transformEntityForBlock(child, entity, def.basePoint);
-        const b = getEntityBBox(transformed, blocks, depth + 1);
-        minX = Math.min(minX, b.minX);
-        minY = Math.min(minY, b.minY);
-        maxX = Math.max(maxX, b.maxX);
-        maxY = Math.max(maxY, b.maxY);
-        hasChild = true;
-      }
-      if (!hasChild || !isFinite(minX)) {
+      const defBox =
+        depth === 0
+          ? getCachedBlockDefBBox(def, blocks)
+          : computeBlockDefBBox(def, blocks, depth);
+      if (!defBox) {
         return {
           minX: entity.position.x,
           minY: entity.position.y,
@@ -1131,12 +1256,37 @@ export function getEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDe
           maxY: entity.position.y,
         };
       }
+      const sx = entity.scaleX || 1;
+      const sy = entity.scaleY || 1;
+      const rad = degToRad(entity.rotation || 0);
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const bx = def.basePoint?.x || 0;
+      const by = def.basePoint?.y || 0;
+      const lx0 = (defBox.minX - bx) * sx;
+      const lx1 = (defBox.maxX - bx) * sx;
+      const ly0 = (defBox.minY - by) * sy;
+      const ly1 = (defBox.maxY - by) * sy;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const lx of [lx0, lx1]) {
+        for (const ly of [ly0, ly1]) {
+          const wx = entity.position.x + lx * cos - ly * sin;
+          const wy = entity.position.y + lx * sin + ly * cos;
+          if (wx < minX) minX = wx;
+          if (wy < minY) minY = wy;
+          if (wx > maxX) maxX = wx;
+          if (wy > maxY) maxY = wy;
+        }
+      }
       return { minX, minY, maxX, maxY };
     }
     case 'dimension':
       return expandPoints([entity.p1, entity.p2, entity.textPos, ...(entity.p3 ? [entity.p3] : [])]);
     case 'leader':
-      return expandPoints(entity.points);
+      return expandPoints([...entity.points, ...(entity.branches ? entity.branches.flat() : [])]);
     case 'table':
       return expandPoints(getTableGridAndTextGeometry(entity).corners);
   }
@@ -1144,6 +1294,53 @@ export function getEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDe
 
 const EMPTY_BLOCKS_REF: Record<string, BlockDefinition> = {};
 const bboxCache = new WeakMap<object, WeakMap<CadEntity, BBox>>();
+const blockDefBBoxCache = new WeakMap<object, WeakMap<BlockDefinition, BBox | null>>();
+
+function computeBlockDefBBox(
+  def: BlockDefinition,
+  blocks?: Record<string, BlockDefinition>,
+  depth = 0
+): BBox | null {
+  if (!def || def.entities.length === 0 || depth >= 8) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let hasChild = false;
+  for (const child of def.entities) {
+    if (child.type === 'xline' || child.type === 'ray') continue;
+    if (child.type === 'point' && child.isDefpoint) continue;
+    const b = getEntityBBox(child, blocks, depth + 1);
+    if (!Number.isFinite(b.minX) || !Number.isFinite(b.maxX) || Math.abs(b.minX) > 1e12 || Math.abs(b.maxX) > 1e12) {
+      continue;
+    }
+    if (b.minX < minX) minX = b.minX;
+    if (b.minY < minY) minY = b.minY;
+    if (b.maxX > maxX) maxX = b.maxX;
+    if (b.maxY > maxY) maxY = b.maxY;
+    hasChild = true;
+  }
+  if (!hasChild || !Number.isFinite(minX)) return null;
+  return { minX, minY, maxX, maxY };
+}
+
+export function getCachedBlockDefBBox(
+  def: BlockDefinition,
+  blocks?: Record<string, BlockDefinition>
+): BBox | null {
+  const blkKey = blocks || EMPTY_BLOCKS_REF;
+  let inner = blockDefBBoxCache.get(blkKey);
+  if (!inner) {
+    inner = new WeakMap<BlockDefinition, BBox | null>();
+    blockDefBBoxCache.set(blkKey, inner);
+  }
+  if (inner.has(def)) {
+    return inner.get(def) ?? null;
+  }
+  const computed = computeBlockDefBBox(def, blocks, 0);
+  inner.set(def, computed);
+  return computed;
+}
 
 export function getCachedEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDefinition>): BBox {
   const blkKey = blocks || EMPTY_BLOCKS_REF;
@@ -1173,10 +1370,22 @@ export function getDocumentBBox(entities: CadEntity[], blocks?: Record<string, B
       if (!def || def.entities.length === 0) continue;
     }
     const b = getCachedEntityBBox(ent, blocks);
-    minX = Math.min(minX, b.minX);
-    minY = Math.min(minY, b.minY);
-    maxX = Math.max(maxX, b.maxX);
-    maxY = Math.max(maxY, b.maxY);
+    if (
+      !Number.isFinite(b.minX) ||
+      !Number.isFinite(b.minY) ||
+      !Number.isFinite(b.maxX) ||
+      !Number.isFinite(b.maxY) ||
+      Math.abs(b.minX) > 1e12 ||
+      Math.abs(b.minY) > 1e12 ||
+      Math.abs(b.maxX) > 1e12 ||
+      Math.abs(b.maxY) > 1e12
+    ) {
+      continue;
+    }
+    if (b.minX < minX) minX = b.minX;
+    if (b.minY < minY) minY = b.minY;
+    if (b.maxX > maxX) maxX = b.maxX;
+    if (b.maxY > maxY) maxY = b.maxY;
     found = true;
   }
   if (!found || !isFinite(minX)) return null;
@@ -1256,6 +1465,14 @@ export function distanceToEntity(p: Point2D, entity: CadEntity, blocks?: Record<
       const maxY = entity.height * 1.05;
       const cx = Math.max(minX, Math.min(local.x, maxX));
       const cy = Math.max(minY, Math.min(local.y, maxY));
+      return dist(local, { x: cx, y: cy });
+    }
+    case 'attdef': {
+      const local = rotatePoint(sub(p, entity.position), { x: 0, y: 0 }, -degToRad(entity.rotation));
+      const label = entity.tag || entity.defaultValue || 'TAG';
+      const w = Math.max(2, label.length) * entity.height * 0.7;
+      const cx = Math.max(0, Math.min(local.x, w));
+      const cy = Math.max(-entity.height * 0.2, Math.min(local.y, entity.height * 1.15));
       return dist(local, { x: cx, y: cy });
     }
     case 'blockref': {
@@ -1972,6 +2189,7 @@ export function getEntityGrips(entity: CadEntity): Point2D[] {
     case 'point':
     case 'text':
     case 'mtext':
+    case 'attdef':
     case 'blockref':
       return [entity.position];
     case 'hatch':
@@ -1979,7 +2197,7 @@ export function getEntityGrips(entity: CadEntity): Point2D[] {
     case 'dimension':
       return [entity.p1, entity.p2, entity.textPos, ...(entity.p3 ? [entity.p3] : [])];
     case 'leader':
-      return [...entity.points];
+      return [...entity.points, ...(entity.branches ? entity.branches.flat() : [])];
     case 'table':
       return getTableGridAndTextGeometry(entity).corners;
   }
@@ -2077,6 +2295,7 @@ export function updateEntityGrip(entity: CadEntity, gripIndex: number, newPos: P
     case 'point':
     case 'text':
     case 'mtext':
+    case 'attdef':
     case 'blockref':
       return { ...entity, position: newPos };
     case 'dimension': {
@@ -2086,8 +2305,25 @@ export function updateEntityGrip(entity: CadEntity, gripIndex: number, newPos: P
       if (gripIndex === 3 && entity.p3) return { ...entity, p3: newPos };
       return entity;
     }
-    case 'leader':
-      return { ...entity, points: entity.points.map((p, i) => (i === gripIndex ? newPos : p)) };
+    case 'leader': {
+      if (gripIndex < entity.points.length) {
+        return { ...entity, points: entity.points.map((p, i) => (i === gripIndex ? newPos : p)) };
+      }
+      let offset = entity.points.length;
+      if (entity.branches) {
+        const nextBranches = entity.branches.map((br) => {
+          if (gripIndex >= offset && gripIndex < offset + br.length) {
+            const localIdx = gripIndex - offset;
+            offset += br.length;
+            return br.map((p, i) => (i === localIdx ? newPos : p));
+          }
+          offset += br.length;
+          return br;
+        });
+        return { ...entity, branches: nextBranches };
+      }
+      return entity;
+    }
     case 'table':
       return gripIndex === 0 ? { ...entity, position: newPos } : entity;
     default:
@@ -2102,8 +2338,13 @@ export function translateEntity<T extends CadEntity>(entity: T, delta: Point2D):
       return { ...entity, p1: mv(entity.p1), p2: mv(entity.p2) };
     case 'polyline':
     case 'mline':
-    case 'leader':
       return { ...entity, points: entity.points.map(mv) };
+    case 'leader':
+      return {
+        ...entity,
+        points: entity.points.map(mv),
+        ...(entity.branches ? { branches: entity.branches.map((br) => br.map(mv)) } : {}),
+      };
     case 'xline':
     case 'ray':
       return { ...entity, origin: mv(entity.origin) };
@@ -2119,12 +2360,14 @@ export function translateEntity<T extends CadEntity>(entity: T, delta: Point2D):
     case 'point':
     case 'text':
     case 'mtext':
+    case 'attdef':
     case 'blockref':
       return { ...entity, position: mv(entity.position) };
     case 'hatch':
       return {
         ...entity,
         boundary: entity.boundary.map(mv),
+        ...(entity.origin ? { origin: mv(entity.origin) } : {}),
         ...(entity.holes ? { holes: entity.holes.map((h) => h.map(mv)) } : {}),
         ...(entity.definitionLines
           ? {
@@ -2156,8 +2399,13 @@ export function rotateEntity<T extends CadEntity>(entity: T, base: Point2D, angl
       return { ...entity, p1: rot(entity.p1), p2: rot(entity.p2) };
     case 'polyline':
     case 'mline':
-    case 'leader':
       return { ...entity, points: entity.points.map(rot) };
+    case 'leader':
+      return {
+        ...entity,
+        points: entity.points.map(rot),
+        ...(entity.branches ? { branches: entity.branches.map((br) => br.map(rot)) } : {}),
+      };
     case 'xline':
     case 'ray':
       return {
@@ -2195,12 +2443,14 @@ export function rotateEntity<T extends CadEntity>(entity: T, base: Point2D, angl
       return { ...entity, position: rot(entity.position) };
     case 'text':
     case 'mtext':
+    case 'attdef':
     case 'blockref':
       return { ...entity, position: rot(entity.position), rotation: entity.rotation + angleDeg };
     case 'hatch':
       return {
         ...entity,
         boundary: entity.boundary.map(rot),
+        ...(entity.origin ? { origin: rot(entity.origin) } : {}),
         ...(entity.holes ? { holes: entity.holes.map((h) => h.map(rot)) } : {}),
         angle: entity.angle + angleDeg,
         ...(entity.definitionLines
@@ -2236,7 +2486,12 @@ export function scaleEntity<T extends CadEntity>(entity: T, base: Point2D, facto
     case 'polyline':
       return { ...entity, points: entity.points.map(sc) };
     case 'leader':
-      return { ...entity, points: entity.points.map(sc), textHeight: entity.textHeight * f };
+      return {
+        ...entity,
+        points: entity.points.map(sc),
+        ...(entity.branches ? { branches: entity.branches.map((br) => br.map(sc)) } : {}),
+        textHeight: entity.textHeight * f,
+      };
     case 'mline':
       return { ...entity, points: entity.points.map(sc), offset: entity.offset * f };
     case 'xline':
@@ -2255,6 +2510,7 @@ export function scaleEntity<T extends CadEntity>(entity: T, base: Point2D, facto
     case 'point':
       return { ...entity, position: sc(entity.position) };
     case 'text':
+    case 'attdef':
       return { ...entity, position: sc(entity.position), height: entity.height * f };
     case 'mtext':
       return { ...entity, position: sc(entity.position), height: entity.height * f, width: entity.width * f };
@@ -2264,6 +2520,7 @@ export function scaleEntity<T extends CadEntity>(entity: T, base: Point2D, facto
       return {
         ...entity,
         boundary: entity.boundary.map(sc),
+        ...(entity.origin ? { origin: sc(entity.origin) } : {}),
         holes: entity.holes ? entity.holes.map((h) => h.map(sc)) : undefined,
         scale: entity.scale * f,
         ...(entity.definitionLines
@@ -2304,8 +2561,13 @@ export function mirrorEntity<T extends CadEntity>(entity: T, m1: Point2D, m2: Po
       return { ...entity, p1: mr(entity.p1), p2: mr(entity.p2) };
     case 'polyline':
     case 'mline':
-    case 'leader':
       return { ...entity, points: entity.points.map(mr) };
+    case 'leader':
+      return {
+        ...entity,
+        points: entity.points.map(mr),
+        ...(entity.branches ? { branches: entity.branches.map((br) => br.map(mr)) } : {}),
+      };
     case 'xline':
     case 'ray': {
       const tip = add(entity.origin, entity.direction);
@@ -2347,6 +2609,7 @@ export function mirrorEntity<T extends CadEntity>(entity: T, m1: Point2D, m2: Po
     case 'point':
     case 'text':
     case 'mtext':
+    case 'attdef':
       return { ...entity, position: mr(entity.position) };
     case 'blockref':
       return {
@@ -2395,8 +2658,13 @@ export function stretchEntity(entity: CadEntity, box: BBox, delta: Point2D): Cad
       return { ...entity, p1: st(entity.p1), p2: st(entity.p2) };
     case 'polyline':
     case 'mline':
-    case 'leader':
       return { ...entity, points: entity.points.map(st) };
+    case 'leader':
+      return {
+        ...entity,
+        points: entity.points.map(st),
+        ...(entity.branches ? { branches: entity.branches.map((br) => br.map(st)) } : {}),
+      };
     case 'rect': {
       const verts = getRectVertices(entity);
       const insideFlags = verts.map(inBox);
@@ -2498,6 +2766,7 @@ export function stretchEntity(entity: CadEntity, box: BBox, delta: Point2D): Cad
     case 'point':
     case 'text':
     case 'mtext':
+    case 'attdef':
     case 'blockref':
       return inBox(entity.position) ? translateEntity(entity, delta) : entity;
     case 'ray':
@@ -3943,13 +4212,99 @@ export function explodeEntity(entity: CadEntity, blocks?: Record<string, BlockDe
       });
       return out;
     }
+    case 'attdef': {
+      return [
+        {
+          ...baseProps,
+          id: createId('txt'),
+          type: 'text',
+          position: entity.position,
+          text: entity.defaultValue || entity.tag,
+          height: entity.height,
+          rotation: entity.rotation,
+          align: entity.align,
+          styleId: entity.styleId,
+        },
+      ];
+    }
+    case 'table': {
+      const geo = getTableGridAndTextGeometry(entity);
+      const out: CadEntity[] = geo.lines.map(([p1, p2]) => ({
+        ...baseProps,
+        id: createId('line'),
+        type: 'line' as const,
+        p1,
+        p2,
+      }));
+      for (const c of geo.cellTexts) {
+        out.push({
+          ...baseProps,
+          id: createId('txt'),
+          type: 'text',
+          position: c.center,
+          text: c.text,
+          height: c.height,
+          rotation: entity.rotation || 0,
+          align: c.align,
+          styleId: 'txt_standard',
+        });
+      }
+      return out;
+    }
+    case 'leader': {
+      const out: CadEntity[] = getEntitySegments(entity).map(([p1, p2]) => ({
+        ...baseProps,
+        id: createId('line'),
+        type: 'line' as const,
+        p1,
+        p2,
+      }));
+      if (entity.text && entity.points.length > 0) {
+        out.push({
+          ...baseProps,
+          id: createId('txt'),
+          type: 'text',
+          position: entity.points[entity.points.length - 1],
+          text: entity.text,
+          height: entity.textHeight,
+          rotation: 0,
+          align: 'left',
+          styleId: 'txt_standard',
+        });
+      }
+      return out;
+    }
     case 'blockref': {
       const def = blocks?.[entity.blockName];
       if (!def) return [];
-      return def.entities.map((child) => ({
+      const out: CadEntity[] = def.entities.map((child) => ({
         ...transformEntityForBlock(child, entity, def.basePoint),
         id: createId(child.type),
       }));
+      if (def.attributes && def.attributes.length > 0) {
+        const rad = degToRad(entity.rotation || 0);
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        for (const attr of def.attributes) {
+          const val = entity.attributes?.[attr.tag] ?? attr.defaultValue;
+          if (!val) continue;
+          const pos = attr.position || { x: 0, y: 0 };
+          const lx = (pos.x - (def.basePoint?.x || 0)) * (entity.scaleX || 1);
+          const ly = (pos.y - (def.basePoint?.y || 0)) * (entity.scaleY || 1);
+          out.push({
+            ...baseProps,
+            id: createId('txt'),
+            type: 'text',
+            position: { x: entity.position.x + lx * cos - ly * sin, y: entity.position.y + lx * sin + ly * cos },
+            text: val,
+            height: (attr.height || 180) * Math.abs(entity.scaleY || 1),
+            rotation: (attr.rotation || 0) + (entity.rotation || 0),
+            align: attr.align || 'left',
+            styleId: attr.styleId || 'txt_standard',
+          });
+        }
+      }
+      return out;
     }
     default:
       return [entity];
@@ -4780,6 +5135,7 @@ export function getEntityGeometricSummary(
       };
     case 'text':
     case 'mtext':
+    case 'attdef':
       return {
         angleDeg: entity.rotation,
         width: bboxW,
@@ -4797,6 +5153,13 @@ export function getEntityGeometricSummary(
       let len = 0;
       for (let i = 0; i < entity.points.length - 1; i++) {
         len += dist(entity.points[i], entity.points[i + 1]);
+      }
+      if (entity.branches) {
+        for (const br of entity.branches) {
+          for (let i = 0; i < br.length - 1; i++) {
+            len += dist(br[i], br[i + 1]);
+          }
+        }
       }
       return {
         length: len,
@@ -5025,4 +5388,94 @@ export function getSelectionGeometricSummary(
     bboxHeight: bbox ? Math.max(0, bbox.maxY - bbox.minY) : 0,
   };
 }
+
+/**
+ * Adds a new arrow branch arm connecting a picked tip point to the leader's landing elbow.
+ */
+export function addBranchToLeader(leader: LeaderEntity, newTip: Point2D, elbowPt?: Point2D): LeaderEntity {
+  const anchor =
+    leader.points.length >= 2
+      ? leader.points[leader.points.length - 2]
+      : leader.points[0] || newTip;
+  const landing = leader.points[leader.points.length - 1] || anchor;
+  const branch = elbowPt ? [newTip, elbowPt, landing] : [newTip, anchor];
+  return {
+    ...leader,
+    isMulti: true,
+    branches: [...(leader.branches || []), branch],
+  };
+}
+
+/**
+ * Removes an extra leader branch arm (or the last branch if branchIndex is omitted).
+ */
+export function removeBranchFromLeader(leader: LeaderEntity, branchIndex?: number): LeaderEntity {
+  const existing = leader.branches || [];
+  if (existing.length === 0) return leader;
+  const idx =
+    branchIndex !== undefined && branchIndex >= 0 && branchIndex < existing.length
+      ? branchIndex
+      : existing.length - 1;
+  const nextBranches = existing.filter((_, i) => i !== idx);
+  return {
+    ...leader,
+    branches: nextBranches.length > 0 ? nextBranches : undefined,
+  };
+}
+
+/**
+ * Computes effective annotation visual multiplier based on entity annotative flags and active CANNOSCALE.
+ */
+export function resolveEntityAnnoScaleFactor(
+  ent: CadEntity,
+  doc: DrawingDocument,
+  viewportAnnoRatio?: number
+): number {
+  if (!ent.annotative) return 1;
+  const activeRatio = Math.max(0.01, viewportAnnoRatio || doc.settings.annoScaleRatio || 1);
+  if (activeRatio === 1) return 1;
+  // Paper size * activeRatio produces consistent world size in Model Space
+  return Math.max(0.05, Math.min(500, activeRatio / 10));
+}
+
+export function shouldDisplayAnnotativeEntity(
+  ent: CadEntity,
+  doc: DrawingDocument
+): boolean {
+  if (!ent.annotative) return true;
+  if (doc.settings.annoAllVisible !== false) return true;
+  const activeName = doc.settings.annoScale || '1:1';
+  if (!ent.annoScales || ent.annoScales.length === 0) return true;
+  return ent.annoScales.includes(activeName);
+}
+
+export function getLinetypeDashPattern(
+  doc: DrawingDocument,
+  ent: CadEntity,
+  layer?: Layer
+): number[] {
+  const rawName =
+    ent.linetype === 'BYLAYER' || ent.linetype === 'BYBLOCK'
+      ? layer?.rawLinetype || layer?.linetype || 'Continuous'
+      : ent.rawLinetype || ent.linetype;
+  const def = (doc.linetypeDefs || []).find((d) => d.name.toUpperCase() === rawName.toUpperCase());
+  if (def && def.dashes.length > 0) return def.dashes;
+  const fallback = doc.linetypes?.[rawName.toUpperCase()];
+  if (fallback && fallback.length > 0) return fallback.map((v) => Math.max(1, Math.abs(v)));
+  switch (rawName) {
+    case 'Dashed':
+      return [12, 6];
+    case 'Hidden':
+      return [6, 4];
+    case 'Center':
+      return [18, 4, 4, 4];
+    case 'DashDot':
+      return [12, 4, 1.5, 4];
+    case 'Phantom':
+      return [18, 4, 3, 4, 3, 4];
+    default:
+      return [];
+  }
+}
+
 

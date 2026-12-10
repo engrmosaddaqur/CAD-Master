@@ -24,6 +24,11 @@ import {
   PanelRight,
   ExternalLink,
   X,
+  Printer,
+  Link2,
+  MessageSquare,
+  Users,
+  Tag,
 } from 'lucide-react';
 import {
   formatDimensionText,
@@ -34,7 +39,13 @@ import {
   degToRad,
   dist,
   resolveEffectiveDimStyle,
+  addBranchToLeader,
+  removeBranchFromLeader,
 } from '../engine/math';
+import {
+  bindXrefAsBlock,
+  createGroupFromIds,
+} from '../engine/drawingTools';
 import { PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
 import {
   UNIT_LIST,
@@ -45,6 +56,8 @@ import {
   formatLinearValue,
   getUnitDefinition,
 } from '../engine/units';
+import type { CadCommandId } from '../engine/commands';
+import type { ActiveCadSystemModal } from './CadSystemModals';
 import type {
   AngularUnitFormat,
   CadEntity,
@@ -61,12 +74,22 @@ import type {
   PaperSizeName,
   PaperViewport,
   Point2D,
+  TextJustifyCode,
   TextStyle,
   UnitName,
+  VisualStyleId,
 } from '../engine/types';
 import { getDocumentBBox } from '../engine/math';
 
-export type RightPanelTab = 'layers' | 'properties' | 'blocks' | 'design' | 'explorer';
+export type RightPanelTab =
+  | 'layers'
+  | 'properties'
+  | 'blocks'
+  | 'groups'
+  | 'xrefs'
+  | 'markups'
+  | 'design'
+  | 'explorer';
 
 interface RightPanelsProps {
   doc: DrawingDocument;
@@ -86,6 +109,8 @@ interface RightPanelsProps {
   onJoinSelection?: () => void;
   onOpenUnits?: () => void;
   onOpenDimStyle?: () => void;
+  onOpenSystemModal?: (modal: Exclude<ActiveCadSystemModal, null>, opts?: { entityId?: string; blockName?: string }) => void;
+  onRunCommand?: (cmd: CadCommandId) => void;
   activeViewportId?: string | null;
   selectedViewportId?: string | null;
   onSelectViewport?: (vpId: string | null) => void;
@@ -137,6 +162,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   onJoinSelection,
   onOpenUnits,
   onOpenDimStyle,
+  onOpenSystemModal,
+  onRunCommand,
   activeViewportId = null,
   selectedViewportId = null,
   onSelectViewport,
@@ -147,6 +174,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [newLayerName, setNewLayerName] = useState('');
+  const [layerFilter, setLayerFilter] = useState('');
+  const [newGroupName, setNewGroupName] = useState('');
   const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
   const [editingLayerName, setEditingLayerName] = useState('');
   const [blockScale, setBlockScale] = useState(1);
@@ -317,11 +346,14 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   };
 
   const tabs: Array<{ id: RightPanelTab; label: string; icon: React.ReactNode }> = [
-    { id: 'layers', label: 'Layers', icon: <Layers size={13} /> },
-    { id: 'properties', label: 'Props', icon: <Sliders size={13} /> },
-    { id: 'blocks', label: 'Blocks', icon: <Box size={13} /> },
-    { id: 'design', label: 'Design', icon: <Compass size={13} /> },
-    { id: 'explorer', label: 'Explore', icon: <FolderSearch size={13} /> },
+    { id: 'layers', label: 'Layers', icon: <Layers size={12} /> },
+    { id: 'properties', label: 'Props', icon: <Sliders size={12} /> },
+    { id: 'blocks', label: 'Blocks', icon: <Box size={12} /> },
+    { id: 'groups', label: 'Groups', icon: <Users size={12} /> },
+    { id: 'xrefs', label: 'XREFs', icon: <Link2 size={12} /> },
+    { id: 'markups', label: 'Markups', icon: <MessageSquare size={12} /> },
+    { id: 'design', label: 'Design', icon: <Compass size={12} /> },
+    { id: 'explorer', label: 'Explore', icon: <FolderSearch size={12} /> },
   ];
 
   const paletteFullTitle =
@@ -331,9 +363,15 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
         ? 'Properties'
         : activeTab === 'blocks'
           ? 'Blocks Palette'
-          : activeTab === 'design'
-            ? 'Design & Units'
-            : 'Drawing Explorer';
+          : activeTab === 'groups'
+            ? 'Groups Manager'
+            : activeTab === 'xrefs'
+              ? 'External References (XREF)'
+              : activeTab === 'markups'
+                ? 'Markup & Review'
+                : activeTab === 'design'
+                  ? 'Design & Units'
+                  : 'Drawing Explorer';
 
   return (
     <div
@@ -452,13 +490,13 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
       </div>
 
       {/* Docking Panel Tab Strip */}
-      <div className="grid grid-cols-5 border-b border-[#343b48] bg-[#1b1e25] shrink-0">
+      <div className="grid grid-cols-4 border-b border-[#343b48] bg-[#1b1e25] shrink-0">
         {tabs.map((t) => (
           <button
             key={t.id}
             onClick={() => onChangeTab(t.id)}
             title={t.label}
-            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-medium transition-colors border-b-2 ${
+            className={`flex items-center justify-center gap-1 py-1.5 px-1 text-[10px] font-medium transition-colors border-b-2 ${
               activeTab === t.id
                 ? 'bg-[#252a35] text-[#38bdf8] border-[#38bdf8]'
                 : 'text-[#94a3b8] border-transparent hover:text-[#e2e8f0] hover:bg-[#22262f]'
@@ -691,31 +729,91 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-[10px] text-[#94a3b8] px-0.5">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-[#94a3b8] px-0.5">
               <span>{doc.layers.length} layers</span>
-              {doc.layers.some((l) => l.locked) && (
+              <div className="flex items-center gap-1">
+                {onOpenSystemModal && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenSystemModal('layerstate')}
+                    title="Layer States Manager (LAYERSTATE)"
+                    className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#364154] text-[#7dd3fc] font-medium"
+                  >
+                    States...
+                  </button>
+                )}
+                {selectedEntities.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const keepSet = new Set(selectedEntities.map((e) => e.layerId));
+                      onUpdateDocument(
+                        (prev) => ({
+                          ...prev,
+                          layers: prev.layers.map((l) => ({ ...l, visible: keepSet.has(l.id) })),
+                        }),
+                        true
+                      );
+                    }}
+                    title="Isolate layers of selected objects"
+                    className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#364154] text-[#cbd5e1]"
+                  >
+                    Isolate
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() =>
                     onUpdateDocument(
                       (prev) => ({
                         ...prev,
-                        layers: prev.layers.map((l) => (l.locked ? { ...l, locked: false } : l)),
+                        layers: prev.layers.map((l) => ({ ...l, visible: true, frozen: false })),
                       }),
                       true
                     )
                   }
-                  title="Unlock all locked layers"
-                  className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#f59e0b]/15 hover:bg-[#f59e0b]/25 border border-[#f59e0b]/50 text-[#fbbf24] font-medium transition-colors"
+                  title="Show & Thaw all layers"
+                  className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#364154] text-[#cbd5e1]"
                 >
-                  <Unlock size={10} />
-                  Unlock All ({doc.layers.filter((l) => l.locked).length})
+                  All On
                 </button>
-              )}
+                {doc.layers.some((l) => l.locked) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateDocument(
+                        (prev) => ({
+                          ...prev,
+                          layers: prev.layers.map((l) => (l.locked ? { ...l, locked: false } : l)),
+                        }),
+                        true
+                      )
+                    }
+                    title="Unlock all locked layers"
+                    className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#f59e0b]/15 hover:bg-[#f59e0b]/25 border border-[#f59e0b]/50 text-[#fbbf24] font-medium transition-colors"
+                  >
+                    <Unlock size={10} />
+                    Unlock All ({doc.layers.filter((l) => l.locked).length})
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="relative">
+              <Search size={11} className="absolute left-2 top-1.5 text-[#64748b]" />
+              <input
+                type="text"
+                value={layerFilter}
+                onChange={(e) => setLayerFilter(e.target.value)}
+                placeholder="Search layers..."
+                className="w-full bg-[#15181e] border border-[#313846] rounded pl-6 pr-2 py-0.5 text-[11px] text-white placeholder-[#64748b]"
+              />
             </div>
 
             <div className="space-y-1">
-              {doc.layers.map((layer) => {
+              {doc.layers
+                .filter((l) => !layerFilter.trim() || l.name.toLowerCase().includes(layerFilter.trim().toLowerCase()))
+                .map((layer) => {
                 const isCurrent = doc.activeLayerId === layer.id;
                 const count = doc.entities.filter((e) => e.layerId === layer.id).length;
                 const layerHex = normalizeHexColor(layer.color);
@@ -848,6 +946,16 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         >
                           {layer.locked ? <Lock size={11} /> : <Unlock size={11} />}
                           <span className="hidden sm:inline">{layer.locked ? 'Locked' : 'Lock'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateLayer(layer.id, { plot: layer.plot === false ? true : false })}
+                          title={layer.plot === false ? 'Do Not Plot (click to enable plotting/PDF)' : 'Plot Enabled (click to make non-plotting Defpoints)'}
+                          className={`p-1 rounded hover:bg-[#333b49] ${
+                            layer.plot === false ? 'text-[#f87171] line-through' : 'text-[#4ade80]'
+                          }`}
+                        >
+                          <Printer size={11} />
                         </button>
                         {layer.id !== '0' && (
                           <button
@@ -1198,6 +1306,63 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums placeholder-[#64748b]"
                     />
                   </PropRow>
+                  {primaryEntity && (
+                    <>
+                      <PropRow label="Annotative">
+                        <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(primaryEntity.annotative)}
+                            onChange={(e) =>
+                              updateSelectedEntities((ent) => ({
+                                ...ent,
+                                annotative: e.target.checked,
+                                annoScales:
+                                  e.target.checked && (!ent.annoScales || ent.annoScales.length === 0)
+                                    ? [doc.settings.annoScale || '1:1']
+                                    : ent.annoScales,
+                              }))
+                            }
+                            className="accent-[#38bdf8]"
+                          />
+                          <span>
+                            {primaryEntity.annotative
+                              ? (primaryEntity.annoScales || [doc.settings.annoScale || '1:1']).join(', ')
+                              : 'No'}
+                          </span>
+                        </label>
+                      </PropRow>
+                      {primaryEntity.isMarkup && (
+                        <>
+                          <PropRow label="Markup">
+                            <select
+                              value={primaryEntity.markupStatus || 'open'}
+                              onChange={(e) =>
+                                updateSelectedEntities((ent) => ({
+                                  ...ent,
+                                  markupStatus: e.target.value as 'open' | 'resolved',
+                                }))
+                              }
+                              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                            >
+                              <option value="open">Open Review</option>
+                              <option value="resolved">Resolved</option>
+                            </select>
+                          </PropRow>
+                          <PropRow label="Note">
+                            <input
+                              type="text"
+                              value={primaryEntity.markupNote || ''}
+                              onChange={(e) =>
+                                updateSelectedEntities((ent) => ({ ...ent, markupNote: e.target.value }))
+                              }
+                              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                            />
+                          </PropRow>
+                        </>
+                      )}
+                    </>
+                  )}
                 </div>
 
                 {/* Multi-Selection Geometry, Perimeter & Closed-Loop Area Detection */}
@@ -1304,6 +1469,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     precision={doc.settings.precision}
                     settings={doc.settings}
                     onOpenDimStyle={onOpenDimStyle}
+                    onOpenSystemModal={onOpenSystemModal}
                     onChange={(nextEnt) =>
                       onUpdateDocument(
                         (prev) => {
@@ -1394,6 +1560,24 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       />
                       <span>{selectedViewport.showBorder !== false ? 'Visible' : 'Hidden'}</span>
                     </label>
+                  </PropRow>
+                  <PropRow label="Visual Style">
+                    <select
+                      value={selectedViewport.visualStyle || doc.settings.visualStyle || '2d_wireframe'}
+                      onChange={(e) =>
+                        updateViewportById(activeLayout.id, selectedViewport.id, {
+                          visualStyle: e.target.value as VisualStyleId,
+                        })
+                      }
+                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                    >
+                      <option value="2d_wireframe">2D Wireframe</option>
+                      <option value="shaded_fills">Shaded with Fills</option>
+                      <option value="technical_blueprint">Technical Blueprint</option>
+                      <option value="monochrome_cad">Monochrome CAD</option>
+                      <option value="xray">X-Ray Ghosted</option>
+                      <option value="high_contrast">High Contrast</option>
+                    </select>
                   </PropRow>
                   <PropRow label="Scale Preset">
                     <select
@@ -1566,6 +1750,35 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               >
                 Create Block from Selection ({selectedIds.size})
               </button>
+              <div className="grid grid-cols-3 gap-1">
+                {onRunCommand && (
+                  <button
+                    type="button"
+                    onClick={() => onRunCommand('ATTDEF')}
+                    className="py-1 px-1.5 bg-[#1b222d] hover:bg-[#2a3444] border border-[#343d4d] rounded text-[10.5px] text-[#7dd3fc] flex items-center justify-center gap-1"
+                  >
+                    <Tag size={10} /> ATTDEF
+                  </button>
+                )}
+                {onOpenSystemModal && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onOpenSystemModal('bedit')}
+                      className="py-1 px-1.5 bg-[#1b222d] hover:bg-[#2a3444] border border-[#343d4d] rounded text-[10.5px] text-[#cbd5e1]"
+                    >
+                      BEDIT...
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenSystemModal('wblock')}
+                      className="py-1 px-1.5 bg-[#1b222d] hover:bg-[#2a3444] border border-[#343d4d] rounded text-[10.5px] text-[#cbd5e1]"
+                    >
+                      WBLOCK...
+                    </button>
+                  </>
+                )}
+              </div>
               {onImportBlockFromFile && (
                 <button
                   type="button"
@@ -1610,20 +1823,319 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   <div className="min-w-0">
                     <div className="font-semibold text-[#e2e8f0] truncate">{blk.name}</div>
                     <div className="text-[10px] text-[#94a3b8] truncate">
-                      {blk.entities.length} objects · {blk.description || 'Reusable block'}
+                      {blk.entities.length} obj{(blk.attributes?.length || 0) > 0 ? ` · ${blk.attributes!.length} attr` : ''} · {blk.description || 'Reusable block'}
                     </div>
                   </div>
-                  <button
-                    onClick={() => onInsertBlock(blk.name, blockScale, blockRot)}
-                    className="px-2 py-1 bg-[#38bdf8]/15 hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0f172a] border border-[#38bdf8]/40 rounded text-[11px] font-medium shrink-0 transition-colors"
-                  >
-                    Insert
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {onOpenSystemModal && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenSystemModal('bedit', { blockName: blk.name })}
+                        className="px-1.5 py-1 bg-[#242b38] hover:bg-[#323c4e] text-[#cbd5e1] rounded text-[10px]"
+                      >
+                        Edit
+                      </button>
+                    )}
+                    <button
+                      onClick={() => onInsertBlock(blk.name, blockScale, blockRot)}
+                      className="px-2 py-1 bg-[#38bdf8]/15 hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0f172a] border border-[#38bdf8]/40 rounded text-[11px] font-medium shrink-0 transition-colors"
+                    >
+                      Insert
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
           </div>
         )}
+
+        {activeTab === 'groups' && (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between bg-[#1b1f27] border border-[#2f3643] rounded p-2">
+              <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#e2e8f0]">
+                <input
+                  type="checkbox"
+                  checked={doc.settings.pickStyleGroup !== false}
+                  onChange={(e) =>
+                    onUpdateDocument(
+                      (prev) => ({ ...prev, settings: { ...prev.settings, pickStyleGroup: e.target.checked } }),
+                      false
+                    )
+                  }
+                  className="accent-[#38bdf8]"
+                />
+                <span>Group Selection (PICKSTYLE)</span>
+              </label>
+              {onOpenSystemModal && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSystemModal('group')}
+                  className="text-[10px] text-[#38bdf8] hover:underline"
+                >
+                  Manager...
+                </button>
+              )}
+            </div>
+
+            <div className="flex gap-1">
+              <input
+                type="text"
+                placeholder="Group name (*A1)..."
+                value={newGroupName}
+                onChange={(e) => setNewGroupName(e.target.value)}
+                className="flex-1 min-w-0 bg-[#15181e] border border-[#363d4a] rounded px-2 py-1 text-xs text-white"
+              />
+              <button
+                type="button"
+                disabled={selectedIds.size < 2}
+                onClick={() => {
+                  const ids = Array.from(selectedIds);
+                  const grp = createGroupFromIds(newGroupName, ids, doc.groups || []);
+                  onUpdateDocument(
+                    (prev) => ({
+                      ...prev,
+                      groups: [...(prev.groups || []), grp],
+                      entities: prev.entities.map((e) => (selectedIds.has(e.id) ? { ...e, groupId: grp.id } : e)),
+                    }),
+                    true
+                  );
+                  setNewGroupName('');
+                }}
+                className="px-2.5 py-1 rounded bg-[#38bdf8] disabled:opacity-40 text-[#0f172a] font-semibold text-[11px]"
+              >
+                Group ({selectedIds.size})
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              {(doc.groups || []).length === 0 ? (
+                <div className="p-4 text-center text-[#64748b] bg-[#1b1f27] border border-[#2f3643] rounded">
+                  Select 2+ entities and click Group to keep objects linked together.
+                </div>
+              ) : (
+                (doc.groups || []).map((grp) => (
+                  <div key={grp.id} className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-white truncate">{grp.name}</span>
+                      <span className="text-[10px] font-mono-cad text-[#38bdf8]">{grp.entityIds.length} obj</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onSelectIds(new Set(grp.entityIds))}
+                        className="flex-1 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] text-[10.5px]"
+                      >
+                        Select
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateDocument(
+                            (prev) => ({
+                              ...prev,
+                              groups: (prev.groups || []).map((g) =>
+                                g.id === grp.id ? { ...g, selectable: !g.selectable } : g
+                              ),
+                            }),
+                            true
+                          )
+                        }
+                        className="px-2 py-0.5 rounded bg-[#232b38] text-[#cbd5e1] text-[10.5px]"
+                      >
+                        {grp.selectable ? 'Linked' : 'Split'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const idSet = new Set(grp.entityIds);
+                          onUpdateDocument(
+                            (prev) => ({
+                              ...prev,
+                              groups: (prev.groups || []).filter((g) => g.id !== grp.id),
+                              entities: prev.entities.map((e) =>
+                                e.groupId === grp.id || idSet.has(e.id) ? { ...e, groupId: undefined } : e
+                              ),
+                            }),
+                            true
+                          );
+                        }}
+                        className="px-2 py-0.5 rounded bg-[#2c1d22] hover:bg-[#4b232d] text-[#fca5a5] text-[10.5px]"
+                      >
+                        Ungroup
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'xrefs' && (
+          <div className="space-y-2.5">
+            {onOpenSystemModal && (
+              <button
+                type="button"
+                onClick={() => onOpenSystemModal('xref')}
+                className="w-full py-1.5 px-2 bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] rounded font-semibold text-xs flex items-center justify-center gap-1.5"
+              >
+                <Link2 size={13} /> Attach / Manage XREF...
+              </button>
+            )}
+            {(doc.xrefs || []).length === 0 ? (
+              <div className="p-4 text-center text-[#64748b] bg-[#1b1f27] border border-[#2f3643] rounded">
+                No external references attached. Attach .DWG, .DXF, .SVG, or .CADMASTER underlays.
+              </div>
+            ) : (
+              (doc.xrefs || []).map((x) => (
+                <div key={x.id} className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-white truncate">{x.name}</span>
+                    <span className={`text-[10px] uppercase ${x.status === 'loaded' ? 'text-[#4ade80]' : 'text-[#94a3b8]'}`}>
+                      {x.status}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-[#94a3b8] truncate">
+                    {x.fileName} · {x.entities.length} objects · Fade {x.fade}%
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateDocument(
+                          (prev) => ({
+                            ...prev,
+                            xrefs: (prev.xrefs || []).map((item) =>
+                              item.id === x.id
+                                ? { ...item, status: item.status === 'loaded' ? 'unloaded' : 'loaded' }
+                                : item
+                            ),
+                          }),
+                          true
+                        )
+                      }
+                      className="flex-1 py-0.5 rounded bg-[#232b38] hover:bg-[#313c4f] text-[#cbd5e1] text-[10.5px]"
+                    >
+                      {x.status === 'loaded' ? 'Unload' : 'Reload'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateDocument((prev) => bindXrefAsBlock(prev, x.id), true)}
+                      className="px-2 py-0.5 rounded bg-[#0f2936] hover:bg-[#173e52] text-[#7dd3fc] text-[10.5px]"
+                    >
+                      Bind
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateDocument(
+                          (prev) => ({ ...prev, xrefs: (prev.xrefs || []).filter((item) => item.id !== x.id) }),
+                          true
+                        )
+                      }
+                      className="px-2 py-0.5 rounded bg-[#2c1d22] text-[#fca5a5] text-[10.5px]"
+                    >
+                      Detach
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {activeTab === 'markups' && (() => {
+          const markups = activeSpaceEntities.filter((e) => e.isMarkup);
+          return (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between bg-[#1b1f27] border border-[#2f3643] rounded p-2">
+                <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#e2e8f0]">
+                  <input
+                    type="checkbox"
+                    checked={doc.settings.showMarkups !== false}
+                    onChange={(e) =>
+                      onUpdateDocument(
+                        (prev) => ({ ...prev, settings: { ...prev.settings, showMarkups: e.target.checked } }),
+                        false
+                      )
+                    }
+                    className="accent-[#38bdf8]"
+                  />
+                  <span>Show Markup Overlay</span>
+                </label>
+                <span className="text-[10px] font-mono-cad text-[#f472b6]">{markups.length} items</span>
+              </div>
+
+              {onRunCommand && (
+                <div className="grid grid-cols-2 gap-1">
+                  <button type="button" onClick={() => onRunCommand('REVCLOUD')} className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Rev Cloud</button>
+                  <button type="button" onClick={() => onRunCommand('MARKUP_CALLOUT')} className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Callout</button>
+                  <button type="button" onClick={() => onRunCommand('MARKUP_HIGHLIGHT')} className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Highlight</button>
+                  <button type="button" onClick={() => onRunCommand('MARKUP_STAMP')} className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Review Stamp</button>
+                  <button type="button" onClick={() => onRunCommand('MARKUP_FREEHAND')} className="col-span-2 py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Freehand Redline Sketch</button>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                {markups.length === 0 ? (
+                  <div className="p-4 text-center text-[#64748b] bg-[#1b1f27] border border-[#2f3643] rounded">
+                    No redline markups yet. Use Rev Cloud, Callout, Highlight, Stamp, or Freehand above.
+                  </div>
+                ) : (
+                  markups.map((mk) => (
+                    <div key={mk.id} className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-white uppercase text-[10px]">
+                          {mk.type} {mk.markupAuthor ? `· ${mk.markupAuthor}` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateDocument(
+                              (prev) => ({
+                                ...prev,
+                                entities: prev.entities.map((e) =>
+                                  e.id === mk.id
+                                    ? { ...e, markupStatus: e.markupStatus === 'resolved' ? 'open' : 'resolved' }
+                                    : e
+                                ),
+                              }),
+                              true
+                            )
+                          }
+                          className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold uppercase ${
+                            mk.markupStatus === 'resolved'
+                              ? 'bg-[#143326] text-[#4ade80]'
+                              : 'bg-[#3b1f2b] text-[#f472b6]'
+                          }`}
+                        >
+                          {mk.markupStatus || 'open'}
+                        </button>
+                      </div>
+                      {(mk.markupNote || ('text' in mk && mk.text)) && (
+                        <div className="text-[11px] text-[#cbd5e1] truncate">
+                          {mk.markupNote || ('text' in mk ? mk.text : '')}
+                        </div>
+                      )}
+                      <div className="flex justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectIds(new Set([mk.id]));
+                            onZoomToEntity(mk);
+                          }}
+                          className="px-2 py-0.5 rounded bg-[#232b38] text-[#7dd3fc] text-[10px]"
+                        >
+                          Zoom
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {activeTab === 'design' && (
           <div className="space-y-2.5">
@@ -2324,8 +2836,9 @@ const GeometryInspector: React.FC<{
   precision: number;
   settings: DraftingSettings;
   onOpenDimStyle?: () => void;
+  onOpenSystemModal?: RightPanelsProps['onOpenSystemModal'];
   onChange: (next: CadEntity) => void;
-}> = ({ entity, blocks, dimStyles, textStyles, units, precision, settings, onOpenDimStyle, onChange }) => {
+}> = ({ entity, blocks, dimStyles, textStyles, units, precision, settings, onOpenDimStyle, onOpenSystemModal, onChange }) => {
   const [vertexIdx, setVertexIdx] = useState(0);
   const summary = getEntityGeometricSummary(entity, blocks);
 
@@ -2971,204 +3484,445 @@ const GeometryInspector: React.FC<{
               onCommit={(wf) => onChange({ ...entity, widthFactor: Math.max(0.2, Math.min(4, wf)) })}
             />
           </PropRow>
-          {entity.type === 'mtext' && (
-            <>
-              <PropRow label="Box Width">
+              <PropRow label="Oblique (°)">
                 <NumInput
-                  value={entity.width}
-                  precision={precision}
-                  onCommit={(width) => onChange({ ...entity, width: Math.max(0.01, width) })}
+                  value={entity.obliqueAngle ?? 0}
+                  precision={1}
+                  onCommit={(ob) => onChange({ ...entity, obliqueAngle: Math.max(-85, Math.min(85, ob)) })}
                 />
               </PropRow>
-              <PropRow label="Bg Mask">
+              <PropRow label="Justify">
+                <select
+                  value={entity.justify || ''}
+                  onChange={(e) =>
+                    onChange({
+                      ...entity,
+                      justify: (e.target.value || undefined) as TextJustifyCode | undefined,
+                    })
+                  }
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                >
+                  <option value="">Auto (Align)</option>
+                  {(['TL', 'TC', 'TR', 'ML', 'MC', 'MR', 'BL', 'BC', 'BR'] as TextJustifyCode[]).map((jc) => (
+                    <option key={jc} value={jc}>{jc}</option>
+                  ))}
+                </select>
+              </PropRow>
+              {entity.type === 'text' && (
+                <PropRow label="Effects">
+                  <div className="flex gap-3 text-[10.5px] text-[#cbd5e1]">
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input type="checkbox" checked={Boolean(entity.backwards)} onChange={(e) => onChange({ ...entity, backwards: e.target.checked })} />
+                      <span>Back</span>
+                    </label>
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input type="checkbox" checked={Boolean(entity.upsideDown)} onChange={(e) => onChange({ ...entity, upsideDown: e.target.checked })} />
+                      <span>Upside</span>
+                    </label>
+                  </div>
+                </PropRow>
+              )}
+              {entity.type === 'mtext' && (
+                <>
+                  <PropRow label="Line Space">
+                    <NumInput
+                      value={entity.lineSpacingFactor ?? 1.25}
+                      precision={2}
+                      onCommit={(ls) => onChange({ ...entity, lineSpacingFactor: Math.max(0.5, Math.min(3, ls)) })}
+                    />
+                  </PropRow>
+                  <PropRow label="Box Width">
+                    <NumInput
+                      value={entity.width}
+                      precision={precision}
+                      onCommit={(width) => onChange({ ...entity, width: Math.max(0.01, width) })}
+                    />
+                  </PropRow>
+                  <PropRow label="Bg Mask">
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(entity.backgroundMask)}
+                        onChange={(e) => onChange({ ...entity, backgroundMask: e.target.checked })}
+                        className="accent-[#38bdf8]"
+                      />
+                      <span>Fill Behind Text</span>
+                    </label>
+                  </PropRow>
+                </>
+              )}
+              <PropRow label="Rotation (°)">
+                <NumInput
+                  value={entity.rotation}
+                  precision={1}
+                  onCommit={(rotation) => onChange({ ...entity, rotation })}
+                />
+              </PropRow>
+            </>
+          )}
+
+          {entity.type === 'attdef' && (
+            <>
+              <PropRow label="Tag">
+                <input
+                  type="text"
+                  value={entity.tag}
+                  onChange={(e) => onChange({ ...entity, tag: e.target.value.toUpperCase() })}
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white font-mono-cad"
+                />
+              </PropRow>
+              <PropRow label="Prompt">
+                <input
+                  type="text"
+                  value={entity.prompt}
+                  onChange={(e) => onChange({ ...entity, prompt: e.target.value })}
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                />
+              </PropRow>
+              <PropRow label="Default">
+                <input
+                  type="text"
+                  value={entity.defaultValue}
+                  onChange={(e) => onChange({ ...entity, defaultValue: e.target.value })}
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                />
+              </PropRow>
+              <PropRow label="Height">
+                <NumInput
+                  value={entity.height}
+                  precision={precision}
+                  onCommit={(h) => onChange({ ...entity, height: Math.max(1, h) })}
+                />
+              </PropRow>
+              <PropRow label="Rotation (°)">
+                <NumInput
+                  value={entity.rotation}
+                  precision={1}
+                  onCommit={(rotation) => onChange({ ...entity, rotation })}
+                />
+              </PropRow>
+              <PropRow label="Flags">
+                <div className="flex gap-3 text-[10.5px] text-[#cbd5e1]">
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input type="checkbox" checked={Boolean(entity.invisible)} onChange={(e) => onChange({ ...entity, invisible: e.target.checked })} />
+                    <span>Invisible</span>
+                  </label>
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input type="checkbox" checked={Boolean(entity.constant)} onChange={(e) => onChange({ ...entity, constant: e.target.checked })} />
+                    <span>Constant</span>
+                  </label>
+                </div>
+              </PropRow>
+            </>
+          )}
+
+          {entity.type === 'leader' && (
+            <>
+              <PropRow label="Callout">
+                <textarea
+                  rows={2}
+                  value={entity.text}
+                  onChange={(e) => onChange({ ...entity, text: e.target.value })}
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-1 text-white resize-y leading-snug"
+                />
+              </PropRow>
+              <PropRow label="Height">
+                <NumInput
+                  value={entity.textHeight}
+                  precision={2}
+                  onCommit={(h) => onChange({ ...entity, textHeight: Math.max(0.001, h) })}
+                />
+              </PropRow>
+              <PropRow label="Arrow Style">
+                <select
+                  value={entity.arrowStyle || 'closed'}
+                  onChange={(e) => onChange({ ...entity, arrowStyle: e.target.value as DimensionArrowStyle })}
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                >
+                  <option value="closed">Closed Filled</option>
+                  <option value="open">Open Arrow</option>
+                  <option value="tick">Tick</option>
+                  <option value="dot">Dot</option>
+                  <option value="none">None</option>
+                </select>
+              </PropRow>
+              <PropRow label="Boxed Frame">
                 <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(entity.backgroundMask)}
-                    onChange={(e) => onChange({ ...entity, backgroundMask: e.target.checked })}
-                    className="accent-[#38bdf8]"
-                  />
-                  <span>Fill Behind Text</span>
+                  <input type="checkbox" checked={Boolean(entity.boxed)} onChange={(e) => onChange({ ...entity, boxed: e.target.checked })} />
+                  <span>Frame Callout Text</span>
                 </label>
               </PropRow>
+              <PropRow label="Branches">
+                <div className="flex items-center gap-1">
+                  <span className="font-mono-cad text-[#38bdf8]">{1 + (entity.branches?.length || 0)}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const basePt = entity.points[0] || { x: 0, y: 0 };
+                      onChange(addBranchToLeader(entity, { x: basePt.x - 400, y: basePt.y - 400 }));
+                    }}
+                    className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px]"
+                  >
+                    +Branch
+                  </button>
+                  {(entity.branches?.length || 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onChange(removeBranchFromLeader(entity, (entity.branches?.length || 1) - 1))}
+                      className="px-1.5 py-0.5 rounded bg-[#2c1d22] text-[#fca5a5] text-[10px]"
+                    >
+                      -Last
+                    </button>
+                  )}
+                </div>
+              </PropRow>
+              {onOpenSystemModal && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSystemModal('mleaderstyle')}
+                  className="w-full py-1 px-2 rounded bg-[#232b38] hover:bg-[#313d4f] text-[#7dd3fc] text-[10.5px]"
+                >
+                  Multileader Styles (MLEADERSTYLE)...
+                </button>
+              )}
+              {entity.points.length > 0 && (
+                <>
+                  <PropRow label="Arrow X">
+                    <NumInput
+                      value={entity.points[0].x}
+                      precision={precision}
+                      onCommit={(x) =>
+                        onChange({
+                          ...entity,
+                          points: entity.points.map((pt, i) => (i === 0 ? { ...pt, x } : pt)),
+                        })
+                      }
+                    />
+                  </PropRow>
+                  <PropRow label="Arrow Y">
+                    <NumInput
+                      value={entity.points[0].y}
+                      precision={precision}
+                      onCommit={(y) =>
+                        onChange({
+                          ...entity,
+                          points: entity.points.map((pt, i) => (i === 0 ? { ...pt, y } : pt)),
+                        })
+                      }
+                    />
+                  </PropRow>
+                </>
+              )}
+              {entity.points.length > 1 && (
+                <>
+                  <PropRow label="Land X">
+                    <NumInput
+                      value={entity.points[entity.points.length - 1].x}
+                      precision={precision}
+                      onCommit={(x) =>
+                        onChange({
+                          ...entity,
+                          points: entity.points.map((pt, i) =>
+                            i === entity.points.length - 1 ? { ...pt, x } : pt
+                          ),
+                        })
+                      }
+                    />
+                  </PropRow>
+                  <PropRow label="Land Y">
+                    <NumInput
+                      value={entity.points[entity.points.length - 1].y}
+                      precision={precision}
+                      onCommit={(y) =>
+                        onChange({
+                          ...entity,
+                          points: entity.points.map((pt, i) =>
+                            i === entity.points.length - 1 ? { ...pt, y } : pt
+                          ),
+                        })
+                      }
+                    />
+                  </PropRow>
+                </>
+              )}
             </>
           )}
-          <PropRow label="Rotation (°)">
-            <NumInput
-              value={entity.rotation}
-              precision={1}
-              onCommit={(rotation) => onChange({ ...entity, rotation })}
-            />
-          </PropRow>
-        </>
-      )}
 
-      {entity.type === 'leader' && (
-        <>
-          <PropRow label="Callout">
-            <textarea
-              rows={2}
-              value={entity.text}
-              onChange={(e) => onChange({ ...entity, text: e.target.value })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-1 text-white resize-y leading-snug"
-            />
-          </PropRow>
-          <PropRow label="Height">
-            <NumInput
-              value={entity.textHeight}
-              precision={2}
-              onCommit={(h) => onChange({ ...entity, textHeight: Math.max(0.001, h) })}
-            />
-          </PropRow>
-          {entity.points.length > 0 && (
+          {entity.type === 'table' && (
             <>
-              <PropRow label="Arrow X">
-                <NumInput
-                  value={entity.points[0].x}
-                  precision={precision}
-                  onCommit={(x) =>
-                    onChange({
-                      ...entity,
-                      points: entity.points.map((pt, i) => (i === 0 ? { ...pt, x } : pt)),
-                    })
-                  }
-                />
+              <PropRow label="Dimensions">
+                <span className="text-white font-mono-cad">{entity.rows} rows × {entity.cols} cols</span>
               </PropRow>
-              <PropRow label="Arrow Y">
-                <NumInput
-                  value={entity.points[0].y}
-                  precision={precision}
-                  onCommit={(y) =>
-                    onChange({
-                      ...entity,
-                      points: entity.points.map((pt, i) => (i === 0 ? { ...pt, y } : pt)),
-                    })
-                  }
-                />
+              <PropRow label="Title / Hdr">
+                <div className="flex gap-3 text-[10.5px] text-[#cbd5e1]">
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input type="checkbox" checked={Boolean(entity.titleRow)} onChange={(e) => onChange({ ...entity, titleRow: e.target.checked })} />
+                    <span>Title</span>
+                  </label>
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input type="checkbox" checked={entity.headerRow !== false} onChange={(e) => onChange({ ...entity, headerRow: e.target.checked })} />
+                    <span>Header</span>
+                  </label>
+                </div>
               </PropRow>
+              <PropRow label="Text Height">
+                <NumInput value={entity.textHeight} precision={1} onCommit={(h) => onChange({ ...entity, textHeight: Math.max(10, h) })} />
+              </PropRow>
+              {onOpenSystemModal && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSystemModal('tableedit', { entityId: entity.id })}
+                  className="w-full py-1.5 px-2 rounded bg-[#0f2936] hover:bg-[#173e52] border border-[#0284c7]/50 text-[#7dd3fc] text-[11px] font-medium"
+                >
+                  Open Table Spreadsheet Editor...
+                </button>
+              )}
             </>
           )}
-          {entity.points.length > 1 && (
+
+          {entity.type === 'hatch' && (
             <>
-              <PropRow label="Land X">
-                <NumInput
-                  value={entity.points[entity.points.length - 1].x}
-                  precision={precision}
-                  onCommit={(x) =>
-                    onChange({
-                      ...entity,
-                      points: entity.points.map((pt, i) =>
-                        i === entity.points.length - 1 ? { ...pt, x } : pt
-                      ),
-                    })
+              <PropRow label="Pattern">
+                <select
+                  value={entity.pattern}
+                  onChange={(e) =>
+                    onChange({ ...entity, pattern: e.target.value as HatchPatternName })
                   }
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                >
+                  {(['SOLID', 'ANSI31', 'ANSI32', 'GRID', 'CROSS', 'DOTS', 'BRICK'] as const).map((pt) => (
+                    <option key={pt} value={pt}>
+                      {pt}
+                    </option>
+                  ))}
+                </select>
+              </PropRow>
+              <PropRow label="Scale">
+                <NumInput
+                  value={entity.scale}
+                  precision={2}
+                  onCommit={(scale) => onChange({ ...entity, scale: Math.max(0.01, scale) })}
                 />
               </PropRow>
-              <PropRow label="Land Y">
+              <PropRow label="Angle (°)">
                 <NumInput
-                  value={entity.points[entity.points.length - 1].y}
-                  precision={precision}
-                  onCommit={(y) =>
-                    onChange({
-                      ...entity,
-                      points: entity.points.map((pt, i) =>
-                        i === entity.points.length - 1 ? { ...pt, y } : pt
-                      ),
-                    })
-                  }
+                  value={entity.angle}
+                  precision={1}
+                  onCommit={(angle) => onChange({ ...entity, angle })}
                 />
               </PropRow>
+              <PropRow label="Island Mode">
+                <select
+                  value={entity.hatchStyle ?? 0}
+                  onChange={(e) => onChange({ ...entity, hatchStyle: Number(e.target.value) })}
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                >
+                  <option value={0}>0: Normal</option>
+                  <option value={1}>1: Outer Only</option>
+                  <option value={2}>2: Ignore</option>
+                </select>
+              </PropRow>
+              <PropRow label="Bg Fill">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="color"
+                    value={entity.backgroundColor || '#1e293b'}
+                    onChange={(e) => onChange({ ...entity, backgroundColor: e.target.value })}
+                    className="w-6 h-5 bg-transparent border-0"
+                  />
+                  {entity.backgroundColor && (
+                    <button
+                      type="button"
+                      onClick={() => onChange({ ...entity, backgroundColor: undefined })}
+                      className="px-1.5 py-0.5 rounded bg-[#232b38] text-[10px] text-[#94a3b8]"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </PropRow>
+              <PropRow label="Boundary Pts">
+                <span className="text-white font-mono-cad tabular-nums">
+                  {entity.boundary.length}
+                </span>
+              </PropRow>
+              {onOpenSystemModal && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSystemModal('hatchedit', { entityId: entity.id })}
+                  className="w-full py-1 px-2 rounded bg-[#0f2936] hover:bg-[#173e52] border border-[#0284c7]/50 text-[#7dd3fc] text-[10.5px]"
+                >
+                  Open Hatch Editor (HATCHEDIT)...
+                </button>
+              )}
             </>
           )}
-        </>
-      )}
 
-      {entity.type === 'hatch' && (
-        <>
-          <PropRow label="Pattern">
-            <select
-              value={entity.pattern}
-              onChange={(e) =>
-                onChange({ ...entity, pattern: e.target.value as HatchPatternName })
-              }
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
-            >
-              {(['SOLID', 'ANSI31', 'ANSI32', 'GRID', 'CROSS', 'DOTS', 'BRICK'] as const).map((pt) => (
-                <option key={pt} value={pt}>
-                  {pt}
-                </option>
-              ))}
-            </select>
-          </PropRow>
-          <PropRow label="Scale">
-            <NumInput
-              value={entity.scale}
-              precision={2}
-              onCommit={(scale) => onChange({ ...entity, scale: Math.max(0.01, scale) })}
-            />
-          </PropRow>
-          <PropRow label="Angle (°)">
-            <NumInput
-              value={entity.angle}
-              precision={1}
-              onCommit={(angle) => onChange({ ...entity, angle })}
-            />
-          </PropRow>
-          <PropRow label="Boundary Pts">
-            <span className="text-white font-mono-cad tabular-nums">
-              {entity.boundary.length}
-            </span>
-          </PropRow>
-        </>
-      )}
-
-      {entity.type === 'blockref' && (
-        <>
-          <PropRow label="Block">
-            <span className="text-white font-medium">{entity.blockName}</span>
-          </PropRow>
-          <PropRow label="Pos X">
-            <NumInput
-              value={entity.position.x}
-              precision={precision}
-              onCommit={(x) => onChange({ ...entity, position: { ...entity.position, x } })}
-            />
-          </PropRow>
-          <PropRow label="Pos Y">
-            <NumInput
-              value={entity.position.y}
-              precision={precision}
-              onCommit={(y) => onChange({ ...entity, position: { ...entity.position, y } })}
-            />
-          </PropRow>
-          <PropRow label="Scale X">
-            <NumInput
-              value={entity.scaleX}
-              precision={2}
-              onCommit={(scaleX) => onChange({ ...entity, scaleX: scaleX || 1 })}
-            />
-          </PropRow>
-          <PropRow label="Scale Y">
-            <NumInput
-              value={entity.scaleY}
-              precision={2}
-              onCommit={(scaleY) => onChange({ ...entity, scaleY: scaleY || 1 })}
-            />
-          </PropRow>
-          <PropRow label="Rotation (°)">
-            <NumInput
-              value={entity.rotation}
-              precision={1}
-              onCommit={(rotation) => onChange({ ...entity, rotation })}
-            />
-          </PropRow>
-          <PropRow label="Members">
-            <span className="text-[#94a3b8] font-mono-cad tabular-nums">
-              {blocks[entity.blockName]?.entities.length ?? 0} objects
-            </span>
-          </PropRow>
-        </>
-      )}
+          {entity.type === 'blockref' && (
+            <>
+              <PropRow label="Block">
+                <span className="text-white font-medium">{entity.blockName}</span>
+              </PropRow>
+              <PropRow label="Pos X">
+                <NumInput
+                  value={entity.position.x}
+                  precision={precision}
+                  onCommit={(x) => onChange({ ...entity, position: { ...entity.position, x } })}
+                />
+              </PropRow>
+              <PropRow label="Pos Y">
+                <NumInput
+                  value={entity.position.y}
+                  precision={precision}
+                  onCommit={(y) => onChange({ ...entity, position: { ...entity.position, y } })}
+                />
+              </PropRow>
+              <PropRow label="Scale X">
+                <NumInput
+                  value={entity.scaleX}
+                  precision={2}
+                  onCommit={(scaleX) => onChange({ ...entity, scaleX: scaleX || 1 })}
+                />
+              </PropRow>
+              <PropRow label="Scale Y">
+                <NumInput
+                  value={entity.scaleY}
+                  precision={2}
+                  onCommit={(scaleY) => onChange({ ...entity, scaleY: scaleY || 1 })}
+                />
+              </PropRow>
+              <PropRow label="Rotation (°)">
+                <NumInput
+                  value={entity.rotation}
+                  precision={1}
+                  onCommit={(rotation) => onChange({ ...entity, rotation })}
+                />
+              </PropRow>
+              <PropRow label="Members">
+                <span className="text-[#94a3b8] font-mono-cad tabular-nums">
+                  {blocks[entity.blockName]?.entities.length ?? 0} objects
+                </span>
+              </PropRow>
+              {onOpenSystemModal && (
+                <div className="grid grid-cols-2 gap-1 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpenSystemModal('eattedit', { entityId: entity.id })}
+                    className="py-1 px-2 rounded bg-[#0f2936] hover:bg-[#173e52] border border-[#0284c7]/50 text-[#7dd3fc] text-[10.5px]"
+                  >
+                    Attributes...
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenSystemModal('bedit', { blockName: entity.blockName })}
+                    className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#313d4f] text-[#cbd5e1] text-[10.5px]"
+                  >
+                    Block Editor...
+                  </button>
+                </div>
+              )}
+            </>
+          )}
 
       {entity.type === 'dimension' && (() => {
         const baseStyle = dimStyles.find((s) => s.id === entity.styleId) || dimStyles[0];

@@ -84,8 +84,9 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
   for (const s of doc.dimStyles) dimStyleMap.set(s.id, s);
 
   const visibleEntities = doc.entities.filter((e) => {
+    if (e.isMarkup && doc.settings.showMarkups === false) return false;
     const l = layerMap.get(e.layerId);
-    return !l || (l.visible && !l.frozen);
+    return !l || (l.visible && !l.frozen && l.plot !== false);
   });
 
   const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
@@ -167,24 +168,15 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
 
       if (ent.type === 'table') {
         const geom = getTableGridAndTextGeometry(ent);
-        if (ent.headerRow && ent.rows >= 1 && geom.corners.length === 4) {
-          const [c0, c1] = [geom.corners[0], geom.corners[1]];
-          const rh0 = Math.max(1, ent.rowHeights[0] || 100);
-          const totalH = ent.rowHeights.reduce((s, v) => s + Math.max(1, v), 0) || 1;
-          const frac = rh0 / totalH;
-          const h3 = {
-            x: c1.x + (geom.corners[2].x - c1.x) * frac,
-            y: c1.y + (geom.corners[2].y - c1.y) * frac,
-          };
-          const h4 = {
-            x: c0.x + (geom.corners[3].x - c0.x) * frac,
-            y: c0.y + (geom.corners[3].y - c0.y) * frac,
-          };
-          ops.push('q 0.900 0.930 0.960 rg /GS030 gs');
-          tracePolygonPath([c0, c1, h3, h4]);
-          ops.push('f Q');
-          ops.push(`/${gsKey} gs ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg`);
+        for (const cp of geom.cellPolys) {
+          if (cp.fill && cp.corners.length >= 3) {
+            const [fr, fg, fb] = setup.colorMode === 'monochrome' ? [0.9, 0.9, 0.9] : hexToRgbNorm(cp.fill);
+            ops.push(`q ${fr.toFixed(3)} ${fg.toFixed(3)} ${fb.toFixed(3)} rg /GS030 gs`);
+            tracePolygonPath(cp.corners);
+            ops.push('f Q');
+          }
         }
+        ops.push(`/${gsKey} gs ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg`);
         for (const [a, bPt] of geom.lines) drawSegment(a, bPt);
         const rad = ((ent.rotation || 0) * Math.PI) / 180;
         const cRot = Math.cos(rad);
@@ -263,6 +255,13 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
           for (let i = 0; i < pts.length - 1; i++) drawSegment(pts[i], pts[i + 1]);
           break;
         }
+        case 'attdef': {
+          if (ent.invisible) break;
+          const [tx, ty] = toPdf(ent.position);
+          const fontPt = Math.max(5, Math.min(24, ent.height * scalePtPerUnit));
+          ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${tx.toFixed(2)} ${ty.toFixed(2)} Td (${escapePdfText(ent.defaultValue || ent.tag)}) Tj ET`);
+          break;
+        }
         case 'text':
         case 'mtext': {
           const [tx, ty] = toPdf(ent.position);
@@ -319,6 +318,17 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
         }
         case 'hatch': {
           if (ent.boundary.length >= 3) {
+            if (ent.backgroundColor && setup.colorMode !== 'monochrome') {
+              const [br, bgc, bb] = hexToRgbNorm(ent.backgroundColor);
+              const bgGs = ensureAlphaState(0.35);
+              ops.push(`q ${br.toFixed(3)} ${bgc.toFixed(3)} ${bb.toFixed(3)} rg /${bgGs} gs`);
+              tracePolygonPath(ent.boundary);
+              if (ent.holes) {
+                for (const hole of ent.holes) tracePolygonPath(hole);
+              }
+              ops.push('f* Q');
+              ops.push(`/${gsKey} gs ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg`);
+            }
             if (ent.pattern === 'SOLID') {
               const fillGs = ensureAlphaState(Math.min(alpha, 0.35));
               ops.push(`q /${fillGs} gs`);
@@ -384,6 +394,21 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
               for (let i = 0; i < steps; i++) {
                 drawSegment(polarPoint(c, rScaled, sA + (i * sw) / steps), polarPoint(c, rScaled, sA + ((i + 1) * sw) / steps));
               }
+            }
+          }
+          if (def.attributes && def.attributes.length > 0) {
+            for (const defAttr of def.attributes) {
+              const meta = ent.attributeMeta?.[defAttr.tag];
+              if (defAttr.invisible || meta?.visible === false) continue;
+              const val = ent.attributes?.[defAttr.tag] ?? defAttr.defaultValue ?? '';
+              if (!val) continue;
+              const pos = transform({
+                x: (defAttr.position?.x ?? 0) + (meta?.offset?.x ?? 0),
+                y: (defAttr.position?.y ?? 0) + (meta?.offset?.y ?? 0),
+              });
+              const [ax, ay] = toPdf(pos);
+              const fontPt = Math.max(5, Math.min(20, (defAttr.height || 150) * Math.abs(ent.scaleY || 1) * scalePtPerUnit));
+              ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${ax.toFixed(2)} ${ay.toFixed(2)} Td (${escapePdfText(val)}) Tj ET`);
             }
           }
           break;

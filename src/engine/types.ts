@@ -59,10 +59,21 @@ export type EntityType =
   | 'hatch'
   | 'text'
   | 'mtext'
+  | 'attdef'
   | 'blockref'
   | 'dimension'
   | 'leader'
   | 'table';
+
+export type VisualStyleId =
+  | '2d_wireframe'
+  | 'shaded_fills'
+  | 'technical_blueprint'
+  | 'monochrome_cad'
+  | 'xray'
+  | 'high_contrast';
+
+export type TextJustifyCode = 'TL' | 'TC' | 'TR' | 'ML' | 'MC' | 'MR' | 'BL' | 'BC' | 'BR';
 
 export interface BaseEntity {
   id: string;
@@ -74,6 +85,14 @@ export interface BaseEntity {
   linetypeScale?: number; // entity-level LTSCALE multiplier
   lineweight: number; // -1 for BYLAYER, -2 for BYBLOCK, or mm thickness (0.05..2.11)
   transparency: number; // 0..90
+  groupId?: string;
+  annotative?: boolean;
+  annoScales?: string[];
+  isMarkup?: boolean;
+  markupStatus?: 'open' | 'resolved';
+  markupAuthor?: string;
+  markupNote?: string;
+  markupTimestamp?: string;
 }
 
 export interface LineEntity extends BaseEntity {
@@ -178,8 +197,11 @@ export interface HatchEntity extends BaseEntity {
   patternNameRaw?: string;
   scale: number;
   angle: number; // degrees
+  origin?: Point2D;
+  backgroundColor?: string;
   definitionLines?: HatchDefinitionLine[];
   hatchStyle?: number; // 0 = Normal, 1 = Outer, 2 = Ignore
+  associative?: boolean;
 }
 
 export interface TextEntity extends BaseEntity {
@@ -190,7 +212,11 @@ export interface TextEntity extends BaseEntity {
   rotation: number; // degrees
   align: 'left' | 'center' | 'right';
   verticalAlign?: 'top' | 'middle' | 'bottom';
+  justify?: TextJustifyCode;
   widthFactor?: number;
+  obliqueAngle?: number;
+  backwards?: boolean;
+  upsideDown?: boolean;
   styleId: string;
 }
 
@@ -203,10 +229,37 @@ export interface MTextEntity extends BaseEntity {
   rotation: number; // degrees
   align: 'left' | 'center' | 'right';
   verticalAlign?: 'top' | 'middle' | 'bottom';
+  justify?: TextJustifyCode;
   widthFactor?: number;
+  obliqueAngle?: number;
+  lineSpacingFactor?: number;
   backgroundMask?: boolean;
   backgroundFillColor?: string;
   styleId: string;
+}
+
+export interface AttDefEntity extends BaseEntity {
+  type: 'attdef';
+  tag: string;
+  prompt: string;
+  defaultValue: string;
+  position: Point2D;
+  height: number;
+  rotation: number;
+  align: 'left' | 'center' | 'right';
+  verticalAlign?: 'top' | 'middle' | 'bottom';
+  styleId: string;
+  invisible?: boolean;
+  constant?: boolean;
+  preset?: boolean;
+  lockPosition?: boolean;
+}
+
+export interface BlockRefAttributeMeta {
+  visible?: boolean;
+  offset?: Point2D;
+  height?: number;
+  rotation?: number;
 }
 
 export interface BlockRefEntity extends BaseEntity {
@@ -217,6 +270,7 @@ export interface BlockRefEntity extends BaseEntity {
   scaleY: number;
   rotation: number; // degrees
   attributes?: Record<string, string>;
+  attributeMeta?: Record<string, BlockRefAttributeMeta>;
 }
 
 export type DimensionArrowStyle = 'closed' | 'open' | 'tick' | 'dot' | 'none';
@@ -287,11 +341,27 @@ export interface DimensionEntity extends BaseEntity {
 export interface LeaderEntity extends BaseEntity {
   type: 'leader';
   points: Point2D[];
+  branches?: Point2D[][]; // additional multileader arrow branches sharing landing point
   text: string;
   textHeight: number;
   isMulti: boolean;
   hasArrowhead?: boolean;
   arrowSize?: number;
+  arrowStyle?: DimensionArrowStyle;
+  doglegLength?: number;
+  landingGap?: number;
+  contentType?: 'mtext' | 'block' | 'none';
+  blockName?: string;
+  styleId?: string;
+  boxed?: boolean;
+  textColor?: string;
+}
+
+export interface TableMergedRange {
+  r1: number;
+  c1: number;
+  r2: number;
+  c2: number;
 }
 
 export interface TableEntity extends BaseEntity {
@@ -305,6 +375,13 @@ export interface TableEntity extends BaseEntity {
   textHeight: number;
   rotation?: number; // degrees
   headerRow?: boolean;
+  titleRow?: boolean;
+  headerFillColor?: string;
+  borderColor?: string;
+  cellAlignments?: Record<string, 'left' | 'center' | 'right'>;
+  cellFills?: Record<string, string>;
+  cellTextColors?: Record<string, string>;
+  mergedRanges?: TableMergedRange[];
 }
 
 export type CadEntity =
@@ -323,6 +400,7 @@ export type CadEntity =
   | HatchEntity
   | TextEntity
   | MTextEntity
+  | AttDefEntity
   | BlockRefEntity
   | DimensionEntity
   | LeaderEntity
@@ -340,13 +418,106 @@ export interface Layer {
   visible: boolean;
   frozen: boolean;
   locked: boolean;
+  plot?: boolean;
   description?: string;
+}
+
+export interface LayerStateSnapshot {
+  id: string;
+  name: string;
+  description?: string;
+  savedAt: string;
+  layers: Array<{
+    id: string;
+    name: string;
+    color: string;
+    linetype: LinetypeName;
+    rawLinetype?: string;
+    lineweight: number;
+    transparency: number;
+    visible: boolean;
+    frozen: boolean;
+    locked: boolean;
+    plot?: boolean;
+  }>;
+}
+
+export interface LinetypeDefinition {
+  name: string;
+  baseType: LinetypeName;
+  description: string;
+  dashes: number[];
+  isIso?: boolean;
+}
+
+export interface EntityGroup {
+  id: string;
+  name: string;
+  entityIds: string[];
+  selectable: boolean;
+  description?: string;
+  unnamed?: boolean;
+}
+
+export interface ExternalReference {
+  id: string;
+  name: string;
+  fileName: string;
+  type: 'attach' | 'overlay';
+  status: 'loaded' | 'unloaded' | 'not_found';
+  position: Point2D;
+  scaleX: number;
+  scaleY: number;
+  rotation: number; // degrees
+  fade: number; // 0..90
+  clipEnabled?: boolean;
+  clipMin?: Point2D;
+  clipMax?: Point2D;
+  entities: CadEntity[];
+  layers?: Layer[];
+  blocks?: Record<string, BlockDefinition>;
+  attachedAt: string;
+}
+
+export interface MLeaderStyle {
+  id: string;
+  name: string;
+  arrowStyle: DimensionArrowStyle;
+  arrowSize: number;
+  doglegLength: number;
+  landingGap: number;
+  textHeight: number;
+  textColor: string;
+  leaderColor: string;
+  contentType: 'mtext' | 'block' | 'none';
+  blockName?: string;
+  boxed?: boolean;
+  annotative?: boolean;
+}
+
+export interface NamedView {
+  id: string;
+  name: string;
+  center: Point2D;
+  zoom: number;
+  rotationDeg?: number;
+  visualStyle?: VisualStyleId;
+  layoutId?: string;
 }
 
 export interface BlockAttributeDef {
   tag: string;
   prompt: string;
   defaultValue: string;
+  position?: Point2D;
+  height?: number;
+  rotation?: number;
+  align?: 'left' | 'center' | 'right';
+  invisible?: boolean;
+  constant?: boolean;
+  preset?: boolean;
+  lockPosition?: boolean;
+  styleId?: string;
 }
 
 export interface BlockDefinition {
@@ -355,6 +526,7 @@ export interface BlockDefinition {
   entities: CadEntity[];
   description?: string;
   attributes?: BlockAttributeDef[];
+  annotative?: boolean;
 }
 
 export interface DimensionStyle {
@@ -378,6 +550,7 @@ export interface DimensionStyle {
   alternateMultiplier?: number;
   alternateSuffix?: string;
   alternatePrecision?: number;
+  annotative?: boolean;
 }
 
 export interface TextStyle {
@@ -387,6 +560,11 @@ export interface TextStyle {
   height: number;
   widthFactor: number;
   obliqueAngle: number;
+  backwards?: boolean;
+  upsideDown?: boolean;
+  vertical?: boolean;
+  annotative?: boolean;
+  paperTextHeight?: number;
 }
 
 export interface TitleBlockInfo {
@@ -409,9 +587,11 @@ export interface PaperViewport {
   height: number;
   modelCenter: Point2D;
   modelScale: number; // paper mm per model unit
+  annoScaleRatio?: number;
   locked?: boolean;
   showBorder?: boolean;
   twistAngle?: number;
+  visualStyle?: VisualStyleId;
   hiddenLayerIds?: string[];
 }
 
@@ -438,9 +618,11 @@ export interface DraftingSettings {
   otrack: boolean;
   dynInput: boolean;
   lineweightDisplay: boolean;
+  lwDefault?: number;
   gridSpacing: number;
   snapSpacing: number;
   ltscale?: number;
+  celtscale?: number;
   pdmode?: number;
   osnapModes: Record<OSnapMode, boolean>;
   backgroundColor: string;
@@ -467,6 +649,17 @@ export interface DraftingSettings {
   measurementSystem?: 'metric' | 'imperial';
   ucsOrigin: Point2D;
   ucsAngle: number; // degrees
+  annoScale?: string;
+  annoScaleRatio?: number; // e.g. 1 for 1:1, 50 for 1:50, 100 for 1:100
+  annoAllVisible?: boolean;
+  annoAutoScale?: boolean;
+  visualStyle?: VisualStyleId;
+  visualStyleFillOpacity?: number;
+  viewRotationDeg?: number;
+  viewCubeVisible?: boolean;
+  navBarVisible?: boolean;
+  pickStyleGroup?: boolean;
+  showMarkups?: boolean;
 }
 
 export interface DrawingMetadata {
@@ -488,11 +681,19 @@ export interface DrawingDocument {
   layers: Layer[];
   activeLayerId: string;
   linetypes?: Record<string, number[]>;
+  linetypeDefs?: LinetypeDefinition[];
+  layerStates?: LayerStateSnapshot[];
   blocks: Record<string, BlockDefinition>;
+  groups?: EntityGroup[];
+  xrefs?: ExternalReference[];
   dimStyles: DimensionStyle[];
   activeDimStyleId: string;
   textStyles: TextStyle[];
   activeTextStyleId: string;
+  mleaderStyles?: MLeaderStyle[];
+  activeMLeaderStyleId?: string;
+  namedViews?: NamedView[];
+  annoScaleList?: Array<{ name: string; ratio: number }>;
   layouts: LayoutTab[];
   activeLayoutId: string;
   settings: DraftingSettings;

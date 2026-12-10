@@ -5,6 +5,27 @@ const RECENT_INDEX_KEY = 'cadmaster_recent_files_index_v1';
 const RECENT_DOC_PREFIX = 'cadmaster_recent_doc_';
 const WORKSPACE_STATE_KEY = 'cadmaster_workspace_state_v1';
 const MAX_RECENT = 10;
+const MAX_LOCALSTORAGE_CHARS = 2_200_000;
+
+export function getDocumentComplexityScore(doc: DrawingDocument): number {
+  let score = doc.entities.length;
+  const blockKeys = Object.keys(doc.blocks || {});
+  score += blockKeys.length * 4;
+  const sampleLimit = Math.min(doc.entities.length, 2000);
+  for (let i = 0; i < sampleLimit; i++) {
+    const e = doc.entities[i];
+    if (e.type === 'polyline') {
+      score += Math.max(0, Math.floor(e.points.length / 8));
+    } else if (e.type === 'hatch') {
+      score += Math.max(0, Math.floor(e.boundary.length / 8));
+    }
+  }
+  return score;
+}
+
+export function isLargeDrawingDocument(doc: DrawingDocument): boolean {
+  return doc.entities.length > 5000 || getDocumentComplexityScore(doc) > 8500;
+}
 
 export interface RecentFileEntry {
   filename: string;
@@ -53,7 +74,18 @@ function compactSerialize(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function safeSetItemWithEviction(storage: Storage, key: string, payload: string, protectedFilename?: string): StorageSaveResult {
+function safeSetItemWithEviction(
+  storage: Storage,
+  key: string,
+  payload: string,
+  protectedFilename?: string
+): StorageSaveResult {
+  if (payload.length > MAX_LOCALSTORAGE_CHARS) {
+    return {
+      ok: false,
+      error: 'Drawing exceeds browser storage quota; save directly to disk (.dwg/.dxf) instead.',
+    };
+  }
   try {
     storage.setItem(key, payload);
     return { ok: true };
@@ -94,6 +126,7 @@ function safeSetItemWithEviction(storage: Storage, key: string, payload: string,
 }
 
 export function saveAutoRecoverySnapshot(doc: DrawingDocument): boolean {
+  if (isLargeDrawingDocument(doc)) return false;
   const storage = getStorage();
   if (!storage) return false;
   const payload = compactSerialize(doc);
@@ -125,6 +158,12 @@ export function clearAutoRecoverySnapshot(): void {
 }
 
 export function saveRecentFile(doc: DrawingDocument): StorageSaveResult {
+  if (isLargeDrawingDocument(doc)) {
+    return {
+      ok: false,
+      error: 'Large drawing (>5000 objects) is kept in active memory; save to disk (.dwg/.dxf) instead.',
+    };
+  }
   const storage = getStorage();
   if (!storage) {
     return { ok: false, error: 'Browser localStorage is unavailable or blocked.' };
@@ -212,12 +251,27 @@ export function saveWorkspaceState(state: PersistedWorkspaceState): StorageSaveR
   if (!storage) {
     return { ok: false, error: 'Browser localStorage is unavailable or blocked.' };
   }
-  const fullPayload = compactSerialize(state);
+  const persistableTabs = state.tabs.filter((t) => t && t.doc && !isLargeDrawingDocument(t.doc));
+  if (persistableTabs.length === 0) {
+    return {
+      ok: false,
+      error: 'Large drawing session exceeds browser storage limit; save changes directly to disk.',
+    };
+  }
+  const filteredState: PersistedWorkspaceState = {
+    activeTabId: persistableTabs.some((t) => t.id === state.activeTabId)
+      ? state.activeTabId
+      : persistableTabs[0].id,
+    tabs: persistableTabs,
+    savedAt: state.savedAt,
+  };
+  const fullPayload = compactSerialize(filteredState);
   const fullRes = safeSetItemWithEviction(storage, WORKSPACE_STATE_KEY, fullPayload);
   if (fullRes.ok) return fullRes;
 
   // Fallback: persist active tab only if combined tabs exceed browser quota
-  const activeTab = state.tabs.find((t) => t.id === state.activeTabId) || state.tabs[0];
+  const activeTab =
+    persistableTabs.find((t) => t.id === filteredState.activeTabId) || persistableTabs[0];
   if (activeTab) {
     return safeSetItemWithEviction(
       storage,

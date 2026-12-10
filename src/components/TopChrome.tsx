@@ -54,6 +54,15 @@ import {
   Clock,
   LogOut,
   Paperclip,
+  Bookmark,
+  Users,
+  Link2,
+  Highlighter,
+  Tag,
+  Table,
+  GitBranch,
+  ChevronLeft,
+  Stamp,
 } from 'lucide-react';
 import { CadBrandLogo, CadToolIcon } from './CadIcons';
 import { CadRibbon, type RibbonTabId } from './CadRibbon';
@@ -61,6 +70,7 @@ import { getCommandSuggestions, type CadCommandId } from '../engine/commands';
 import type { RecentFileEntry } from '../engine/storage';
 import type { DrawingDocument } from '../engine/types';
 import type { RightPanelTab } from './RightPanels';
+import type { ActiveCadSystemModal } from './CadSystemModals';
 
 export type WorkspacePlatformMode = 'auto' | 'desktop' | 'tablet' | 'phone';
 export type WorkspacePreset = 'drafting' | 'classic';
@@ -159,6 +169,8 @@ interface TopChromeProps {
   onToggleToolbarVisibility?: (tab: 'draw' | 'modify' | 'dimension') => void;
   onShowAllToolbars?: () => void;
   onResetToolbars?: () => void;
+  onOpenSystemModal?: (modal: Exclude<ActiveCadSystemModal, null>) => void;
+  onToggleShowMarkups?: () => void;
 }
 
 const renderLightMenuIcon = (item: MenuItemDef) => {
@@ -227,6 +239,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   onToggleToolbarVisibility,
   onShowAllToolbars,
   onResetToolbars,
+  onOpenSystemModal,
+  onToggleShowMarkups,
 }) => {
   const [openMenu, setOpenMenu] = useState<{ name: string; left: number; top: number } | null>(null);
   const [openSubIdx, setOpenSubIdx] = useState<number | null>(null);
@@ -371,6 +385,11 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     ],
     View: [
       { label: 'Regen / Fit Extents', shortcut: 'ZE', icon: <RefreshCw size={13} />, action: () => onExecuteCommand('ZOOM_EXTENTS') },
+      { label: 'View Previous', icon: <ChevronLeft size={13} />, action: () => onExecuteCommand('VIEW_PREV') },
+      { label: 'View Next', icon: <ChevronRight size={13} />, action: () => onExecuteCommand('VIEW_NEXT') },
+      { label: 'Named Views...', shortcut: 'V', icon: <Bookmark size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('view') : onExecuteCommand('VIEW') },
+      { label: 'Visual Styles...', shortcut: 'VS', divider: true, icon: <Eye size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('visualstyles') : onExecuteCommand('VISUALSTYLES') },
+      { label: 'Show Review Markups', checked: doc.settings.showMarkups !== false, icon: <Highlighter size={13} />, action: () => onToggleShowMarkups?.() },
       {
         label: 'Zoom',
         divider: true,
@@ -438,13 +457,24 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     ],
     Insert: [
       { label: 'Block Palette...', shortcut: 'I', icon: <Box size={13} />, action: () => onTogglePanelTab('blocks') },
+      { label: 'External References (XREF)...', shortcut: 'XR', icon: <Link2 size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('xref') : onExecuteCommand('XREF') },
       { label: 'Insert File as Block (.DWG/.DXF/.SVG)...', icon: <FolderOpen size={13} />, action: () => onFileAction('insert_file') },
       { label: 'Create Block...', shortcut: 'B', isCadIcon: true, icon: <CadToolIcon command="BLOCK" size={13} />, action: onCreateBlock },
+      { label: 'Block Editor (BEDIT)...', shortcut: 'BE', icon: <Edit3 size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('bedit') : onExecuteCommand('BEDIT') },
+      { label: 'Write Block (WBLOCK)...', shortcut: 'W', icon: <Download size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('wblock') : onExecuteCommand('WBLOCK') },
+      { label: 'Define Attribute (ATTDEF)...', shortcut: 'ATT', divider: true, icon: <Tag size={13} />, action: () => onExecuteCommand('ATTDEF') },
       { label: 'Open / Import Drawing...', divider: true, icon: <Download size={13} />, action: () => onFileAction('open') },
     ],
     Format: [
       { label: 'Layer...', shortcut: 'LA', icon: <Layers size={13} />, action: () => onTogglePanelTab('layers') },
+      { label: 'Layer States Manager...', shortcut: 'LAS', icon: <Layers size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('layerstate') : onExecuteCommand('LAYERSTATE') },
+      { label: 'Linetype...', shortcut: 'LT', divider: true, icon: <SlidersHorizontal size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('ltype') : onExecuteCommand('LTYPE') },
+      { label: 'Lineweight...', shortcut: 'LW', icon: <Sliders size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('lweight') : onExecuteCommand('LWEIGHT') },
+      { label: 'Text Style...', shortcut: 'ST', divider: true, icon: <Edit3 size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('style') : onExecuteCommand('STYLE') },
       { label: 'Dimension Style...', shortcut: 'D', icon: <Ruler size={13} />, action: () => onOpenModal('dimstyle') },
+      { label: 'Multileader Style...', shortcut: 'MLS', icon: <GitBranch size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('mleaderstyle') : onExecuteCommand('MLEADERSTYLE') },
+      { label: 'Annotation Scale...', shortcut: 'CANNOSCALE', divider: true, icon: <Compass size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('cannoscale') : onExecuteCommand('CANNOSCALE') },
+      { label: 'Visual Styles...', shortcut: 'VS', icon: <Eye size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('visualstyles') : onExecuteCommand('VISUALSTYLES') },
       { label: 'Units...', shortcut: 'UN', divider: true, icon: <Compass size={13} />, action: () => onOpenModal('units') },
       { label: 'Grid & Limits Setup...', icon: <Grid size={13} />, action: () => onTogglePanelTab('design') },
       { label: 'Options / Drafting Settings...', shortcut: 'OP', icon: <Settings size={13} />, action: () => onOpenModal('settings') },
@@ -484,7 +514,11 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           { label: 'Ribbon', checked: workspacePreset === 'drafting' && !ribbonCollapsed, action: () => onToggleRibbonCollapsed?.() },
           { label: 'Properties', shortcut: 'PR', icon: <Sliders size={13} />, action: () => onTogglePanelTab('properties') },
           { label: 'Layer Properties Manager', shortcut: 'LA', icon: <Layers size={13} />, action: () => onTogglePanelTab('layers') },
+          { label: 'Layer States Manager...', shortcut: 'LAS', icon: <Layers size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('layerstate') : onExecuteCommand('LAYERSTATE') },
           { label: 'Blocks Palette', shortcut: 'I', icon: <Box size={13} />, action: () => onTogglePanelTab('blocks') },
+          { label: 'Groups Palette', shortcut: 'G', icon: <Users size={13} />, action: () => onTogglePanelTab('groups') },
+          { label: 'External References (XREF)', shortcut: 'XR', icon: <Link2 size={13} />, action: () => onTogglePanelTab('xrefs') },
+          { label: 'Markups & Review', icon: <Highlighter size={13} />, action: () => onTogglePanelTab('markups') },
           { label: 'Design & Units', icon: <Compass size={13} />, action: () => onTogglePanelTab('design') },
           { label: 'Drawing Explorer', icon: <Search size={13} />, action: () => onTogglePanelTab('explorer') },
           { label: 'Command Line', shortcut: 'Ctrl+9', checked: showCommandLine, action: () => onToggleCommandLine?.() },
@@ -523,11 +557,13 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         submenu: [
           { label: 'Make Block...', shortcut: 'B', isCadIcon: true, icon: <CadToolIcon command="BLOCK" size={13} />, action: onCreateBlock },
           { label: 'Insert Block...', shortcut: 'I', icon: <Box size={13} />, action: () => onTogglePanelTab('blocks') },
+          { label: 'Define Attribute...', shortcut: 'ATT', icon: <Tag size={13} />, action: () => onExecuteCommand('ATTDEF') },
         ],
       },
       { label: 'Point', shortcut: 'PO', isCadIcon: true, icon: <CadToolIcon command="POINT" size={13} />, action: () => onExecuteCommand('POINT') },
       { label: 'Hatch...', shortcut: 'H', isCadIcon: true, icon: <CadToolIcon command="HATCH" size={13} />, action: () => onExecuteCommand('HATCH') },
       { label: 'Boundary...', shortcut: 'BO', isCadIcon: true, icon: <CadToolIcon command="BOUNDARY" size={13} />, action: () => onExecuteCommand('BOUNDARY') },
+      { label: 'Table...', shortcut: 'TB', isCadIcon: true, icon: <CadToolIcon command="TABLE" size={13} />, action: () => onExecuteCommand('TABLE') },
       {
         label: 'Text',
         divider: true,
@@ -535,6 +571,18 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         submenu: [
           { label: 'Multiline Text...', shortcut: 'MT', isCadIcon: true, icon: <CadToolIcon command="MTEXT" size={13} />, action: () => onExecuteCommand('MTEXT') },
           { label: 'Single Line Text...', shortcut: 'T', isCadIcon: true, icon: <CadToolIcon command="TEXT" size={13} />, action: () => onExecuteCommand('TEXT') },
+          { label: 'Text Style...', shortcut: 'ST', icon: <Edit3 size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('style') : onExecuteCommand('STYLE') },
+        ],
+      },
+      {
+        label: 'Markup & Revision',
+        icon: <Highlighter size={13} />,
+        submenu: [
+          { label: 'Revision Cloud', shortcut: 'REVCLOUD', isCadIcon: true, icon: <CadToolIcon command="REVCLOUD" size={13} />, action: () => onExecuteCommand('REVCLOUD') },
+          { label: 'Markup Callout', icon: <Edit3 size={13} />, action: () => onExecuteCommand('MARKUP_CALLOUT') },
+          { label: 'Markup Highlight', icon: <Highlighter size={13} />, action: () => onExecuteCommand('MARKUP_HIGHLIGHT') },
+          { label: 'Markup Stamp', icon: <Stamp size={13} />, action: () => onExecuteCommand('MARKUP_STAMP') },
+          { label: 'Markup Freehand', icon: <PenTool size={13} />, action: () => onExecuteCommand('MARKUP_FREEHAND') },
         ],
       },
     ],
@@ -550,10 +598,15 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Continue', shortcut: 'DCO', isCadIcon: true, icon: <CadToolIcon command="DIMCONTINUE" size={13} />, action: () => onExecuteCommand('DIMCONTINUE') },
       { label: 'Leader', shortcut: 'LE', divider: true, isCadIcon: true, icon: <CadToolIcon command="LEADER" size={13} />, action: () => onExecuteCommand('LEADER') },
       { label: 'Multileader', shortcut: 'MLE', isCadIcon: true, icon: <CadToolIcon command="MLEADER" size={13} />, action: () => onExecuteCommand('MLEADER') },
+      { label: 'Add Leader Branch', shortcut: 'MLEADEREDIT', icon: <GitBranch size={13} />, action: () => onExecuteCommand('ADD_LEADER') },
+      { label: 'Remove Leader Branch', icon: <GitBranch size={13} />, action: () => onExecuteCommand('REMOVE_LEADER') },
+      { label: 'Multileader Style...', shortcut: 'MLS', icon: <Sliders size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('mleaderstyle') : onExecuteCommand('MLEADERSTYLE') },
       { label: 'Dimension Style...', shortcut: 'D', divider: true, icon: <Ruler size={13} />, action: () => onOpenModal('dimstyle') },
     ],
     Modify: [
       { label: 'Properties', shortcut: 'PR', icon: <Sliders size={13} />, action: () => onTogglePanelTab('properties') },
+      { label: 'Group...', shortcut: 'G', icon: <Users size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('group') : onExecuteCommand('GROUP') },
+      { label: 'Ungroup', shortcut: 'UNG', icon: <Users size={13} />, action: () => onExecuteCommand('UNGROUP') },
       { label: 'Erase', shortcut: 'E', divider: true, isCadIcon: true, icon: <CadToolIcon command="ERASE" size={13} />, action: () => onExecuteCommand('ERASE') },
       { label: 'Copy', shortcut: 'CO', isCadIcon: true, icon: <CadToolIcon command="COPY" size={13} />, action: () => onExecuteCommand('COPY') },
       { label: 'Mirror', shortcut: 'MI', isCadIcon: true, icon: <CadToolIcon command="MIRROR" size={13} />, action: () => onExecuteCommand('MIRROR') },
@@ -571,7 +624,19 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Chamfer', shortcut: 'CHA', isCadIcon: true, icon: <CadToolIcon command="CHAMFER" size={13} />, action: () => onExecuteCommand('CHAMFER') },
       { label: 'Fillet', shortcut: 'F', isCadIcon: true, icon: <CadToolIcon command="FILLET" size={13} />, action: () => onExecuteCommand('FILLET') },
       { label: 'Align', shortcut: 'AL', isCadIcon: true, icon: <CadToolIcon command="ALIGN" size={13} />, action: () => onExecuteCommand('ALIGN') },
-      { label: 'Edit Text / Dimension...', shortcut: 'ED', divider: true, icon: <Edit3 size={13} />, action: () => onExecuteCommand('TEXTEDIT') },
+      {
+        label: 'Object Editors',
+        divider: true,
+        icon: <Edit3 size={13} />,
+        submenu: [
+          { label: 'Edit Text / Dimension...', shortcut: 'ED', icon: <Edit3 size={13} />, action: () => onExecuteCommand('TEXTEDIT') },
+          { label: 'Edit Hatch...', shortcut: 'HE', icon: <PenTool size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('hatchedit') : onExecuteCommand('HATCHEDIT') },
+          { label: 'Edit Table...', shortcut: 'TE', icon: <Table size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('tableedit') : onExecuteCommand('TABLEEDIT') },
+          { label: 'Edit Block Attributes...', shortcut: 'ATE', icon: <Tag size={13} />, action: () => onOpenSystemModal ? onOpenSystemModal('eattedit') : onExecuteCommand('EATTEDIT') },
+          { label: 'Add Leader Branch', icon: <GitBranch size={13} />, action: () => onExecuteCommand('ADD_LEADER') },
+          { label: 'Remove Leader Branch', icon: <GitBranch size={13} />, action: () => onExecuteCommand('REMOVE_LEADER') },
+        ],
+      },
       { label: 'Explode', shortcut: 'X', isCadIcon: true, icon: <CadToolIcon command="EXPLODE" size={13} />, action: () => onExecuteCommand('EXPLODE') },
     ],
     Window: [
@@ -1246,6 +1311,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           onToggleFileTabs={() => onToggleFileTabs?.()}
           onToggleLayoutTabs={() => onToggleLayoutTabs?.()}
           onToggleModelPaper={() => onToggleModelPaper?.()}
+          onOpenSystemModal={onOpenSystemModal}
+          onToggleShowMarkups={onToggleShowMarkups}
         />
       ) : !cleanScreen ? (
         <div className="flex flex-wrap items-center gap-1 px-2 py-1 bg-[#262b34] border-b border-[#1c2026]">

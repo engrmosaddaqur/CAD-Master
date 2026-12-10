@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { CadToolIcon } from './CadIcons';
 import { DRAW_TOOLS, MODIFY_TOOLS, DIMENSION_TOOLS, type ToolButtonSpec } from './VerticalToolbars';
-import { RightPanels } from './RightPanels';
+import { RightPanels, type RightPanelTab } from './RightPanels';
 import { getCommandDefinition } from '../engine/commands';
 import type { CadCommandId } from '../engine/commands';
 import type { CadEntity, DrawingDocument } from '../engine/types';
@@ -117,7 +117,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
   onCycleBgColor,
   onRunIdCommand,
 }) => {
-  const [panelTab, setPanelTab] = useState<'layers' | 'properties' | 'blocks' | 'design' | 'explorer'>('layers');
+  const [panelTab, setPanelTab] = useState<RightPanelTab>('layers');
   const [showMobileToolGuide, setShowMobileToolGuide] = useState(false);
 
   const openSheetTab = (mode: MobileSheetMode) => {

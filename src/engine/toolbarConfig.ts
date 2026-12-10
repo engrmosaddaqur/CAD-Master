@@ -7,7 +7,15 @@ export type ToolbarIconSize = 'compact' | 'standard' | 'large';
 export type ToolbarFloatOrientation = 'vertical' | 'horizontal';
 
 export type PanelDockSide = 'left' | 'right' | 'floating';
-export type DockingPanelTab = 'layers' | 'properties' | 'blocks' | 'design' | 'explorer';
+export type DockingPanelTab =
+  | 'layers'
+  | 'properties'
+  | 'blocks'
+  | 'groups'
+  | 'xrefs'
+  | 'markups'
+  | 'design'
+  | 'explorer';
 
 export interface WorkspacePanelDockConfig {
   visible: boolean;
@@ -326,6 +334,9 @@ export function loadPanelDockConfig(defaultVisible = true): WorkspacePanelDockCo
       parsed.activeTab === 'layers' ||
       parsed.activeTab === 'properties' ||
       parsed.activeTab === 'blocks' ||
+      parsed.activeTab === 'groups' ||
+      parsed.activeTab === 'xrefs' ||
+      parsed.activeTab === 'markups' ||
       parsed.activeTab === 'design' ||
       parsed.activeTab === 'explorer'
         ? parsed.activeTab

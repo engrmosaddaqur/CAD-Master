@@ -173,11 +173,19 @@ export function isCrossOriginIframe(): boolean {
 export function canUseNativeFilePicker(mode: 'open' | 'save'): boolean {
   if (getElectronFileBridge()) return true;
   const win = getHostWindow();
-  if (!win || isCrossOriginIframe()) return false;
+  if (!win) return false;
   if (mode === 'open') {
-    return typeof win.showOpenFilePicker === 'function';
+    return typeof win.showOpenFilePicker === 'function' && !isCrossOriginIframe();
   }
-  return typeof win.showSaveFilePicker === 'function';
+  // Always attempt native showSaveFilePicker when API exists unless cross-origin frame blocks it;
+  // callers still catch SecurityError cleanly and fall back.
+  return typeof win.showSaveFilePicker === 'function' && !isCrossOriginIframe();
+}
+
+export function canAttemptNativeSaveDialog(): boolean {
+  if (getElectronFileBridge()) return true;
+  const win = getHostWindow();
+  return Boolean(win && typeof win.showSaveFilePicker === 'function');
 }
 
 export function isFileSystemAccessSupported(): boolean {
@@ -261,47 +269,47 @@ function getFormatFilters(format: ExportDiskFormat): {
     case 'dwg':
       return {
         electronFilters: [{ name: 'AutoCAD Drawing (*.dwg)', extensions: ['dwg'] }],
-        webTypes: [{ description: 'AutoCAD Drawing (.dwg)', accept: { 'application/octet-stream': ['.dwg'] } }],
+        webTypes: [{ description: 'AutoCAD Drawing (*.dwg)', accept: { 'application/octet-stream': ['.dwg'] } }],
       };
     case 'dxf':
       return {
         electronFilters: [{ name: 'AutoCAD DXF (*.dxf)', extensions: ['dxf'] }],
-        webTypes: [{ description: 'AutoCAD Drawing Exchange (.dxf)', accept: { 'application/dxf': ['.dxf'] } }],
+        webTypes: [{ description: 'AutoCAD Drawing Exchange (*.dxf)', accept: { 'text/plain': ['.dxf'] } }],
       };
     case 'dwt':
       return {
         electronFilters: [{ name: 'AutoCAD Drawing Template (*.dwt)', extensions: ['dwt'] }],
-        webTypes: [{ description: 'AutoCAD Drawing Template (.dwt)', accept: { 'text/plain': ['.dwt'] } }],
+        webTypes: [{ description: 'AutoCAD Drawing Template (*.dwt)', accept: { 'text/plain': ['.dwt'] } }],
       };
     case 'dws':
       return {
         electronFilters: [{ name: 'AutoCAD Drawing Standards (*.dws)', extensions: ['dws'] }],
-        webTypes: [{ description: 'AutoCAD Drawing Standards (.dws)', accept: { 'text/plain': ['.dws'] } }],
+        webTypes: [{ description: 'AutoCAD Drawing Standards (*.dws)', accept: { 'text/plain': ['.dws'] } }],
       };
     case 'cadmaster':
       return {
         electronFilters: [{ name: 'CAD MASTER Project (*.cadmaster)', extensions: ['cadmaster'] }],
-        webTypes: [{ description: 'CAD MASTER Project (.cadmaster)', accept: { 'application/json': ['.cadmaster'] } }],
+        webTypes: [{ description: 'CAD MASTER Project (*.cadmaster)', accept: { 'application/json': ['.cadmaster'] } }],
       };
     case 'json':
       return {
         electronFilters: [{ name: 'CAD JSON Drawing (*.json)', extensions: ['json'] }],
-        webTypes: [{ description: 'CAD JSON Drawing (.json)', accept: { 'application/json': ['.json'] } }],
+        webTypes: [{ description: 'CAD JSON Drawing (*.json)', accept: { 'application/json': ['.json'] } }],
       };
     case 'svg':
       return {
         electronFilters: [{ name: 'Scalable Vector Graphics (*.svg)', extensions: ['svg'] }],
-        webTypes: [{ description: 'Scalable Vector Graphics (.svg)', accept: { 'image/svg+xml': ['.svg'] } }],
+        webTypes: [{ description: 'Scalable Vector Graphics (*.svg)', accept: { 'image/svg+xml': ['.svg'] } }],
       };
     case 'png':
       return {
         electronFilters: [{ name: 'PNG Image (*.png)', extensions: ['png'] }],
-        webTypes: [{ description: 'High-Res PNG Image (.png)', accept: { 'image/png': ['.png'] } }],
+        webTypes: [{ description: 'High-Res PNG Image (*.png)', accept: { 'image/png': ['.png'] } }],
       };
     case 'pdf':
       return {
         electronFilters: [{ name: 'Vector PDF (*.pdf)', extensions: ['pdf'] }],
-        webTypes: [{ description: 'Vector Plot PDF (.pdf)', accept: { 'application/pdf': ['.pdf'] } }],
+        webTypes: [{ description: 'Vector Plot PDF (*.pdf)', accept: { 'application/pdf': ['.pdf'] } }],
       };
   }
 }
@@ -339,8 +347,7 @@ export async function openLocalFileWithPicker(): Promise<OpenLocalFileResult> {
             description: 'CAD Drawings & Vector PDF (.dwg, .dxf, .dwt, .dws, .cadmaster, .json, .svg, .pdf)',
             accept: {
               'application/octet-stream': ['.dwg'],
-              'application/dxf': ['.dxf'],
-              'text/plain': ['.dwt', '.dws'],
+              'text/plain': ['.dxf', '.dwt', '.dws'],
               'application/json': ['.cadmaster', '.json'],
               'image/svg+xml': ['.svg'],
               'application/pdf': ['.pdf'],
@@ -425,17 +432,39 @@ export async function saveLocalFileWithPicker(
       if (err instanceof Error && err.name === 'AbortError') {
         return { status: 'canceled' };
       }
-      // Cross-origin iframe (SecurityError) or browser restriction -> fall back to download
-      const payload = await buildPayload();
-      triggerBrowserDownload(payloadToBlob(payload), suggestedName);
-      const isIframe =
-        err instanceof Error &&
-        (err.name === 'SecurityError' || /cross.?origin|sub.?frame|user activation/i.test(err.message));
-      return {
-        status: 'downloaded',
-        fileName: suggestedName,
-        blockedReason: isIframe ? 'iframe' : 'unsupported',
-      };
+      if (err instanceof TypeError) {
+        try {
+          handle = await win.showSaveFilePicker({
+            suggestedName,
+          });
+        } catch (retryErr) {
+          if (retryErr instanceof Error && retryErr.name === 'AbortError') {
+            return { status: 'canceled' };
+          }
+          const payload = await buildPayload();
+          triggerBrowserDownload(payloadToBlob(payload), suggestedName);
+          const isIframe =
+            retryErr instanceof Error &&
+            (retryErr.name === 'SecurityError' || /cross.?origin|sub.?frame|user activation/i.test(retryErr.message));
+          return {
+            status: 'downloaded',
+            fileName: suggestedName,
+            blockedReason: isIframe ? 'iframe' : 'unsupported',
+          };
+        }
+      } else {
+        // Cross-origin iframe (SecurityError) or browser restriction -> fall back to download
+        const payload = await buildPayload();
+        triggerBrowserDownload(payloadToBlob(payload), suggestedName);
+        const isIframe =
+          err instanceof Error &&
+          (err.name === 'SecurityError' || /cross.?origin|sub.?frame|user activation/i.test(err.message));
+        return {
+          status: 'downloaded',
+          fileName: suggestedName,
+          blockedReason: isIframe ? 'iframe' : 'unsupported',
+        };
+      }
     }
 
     try {
@@ -566,17 +595,65 @@ export async function saveLocalFileWithNativeMultiDialog(
       if (err instanceof Error && err.name === 'AbortError') {
         return { status: 'canceled' };
       }
-      const isIframe =
-        err instanceof Error &&
-        (err.name === 'SecurityError' || /cross.?origin|sub.?frame|user activation/i.test(err.message));
-      return {
-        status: 'error',
-        error: isIframe
-          ? 'Browser OS Save Dialog is blocked inside an embedded preview frame.'
-          : err instanceof Error
-            ? err.message
-            : 'Native Save dialog unavailable.',
-      };
+      if (err instanceof TypeError) {
+        // Retry once with single default filter in case browser rejected multi-type MIME entry
+        try {
+          handle = await win.showSaveFilePicker({
+            suggestedName,
+            types: getFormatFilters(defaultFormat).webTypes,
+          });
+        } catch (retryErr) {
+          if (retryErr instanceof Error && retryErr.name === 'AbortError') {
+            return { status: 'canceled' };
+          }
+          if (retryErr instanceof TypeError) {
+            try {
+              handle = await win.showSaveFilePicker({
+                suggestedName,
+              });
+            } catch (plainErr) {
+              if (plainErr instanceof Error && plainErr.name === 'AbortError') {
+                return { status: 'canceled' };
+              }
+              const isIframe =
+                plainErr instanceof Error &&
+                (plainErr.name === 'SecurityError' || /cross.?origin|sub.?frame|user activation/i.test(plainErr.message));
+              return {
+                status: 'error',
+                error: isIframe
+                  ? 'Browser OS Save Dialog is blocked inside an embedded preview frame.'
+                  : plainErr instanceof Error
+                    ? plainErr.message
+                    : 'Native Save dialog unavailable.',
+              };
+            }
+          } else {
+            const isIframe =
+              retryErr instanceof Error &&
+              (retryErr.name === 'SecurityError' || /cross.?origin|sub.?frame|user activation/i.test(retryErr.message));
+            return {
+              status: 'error',
+              error: isIframe
+                ? 'Browser OS Save Dialog is blocked inside an embedded preview frame.'
+                : retryErr instanceof Error
+                  ? retryErr.message
+                  : 'Native Save dialog unavailable.',
+            };
+          }
+        }
+      } else {
+        const isIframe =
+          err instanceof Error &&
+          (err.name === 'SecurityError' || /cross.?origin|sub.?frame|user activation/i.test(err.message));
+        return {
+          status: 'error',
+          error: isIframe
+            ? 'Browser OS Save Dialog is blocked inside an embedded preview frame.'
+            : err instanceof Error
+              ? err.message
+              : 'Native Save dialog unavailable.',
+        };
+      }
     }
 
     try {

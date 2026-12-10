@@ -40,6 +40,16 @@ import {
   LayoutGrid,
   Users,
   Grid,
+  Link2,
+  Bookmark,
+  Tag,
+  Highlighter,
+  Stamp,
+  Table,
+  GitBranch,
+  ChevronLeft,
+  ChevronRight,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { CadToolIcon } from './CadIcons';
 import type { CadCommandId } from '../engine/commands';
@@ -49,6 +59,7 @@ import {
 } from '../engine/toolbarConfig';
 import type { DrawingDocument } from '../engine/types';
 import type { RightPanelTab } from './RightPanels';
+import type { ActiveCadSystemModal } from './CadSystemModals';
 
 export type RibbonTabId = 'Home' | 'Insert' | 'Annotate' | 'View' | 'Manage' | 'Express Tools';
 
@@ -81,6 +92,8 @@ interface CadRibbonProps {
   onToggleFileTabs: () => void;
   onToggleLayoutTabs: () => void;
   onToggleModelPaper: () => void;
+  onOpenSystemModal?: (modal: Exclude<ActiveCadSystemModal, null>) => void;
+  onToggleShowMarkups?: () => void;
 }
 
 interface RibbonPanelDef {
@@ -126,6 +139,8 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
   onToggleFileTabs,
   onToggleLayoutTabs,
   onToggleModelPaper,
+  onOpenSystemModal,
+  onToggleShowMarkups,
 }) => {
   const activeLayer = doc.layers.find((l) => l.id === doc.activeLayerId) || doc.layers[0];
   const activeDimStyle = doc.dimStyles.find((d) => d.id === doc.activeDimStyleId) || doc.dimStyles[0];
@@ -289,7 +304,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
         {
           id: 'home-layers',
           title: 'Layers',
-          expandedWidth: 184,
+          expandedWidth: 204,
           collapsedWidth: 58,
           collapsedIcon: <Layers size={22} className="text-[#38bdf8]" />,
           renderContent: () => (
@@ -300,7 +315,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 active={showRightPanels && activeRightTab === 'layers'}
                 onClick={() => onTogglePanelTab('layers')}
               />
-              <div className="flex flex-col justify-center gap-1 min-w-[114px]">
+              <div className="flex flex-col justify-center gap-1 min-w-[128px]">
                 <div
                   onClick={(e) => e.stopPropagation()}
                   className="flex items-center gap-1.5 bg-[#242932] border border-[#4a5364] rounded-xs px-1.5 py-0.5"
@@ -364,6 +379,15 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                   >
                     {activeLayer?.locked ? <Lock size={10} /> : <Unlock size={10} />}
                     <span>Lock</span>
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onOpenSystemModal ? onOpenSystemModal('layerstate') : onExecuteCommand('LAYERSTATE')}
+                    title="Layer State Manager (LAYERSTATE)"
+                    className="px-1.5 py-0.5 rounded-xs border bg-[#2a313c] hover:bg-[#38bdf8] hover:text-[#0f172a] border-[#454f60] text-[#cbd5e1] text-[10px]"
+                  >
+                    States
                   </button>
                 </div>
               </div>
@@ -453,7 +477,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
         {
           id: 'home-properties',
           title: 'Properties',
-          expandedWidth: 148,
+          expandedWidth: 168,
           collapsedWidth: 64,
           collapsedIcon: <Sliders size={21} className="text-[#38bdf8]" />,
           renderContent: () => (
@@ -465,25 +489,38 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 onClick={() => onExecuteCommand('MATCHPROP')}
               />
               <div className="flex flex-col justify-between py-0.5">
-                <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-xs bg-[#242932] border border-[#444d5d] text-[10px] text-[#e2e8f0]">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onOpenSystemModal ? onOpenSystemModal('ltype') : onExecuteCommand('LTYPE')}
+                  title="Linetype Manager (LTYPE)"
+                  className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-xs bg-[#242932] hover:bg-[#2f3644] border border-[#444d5d] text-[10px] text-[#e2e8f0]"
+                >
                   <span
-                    className="w-2.5 h-2.5 rounded-xs border border-white/25"
+                    className="w-2.5 h-2.5 rounded-xs border border-white/25 shrink-0"
                     style={{ backgroundColor: activeLayer?.color || '#ffffff' }}
                   />
-                  <span className="truncate max-w-[70px]">
+                  <span className="truncate max-w-[78px]">
                     {activeLayer?.linetype || 'Continuous'}
                   </span>
+                </button>
+                <div className="flex items-center gap-0.5">
+                  <MiniBtn
+                    icon={<SlidersHorizontal size={12} className="text-[#fde68a]" />}
+                    label="LWeight"
+                    onClick={() => onOpenSystemModal ? onOpenSystemModal('lweight') : onExecuteCommand('LWEIGHT')}
+                  />
+                  <MiniBtn
+                    icon={<Sliders size={12} className="text-[#38bdf8]" />}
+                    label="Props"
+                    active={showRightPanels && activeRightTab === 'properties'}
+                    onClick={() => onTogglePanelTab('properties')}
+                  />
                 </div>
                 <MiniBtn
-                  icon={<Sliders size={12} className="text-[#38bdf8]" />}
-                  label="Properties"
-                  active={showRightPanels && activeRightTab === 'properties'}
-                  onClick={() => onTogglePanelTab('properties')}
-                />
-                <MiniBtn
                   icon={<Compass size={12} className="text-[#38bdf8]" />}
-                  label={`Units (${doc.settings.units})`}
-                  onClick={() => onOpenModal('units')}
+                  label={`Anno ${doc.settings.annoScale || '1:1'}`}
+                  onClick={() => onOpenSystemModal ? onOpenSystemModal('cannoscale') : onExecuteCommand('CANNOSCALE')}
                 />
               </div>
             </div>
@@ -492,34 +529,32 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
         {
           id: 'home-groups',
           title: 'Groups',
-          expandedWidth: 122,
+          expandedWidth: 138,
           collapsedWidth: 56,
           collapsedIcon: <Users size={21} className="text-[#fde68a]" />,
           renderContent: () => (
             <div className="flex items-stretch gap-0.5 h-full">
               <LargeBtn
-                icon={<ScanSearch size={21} className="text-[#38bdf8]" />}
-                label="Quick Sel"
-                onClick={() => onExecuteCommand('QSELECT')}
+                icon={<Users size={21} className="text-[#fde68a]" />}
+                label="Group"
+                onClick={() => onOpenSystemModal ? onOpenSystemModal('group') : onExecuteCommand('GROUP')}
               />
               <div className="flex flex-col justify-between py-0.5">
                 <MiniBtn
+                  icon={<ScanSearch size={12} className="text-[#38bdf8]" />}
+                  label="Quick Sel"
+                  onClick={() => onExecuteCommand('QSELECT')}
+                />
+                <MiniBtn
                   icon={<Sparkles size={12} className="text-[#fde68a]" />}
-                  label="Similar"
-                  active={activeCommand === 'SELECTSIMILAR'}
-                  onClick={() => onExecuteCommand('SELECTSIMILAR')}
+                  label="Ungroup"
+                  onClick={() => onExecuteCommand('UNGROUP')}
                 />
                 <MiniBtn
                   icon={<CadToolIcon command="JOIN" size={12} />}
                   label="Join"
                   active={activeCommand === 'JOIN'}
                   onClick={() => onExecuteCommand('JOIN')}
-                />
-                <MiniBtn
-                  icon={<CadToolIcon command="EXPLODE" size={12} />}
-                  label="Explode"
-                  active={activeCommand === 'EXPLODE'}
-                  onClick={() => onExecuteCommand('EXPLODE')}
                 />
               </div>
             </div>
@@ -604,9 +639,9 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
       return [
         {
           id: 'insert-block',
-          title: 'Block',
-          expandedWidth: 190,
-          collapsedWidth: 56,
+          title: 'Block & Attributes',
+          expandedWidth: 268,
+          collapsedWidth: 62,
           collapsedIcon: <CadToolIcon command="INSERT" size={22} />,
           renderContent: () => (
             <div className="flex items-stretch gap-0.5 h-full">
@@ -614,8 +649,29 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               <LargeBtn icon={<Box size={21} className="text-[#38bdf8]" />} label="Blocks" active={showRightPanels && activeRightTab === 'blocks'} onClick={() => onTogglePanelTab('blocks')} />
               <div className="flex flex-col justify-between py-0.5">
                 <MiniBtn icon={<CadToolIcon command="BLOCK" size={12} />} label="Create Blk" active={activeCommand === 'BLOCK'} onClick={() => onExecuteCommand('BLOCK')} />
+                <MiniBtn icon={<Edit3 size={12} className="text-[#fde68a]" />} label="Block Edit" onClick={() => onOpenSystemModal ? onOpenSystemModal('bedit') : onExecuteCommand('BEDIT')} />
+                <MiniBtn icon={<FileUp size={12} className="text-[#4ade80]" />} label="Write Blk" onClick={() => onOpenSystemModal ? onOpenSystemModal('wblock') : onExecuteCommand('WBLOCK')} />
+              </div>
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<Tag size={12} className="text-[#38bdf8]" />} label="Attr Def" active={activeCommand === 'ATTDEF'} onClick={() => onExecuteCommand('ATTDEF')} />
+                <MiniBtn icon={<Edit3 size={12} className="text-[#7dd3fc]" />} label="Edit Attr" onClick={() => onOpenSystemModal ? onOpenSystemModal('eattedit') : onExecuteCommand('EATTEDIT')} />
                 <MiniBtn icon={<CadToolIcon command="EXPLODE" size={12} />} label="Explode" active={activeCommand === 'EXPLODE'} onClick={() => onExecuteCommand('EXPLODE')} />
-                <MiniBtn icon={<CadToolIcon command="JOIN" size={12} />} label="Join" active={activeCommand === 'JOIN'} onClick={() => onExecuteCommand('JOIN')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'insert-xref',
+          title: 'Reference',
+          expandedWidth: 162,
+          collapsedWidth: 62,
+          collapsedIcon: <Link2 size={21} className="text-[#38bdf8]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<Link2 size={21} className="text-[#38bdf8]" />} label="Attach XREF" onClick={() => onOpenSystemModal ? onOpenSystemModal('xref') : onExecuteCommand('XREF')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<Layers size={12} className="text-[#fde68a]" />} label="XREF Palette" active={showRightPanels && activeRightTab === 'xrefs'} onClick={() => onTogglePanelTab('xrefs')} />
+                <MiniBtn icon={<FolderOpen size={12} />} label="Open File" onClick={() => onFileAction('open')} />
               </div>
             </div>
           ),
@@ -656,17 +712,26 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
         {
           id: 'ann-text',
           title: 'Text',
-          expandedWidth: 224,
+          expandedWidth: 236,
           collapsedWidth: 54,
           collapsedIcon: <CadToolIcon command="MTEXT" size={22} />,
           renderContent: () => (
             <div className="flex items-stretch gap-1 h-full">
               <LargeBtn icon={<CadToolIcon command="MTEXT" size={23} />} label="Multiline" active={activeCommand === 'MTEXT'} onClick={() => onExecuteCommand('MTEXT')} />
-              <div className="flex flex-col justify-between py-0.5 min-w-[110px]">
-                <div className="px-1.5 py-0.5 rounded-xs bg-[#242932] border border-[#444d5d] text-[10px] text-[#e2e8f0] truncate">
+              <div className="flex flex-col justify-between py-0.5 min-w-[116px]">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onOpenSystemModal ? onOpenSystemModal('style') : onExecuteCommand('STYLE')}
+                  title="Text Style Manager (STYLE)"
+                  className="px-1.5 py-0.5 rounded-xs bg-[#242932] hover:bg-[#2f3644] border border-[#444d5d] text-[10px] text-[#7dd3fc] text-left truncate"
+                >
                   Style: {activeTextStyle?.name || 'Standard'}
+                </button>
+                <div className="flex items-center gap-0.5">
+                  <MiniBtn icon={<CadToolIcon command="TEXT" size={12} />} label="Single" active={activeCommand === 'TEXT'} onClick={() => onExecuteCommand('TEXT')} />
+                  <MiniBtn icon={<Tag size={12} className="text-[#38bdf8]" />} label="AttrDef" active={activeCommand === 'ATTDEF'} onClick={() => onExecuteCommand('ATTDEF')} />
                 </div>
-                <MiniBtn icon={<CadToolIcon command="TEXT" size={12} />} label="Single Text" active={activeCommand === 'TEXT'} onClick={() => onExecuteCommand('TEXT')} />
                 <MiniBtn icon={<Search size={12} className="text-[#38bdf8]" />} label="Find Text" onClick={onOpenFind} />
               </div>
               <LargeBtn icon={<Edit3 size={21} className="text-[#fde68a]" />} label="Edit Text" active={activeCommand === 'TEXTEDIT'} onClick={() => onExecuteCommand('TEXTEDIT')} />
@@ -714,55 +779,74 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
         {
           id: 'ann-leaders',
           title: 'Leaders',
-          expandedWidth: 112,
+          expandedWidth: 196,
           collapsedWidth: 58,
           collapsedIcon: <CadToolIcon command="MLEADER" size={22} />,
           renderContent: () => (
             <div className="flex items-stretch gap-0.5 h-full">
               <LargeBtn icon={<CadToolIcon command="MLEADER" size={23} />} label="Multileader" active={activeCommand === 'MLEADER'} onClick={() => onExecuteCommand('MLEADER')} />
               <LargeBtn icon={<CadToolIcon command="LEADER" size={23} />} label="Leader" active={activeCommand === 'LEADER'} onClick={() => onExecuteCommand('LEADER')} />
-            </div>
-          ),
-        },
-        {
-          id: 'ann-tables',
-          title: 'Tables',
-          expandedWidth: 66,
-          collapsedWidth: 56,
-          collapsedIcon: <CadToolIcon command="TABLE" size={22} />,
-          renderContent: () => (
-            <div className="flex items-stretch gap-0.5 h-full">
-              <LargeBtn icon={<CadToolIcon command="TABLE" size={23} />} label="Table" active={activeCommand === 'TABLE'} onClick={() => onExecuteCommand('TABLE')} />
-            </div>
-          ),
-        },
-        {
-          id: 'ann-markup',
-          title: 'Markup',
-          expandedWidth: 176,
-          collapsedWidth: 58,
-          collapsedIcon: <CadToolIcon command="REVCLOUD" size={22} />,
-          renderContent: () => (
-            <div className="flex items-stretch gap-0.5 h-full">
-              <LargeBtn icon={<CadToolIcon command="WIPEOUT" size={23} />} label="Wipeout" active={activeCommand === 'WIPEOUT'} onClick={() => onExecuteCommand('WIPEOUT')} />
-              <LargeBtn icon={<CadToolIcon command="REVCLOUD" size={23} />} label="Rev Cloud" active={activeCommand === 'REVCLOUD'} onClick={() => onExecuteCommand('REVCLOUD')} />
               <div className="flex flex-col justify-between py-0.5">
-                <MiniBtn icon={<CadToolIcon command="HATCH" size={12} />} label="Hatch" active={activeCommand === 'HATCH'} onClick={() => onExecuteCommand('HATCH')} />
-                <MiniBtn icon={<CadToolIcon command="BOUNDARY" size={12} />} label="Boundary" active={activeCommand === 'BOUNDARY'} onClick={() => onExecuteCommand('BOUNDARY')} />
+                <MiniBtn icon={<GitBranch size={12} className="text-[#4ade80]" />} label="Add Ldr" active={activeCommand === 'ADD_LEADER'} onClick={() => onExecuteCommand('ADD_LEADER')} />
+                <MiniBtn icon={<GitBranch size={12} className="text-[#fb7185]" />} label="Rem Ldr" active={activeCommand === 'REMOVE_LEADER'} onClick={() => onExecuteCommand('REMOVE_LEADER')} />
+                <MiniBtn icon={<Sliders size={12} className="text-[#38bdf8]" />} label="ML Style" onClick={() => onOpenSystemModal ? onOpenSystemModal('mleaderstyle') : onExecuteCommand('MLEADERSTYLE')} />
               </div>
             </div>
           ),
         },
         {
-          id: 'ann-center',
-          title: 'Centerlines',
-          expandedWidth: 120,
-          collapsedWidth: 68,
-          collapsedIcon: <CadToolIcon command="CENTERMARK" size={22} />,
+          id: 'ann-tables',
+          title: 'Tables & Hatch',
+          expandedWidth: 146,
+          collapsedWidth: 56,
+          collapsedIcon: <CadToolIcon command="TABLE" size={22} />,
           renderContent: () => (
             <div className="flex items-stretch gap-0.5 h-full">
-              <LargeBtn icon={<CadToolIcon command="CENTERMARK" size={23} />} label="Center Mark" active={activeCommand === 'CENTERMARK'} onClick={() => onExecuteCommand('CENTERMARK')} />
-              <LargeBtn icon={<CadToolIcon command="CENTERLINE" size={23} />} label="Centerline" active={activeCommand === 'CENTERLINE'} onClick={() => onExecuteCommand('CENTERLINE')} />
+              <LargeBtn icon={<CadToolIcon command="TABLE" size={23} />} label="Table" active={activeCommand === 'TABLE'} onClick={() => onExecuteCommand('TABLE')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<Table size={12} className="text-[#38bdf8]" />} label="Edit Table" onClick={() => onOpenSystemModal ? onOpenSystemModal('tableedit') : onExecuteCommand('TABLEEDIT')} />
+                <MiniBtn icon={<CadToolIcon command="HATCH" size={12} />} label="Hatch" active={activeCommand === 'HATCH'} onClick={() => onExecuteCommand('HATCH')} />
+                <MiniBtn icon={<Edit3 size={12} className="text-[#fde68a]" />} label="Edit Hatch" onClick={() => onOpenSystemModal ? onOpenSystemModal('hatchedit') : onExecuteCommand('HATCHEDIT')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'ann-markup',
+          title: 'Markup & Review',
+          expandedWidth: 236,
+          collapsedWidth: 62,
+          collapsedIcon: <CadToolIcon command="REVCLOUD" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="REVCLOUD" size={23} />} label="Rev Cloud" active={activeCommand === 'REVCLOUD'} onClick={() => onExecuteCommand('REVCLOUD')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<Edit3 size={12} className="text-[#fb7185]" />} label="Callout" active={activeCommand === 'MARKUP_CALLOUT'} onClick={() => onExecuteCommand('MARKUP_CALLOUT')} />
+                <MiniBtn icon={<Highlighter size={12} className="text-[#facc15]" />} label="Highlight" active={activeCommand === 'MARKUP_HIGHLIGHT'} onClick={() => onExecuteCommand('MARKUP_HIGHLIGHT')} />
+                <MiniBtn icon={<Stamp size={12} className="text-[#f87171]" />} label="Stamp" active={activeCommand === 'MARKUP_STAMP'} onClick={() => onExecuteCommand('MARKUP_STAMP')} />
+              </div>
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<PenTool size={12} className="text-[#fda4af]" />} label="Freehand" active={activeCommand === 'MARKUP_FREEHAND'} onClick={() => onExecuteCommand('MARKUP_FREEHAND')} />
+                <MiniBtn icon={<CadToolIcon command="WIPEOUT" size={12} />} label="Wipeout" active={activeCommand === 'WIPEOUT'} onClick={() => onExecuteCommand('WIPEOUT')} />
+                <MiniBtn icon={<Eye size={12} className={doc.settings.showMarkups !== false ? 'text-[#fb7185]' : 'text-[#64748b]'} />} label="Markups" active={showRightPanels && activeRightTab === 'markups'} onClick={() => onTogglePanelTab('markups')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'ann-scale',
+          title: 'Annotation Scaling',
+          expandedWidth: 142,
+          collapsedWidth: 66,
+          collapsedIcon: <Compass size={21} className="text-[#fde68a]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<Compass size={21} className="text-[#fde68a]" />} label={doc.settings.annoScale || '1:1'} onClick={() => onOpenSystemModal ? onOpenSystemModal('cannoscale') : onExecuteCommand('CANNOSCALE')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="CENTERMARK" size={12} />} label="Center Mk" active={activeCommand === 'CENTERMARK'} onClick={() => onExecuteCommand('CENTERMARK')} />
+                <MiniBtn icon={<CadToolIcon command="CENTERLINE" size={12} />} label="Center Ln" active={activeCommand === 'CENTERLINE'} onClick={() => onExecuteCommand('CENTERLINE')} />
+                <MiniBtn icon={<Eye size={12} className={doc.settings.annoAllVisible !== false ? 'text-[#4ade80]' : 'text-[#64748b]'} />} label="Anno Vis" onClick={() => onOpenSystemModal ? onOpenSystemModal('cannoscale') : onExecuteCommand('CANNOSCALE')} />
+              </div>
             </div>
           ),
         },
@@ -773,8 +857,8 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
       return [
         {
           id: 'view-nav',
-          title: 'Navigate',
-          expandedWidth: 168,
+          title: 'Navigate & Views',
+          expandedWidth: 224,
           collapsedWidth: 62,
           collapsedIcon: <Hand size={21} className="text-[#38bdf8]" />,
           renderContent: () => (
@@ -785,6 +869,32 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 <MiniBtn icon={<ScanSearch size={12} className="text-[#38bdf8]" />} label="Window" active={activeCommand === 'ZOOM_WINDOW'} onClick={() => onExecuteCommand('ZOOM_WINDOW')} />
                 <MiniBtn icon={<ZoomIn size={12} />} label="Zoom In" onClick={() => onExecuteCommand('ZOOM_IN')} />
                 <MiniBtn icon={<ZoomOut size={12} />} label="Zoom Out" onClick={() => onExecuteCommand('ZOOM_OUT')} />
+              </div>
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<Bookmark size={12} className="text-[#fde68a]" />} label="Views" onClick={() => onOpenSystemModal ? onOpenSystemModal('view') : onExecuteCommand('VIEW')} />
+                <MiniBtn icon={<ChevronLeft size={12} />} label="Prev" onClick={() => onExecuteCommand('VIEW_PREV')} />
+                <MiniBtn icon={<ChevronRight size={12} />} label="Next" onClick={() => onExecuteCommand('VIEW_NEXT')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'view-visual',
+          title: 'Visual Styles',
+          expandedWidth: 138,
+          collapsedWidth: 62,
+          collapsedIcon: <Eye size={21} className="text-[#38bdf8]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<Eye size={21} className="text-[#38bdf8]" />} label="Visual Sty" onClick={() => onOpenSystemModal ? onOpenSystemModal('visualstyles') : onExecuteCommand('VISUALSTYLES')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<Palette size={12} />} label="BG Color" onClick={onCycleBgColor} />
+                <MiniBtn
+                  icon={<Highlighter size={12} className={doc.settings.showMarkups !== false ? 'text-[#fb7185]' : 'text-[#64748b]'} />}
+                  label="Markups"
+                  active={doc.settings.showMarkups !== false}
+                  onClick={() => onToggleShowMarkups?.()}
+                />
               </div>
             </div>
           ),
@@ -809,7 +919,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
         {
           id: 'view-palettes',
           title: 'Palettes',
-          expandedWidth: 214,
+          expandedWidth: 274,
           collapsedWidth: 60,
           collapsedIcon: <Sliders size={21} className="text-[#38bdf8]" />,
           renderContent: () => (
@@ -817,6 +927,11 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               <LargeBtn icon={<Sliders size={21} className="text-[#38bdf8]" />} label="Properties" active={showRightPanels && activeRightTab === 'properties'} onClick={() => onTogglePanelTab('properties')} />
               <LargeBtn icon={<Layers size={21} className="text-[#fde68a]" />} label="Layers" active={showRightPanels && activeRightTab === 'layers'} onClick={() => onTogglePanelTab('layers')} />
               <LargeBtn icon={<Box size={21} className="text-[#38bdf8]" />} label="Blocks" active={showRightPanels && activeRightTab === 'blocks'} onClick={() => onTogglePanelTab('blocks')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<Users size={12} className="text-[#fde68a]" />} label="Groups" active={showRightPanels && activeRightTab === 'groups'} onClick={() => onTogglePanelTab('groups')} />
+                <MiniBtn icon={<Link2 size={12} className="text-[#38bdf8]" />} label="XREFs" active={showRightPanels && activeRightTab === 'xrefs'} onClick={() => onTogglePanelTab('xrefs')} />
+                <MiniBtn icon={<Highlighter size={12} className="text-[#fb7185]" />} label="Markups" active={showRightPanels && activeRightTab === 'markups'} onClick={() => onTogglePanelTab('markups')} />
+              </div>
               <div className="flex flex-col justify-between py-0.5">
                 <MiniBtn icon={<Compass size={12} />} label="Design" active={showRightPanels && activeRightTab === 'design'} onClick={() => onTogglePanelTab('design')} />
                 <MiniBtn icon={<Search size={12} />} label="Explorer" active={showRightPanels && activeRightTab === 'explorer'} onClick={() => onTogglePanelTab('explorer')} />
@@ -827,7 +942,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
         {
           id: 'view-iface',
           title: 'Interface',
-          expandedWidth: 180,
+          expandedWidth: 170,
           collapsedWidth: 62,
           collapsedIcon: <Monitor size={21} className="text-[#38bdf8]" />,
           renderContent: () => (
@@ -845,8 +960,8 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 onClick={onToggleLayoutTabs}
               />
               <div className="flex flex-col justify-between py-0.5">
-                <MiniBtn icon={<Palette size={12} />} label="BG Color" onClick={onCycleBgColor} />
                 <MiniBtn icon={<Wrench size={12} />} label="Toolbars" onClick={() => onOpenModal('toolbar_customize')} />
+                <MiniBtn icon={<Settings size={12} />} label="Options" onClick={() => onOpenModal('settings')} />
               </div>
             </div>
           ),
@@ -857,9 +972,28 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
     if (activeTab === 'Manage') {
       return [
         {
+          id: 'manage-styles',
+          title: 'Styles & Property Standards',
+          expandedWidth: 278,
+          collapsedWidth: 74,
+          collapsedIcon: <SlidersHorizontal size={21} className="text-[#fde68a]" />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="DIMSTYLE" size={23} />} label="DimStyle" onClick={() => onOpenModal('dimstyle')} />
+              <LargeBtn icon={<CadToolIcon command="TEXT" size={23} />} label="TextStyle" onClick={() => onOpenSystemModal ? onOpenSystemModal('style') : onExecuteCommand('STYLE')} />
+              <LargeBtn icon={<SlidersHorizontal size={21} className="text-[#38bdf8]" />} label="Linetypes" onClick={() => onOpenSystemModal ? onOpenSystemModal('ltype') : onExecuteCommand('LTYPE')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<Sliders size={12} className="text-[#fde68a]" />} label="LWeight" onClick={() => onOpenSystemModal ? onOpenSystemModal('lweight') : onExecuteCommand('LWEIGHT')} />
+                <MiniBtn icon={<GitBranch size={12} className="text-[#38bdf8]" />} label="MLeader Sty" onClick={() => onOpenSystemModal ? onOpenSystemModal('mleaderstyle') : onExecuteCommand('MLEADERSTYLE')} />
+                <MiniBtn icon={<Layers size={12} className="text-[#4ade80]" />} label="Layer States" onClick={() => onOpenSystemModal ? onOpenSystemModal('layerstate') : onExecuteCommand('LAYERSTATE')} />
+              </div>
+            </div>
+          ),
+        },
+        {
           id: 'manage-custom',
           title: 'Customization & Settings',
-          expandedWidth: 216,
+          expandedWidth: 168,
           collapsedWidth: 78,
           collapsedIcon: <Settings size={21} className="text-[#38bdf8]" />,
           renderContent: () => (
@@ -867,7 +1001,6 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               <LargeBtn icon={<Settings size={21} className="text-[#38bdf8]" />} label="Options" onClick={() => onOpenModal('settings')} />
               <LargeBtn icon={<Wrench size={21} className="text-[#fde68a]" />} label="Toolbars" onClick={() => onOpenModal('toolbar_customize')} />
               <LargeBtn icon={<Compass size={21} className="text-[#4ade80]" />} label="Units" onClick={() => onOpenModal('units')} />
-              <LargeBtn icon={<CadToolIcon command="DIMSTYLE" size={23} />} label="DimStyle" onClick={() => onOpenModal('dimstyle')} />
             </div>
           ),
         },
@@ -993,6 +1126,9 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
     doc.activeLayerId,
     doc.layers,
     doc.settings.units,
+    doc.settings.annoScale,
+    doc.settings.annoAllVisible,
+    doc.settings.showMarkups,
     isModelSpace,
     selectedCount,
     showFileTabs,
@@ -1005,6 +1141,8 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
     onToggleActiveLayerProp,
     onTogglePanelTab,
     onOpenModal,
+    onOpenSystemModal,
+    onToggleShowMarkups,
     onOpenFind,
     onCycleBgColor,
     onToggleFileTabs,
@@ -1125,6 +1263,9 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               { id: 'layers' as const, label: 'Layers' },
               { id: 'properties' as const, label: 'Props' },
               { id: 'blocks' as const, label: 'Blocks' },
+              { id: 'groups' as const, label: 'Groups' },
+              { id: 'xrefs' as const, label: 'XREF' },
+              { id: 'markups' as const, label: 'Markup' },
             ]
           ).map((p) => {
             const active = showRightPanels && activeRightTab === p.id;

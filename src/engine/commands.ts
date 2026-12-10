@@ -26,6 +26,10 @@ export type CadCommandId =
   | 'TEXTEDIT'
   | 'BLOCK'
   | 'INSERT'
+  | 'ATTDEF'
+  | 'EATTEDIT'
+  | 'BEDIT'
+  | 'WBLOCK'
   // Modify (21)
   | 'MOVE'
   | 'COPY'
@@ -48,7 +52,9 @@ export type CadCommandId =
   | 'MATCHPROP'
   | 'OVERKILL'
   | 'ERASE'
-  // Dimension (14)
+  | 'HATCHEDIT'
+  | 'TABLEEDIT'
+  // Dimension & Leaders (18)
   | 'DIMLINEAR'
   | 'DIMALIGNED'
   | 'DIMANGULAR'
@@ -62,7 +68,16 @@ export type CadCommandId =
   | 'CENTERLINE'
   | 'LEADER'
   | 'MLEADER'
+  | 'ADD_LEADER'
+  | 'REMOVE_LEADER'
+  | 'MLEADERSTYLE'
   | 'DIMSTYLE'
+  | 'STYLE'
+  // Markup
+  | 'MARKUP_CALLOUT'
+  | 'MARKUP_HIGHLIGHT'
+  | 'MARKUP_STAMP'
+  | 'MARKUP_FREEHAND'
   // Navigation & Utility
   | 'SELECT'
   | 'SELECTSIMILAR'
@@ -84,12 +99,24 @@ export type CadCommandId =
   | 'ZOOM_OUT'
   | 'ZOOM_EXTENTS'
   | 'ZOOM_WINDOW'
+  | 'VIEW'
+  | 'VIEW_PREV'
+  | 'VIEW_NEXT'
+  | 'VISUALSTYLES'
+  | 'CANNOSCALE'
   | 'MVIEW'
   | 'MSPACE'
   | 'PSPACE'
   | 'UNDO'
   | 'REDO'
   | 'LAYER'
+  | 'LAYERSTATE'
+  | 'LTYPE'
+  | 'LWEIGHT'
+  | 'GROUP'
+  | 'UNGROUP'
+  | 'XREF'
+  | 'ATTACH'
   | 'PROPERTIES'
   | 'UNITS'
   | 'NEW'
@@ -120,7 +147,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   // Draw
   {
     id: 'LINE',
-    aliases: ['L'],
+    aliases: ['L', 'LIN'],
     category: 'draw',
     label: 'Line',
     description: 'Creates straight line segments between picked or typed points',
@@ -1163,6 +1190,214 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
       'Adjust settings and click Apply or OK.',
     ],
   },
+  {
+    id: 'ATTDEF',
+    aliases: ['ATT', 'DDATTDEF'],
+    category: 'draw',
+    label: 'Define Attribute',
+    description: 'Creates an editable Block Attribute Definition (TAG, Prompt, Default Value, Flags)',
+    steps: ['Configure attribute tag, prompt, default value, height, and flags, then click placement point.'],
+  },
+  {
+    id: 'EATTEDIT',
+    aliases: ['ATE', 'ATTEDIT'],
+    category: 'modify',
+    label: 'Edit Block Attributes',
+    description: 'Opens the Enhanced Attribute Editor to customize tag values and visibility on inserted blocks',
+    steps: ['Click an inserted block reference to edit its attribute values and visibility.'],
+  },
+  {
+    id: 'BEDIT',
+    aliases: ['BE', 'REFEDIT'],
+    category: 'manage',
+    label: 'Block Editor',
+    description: 'Opens the interactive Block Definition Editor for base point, entities, attributes, and annotative state',
+    steps: ['Select a block definition to edit geometry, base point, or attribute definitions.'],
+  },
+  {
+    id: 'WBLOCK',
+    aliases: ['W', 'EXPORTBLOCK'],
+    category: 'file',
+    label: 'Write Block',
+    description: 'Exports a selected block definition as an external standalone .DWG / .DXF drawing file',
+    steps: ['Choose a block definition and export format to save as a standalone file.'],
+  },
+  {
+    id: 'STYLE',
+    aliases: ['ST', 'TEXTSTYLE'],
+    category: 'dimension',
+    label: 'Text Style Manager',
+    description: 'Configures fonts, fixed/annotative text height, width factor, oblique angle, and effects',
+    steps: ['Create or customize text styles and click Set Current.'],
+  },
+  {
+    id: 'LTYPE',
+    aliases: ['LT', 'LINETYPE'],
+    category: 'manage',
+    label: 'Linetype Manager',
+    description: 'Loads ISO/ACAD linetypes, creates custom dash patterns, and controls global LTSCALE & CELTSCALE',
+    steps: ['Load or customize linetypes and set global/current linetype scale factors.'],
+  },
+  {
+    id: 'LWEIGHT',
+    aliases: ['LW', 'LINEWEIGHT'],
+    category: 'manage',
+    label: 'Lineweight Settings',
+    description: 'Configures default lineweight thickness, display scaling, and millimeter presets',
+    steps: ['Pick default lineweight (0.00–2.11 mm) and toggle viewport display weight.'],
+  },
+  {
+    id: 'LAYERSTATE',
+    aliases: ['LAS', 'LMAN'],
+    category: 'manage',
+    label: 'Layer States Manager',
+    description: 'Saves and restores named snapshots of layer visibility, freeze, lock, color, linetype, and plot states',
+    steps: ['Save current layer settings as a named state or restore an existing snapshot.'],
+  },
+  {
+    id: 'GROUP',
+    aliases: ['G'],
+    category: 'manage',
+    label: 'Group',
+    description: 'Combines selected entities into a named selectable entity group',
+    steps: ['Select objects to group or open the Group Manager to organize named groups.'],
+  },
+  {
+    id: 'UNGROUP',
+    aliases: ['UG'],
+    category: 'modify',
+    label: 'Ungroup',
+    description: 'Dissolves selected entity group membership',
+    steps: ['Select grouped objects and run UNGROUP to release them back into independent objects.'],
+  },
+  {
+    id: 'XREF',
+    aliases: ['XR', 'EXTERNALREFERENCES'],
+    category: 'manage',
+    label: 'External References',
+    description: 'Manages attached .DWG/.DXF/.SVG external underlays (attach, reload, unload, fade, clip, bind)',
+    steps: ['Attach external reference files and configure scale, position, rotation, fade, or bind into block.'],
+  },
+  {
+    id: 'ATTACH',
+    aliases: ['XA', 'XATTACH'],
+    category: 'file',
+    label: 'Attach Reference',
+    description: 'Attaches an external .DWG, .DXF, or .SVG file as a positioned underlay reference',
+    steps: ['Pick a drawing file to attach as an external reference.'],
+  },
+  {
+    id: 'MLEADERSTYLE',
+    aliases: ['MLS'],
+    category: 'dimension',
+    label: 'Multileader Style',
+    description: 'Configures arrowhead style, dogleg length, landing gap, content type (MText/Block), and frame box',
+    steps: ['Customize multileader style parameters and set active style.'],
+  },
+  {
+    id: 'ADD_LEADER',
+    aliases: ['MLADD', 'MLEADEREDITADD'],
+    category: 'dimension',
+    label: 'Add Leader Branch',
+    description: 'Adds a new arrowed branch arm to an existing single or multileader',
+    steps: ['Click an existing leader, then click the new arrow tip point to attach a branch.'],
+  },
+  {
+    id: 'REMOVE_LEADER',
+    aliases: ['MLREM', 'MLEADEREDITREM'],
+    category: 'dimension',
+    label: 'Remove Leader Branch',
+    description: 'Removes an extra branch arm from a multileader',
+    steps: ['Click near a multileader branch arm to remove it.'],
+  },
+  {
+    id: 'TABLEEDIT',
+    aliases: ['TEDIT_TBL', 'EDITTABLE'],
+    category: 'modify',
+    label: 'Table Spreadsheet Editor',
+    description: 'Edits table cells, inserts/deletes rows & columns, merges cells, sets colors/alignment, and imports/exports CSV',
+    steps: ['Click a table (or select it first) to open the spreadsheet editor.'],
+  },
+  {
+    id: 'HATCHEDIT',
+    aliases: ['HE', 'DDHATCHEDIT'],
+    category: 'modify',
+    label: 'Hatch Editor',
+    description: 'Edits hatch pattern, angle, scale, origin, background fill color, and island detection mode',
+    steps: ['Click a hatch object (or select it first) to customize pattern and boundary behavior.'],
+  },
+  {
+    id: 'CANNOSCALE',
+    aliases: ['ASCALE', 'ANNOSCALE'],
+    category: 'view',
+    label: 'Annotation Scale',
+    description: 'Sets active annotation scale (1:1 to 1:500 or custom) and manages annotative scaling',
+    steps: ['Select active annotation scale or toggle auto-scaling/visibility.'],
+  },
+  {
+    id: 'VISUALSTYLES',
+    aliases: ['VS', 'VSCURRENT', 'SHADEMODE'],
+    category: 'view',
+    label: 'Visual Styles',
+    description: 'Switches between 2D Wireframe, Shaded Fills, Technical Blueprint, Monochrome, X-Ray, and High Contrast',
+    steps: ['Choose a visual style preset and fill opacity.'],
+  },
+  {
+    id: 'VIEW',
+    aliases: ['V', 'NAMEDVIEWS'],
+    category: 'view',
+    label: 'View Manager',
+    description: 'Saves, restores, renames, and deletes named camera views with zoom and rotation',
+    steps: ['Save current view or click Restore to jump directly to a saved view.'],
+  },
+  {
+    id: 'VIEW_PREV',
+    aliases: ['VP', 'ZOOMPREV'],
+    category: 'view',
+    label: 'Previous View',
+    description: 'Steps backward through viewport zoom/pan history',
+    steps: ['Click Previous View to restore the prior viewport zoom/pan.'],
+  },
+  {
+    id: 'VIEW_NEXT',
+    aliases: ['VN', 'ZOOMNEXT'],
+    category: 'view',
+    label: 'Next View',
+    description: 'Steps forward through viewport zoom/pan history',
+    steps: ['Click Next View to step forward in viewport history.'],
+  },
+  {
+    id: 'MARKUP_CALLOUT',
+    aliases: ['MC', 'MARKUP'],
+    category: 'draw',
+    label: 'Markup Callout',
+    description: 'Places a redlined review callout leader tagged with reviewer metadata & status',
+    steps: ['Click callout arrow point, landing point, and enter review comment.'],
+  },
+  {
+    id: 'MARKUP_HIGHLIGHT',
+    aliases: ['MH', 'HIGHLIGHT'],
+    category: 'draw',
+    label: 'Markup Highlight',
+    description: 'Draws a translucent highlight markup rectangle over an area for review',
+    steps: ['Click two opposite corners to highlight the review zone.'],
+  },
+  {
+    id: 'MARKUP_STAMP',
+    aliases: ['STAMP', 'MKSTAMP'],
+    category: 'draw',
+    label: 'Markup Stamp',
+    description: 'Places a review status stamp (APPROVED, REVISE, HOLD, FOR REVIEW) on the drawing',
+    steps: ['Click placement point to stamp the drawing.'],
+  },
+  {
+    id: 'MARKUP_FREEHAND',
+    aliases: ['MF', 'SKETCH'],
+    category: 'draw',
+    label: 'Markup Redline Sketch',
+    description: 'Draws a freehand or multi-point redline markup stroke',
+    steps: ['Click points along the redline stroke and press Space/Enter to finish.'],
+  },
 ];
 
 export function getCommandDefinition(id: CadCommandId): CommandDefinition | undefined {
@@ -1289,6 +1524,11 @@ const ALWAYS_PICKBOX_COMMANDS: ReadonlySet<CadCommandId> = new Set([
   'CENTERMARK',
   'CENTERLINE',
   'MATCHPROP',
+  'EATTEDIT',
+  'HATCHEDIT',
+  'TABLEEDIT',
+  'ADD_LEADER',
+  'REMOVE_LEADER',
 ]);
 
 const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
@@ -1369,6 +1609,32 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   PURGE: 'PURGE',
   AUDIT: 'AUDIT',
   DWGPROPS: 'PROPS',
+  ATTDEF: 'ATTDEF',
+  EATTEDIT: 'ATE',
+  BEDIT: 'BEDIT',
+  WBLOCK: 'WBLOCK',
+  STYLE: 'STYLE',
+  LTYPE: 'LTYPE',
+  LWEIGHT: 'LWEIGHT',
+  LAYERSTATE: 'LAS',
+  GROUP: 'GROUP',
+  UNGROUP: 'UNGROUP',
+  XREF: 'XREF',
+  ATTACH: 'ATTACH',
+  MLEADERSTYLE: 'MLS',
+  ADD_LEADER: '+LEADER',
+  REMOVE_LEADER: '-LEADER',
+  TABLEEDIT: 'TBL EDIT',
+  HATCHEDIT: 'HATCH ED',
+  CANNOSCALE: 'ANNO',
+  VISUALSTYLES: 'VSTYLE',
+  VIEW: 'VIEW',
+  VIEW_PREV: 'PREV',
+  VIEW_NEXT: 'NEXT',
+  MARKUP_CALLOUT: 'CALLOUT',
+  MARKUP_HIGHLIGHT: 'HILITE',
+  MARKUP_STAMP: 'STAMP',
+  MARKUP_FREEHAND: 'REDLINE',
 };
 
 /**
@@ -1911,6 +2177,37 @@ export function getCommandStepPrompt(
       if (c.pointsCount === 0) return withHud(c.id, 'Pick first point of known reference edge:');
       if (c.pointsCount === 1) return withHud(c.id, 'Pick second point of known reference edge:');
       return withHud(c.id, 'Type true real-world distance between picked points and press Enter:');
+    case 'ATTDEF':
+      return withHud(c.id, 'Click insertion point for Attribute Definition:');
+    case 'EATTEDIT':
+      return withHud(c.id, 'Click an inserted Block Reference to edit its attributes:');
+    case 'HATCHEDIT':
+      return withHud(c.id, 'Click a Hatch object to customize pattern, angle, scale, or background:');
+    case 'TABLEEDIT':
+      return withHud(c.id, 'Click a Table object to open the Spreadsheet Editor:');
+    case 'ADD_LEADER':
+      return c.targetCount === 0
+        ? withHud(c.id, 'Click existing Leader/Multileader to add a branch arm:')
+        : withHud(c.id, 'Click new arrow tip location on canvas (ESC when done):');
+    case 'REMOVE_LEADER':
+      return withHud(c.id, 'Click near a Multileader branch arm to remove it:');
+    case 'MARKUP_CALLOUT':
+      if (c.pointsCount === 0) return withHud(c.id, 'Click review markup callout arrow point:');
+      if (c.pointsCount === 1) return withHud(c.id, 'Click callout landing point:');
+      return withHud(c.id, 'Click next point or Finish to enter review note:', [{ label: 'Enter Note & Finish', value: '' }]);
+    case 'MARKUP_HIGHLIGHT':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Click first corner of markup highlight box:')
+        : withHud(c.id, 'Click opposite corner of markup highlight box:');
+    case 'MARKUP_STAMP':
+      return withHud(c.id, `Click point to place [${c.textParam || 'FOR REVIEW'}] stamp:`);
+    case 'MARKUP_FREEHAND':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Click start point of redline markup sketch:')
+        : withHud(c.id, 'Click next sketch point (Space/Enter to finish):', [
+            ...(c.pointsCount >= 2 ? [{ label: 'Finish', value: '' }] : []),
+            { label: 'Undo', value: 'U' },
+          ]);
     default:
       return withHud(c.id, 'Specify point:');
   }

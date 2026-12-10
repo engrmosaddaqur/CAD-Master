@@ -40,6 +40,8 @@ interface CommandAndStatusProps {
   showCommandLine?: boolean;
   cleanScreen?: boolean;
   onToggleCleanScreen?: () => void;
+  onOpenSystemModal?: (modal: 'cannoscale' | 'visualstyles' | 'group') => void;
+  onToggleExtendedSetting?: (key: 'pickStyleGroup' | 'showMarkups') => void;
 }
 
 export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
@@ -71,6 +73,8 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   showCommandLine = true,
   cleanScreen = false,
   onToggleCleanScreen,
+  onOpenSystemModal,
+  onToggleExtendedSetting,
 }) => {
   const [input, setInput] = useState('');
   const [historyIdx, setHistoryIdx] = useState(-1);
@@ -445,6 +449,42 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
             >
               LASSO
             </button>
+            {onToggleExtendedSetting && (
+              <>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleExtendedSetting('pickStyleGroup');
+                  }}
+                  title="Group Selection (PICKSTYLE): Select entire group when clicking a member"
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
+                    settings.pickStyleGroup !== false
+                      ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/60'
+                      : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
+                  }`}
+                >
+                  GROUP
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleExtendedSetting('showMarkups');
+                  }}
+                  title="Show / Hide Review Markups"
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
+                    settings.showMarkups !== false
+                      ? 'bg-[#f43f5e]/20 text-[#fda4af] border-[#f43f5e]/60'
+                      : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
+                  }`}
+                >
+                  MARKUP
+                </button>
+              </>
+            )}
             {onToggleTouchCrosshair && (
               <button
                 type="button"
@@ -468,6 +508,44 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
 
         {/* Right Status Controls */}
         <div className="flex items-center gap-2 shrink-0">
+          {onOpenSystemModal && (
+            <>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenSystemModal('cannoscale');
+                }}
+                title="Annotation Scale (CANNOSCALE)"
+                className="px-2 py-0.5 rounded text-[10px] font-mono-cad font-semibold bg-[#1c2330] hover:bg-[#38bdf8] text-[#fde68a] hover:text-[#0f172a] border border-[#f59e0b]/40 whitespace-nowrap transition-colors"
+              >
+                Anno {settings.annoScale || '1:1'}
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenSystemModal('visualstyles');
+                }}
+                title="Visual Styles Manager (VISUALSTYLES)"
+                className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#1d222c] hover:bg-[#38bdf8] text-[#cbd5e1] hover:text-[#0f172a] border border-[#3d4554] whitespace-nowrap transition-colors"
+              >
+                {settings.visualStyle === 'shaded_fills'
+                  ? 'Shaded'
+                  : settings.visualStyle === 'technical_blueprint'
+                    ? 'Blueprint'
+                    : settings.visualStyle === 'monochrome_cad'
+                      ? 'Mono'
+                      : settings.visualStyle === 'xray'
+                        ? 'X-Ray'
+                        : settings.visualStyle === 'high_contrast'
+                          ? 'Contrast'
+                          : '2D Wire'}
+              </button>
+            </>
+          )}
           {onOpenUnits && (
             <button
               type="button"
