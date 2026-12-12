@@ -60,6 +60,7 @@ const TOOLBAR_LEAD_ICON: Record<ToolbarId, CadCommandId> = {
   view: 'ZOOM_EXTENTS',
   layers: 'LAYER',
   inquiry: 'DIST',
+  solid3d: 'BOX',
 };
 
 interface HoveredToolState {

@@ -1,5 +1,5 @@
 export type EditableDiskFormat = 'dwg' | 'dxf' | 'cadmaster' | 'dwt' | 'dws' | 'json';
-export type ExportDiskFormat = EditableDiskFormat | 'svg' | 'png' | 'pdf';
+export type ExportDiskFormat = EditableDiskFormat | 'svg' | 'png' | 'pdf' | 'stl' | 'obj';
 
 export interface FileSavePayload {
   text?: string;
@@ -218,7 +218,7 @@ export function normalizeSaveFilename(baseName: string, format: ExportDiskFormat
   const clean = baseName
     .trim()
     .replace(/[\\/:*?"<>|]+/g, '_')
-    .replace(/\.(dwg|dxf|dwt|dws|cadmaster|json|svg|png|pdf)$/i, '')
+    .replace(/\.(dwg|dxf|dwt|dws|cadmaster|json|svg|png|pdf|stl|obj)$/i, '')
     .trim();
   const stem = clean || 'Drawing';
   return `${stem}.${format}`;
@@ -310,6 +310,16 @@ function getFormatFilters(format: ExportDiskFormat): {
       return {
         electronFilters: [{ name: 'Vector PDF (*.pdf)', extensions: ['pdf'] }],
         webTypes: [{ description: 'Vector Plot PDF (*.pdf)', accept: { 'application/pdf': ['.pdf'] } }],
+      };
+    case 'stl':
+      return {
+        electronFilters: [{ name: '3D STL Mesh (*.stl)', extensions: ['stl'] }],
+        webTypes: [{ description: 'ASCII STL 3D Mesh (*.stl)', accept: { 'model/stl': ['.stl'] } }],
+      };
+    case 'obj':
+      return {
+        electronFilters: [{ name: 'Wavefront 3D OBJ (*.obj)', extensions: ['obj'] }],
+        webTypes: [{ description: 'Wavefront 3D OBJ (*.obj)', accept: { 'text/plain': ['.obj'] } }],
       };
   }
 }

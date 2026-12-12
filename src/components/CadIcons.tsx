@@ -38,11 +38,18 @@ export const UNIVERSAL_CAD_ICON_IDS = [
   'PASTE', 'PURGE', 'AUDIT', 'OPTIONS', 'UNITS',
   // Markups (5)
   'MARKUP_CALLOUT', 'MARKUP_HIGHLIGHT', 'MARKUP_STAMP', 'MARKUP_FREEHAND', 'MARKUP_TOGGLE',
+  // 3D Modeling & Visualization (28)
+  'BOX', 'CYLINDER', 'CONE', 'SPHERE', 'PYRAMID', 'WEDGE', 'TORUS', 'HELIX',
+  'EXTRUDE', 'PRESSPULL', 'REVOLVE', 'SWEEP', 'LOFT',
+  'UNION', 'SUBTRACT', 'INTERSECT', 'SECTIONPLANE', 'SHELL',
+  '3DORBIT', '3DMOVE', '3DROTATE', '3DSCALE', '3DARRAY', '3DMIRROR', '3DPLAN',
+  'STLOUT', 'OBJOUT', 'VPOINT3D',
   // UI Workspace & Ribbon helpers
   'UI_MODEL_PAPER', 'UI_FILE_TABS', 'UI_LAYOUT_TABS', 'UI_BG_THEME', 'UI_TOOLBARS',
   'UI_GUIDE', 'UI_HELP', 'UI_EXPLORER', 'UI_DESIGN', 'UI_LAYERS_EYE', 'UI_LAYERS_FREEZE',
   'UI_LAYERS_LOCK', 'UI_COLOR_WHEEL', 'UI_ANNO_ALL', 'UI_CLIPBOARD_BASE', 'UI_IMPORT',
   'UI_EXPORT', 'UI_TEMPLATES', 'UI_DWG_INFO', 'UI_CLEAN_SCREEN', 'UI_CMD_LINE',
+  'UI_MODE_2D', 'UI_MODE_3D', 'UI_MODE_SPLIT',
 ] as const;
 
 const ICON_SET = new Set<string>(UNIVERSAL_CAD_ICON_IDS);
@@ -1180,6 +1187,243 @@ export const CadToolIcon: React.FC<{
           <rect x="3" y="5" width="18" height="14" rx="1.5" stroke="#e2e8f0" strokeWidth="1.5" />
           <polyline points="7,10 10,12.5 7,15" stroke="#38bdf8" strokeWidth="1.6" />
           <line x1="12" y1="15" x2="17" y2="15" stroke="#f59e0b" strokeWidth="1.6" />
+        </svg>
+      );
+    case 'UI_MODE_2D':
+      return (
+        <svg {...p}>
+          <rect x="4" y="4" width="16" height="16" stroke="#38bdf8" strokeWidth="1.6" />
+          <line x1="4" y1="12" x2="20" y2="12" stroke="#64748b" strokeWidth="1.2" />
+          <line x1="12" y1="4" x2="12" y2="20" stroke="#64748b" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'UI_MODE_3D':
+      return (
+        <svg {...p}>
+          <polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.14)" />
+          <polyline points="4,7.5 12,12 20,7.5" stroke="#e2e8f0" strokeWidth="1.4" />
+          <line x1="12" y1="12" x2="12" y2="21" stroke="#e2e8f0" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'UI_MODE_SPLIT':
+      return (
+        <svg {...p}>
+          <rect x="3" y="4" width="18" height="16" rx="1" stroke="#e2e8f0" strokeWidth="1.5" />
+          <line x1="12" y1="4" x2="12" y2="20" stroke="#38bdf8" strokeWidth="1.6" />
+          <rect x="5" y="7" width="5" height="5" stroke="#94a3b8" strokeWidth="1.2" />
+          <polygon points="16.5,7 19.5,9 19.5,14 16.5,16 13.5,14 13.5,9" stroke="#38bdf8" strokeWidth="1.2" />
+        </svg>
+      );
+
+    // --- 3D MODELING COMMANDS (28) ---
+    case 'BOX':
+      return (
+        <svg {...p}>
+          <polygon points="12,3 20,7 20,16.5 12,20.5 4,16.5 4,7" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.16)" />
+          <polyline points="4,7 12,11 20,7" stroke="#e2e8f0" strokeWidth="1.4" />
+          <line x1="12" y1="11" x2="12" y2="20.5" stroke="#e2e8f0" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'CYLINDER':
+      return (
+        <svg {...p}>
+          <ellipse cx="12" cy="6.5" rx="7" ry="3" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.16)" />
+          <path d="M5 6.5V17.5C5 19.2 8.1 20.5 12 20.5C15.9 20.5 19 19.2 19 17.5V6.5" stroke="#e2e8f0" strokeWidth="1.6" />
+        </svg>
+      );
+    case 'CONE':
+      return (
+        <svg {...p}>
+          <ellipse cx="12" cy="18" rx="7.5" ry="2.8" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.16)" />
+          <path d="M4.5 18L12 3.5L19.5 18" stroke="#e2e8f0" strokeWidth="1.6" />
+        </svg>
+      );
+    case 'SPHERE':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="12" r="8.2" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.14)" />
+          <ellipse cx="12" cy="12" rx="8.2" ry="3.2" stroke="#e2e8f0" strokeWidth="1.2" strokeDasharray="2.5 2" />
+          <path d="M9 7.5A4 4 0 0 1 13 6" stroke="#f8fafc" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'PYRAMID':
+      return (
+        <svg {...p}>
+          <polygon points="12,3.5 20,16 12,20.5 4,16" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.14)" />
+          <line x1="12" y1="3.5" x2="12" y2="20.5" stroke="#e2e8f0" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'WEDGE':
+      return (
+        <svg {...p}>
+          <polygon points="4,18 20,18 20,14 8,6 4,9" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.16)" />
+          <polyline points="4,9 20,14" stroke="#e2e8f0" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'TORUS':
+      return (
+        <svg {...p}>
+          <ellipse cx="12" cy="12" rx="8.5" ry="5.5" stroke="#38bdf8" strokeWidth="2.2" />
+          <ellipse cx="12" cy="12" rx="3.4" ry="1.8" stroke="#e2e8f0" strokeWidth="1.3" />
+        </svg>
+      );
+    case 'HELIX':
+      return (
+        <svg {...p}>
+          <path d="M6 18C6 15 18 15 18 12.5C18 10 6 10 6 7.5C6 5 18 5 18 3.5" stroke="#38bdf8" strokeWidth="1.8" />
+          <path d="M6 18C6 20 18 20 18 17.5" stroke="#f59e0b" strokeWidth="1.5" />
+        </svg>
+      );
+    case 'EXTRUDE':
+      return (
+        <svg {...p}>
+          <polygon points="5,15 13,18.5 19,15 11,11.5" stroke="#94a3b8" strokeWidth="1.3" />
+          <polygon points="5,8.5 13,12 19,8.5 11,5" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.22)" />
+          <line x1="5" y1="8.5" x2="5" y2="15" stroke="#e2e8f0" strokeWidth="1.4" />
+          <line x1="13" y1="12" x2="13" y2="18.5" stroke="#e2e8f0" strokeWidth="1.4" />
+          <line x1="19" y1="8.5" x2="19" y2="15" stroke="#e2e8f0" strokeWidth="1.4" />
+          <path d="M12 2V5M10 3.5L12 2L14 3.5" stroke="#f59e0b" strokeWidth="1.5" />
+        </svg>
+      );
+    case 'PRESSPULL':
+      return (
+        <svg {...p}>
+          <rect x="5" y="11" width="14" height="9" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.16)" />
+          <path d="M12 3V9M9 6L12 3L15 6" stroke="#f59e0b" strokeWidth="1.8" />
+        </svg>
+      );
+    case 'REVOLVE':
+      return (
+        <svg {...p}>
+          <line x1="12" y1="3" x2="12" y2="21" stroke="#f59e0b" strokeWidth="1.4" strokeDasharray="2.5 2" />
+          <path d="M12 6C16.5 6 19 8.5 19 12C19 15.5 16.5 18 12 18" stroke="#38bdf8" strokeWidth="1.8" />
+          <path d="M12 6C7.5 6 5 8.5 5 12C5 14 6 15.5 7.5 16.5" stroke="#e2e8f0" strokeWidth="1.4" strokeDasharray="2 2" />
+        </svg>
+      );
+    case 'SWEEP':
+      return (
+        <svg {...p}>
+          <path d="M5 18C5 11 11 11 12 8C13 5 18 5 19 5" stroke="#38bdf8" strokeWidth="4" strokeOpacity="0.4" />
+          <path d="M5 18C5 11 11 11 12 8C13 5 18 5 19 5" stroke="#e2e8f0" strokeWidth="1.4" />
+          <circle cx="5" cy="18" r="2.2" fill="#f59e0b" />
+        </svg>
+      );
+    case 'LOFT':
+      return (
+        <svg {...p}>
+          <ellipse cx="12" cy="6" rx="5" ry="2.2" stroke="#38bdf8" strokeWidth="1.6" />
+          <polygon points="5,18 19,18 17,15 7,15" stroke="#e2e8f0" strokeWidth="1.5" />
+          <line x1="7" y1="6.5" x2="5" y2="18" stroke="#94a3b8" strokeWidth="1.4" />
+          <line x1="17" y1="6.5" x2="19" y2="18" stroke="#94a3b8" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'UNION':
+      return (
+        <svg {...p}>
+          <path d="M4 9H11V5H20V14H15V19H4V9Z" stroke="#38bdf8" strokeWidth="1.7" fill="rgba(56,189,248,0.2)" />
+        </svg>
+      );
+    case 'SUBTRACT':
+      return (
+        <svg {...p}>
+          <path d="M4 8H13V13H16V19H4V8Z" stroke="#38bdf8" strokeWidth="1.7" fill="rgba(56,189,248,0.2)" />
+          <rect x="11" y="4" width="9" height="9" stroke="#f59e0b" strokeWidth="1.4" strokeDasharray="2.5 1.8" />
+        </svg>
+      );
+    case 'INTERSECT':
+      return (
+        <svg {...p}>
+          <rect x="4" y="8" width="10" height="11" stroke="#64748b" strokeWidth="1.3" strokeDasharray="2 2" />
+          <rect x="10" y="4" width="10" height="11" stroke="#64748b" strokeWidth="1.3" strokeDasharray="2 2" />
+          <rect x="10" y="8" width="4" height="7" stroke="#38bdf8" strokeWidth="1.7" fill="rgba(56,189,248,0.35)" />
+        </svg>
+      );
+    case 'SECTIONPLANE':
+      return (
+        <svg {...p}>
+          <polygon points="4,10 12,5 20,10 20,18 12,21 4,18" stroke="#94a3b8" strokeWidth="1.4" />
+          <polygon points="3,12 21,9 21,13 3,16" stroke="#f59e0b" strokeWidth="1.5" fill="rgba(245,158,11,0.24)" />
+        </svg>
+      );
+    case 'SHELL':
+      return (
+        <svg {...p}>
+          <rect x="4" y="5" width="16" height="14" stroke="#38bdf8" strokeWidth="1.6" />
+          <rect x="7.5" y="8.5" width="9" height="7" stroke="#e2e8f0" strokeWidth="1.4" strokeDasharray="2 1.5" />
+        </svg>
+      );
+    case '3DORBIT':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="12" r="7.5" stroke="#38bdf8" strokeWidth="1.5" />
+          <ellipse cx="12" cy="12" rx="9.5" ry="3.5" transform="rotate(-25 12 12)" stroke="#f59e0b" strokeWidth="1.5" />
+          <circle cx="12" cy="12" r="2" fill="#e2e8f0" />
+        </svg>
+      );
+    case '3DMOVE':
+      return (
+        <svg {...p}>
+          <line x1="12" y1="14" x2="12" y2="4" stroke="#38bdf8" strokeWidth="1.8" />
+          <polyline points="9.5,6.5 12,4 14.5,6.5" stroke="#38bdf8" strokeWidth="1.6" />
+          <line x1="12" y1="14" x2="20" y2="18" stroke="#ef4444" strokeWidth="1.8" />
+          <line x1="12" y1="14" x2="4" y2="18" stroke="#22c55e" strokeWidth="1.8" />
+        </svg>
+      );
+    case '3DROTATE':
+      return (
+        <svg {...p}>
+          <ellipse cx="12" cy="12" rx="8" ry="3.5" stroke="#ef4444" strokeWidth="1.5" />
+          <ellipse cx="12" cy="12" rx="3.5" ry="8" stroke="#22c55e" strokeWidth="1.5" />
+          <circle cx="12" cy="12" r="7.5" stroke="#38bdf8" strokeWidth="1.4" strokeDasharray="3 2" />
+        </svg>
+      );
+    case '3DSCALE':
+      return (
+        <svg {...p}>
+          <rect x="4" y="10" width="9" height="9" stroke="#94a3b8" strokeWidth="1.4" />
+          <rect x="7" y="4" width="13" height="13" stroke="#38bdf8" strokeWidth="1.6" />
+          <line x1="13" y1="10" x2="20" y2="4" stroke="#f59e0b" strokeWidth="1.6" />
+        </svg>
+      );
+    case '3DARRAY':
+      return (
+        <svg {...p}>
+          <rect x="4" y="4" width="5" height="5" stroke="#38bdf8" strokeWidth="1.4" />
+          <rect x="13" y="4" width="5" height="5" stroke="#38bdf8" strokeWidth="1.4" />
+          <rect x="6" y="13" width="5" height="5" stroke="#e2e8f0" strokeWidth="1.4" />
+          <rect x="15" y="13" width="5" height="5" stroke="#e2e8f0" strokeWidth="1.4" />
+        </svg>
+      );
+    case '3DMIRROR':
+      return (
+        <svg {...p}>
+          <polygon points="4,17 9,7 9,17" stroke="#e2e8f0" strokeWidth="1.5" />
+          <polygon points="20,17 15,7 15,17" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.2)" />
+          <line x1="12" y1="4" x2="12" y2="20" stroke="#f59e0b" strokeWidth="1.5" strokeDasharray="2.5 2" />
+        </svg>
+      );
+    case '3DPLAN':
+      return (
+        <svg {...p}>
+          <polygon points="3,16 11,20 21,15 13,11" stroke="#94a3b8" strokeWidth="1.3" />
+          <polygon points="5,13 5,6 12,3 19,6 19,13 12,16" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.22)" />
+          <line x1="12" y1="3" x2="12" y2="16" stroke="#e2e8f0" strokeWidth="1.3" />
+        </svg>
+      );
+    case 'STLOUT':
+    case 'OBJOUT':
+      return (
+        <svg {...p}>
+          <polygon points="12,3 19,7 19,14 12,18 5,14 5,7" stroke="#38bdf8" strokeWidth="1.5" />
+          <path d="M12 13V21M9 18L12 21L15 18" stroke="#4ade80" strokeWidth="1.7" />
+        </svg>
+      );
+    case 'VPOINT3D':
+      return (
+        <svg {...p}>
+          <polygon points="12,4 19,8 19,16 12,20 5,16 5,8" stroke="#f59e0b" strokeWidth="1.6" />
+          <polyline points="5,8 12,12 19,8" stroke="#e2e8f0" strokeWidth="1.4" />
+          <line x1="12" y1="12" x2="12" y2="20" stroke="#e2e8f0" strokeWidth="1.4" />
         </svg>
       );
     default:

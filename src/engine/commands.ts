@@ -134,7 +134,36 @@ export type CadCommandId =
   | 'PURGE'
   | 'AUDIT'
   | 'PRINT'
-  | 'OPTIONS';
+  | 'OPTIONS'
+  // 3D Solid Modeling, 2D-to-3D, Boolean CSG, Navigation & Export
+  | 'BOX'
+  | 'CYLINDER'
+  | 'CONE'
+  | 'SPHERE'
+  | 'PYRAMID'
+  | 'WEDGE'
+  | 'TORUS'
+  | 'HELIX'
+  | 'EXTRUDE'
+  | 'PRESSPULL'
+  | 'REVOLVE'
+  | 'SWEEP'
+  | 'LOFT'
+  | 'UNION'
+  | 'SUBTRACT'
+  | 'INTERSECT'
+  | 'SECTIONPLANE'
+  | 'SHELL'
+  | '3DORBIT'
+  | '3DMOVE'
+  | '3DROTATE'
+  | '3DSCALE'
+  | '3DARRAY'
+  | '3DMIRROR'
+  | '3DPLAN'
+  | 'STLOUT'
+  | 'OBJOUT'
+  | 'VPOINT3D';
 
 export interface CommandDefinition {
   id: CadCommandId;
@@ -1437,6 +1466,231 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     description: 'Draws a freehand or multi-point redline markup stroke',
     steps: ['Click points along the redline stroke and press Space/Enter to finish.'],
   },
+  // 3D Modeling & Solid Primitives
+  {
+    id: 'BOX',
+    aliases: ['3DBOX'],
+    category: 'draw',
+    label: '3D Box',
+    description: 'Creates a parametric 3D solid rectangular box with optional edge bevels or hollow shell',
+    steps: ['Specify dimensions or click in 3D viewport to place a 3D Box solid.'],
+  },
+  {
+    id: 'CYLINDER',
+    aliases: ['CYL', '3DCYLINDER'],
+    category: 'draw',
+    label: '3D Cylinder',
+    description: 'Creates a parametric 3D solid cylinder with adjustable radius and height',
+    steps: ['Places a 3D Cylinder solid at the WCS origin or selected coordinates.'],
+  },
+  {
+    id: 'CONE',
+    aliases: ['3DCONE'],
+    category: 'draw',
+    label: '3D Cone',
+    description: 'Creates a 3D cone or truncated frustum solid with top and bottom radii',
+    steps: ['Places a 3D Cone solid (set top radius > 0 for frustum).'],
+  },
+  {
+    id: 'SPHERE',
+    aliases: ['SPH', '3DSPHERE'],
+    category: 'draw',
+    label: '3D Sphere',
+    description: 'Creates a smooth 3D solid sphere seated on the active workplane',
+    steps: ['Places a 3D Sphere solid in the 3D scene.'],
+  },
+  {
+    id: 'PYRAMID',
+    aliases: ['PYR'],
+    category: 'draw',
+    label: '3D Pyramid',
+    description: 'Creates a multi-sided 3D pyramid or flat-top frustum pyramid',
+    steps: ['Places a 3D Pyramid solid with configurable base sides.'],
+  },
+  {
+    id: 'WEDGE',
+    aliases: ['WE'],
+    category: 'draw',
+    label: '3D Wedge',
+    description: 'Creates a sloped 3D solid wedge / ramp profile',
+    steps: ['Places a 3D Wedge solid sloped along the X axis.'],
+  },
+  {
+    id: 'TORUS',
+    aliases: ['TOR'],
+    category: 'draw',
+    label: '3D Torus',
+    description: 'Creates a 3D ring torus with major and tube radii',
+    steps: ['Places a 3D Torus solid ring on the XY plane.'],
+  },
+  {
+    id: 'HELIX',
+    aliases: ['HEL'],
+    category: 'draw',
+    label: '3D Helix Coil',
+    description: 'Creates a swept 3D spiral helix coil tube with configurable turns and pitch height',
+    steps: ['Places a 3D Helix solid coil along the Z axis.'],
+  },
+  {
+    id: 'EXTRUDE',
+    aliases: ['EXT'],
+    category: 'draw',
+    label: 'Extrude 2D→3D',
+    description: 'Extrudes selected 2D rectangles, circles, polygons, closed polylines, or splines into 3D solids',
+    steps: ['Select 2D closed profile(s) in 2D view and run EXTRUDE (or type height).'],
+  },
+  {
+    id: 'PRESSPULL',
+    aliases: ['PP'],
+    category: 'modify',
+    label: 'Presspull',
+    description: 'Extrudes selected 2D regions or interactively increases/decreases existing 3D solid height',
+    steps: ['Select 2D geometry or 3D solid and enter extrusion delta height.'],
+  },
+  {
+    id: 'REVOLVE',
+    aliases: ['REV'],
+    category: 'draw',
+    label: 'Revolve 2D→3D',
+    description: 'Revolves a 2D polyline/shape profile around the X or Y axis into a 3D lathe solid',
+    steps: ['Select a 2D profile or polyline and revolve up to 360 degrees.'],
+  },
+  {
+    id: 'SWEEP',
+    aliases: ['SW'],
+    category: 'draw',
+    label: 'Sweep Along Path',
+    description: 'Sweeps a circular or square cross-section along a selected 2D line, arc, polyline, or spline',
+    steps: ['Select a 2D path entity to generate a 3D swept pipe or duct solid.'],
+  },
+  {
+    id: 'LOFT',
+    aliases: ['LFT'],
+    category: 'draw',
+    label: 'Loft Profiles',
+    description: 'Skins a smooth 3D solid transition between two or more selected 2D cross-section profiles',
+    steps: ['Select 2 or more closed 2D shapes (circles, rects, polygons, polylines) to loft.'],
+  },
+  {
+    id: 'UNION',
+    aliases: ['UNI'],
+    category: 'modify',
+    label: '3D Union',
+    description: 'Combines two or more selected 3D solids into a single unified Boolean solid',
+    steps: ['Select 2+ 3D solids (Shift-click) and run UNION.'],
+  },
+  {
+    id: 'SUBTRACT',
+    aliases: ['SU'],
+    category: 'modify',
+    label: '3D Subtract',
+    description: 'Subtracts subsequent selected 3D solids from the first selected base 3D solid',
+    steps: ['Select base 3D solid first, Shift-select cutting solid(s), then run SUBTRACT.'],
+  },
+  {
+    id: 'INTERSECT',
+    aliases: ['IN'],
+    category: 'modify',
+    label: '3D Intersect',
+    description: 'Creates a Boolean solid from the overlapping volume of two or more selected 3D solids',
+    steps: ['Select 2+ overlapping 3D solids and run INTERSECT.'],
+  },
+  {
+    id: 'SECTIONPLANE',
+    aliases: ['SEC', 'SLICE3D'],
+    category: 'view',
+    label: 'Section Plane',
+    description: 'Toggles live 3D cross-section clipping plane along X, Y, or Z axes',
+    steps: ['Toggle live section plane and adjust offset/axis in the 3D HUD.'],
+  },
+  {
+    id: 'SHELL',
+    aliases: ['SHELL3D'],
+    category: 'modify',
+    label: 'Shell Hollow',
+    description: 'Toggles hollow thin-wall shell mode on selected 3D solids',
+    steps: ['Select 3D solid(s) to hollow out or restore to solid volume.'],
+  },
+  {
+    id: '3DORBIT',
+    aliases: ['3DO', 'ORBIT'],
+    category: 'view',
+    label: '3D Orbit',
+    description: 'Switches to interactive 3D modeling view with free orbital camera navigation',
+    steps: ['Drag left mouse to orbit, right mouse to pan, scroll wheel to zoom.'],
+  },
+  {
+    id: '3DMOVE',
+    aliases: ['3MV'],
+    category: 'modify',
+    label: '3D Move Gizmo',
+    description: 'Activates the XYZ translation gizmo on the selected 3D solid',
+    steps: ['Select a 3D solid and drag the Red/Green/Blue axis arrows to move in 3D space.'],
+  },
+  {
+    id: '3DROTATE',
+    aliases: ['3RO'],
+    category: 'modify',
+    label: '3D Rotate Gizmo',
+    description: 'Activates the XYZ rotation rings gizmo on the selected 3D solid',
+    steps: ['Select a 3D solid and drag the axis rings to rotate in 3D space.'],
+  },
+  {
+    id: '3DSCALE',
+    aliases: ['3SC'],
+    category: 'modify',
+    label: '3D Scale Gizmo',
+    description: 'Activates the XYZ non-uniform or uniform scaling gizmo on the selected 3D solid',
+    steps: ['Select a 3D solid and drag axis handles to scale in 3D space.'],
+  },
+  {
+    id: '3DARRAY',
+    aliases: ['3A'],
+    category: 'modify',
+    label: '3D Array',
+    description: 'Creates a 3D rectangular grid array (rows × columns × levels) from the selected 3D solid',
+    steps: ['Select a 3D solid and run 3DARRAY (or type rows,cols,levels).'],
+  },
+  {
+    id: '3DMIRROR',
+    aliases: ['3MI'],
+    category: 'modify',
+    label: '3D Mirror',
+    description: 'Mirrors selected 3D solid(s) across the YZ plane at X=0',
+    steps: ['Select 3D solid(s) to mirror across the centerline plane.'],
+  },
+  {
+    id: '3DPLAN',
+    aliases: ['BUILD3D', 'BIM3D'],
+    category: 'draw',
+    label: 'Auto 3D From 2D Plan',
+    description: 'Automatically builds 3D architectural walls, columns, slabs, and openings from 2D plan entities',
+    steps: ['Extrudes walls, columns, circles, and closed polylines from your 2D drawing into 3D.'],
+  },
+  {
+    id: 'STLOUT',
+    aliases: ['EXPORTSTL'],
+    category: 'file',
+    label: 'Export .STL',
+    description: 'Exports 3D solids in the scene to an ASCII .STL file for 3D printing or CAM',
+    steps: ['Exports all visible 3D solids to a .stl mesh file.'],
+  },
+  {
+    id: 'OBJOUT',
+    aliases: ['EXPORTOBJ'],
+    category: 'file',
+    label: 'Export .OBJ',
+    description: 'Exports 3D solids in the scene to a Wavefront .OBJ mesh file',
+    steps: ['Exports all visible 3D solids to an .obj mesh file.'],
+  },
+  {
+    id: 'VPOINT3D',
+    aliases: ['VP3D', 'ISO3D'],
+    category: 'view',
+    label: '3D Isometric View',
+    description: 'Snaps the 3D camera smoothly to SW Isometric CAD projection',
+    steps: ['Focuses the 3D viewport camera on an SW Isometric view of the model.'],
+  },
 ];
 
 export function getCommandDefinition(id: CadCommandId): CommandDefinition | undefined {
@@ -1679,6 +1933,34 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   MARKUP_HIGHLIGHT: 'HILITE',
   MARKUP_STAMP: 'STAMP',
   MARKUP_FREEHAND: 'REDLINE',
+  BOX: 'BOX 3D',
+  CYLINDER: 'CYL 3D',
+  CONE: 'CONE 3D',
+  SPHERE: 'SPH 3D',
+  PYRAMID: 'PYR 3D',
+  WEDGE: 'WEDGE 3D',
+  TORUS: 'TORUS 3D',
+  HELIX: 'HELIX 3D',
+  EXTRUDE: 'EXTRUDE',
+  PRESSPULL: 'PRESSPULL',
+  REVOLVE: 'REVOLVE',
+  SWEEP: 'SWEEP',
+  LOFT: 'LOFT',
+  UNION: 'UNION',
+  SUBTRACT: 'SUBTRACT',
+  INTERSECT: 'INTERSECT',
+  SECTIONPLANE: 'SECTION',
+  SHELL: 'SHELL',
+  '3DORBIT': 'ORBIT',
+  '3DMOVE': '3D MOVE',
+  '3DROTATE': '3D ROT',
+  '3DSCALE': '3D SCALE',
+  '3DARRAY': '3D ARRAY',
+  '3DMIRROR': '3D MIR',
+  '3DPLAN': '2D→3D',
+  STLOUT: 'STL OUT',
+  OBJOUT: 'OBJ OUT',
+  VPOINT3D: 'ISO VIEW',
 };
 
 /**

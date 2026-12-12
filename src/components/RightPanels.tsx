@@ -73,8 +73,14 @@ import {
 } from '../engine/units';
 import type { CadCommandId } from '../engine/commands';
 import type { ActiveCadSystemModal } from './CadSystemModals';
+import {
+  CAD_3D_MATERIAL_PRESETS,
+  computeSolidGeometricMetrics,
+} from '../engine/solid3d';
 import type {
   AngularUnitFormat,
+  Cad3DMaterialPreset,
+  Cad3DViewPreset,
   CadEntity,
   DimensionArrowStyle,
   DimensionEntity,
@@ -95,10 +101,12 @@ import type {
   PaperSizeName,
   PaperViewport,
   Point2D,
+  Solid3DEntity,
   TextJustifyCode,
   TextStyle,
   UnitName,
   VisualStyleId,
+  WorkspaceModuleMode,
 } from '../engine/types';
 import { getDocumentBBox } from '../engine/math';
 
@@ -143,6 +151,10 @@ interface RightPanelsProps {
   onOpenMultiViewport?: () => void;
   onChangeDockSide?: (dock: 'left' | 'right' | 'floating') => void;
   onStartDragPanel?: (clientX: number, clientY: number, grabOffsetX: number, grabOffsetY: number) => void;
+  selectedSolidIds?: Set<string>;
+  onSelectSolidIds?: (ids: Set<string>) => void;
+  onSwitchModuleMode?: (mode: WorkspaceModuleMode) => void;
+  onRequestView3dPreset?: (preset: Cad3DViewPreset) => void;
 }
 
 const LINETYPES: LinetypeName[] = ['Continuous', 'Dashed', 'Center', 'Hidden', 'Phantom', 'DashDot'];
@@ -200,6 +212,10 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   onOpenMultiViewport,
   onChangeDockSide,
   onStartDragPanel,
+  selectedSolidIds = new Set(),
+  onSelectSolidIds,
+  onSwitchModuleMode,
+  onRequestView3dPreset,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [newLayerName, setNewLayerName] = useState('');
@@ -226,6 +242,19 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
   const selectedEntities = activeSpaceEntities.filter((e) => selectedIds.has(e.id));
   const primaryEntity = selectedEntities.length === 1 ? selectedEntities[0] : null;
+  const allSolids = doc.solids3d || [];
+  const selectedSolids = allSolids.filter((s) => selectedSolidIds.has(s.id));
+  const primarySolid = selectedSolids.length === 1 ? selectedSolids[0] : null;
+  const primarySolidMetrics = primarySolid ? computeSolidGeometricMetrics(primarySolid) : null;
+  const updateSelectedSolids = (updater: (s: Solid3DEntity) => Solid3DEntity, recordUndo = true) => {
+    onUpdateDocument(
+      (prev) => ({
+        ...prev,
+        solids3d: (prev.solids3d || []).map((s) => (selectedSolidIds.has(s.id) ? updater(s) : s)),
+      }),
+      recordUndo
+    );
+  };
   const selectionGeo =
     selectedEntities.length > 0 ? getSelectionGeometricSummary(selectedEntities, doc.blocks) : null;
   const selectedTypeCounts = selectedEntities.reduce<Record<string, number>>((acc, ent) => {
@@ -1185,12 +1214,412 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
         {activeTab === 'properties' && (
           <div className="space-y-2.5">
+            {selectedSolids.length > 0 && (
+              <div className="space-y-2 bg-[#161b24] border border-[#38bdf8]/45 rounded p-2">
+                <div className="flex items-center justify-between gap-1 border-b border-[#2b3444] pb-1.5">
+                  <span className="font-semibold text-[#38bdf8] truncate text-[11px]">
+                    {primarySolid ? `3D SOLID: ${primarySolid.name}` : `${selectedSolids.length} 3D Solids Selected`}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onSwitchModuleMode?.('3d')}
+                      className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px] text-[#7dd3fc]"
+                    >
+                      3D View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectSolidIds?.(new Set())}
+                      className="text-[10px] text-[#94a3b8] hover:text-white px-1"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+
+                {/* Material Finish & Layer */}
+                <PropRow label="Material">
+                  <select
+                    value={primarySolid ? primarySolid.materialPreset : selectedSolids[0].materialPreset}
+                    onChange={(e) =>
+                      updateSelectedSolids((s) => ({
+                        ...s,
+                        materialPreset: e.target.value as Cad3DMaterialPreset,
+                      }))
+                    }
+                    className="w-full bg-[#12161d] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                  >
+                    {Object.values(CAD_3D_MATERIAL_PRESETS).map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </PropRow>
+                <PropRow label="Layer">
+                  <select
+                    value={primarySolid ? primarySolid.layerId : selectedSolids[0].layerId}
+                    onChange={(e) => updateSelectedSolids((s) => ({ ...s, layerId: e.target.value }))}
+                    className="w-full bg-[#12161d] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                  >
+                    {doc.layers.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </PropRow>
+                {primarySolid && (
+                  <>
+                    <PropRow label="Opacity %">
+                      <input
+                        type="range"
+                        min={10}
+                        max={100}
+                        value={100 - (primarySolid.transparency ?? 0)}
+                        onChange={(e) =>
+                          updateSelectedSolids((s) => ({
+                            ...s,
+                            transparency: 100 - Number(e.target.value),
+                          }))
+                        }
+                        className="w-full accent-[#38bdf8]"
+                      />
+                    </PropRow>
+
+                    {/* Transform Coordinates */}
+                    <div className="pt-1 border-t border-[#29303d] space-y-1">
+                      <div className="text-[10px] font-semibold text-[#94a3b8]">3D TRANSFORM (WCS)</div>
+                      <div className="grid grid-cols-3 gap-1">
+                        <label className="text-[10px] text-[#94a3b8]">
+                          Pos X
+                          <NumInput
+                            value={primarySolid.position.x}
+                            onCommit={(v) =>
+                              updateSelectedSolids((s) => ({ ...s, position: { ...s.position, x: v } }))
+                            }
+                          />
+                        </label>
+                        <label className="text-[10px] text-[#94a3b8]">
+                          Pos Y
+                          <NumInput
+                            value={primarySolid.position.y}
+                            onCommit={(v) =>
+                              updateSelectedSolids((s) => ({ ...s, position: { ...s.position, y: v } }))
+                            }
+                          />
+                        </label>
+                        <label className="text-[10px] text-[#94a3b8]">
+                          Elev Z
+                          <NumInput
+                            value={primarySolid.position.z}
+                            onCommit={(v) =>
+                              updateSelectedSolids((s) => ({ ...s, position: { ...s.position, z: v } }))
+                            }
+                          />
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1">
+                        <label className="text-[10px] text-[#94a3b8]">
+                          Rot X°
+                          <NumInput
+                            value={primarySolid.rotation.x}
+                            onCommit={(v) =>
+                              updateSelectedSolids((s) => ({ ...s, rotation: { ...s.rotation, x: v } }))
+                            }
+                          />
+                        </label>
+                        <label className="text-[10px] text-[#94a3b8]">
+                          Rot Y°
+                          <NumInput
+                            value={primarySolid.rotation.y}
+                            onCommit={(v) =>
+                              updateSelectedSolids((s) => ({ ...s, rotation: { ...s.rotation, y: v } }))
+                            }
+                          />
+                        </label>
+                        <label className="text-[10px] text-[#94a3b8]">
+                          Rot Z°
+                          <NumInput
+                            value={primarySolid.rotation.z}
+                            onCommit={(v) =>
+                              updateSelectedSolids((s) => ({ ...s, rotation: { ...s.rotation, z: v } }))
+                            }
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Parametric Solid Geometry */}
+                    <div className="pt-1 border-t border-[#29303d] space-y-1">
+                      <div className="text-[10px] font-semibold text-[#94a3b8]">SOLID PARAMETERS</div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {primarySolid.params.width !== undefined && (
+                          <label className="text-[10px] text-[#94a3b8]">
+                            Width (X)
+                            <NumInput
+                              value={primarySolid.params.width}
+                              onCommit={(v) =>
+                                updateSelectedSolids((s) => ({
+                                  ...s,
+                                  params: { ...s.params, width: Math.max(0.2, v) },
+                                }))
+                              }
+                            />
+                          </label>
+                        )}
+                        {primarySolid.params.depth !== undefined && (
+                          <label className="text-[10px] text-[#94a3b8]">
+                            Depth (Y)
+                            <NumInput
+                              value={primarySolid.params.depth}
+                              onCommit={(v) =>
+                                updateSelectedSolids((s) => ({
+                                  ...s,
+                                  params: { ...s.params, depth: Math.max(0.2, v) },
+                                }))
+                              }
+                            />
+                          </label>
+                        )}
+                        {primarySolid.params.height !== undefined && (
+                          <label className="text-[10px] text-[#94a3b8]">
+                            Height (Z)
+                            <NumInput
+                              value={primarySolid.params.height}
+                              onCommit={(v) =>
+                                updateSelectedSolids((s) => ({
+                                  ...s,
+                                  params: { ...s.params, height: Math.max(0.2, v) },
+                                }))
+                              }
+                            />
+                          </label>
+                        )}
+                        {primarySolid.params.radius !== undefined && (
+                          <label className="text-[10px] text-[#94a3b8]">
+                            Radius
+                            <NumInput
+                              value={primarySolid.params.radius}
+                              onCommit={(v) =>
+                                updateSelectedSolids((s) => ({
+                                  ...s,
+                                  params: { ...s.params, radius: Math.max(0.2, v) },
+                                }))
+                              }
+                            />
+                          </label>
+                        )}
+                        {primarySolid.params.radiusBottom !== undefined && (
+                          <label className="text-[10px] text-[#94a3b8]">
+                            Base Radius
+                            <NumInput
+                              value={primarySolid.params.radiusBottom}
+                              onCommit={(v) =>
+                                updateSelectedSolids((s) => ({
+                                  ...s,
+                                  params: { ...s.params, radiusBottom: Math.max(0.2, v) },
+                                }))
+                              }
+                            />
+                          </label>
+                        )}
+                        {primarySolid.params.radiusTop !== undefined && (
+                          <label className="text-[10px] text-[#94a3b8]">
+                            Top Radius
+                            <NumInput
+                              value={primarySolid.params.radiusTop}
+                              onCommit={(v) =>
+                                updateSelectedSolids((s) => ({
+                                  ...s,
+                                  params: { ...s.params, radiusTop: Math.max(0, v) },
+                                }))
+                              }
+                            />
+                          </label>
+                        )}
+                        {primarySolid.params.majorRadius !== undefined && (
+                          <label className="text-[10px] text-[#94a3b8]">
+                            Major Radius
+                            <NumInput
+                              value={primarySolid.params.majorRadius}
+                              onCommit={(v) =>
+                                updateSelectedSolids((s) => ({
+                                  ...s,
+                                  params: { ...s.params, majorRadius: Math.max(1, v) },
+                                }))
+                              }
+                            />
+                          </label>
+                        )}
+                        {primarySolid.params.tubeRadius !== undefined && (
+                          <label className="text-[10px] text-[#94a3b8]">
+                            Tube Radius
+                            <NumInput
+                              value={primarySolid.params.tubeRadius}
+                              onCommit={(v) =>
+                                updateSelectedSolids((s) => ({
+                                  ...s,
+                                  params: { ...s.params, tubeRadius: Math.max(0.2, v) },
+                                }))
+                              }
+                            />
+                          </label>
+                        )}
+                        {primarySolid.params.bevelSize !== undefined && (
+                          <label className="text-[10px] text-[#94a3b8]">
+                            Bevel Edge
+                            <NumInput
+                              value={primarySolid.params.bevelSize}
+                              onCommit={(v) =>
+                                updateSelectedSolids((s) => ({
+                                  ...s,
+                                  params: { ...s.params, bevelSize: Math.max(0, v) },
+                                }))
+                              }
+                            />
+                          </label>
+                        )}
+                        {primarySolid.params.turns !== undefined && (
+                          <label className="text-[10px] text-[#94a3b8]">
+                            Coil Turns
+                            <NumInput
+                              value={primarySolid.params.turns}
+                              onCommit={(v) =>
+                                updateSelectedSolids((s) => ({
+                                  ...s,
+                                  params: { ...s.params, turns: Math.max(0.5, v) },
+                                }))
+                              }
+                            />
+                          </label>
+                        )}
+                      </div>
+                      <label className="flex items-center gap-1.5 pt-1 text-[10.5px] text-[#cbd5e1] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(primarySolid.params.hollowShell)}
+                          onChange={(e) =>
+                            updateSelectedSolids((s) => ({
+                              ...s,
+                              params: {
+                                ...s.params,
+                                hollowShell: e.target.checked,
+                                wallThickness: s.params.wallThickness ?? 1.5,
+                              },
+                            }))
+                          }
+                          className="accent-[#38bdf8]"
+                        />
+                        <span>Hollow Shell Wall</span>
+                      </label>
+                    </div>
+
+                    {/* Volume & Mass Metrics */}
+                    {primarySolidMetrics && (
+                      <div className="pt-1 border-t border-[#29303d] text-[10px] text-[#94a3b8] space-y-0.5">
+                        <div className="flex justify-between">
+                          <span>BBox (W×D×H):</span>
+                          <span className="text-white font-mono-cad">
+                            {primarySolidMetrics.widthX.toFixed(1)} × {primarySolidMetrics.depthY.toFixed(1)} ×{' '}
+                            {primarySolidMetrics.heightZ.toFixed(1)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Volume:</span>
+                          <span className="text-[#38bdf8] font-mono-cad">
+                            {primarySolidMetrics.volume.toFixed(2)} cu.u
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Surface Area:</span>
+                          <span className="text-white font-mono-cad">
+                            {primarySolidMetrics.surfaceArea.toFixed(2)} sq.u
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Mesh Facets:</span>
+                          <span className="text-slate-300 font-mono-cad">
+                            {primarySolidMetrics.triangleCount} tris
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {/* Quick 3D Operations */}
+                <div className="flex flex-wrap gap-1 pt-1 border-t border-[#29303d]">
+                  {selectedSolids.length >= 2 && onRunCommand && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onRunCommand('UNION')}
+                        className="px-2 py-0.5 rounded bg-sky-700 hover:bg-sky-600 text-white text-[10px]"
+                      >
+                        Union
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRunCommand('SUBTRACT')}
+                        className="px-2 py-0.5 rounded bg-amber-700 hover:bg-amber-600 text-white text-[10px]"
+                      >
+                        Subtract
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRunCommand('INTERSECT')}
+                        className="px-2 py-0.5 rounded bg-indigo-700 hover:bg-indigo-600 text-white text-[10px]"
+                      >
+                        Intersect
+                      </button>
+                    </>
+                  )}
+                  {onRunCommand && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onRunCommand('3DARRAY')}
+                        className="px-2 py-0.5 rounded bg-[#232b38] hover:bg-[#323d4f] text-slate-200 text-[10px]"
+                      >
+                        3D Array
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRunCommand('3DMIRROR')}
+                        className="px-2 py-0.5 rounded bg-[#232b38] hover:bg-[#323d4f] text-slate-200 text-[10px]"
+                      >
+                        3D Mirror
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateDocument(
+                        (prev) => ({
+                          ...prev,
+                          solids3d: (prev.solids3d || []).filter((s) => !selectedSolidIds.has(s.id)),
+                        }),
+                        true
+                      );
+                      onSelectSolidIds?.(new Set());
+                    }}
+                    className="ml-auto px-2 py-0.5 rounded bg-rose-900/60 hover:bg-rose-700 text-rose-200 text-[10px]"
+                  >
+                    Delete 3D
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-between gap-1 border-b border-[#343b48] pb-1.5">
               <span className="font-semibold text-[#e2e8f0] truncate">
                 {selectedEntities.length === 0
                   ? selectedViewport
                     ? `Viewport: ${selectedViewport.name || selectedViewport.id}`
-                    : 'No Selection (Defaults)'
+                    : 'No 2D Selection (Defaults)'
                   : selectedEntities.length === 1
                     ? `Object: ${primaryEntity!.type.toUpperCase()}`
                     : `${selectedEntities.length} Objects Selected`}
@@ -2832,6 +3261,71 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
         {activeTab === 'explorer' && (
           <div className="space-y-2">
+            {allSolids.length > 0 && (
+              <div className="bg-[#161b24] border border-[#38bdf8]/40 rounded p-2 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-[#38bdf8]">
+                    3D Solids ({allSolids.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onRequestView3dPreset?.('sw_iso')}
+                    className="text-[10px] text-[#cbd5e1] hover:text-white underline"
+                  >
+                    Focus 3D
+                  </button>
+                </div>
+                <div className="space-y-1 max-h-[140px] overflow-y-auto cad-scroll">
+                  {allSolids.map((s) => {
+                    const isSel = selectedSolidIds.has(s.id);
+                    return (
+                      <div
+                        key={s.id}
+                        onClick={(ev) => {
+                          if (ev.shiftKey || ev.ctrlKey || ev.metaKey) {
+                            const next = new Set(selectedSolidIds);
+                            if (next.has(s.id)) next.delete(s.id);
+                            else next.add(s.id);
+                            onSelectSolidIds?.(next);
+                          } else {
+                            onSelectSolidIds?.(new Set([s.id]));
+                          }
+                        }}
+                        className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded border text-[10.5px] cursor-pointer ${
+                          isSel
+                            ? 'bg-[#253244] border-[#38bdf8] text-white'
+                            : 'bg-[#1b1f27] border-[#2c3340] text-slate-300 hover:border-[#434c5e]'
+                        }`}
+                      >
+                        <span className="truncate flex-1">{s.name}</span>
+                        <button
+                          type="button"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            onUpdateDocument(
+                              (prev) => ({
+                                ...prev,
+                                solids3d: (prev.solids3d || []).map((item) =>
+                                  item.id === s.id
+                                    ? { ...item, visible: item.visible === false }
+                                    : item
+                                ),
+                              }),
+                              false
+                            );
+                          }}
+                          title={s.visible === false ? 'Show Solid' : 'Hide Solid'}
+                          className="p-0.5 text-slate-400 hover:text-white"
+                        >
+                          {s.visible === false ? <EyeOff size={11} /> : <Eye size={11} />}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="relative">
               <Search size={12} className="absolute left-2 top-2 text-[#64748b]" />
               <input
@@ -2849,7 +3343,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 onChange={(e) => setExplorerTypeFilter(e.target.value)}
                 className="flex-1 bg-[#15181e] border border-[#343b48] rounded px-1.5 py-1 text-xs text-white"
               >
-                <option value="ALL">All Types ({doc.entities.length})</option>
+                <option value="ALL">All 2D Types ({doc.entities.length})</option>
                 {Array.from(new Set(doc.entities.map((e) => e.type))).map((t) => (
                   <option key={t} value={t}>
                     {t.toUpperCase()} ({doc.entities.filter((e) => e.type === t).length})

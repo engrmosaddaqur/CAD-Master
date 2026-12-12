@@ -2,6 +2,7 @@ import { aciIndexToHex, hexToNearestAci } from './aciPalette';
 import { createId, degToRad, getDocumentBBox, getEntitySegments, radToDeg } from './math';
 import { getTableGridAndTextGeometry } from './drawingTools';
 import { createBlankMetricDocument } from './templates';
+import { exportSolidsToDxf3DFace } from './solid3d';
 import {
   aunitsToFormat,
   formatToAunits,
@@ -828,6 +829,13 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
   if (!standardsOnly) {
     for (const ent of doc.entities) {
       writeEntity(ent);
+    }
+    if (doc.solids3d && doc.solids3d.length > 0) {
+      const layerLookup = new Map<string, string>(doc.layers.map((l) => [l.id, l.name]));
+      const facesBlock = exportSolidsToDxf3DFace(doc.solids3d, layerLookup);
+      if (facesBlock) {
+        lines.push(facesBlock);
+      }
     }
   }
   pair(0, 'ENDSEC');

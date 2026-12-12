@@ -222,9 +222,27 @@ import type {
   PageSetup,
   PaperViewport,
   Point2D,
+  Point3D,
   SnapResult,
+  Solid3DEntity,
+  Solid3DParams,
   ViewportCamera,
+  WorkspaceModuleMode,
+  Cad3DViewPreset,
 } from './engine/types';
+import {
+  cadEntityToExtrudedSolid,
+  cadEntityToRevolvedSolid,
+  cadEntityToSweptSolid,
+  computeSolidGeometricMetrics,
+  createPrimitiveSolid,
+  exportSolidsToObj,
+  exportSolidsToStl,
+  generate3dBuildingFrom2dPlan,
+  loftEntitiesToSolid,
+  performBooleanCsgOnSolids,
+} from './engine/solid3d';
+import { Viewport3D } from './components/Viewport3D';
 import { TopChrome, type WorkspacePlatformMode, type WorkspacePreset } from './components/TopChrome';
 import type { CommandLaunchOptions, RibbonTabId } from './components/CadRibbon';
 import { UniversalWindow } from './components/UniversalWindow';
@@ -400,6 +418,10 @@ function isModelDraftingCommand(cmdId: CadCommandId): boolean {
     'FIND',
     'MSPACE',
     'PSPACE',
+    '3DORBIT',
+    'VPOINT3D',
+    'STLOUT',
+    'OBJOUT',
   ].includes(cmdId);
 }
 
@@ -1524,6 +1546,10 @@ function CadMasterApp() {
   } | null>(null);
   const [workspaceMode, setWorkspaceMode] = useState<'edit' | 'fastview'>('edit');
   const [workspacePreset, setWorkspacePreset] = useState<WorkspacePreset>('drafting');
+  const [moduleMode, setModuleMode] = useState<WorkspaceModuleMode>('2d');
+  const [selectedSolidIds, setSelectedSolidIds] = useState<Set<string>>(new Set());
+  const [transform3dMode, setTransform3dMode] = useState<'translate' | 'rotate' | 'scale'>('translate');
+  const [view3dPresetRequest, setView3dPresetRequest] = useState<{ preset: Cad3DViewPreset; seq: number } | null>(null);
   const [ribbonTab, setRibbonTab] = useState<RibbonTabId>('Home');
   const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
   const [showFileTabs, setShowFileTabs] = useState(true);
@@ -2112,6 +2138,7 @@ function CadMasterApp() {
     setIsDirty(target.isDirty);
     setCamera(target.camera);
     setSelectedIds(new Set(target.selectedIds));
+    setSelectedSolidIds(new Set());
     setActiveViewportId(null);
     setSelectedViewportId(null);
     setActiveCommand(null);
@@ -2772,6 +2799,39 @@ function CadMasterApp() {
     });
   }, [renderNow]);
 
+  const requestView3dPreset = useCallback((preset: Cad3DViewPreset) => {
+    setView3dPresetRequest({ preset, seq: Date.now() + Math.random() });
+  }, []);
+
+  const changeModuleMode = useCallback(
+    (nextMode: WorkspaceModuleMode) => {
+      setModuleMode(nextMode);
+      if (nextMode !== '2d') {
+        const cur = docRef.current;
+        const lay = cur.layouts.find((l) => l.id === cur.activeLayoutId);
+        if (lay && !lay.isModel) {
+          switchLayout('model', cur);
+        }
+      }
+      if (nextMode === '3d') {
+        setRibbonTab('3D Modeling');
+      }
+      appendLog(
+        nextMode === '2d'
+          ? 'Switched to 2D Drafting Viewport.'
+          : nextMode === 'split'
+            ? 'Switched to Synchronized Split 2D + 3D Modeling Viewports.'
+            : 'Switched to Interactive 3D Solid Modeling Viewport.',
+        'info'
+      );
+    },
+    [appendLog, switchLayout]
+  );
+
+  useEffect(() => {
+    scheduleCanvasRender();
+  }, [moduleMode, scheduleCanvasRender]);
+
   const zoomByFactor = useCallback(
     (factor: number, anchorScreen?: Point2D) => {
       const container = containerRef.current;
@@ -3204,6 +3264,7 @@ function CadMasterApp() {
   const mapExtToDefaultSaveAsFormat = (ext: ExportDiskFormat): SaveAsFormat => {
     if (ext === 'dwg') return 'dwg_2018';
     if (ext === 'dxf') return 'dxf_2018';
+    if (ext === 'stl' || ext === 'obj') return 'cadmaster';
     return ext;
   };
 
@@ -3584,6 +3645,376 @@ function CadMasterApp() {
         return;
       }
 
+      // 3D Solid / Surface Modeling & Visualization Commands
+      const primitiveMap: Partial<
+        Record<CadCommandId, 'box' | 'cylinder' | 'cone' | 'sphere' | 'pyramid' | 'wedge' | 'torus' | 'helix'>
+      > = {
+        BOX: 'box',
+        CYLINDER: 'cylinder',
+        CONE: 'cone',
+        SPHERE: 'sphere',
+        PYRAMID: 'pyramid',
+        WEDGE: 'wedge',
+        TORUS: 'torus',
+        HELIX: 'helix',
+      };
+      const primKind = primitiveMap[cmdId];
+      if (primKind) {
+        const existingSolids = currentDoc.solids3d || [];
+        const bbox = currentDoc.entities.length > 0 ? getDocumentBBox(currentDoc.entities, currentDoc.blocks) : null;
+        const span = bbox ? Math.max(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY) : 0;
+        const scaleMul = span > 600 ? Math.max(1, Math.round(span / 250)) : 1;
+        const cx = bbox ? (bbox.minX + bbox.maxX) / 2 : 0;
+        const cy = bbox ? (bbox.minY + bbox.maxY) / 2 : 0;
+        const idxOffset = existingSolids.length;
+        const step = 32 * scaleMul;
+        const pos: Point3D = {
+          x: cx + ((idxOffset % 4) - 1.5) * step * 0.65,
+          y: cy + (Math.floor(idxOffset / 4) - 0.5) * step * 0.65,
+          z: 0,
+        };
+        const sizeOverride: Partial<Solid3DParams> =
+          scaleMul > 1
+            ? primKind === 'box' || primKind === 'wedge'
+              ? { width: 24 * scaleMul, depth: 20 * scaleMul, height: 18 * scaleMul }
+              : primKind === 'cylinder'
+                ? { radius: 10 * scaleMul, height: 28 * scaleMul }
+                : primKind === 'cone' || primKind === 'pyramid'
+                  ? { radiusBottom: 12 * scaleMul, height: 26 * scaleMul }
+                  : primKind === 'sphere'
+                    ? { radius: 12 * scaleMul }
+                    : primKind === 'torus'
+                      ? { majorRadius: 14 * scaleMul, tubeRadius: 3.5 * scaleMul }
+                      : { radius: 10 * scaleMul, height: 32 * scaleMul, tubeRadius: 1.2 * scaleMul }
+            : {};
+        const newSolid = createPrimitiveSolid(primKind, {
+          id: createId('solid3d'),
+          layerId: currentDoc.activeLayerId,
+          position: pos,
+          params: sizeOverride,
+        });
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            solids3d: [...(prev.solids3d || []), newSolid],
+          }),
+          true
+        );
+        setSelectedSolidIds(new Set([newSolid.id]));
+        if (moduleMode === '2d') {
+          changeModuleMode('3d');
+        }
+        appendLog(`${cmdId}: Created ${newSolid.name} at (${pos.x.toFixed(1)}, ${pos.y.toFixed(1)}, 0).`, 'command');
+        return;
+      }
+
+      if (cmdId === 'EXTRUDE' || cmdId === 'PRESSPULL') {
+        const defaultH = launchOpts?.numericParam || currentDoc.settings.extrudeDefaultHeight || 25;
+        if (selectedIds.size > 0) {
+          const pickedEnts = spaceEnts.filter((e) => selectedIds.has(e.id));
+          const created: Solid3DEntity[] = [];
+          for (const ent of pickedEnts) {
+            const solid = cadEntityToExtrudedSolid(ent, defaultH, createId('solid3d'));
+            if (solid) created.push(solid);
+          }
+          if (created.length === 0) {
+            appendLog(`${cmdId}: Select closed 2D profiles (Rectangle, Circle, Ellipse, Polygon, closed Polyline, or Hatch).`, 'error');
+            return;
+          }
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              solids3d: [...(prev.solids3d || []), ...created],
+            }),
+            true
+          );
+          setSelectedSolidIds(new Set(created.map((s) => s.id)));
+          if (moduleMode === '2d') {
+            changeModuleMode('split');
+          }
+          appendLog(`${cmdId}: Extruded ${created.length} 2D profile(s) to height ${defaultH}.`, 'command');
+          return;
+        }
+        if (cmdId === 'PRESSPULL' && selectedSolidIds.size > 0) {
+          const delta = launchOpts?.numericParam || 10;
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              solids3d: (prev.solids3d || []).map((s) =>
+                selectedSolidIds.has(s.id) && !s.locked
+                  ? {
+                      ...s,
+                      params: {
+                        ...s.params,
+                        height: Math.max(0.5, (s.params.height ?? 20) + delta),
+                      },
+                    }
+                  : s
+              ),
+            }),
+            true
+          );
+          appendLog(`PRESSPULL: Adjusted height by +${delta} on selected 3D solid(s).`, 'command');
+          return;
+        }
+        appendLog(`${cmdId}: Select closed 2D entities (or a 3D solid for PRESSPULL) first.`, 'error');
+        return;
+      }
+
+      if (cmdId === 'REVOLVE') {
+        const picked = spaceEnts.filter((e) => selectedIds.has(e.id));
+        const sweepDeg = launchOpts?.numericParam || 360;
+        const created: Solid3DEntity[] = [];
+        for (const ent of picked) {
+          const solid = cadEntityToRevolvedSolid(ent, createId('solid3d'), sweepDeg);
+          if (solid) created.push(solid);
+        }
+        if (created.length === 0) {
+          appendLog('REVOLVE: Select 2D profile or polyline/arc entities first.', 'error');
+          return;
+        }
+        updateDocument((prev) => ({ ...prev, solids3d: [...(prev.solids3d || []), ...created] }), true);
+        setSelectedSolidIds(new Set(created.map((s) => s.id)));
+        if (moduleMode === '2d') changeModuleMode('split');
+        appendLog(`REVOLVE: Created ${created.length} revolved solid(s) (${sweepDeg}°).`, 'command');
+        return;
+      }
+
+      if (cmdId === 'SWEEP') {
+        const picked = spaceEnts.filter((e) => selectedIds.has(e.id));
+        const radius = launchOpts?.numericParam || 2.5;
+        const created: Solid3DEntity[] = [];
+        for (const ent of picked) {
+          const solid = cadEntityToSweptSolid(ent, createId('solid3d'), radius);
+          if (solid) created.push(solid);
+        }
+        if (created.length === 0) {
+          appendLog('SWEEP: Select a 2D line, arc, polyline, or spline path first.', 'error');
+          return;
+        }
+        updateDocument((prev) => ({ ...prev, solids3d: [...(prev.solids3d || []), ...created] }), true);
+        setSelectedSolidIds(new Set(created.map((s) => s.id)));
+        if (moduleMode === '2d') changeModuleMode('split');
+        appendLog(`SWEEP: Swept ${created.length} 3D pipe/tube solid(s).`, 'command');
+        return;
+      }
+
+      if (cmdId === 'LOFT') {
+        const picked = spaceEnts.filter((e) => selectedIds.has(e.id));
+        const step = launchOpts?.numericParam || 18;
+        const lofted = loftEntitiesToSolid(picked, createId('solid3d'), step);
+        if (!lofted) {
+          appendLog('LOFT: Select 2 or more closed 2D cross-section profiles first.', 'error');
+          return;
+        }
+        updateDocument((prev) => ({ ...prev, solids3d: [...(prev.solids3d || []), lofted] }), true);
+        setSelectedSolidIds(new Set([lofted.id]));
+        if (moduleMode === '2d') changeModuleMode('split');
+        appendLog(`LOFT: Created multi-section lofted solid (${picked.length} profiles).`, 'command');
+        return;
+      }
+
+      if (cmdId === '3DPLAN') {
+        const generated = generate3dBuildingFrom2dPlan(currentDoc);
+        if (generated.length === 0) {
+          appendLog('3DPLAN: Draw 2D walls, lines, rectangles, or circles first to generate a 3D model.', 'error');
+          return;
+        }
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            solids3d: [...(prev.solids3d || []).filter((s) => !s.id.startsWith('3d_plan_')), ...generated],
+          }),
+          true
+        );
+        setSelectedSolidIds(new Set(generated.map((s) => s.id)));
+        if (moduleMode === '2d') changeModuleMode('split');
+        requestView3dPreset('sw_iso');
+        appendLog(`3DPLAN: Generated ${generated.length} 3D walls/columns/volumes from the 2D drawing.`, 'command');
+        return;
+      }
+
+      if (cmdId === 'UNION' || cmdId === 'SUBTRACT' || cmdId === 'INTERSECT') {
+        const solidMap = new Map((currentDoc.solids3d || []).map((s) => [s.id, s]));
+        const operands = Array.from(selectedSolidIds)
+          .map((id) => solidMap.get(id))
+          .filter((s): s is Solid3DEntity => Boolean(s && !s.locked));
+        if (operands.length < 2) {
+          appendLog(`${cmdId}: Select 2 or more unlocked 3D solids first (Shift+Click in 3D Viewport or Explorer).`, 'error');
+          return;
+        }
+        const op = cmdId === 'UNION' ? 'union' : cmdId === 'SUBTRACT' ? 'subtract' : 'intersect';
+        const result = performBooleanCsgOnSolids(op, operands, createId('solid3d'));
+        if (!result) {
+          appendLog(`${cmdId}: Boolean CSG operation produced an empty mesh.`, 'error');
+          return;
+        }
+        const operandIds = new Set(operands.map((o) => o.id));
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            solids3d: [...(prev.solids3d || []).filter((s) => !operandIds.has(s.id)), result],
+          }),
+          true
+        );
+        setSelectedSolidIds(new Set([result.id]));
+        appendLog(`${cmdId}: Combined ${operands.length} 3D solids into "${result.name}".`, 'command');
+        return;
+      }
+
+      if (cmdId === 'SHELL') {
+        const targets = (currentDoc.solids3d || []).filter((s) => selectedSolidIds.has(s.id) && !s.locked);
+        if (targets.length === 0) {
+          appendLog('SHELL: Select 1 or more unlocked 3D solids first.', 'error');
+          return;
+        }
+        const thick = launchOpts?.numericParam || 1.5;
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            solids3d: (prev.solids3d || []).map((s) =>
+              selectedSolidIds.has(s.id) && !s.locked
+                ? {
+                    ...s,
+                    params: {
+                      ...s.params,
+                      hollowShell: !s.params.hollowShell,
+                      wallThickness: s.params.wallThickness ?? thick,
+                    },
+                  }
+                : s
+            ),
+          }),
+          true
+        );
+        appendLog(`SHELL: Toggled thin-wall hollow shell on ${targets.length} 3D solid(s).`, 'command');
+        return;
+      }
+
+      if (cmdId === '3DMOVE' || cmdId === '3DROTATE' || cmdId === '3DSCALE') {
+        const nextTool = cmdId === '3DMOVE' ? 'translate' : cmdId === '3DROTATE' ? 'rotate' : 'scale';
+        setTransform3dMode(nextTool);
+        if (moduleMode === '2d') changeModuleMode('3d');
+        appendLog(`${cmdId}: 3D Gizmo set to ${nextTool.toUpperCase()} mode.`, 'command');
+        return;
+      }
+
+      if (cmdId === '3DARRAY') {
+        const targets = (currentDoc.solids3d || []).filter((s) => selectedSolidIds.has(s.id));
+        if (targets.length === 0) {
+          appendLog('3DARRAY: Select 1 or more 3D solids first.', 'error');
+          return;
+        }
+        const clones: Solid3DEntity[] = [];
+        for (const base of targets) {
+          const metrics = computeSolidGeometricMetrics(base);
+          const dx = Math.max(12, metrics.widthX * 1.45);
+          const dy = Math.max(12, metrics.depthY * 1.45);
+          for (let ix = 0; ix < 2; ix++) {
+            for (let iy = 0; iy < 2; iy++) {
+              if (ix === 0 && iy === 0) continue;
+              clones.push({
+                ...base,
+                id: createId('solid3d'),
+                name: `${base.name} [${ix + 1},${iy + 1}]`,
+                position: {
+                  x: base.position.x + ix * dx,
+                  y: base.position.y + iy * dy,
+                  z: base.position.z,
+                },
+                params: { ...base.params },
+              });
+            }
+          }
+        }
+        updateDocument((prev) => ({ ...prev, solids3d: [...(prev.solids3d || []), ...clones] }), true);
+        setSelectedSolidIds(new Set([...targets.map((t) => t.id), ...clones.map((c) => c.id)]));
+        if (moduleMode === '2d') changeModuleMode('3d');
+        appendLog(`3DARRAY: Generated ${clones.length} rectangular 3D array instance(s).`, 'command');
+        return;
+      }
+
+      if (cmdId === '3DMIRROR') {
+        const targets = (currentDoc.solids3d || []).filter((s) => selectedSolidIds.has(s.id));
+        if (targets.length === 0) {
+          appendLog('3DMIRROR: Select 1 or more 3D solids first.', 'error');
+          return;
+        }
+        const mirrored: Solid3DEntity[] = targets.map((base) => ({
+          ...base,
+          id: createId('solid3d'),
+          name: `${base.name} (Mirrored)`,
+          position: { x: -base.position.x, y: base.position.y, z: base.position.z },
+          rotation: { x: base.rotation.x, y: -base.rotation.y, z: -base.rotation.z },
+          params: { ...base.params },
+        }));
+        updateDocument((prev) => ({ ...prev, solids3d: [...(prev.solids3d || []), ...mirrored] }), true);
+        setSelectedSolidIds(new Set(mirrored.map((m) => m.id)));
+        if (moduleMode === '2d') changeModuleMode('3d');
+        appendLog(`3DMIRROR: Mirrored ${mirrored.length} 3D solid(s) across X=0 plane.`, 'command');
+        return;
+      }
+
+      if (cmdId === '3DORBIT') {
+        if (moduleMode === '2d') changeModuleMode('3d');
+        appendLog('3DORBIT: Interactive 3D orbit active (Drag to orbit, Right-drag to pan, Wheel to zoom).', 'command');
+        return;
+      }
+
+      if (cmdId === 'VPOINT3D') {
+        if (moduleMode === '2d') changeModuleMode('3d');
+        requestView3dPreset('sw_iso');
+        appendLog('VPOINT3D: Applied SW Isometric 3D viewpoint.', 'command');
+        return;
+      }
+
+      if (cmdId === 'SECTIONPLANE') {
+        const curSec = currentDoc.settings.sectionPlane3d || { enabled: false, axis: 'z', offset: 0, flipped: false };
+        const nextEnabled = !curSec.enabled;
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              sectionPlane3d: { ...curSec, enabled: nextEnabled },
+            },
+          }),
+          false
+        );
+        if (nextEnabled && moduleMode === '2d') changeModuleMode('3d');
+        appendLog(`SECTIONPLANE: Live 3D section clipping ${nextEnabled ? 'ENABLED' : 'DISABLED'}.`, 'command');
+        return;
+      }
+
+      if (cmdId === 'STLOUT' || cmdId === 'OBJOUT') {
+        const visSolids = (currentDoc.solids3d || []).filter((s) => s.visible !== false);
+        if (visSolids.length === 0) {
+          showSaveToast(`No visible 3D solids to export. Create 3D solids or run 3DPLAN first.`, 'error');
+          appendLog(`${cmdId}: No visible 3D solids found in document.`, 'error');
+          return;
+        }
+        const stem = currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing';
+        const fmt = cmdId === 'STLOUT' ? 'stl' : 'obj';
+        const suggested = normalizeSaveFilename(stem, fmt);
+        void saveLocalFileWithPicker(suggested, fmt, () => {
+          if (fmt === 'stl') {
+            return { text: exportSolidsToStl(visSolids, stem), mimeType: 'model/stl' };
+          }
+          return { text: exportSolidsToObj(visSolids), mimeType: 'text/plain' };
+        }).then((res) => {
+          if (res.status === 'canceled') {
+            appendLog(`${cmdId}: Export cancelled.`, 'info');
+          } else if (res.status === 'error') {
+            showSaveToast(res.error, 'error');
+            appendLog(`${cmdId} failed: ${res.error}`, 'error');
+          } else {
+            showSaveToast(`Exported ${visSolids.length} 3D solid(s) to "${res.fileName}".`, 'success');
+            appendLog(`${cmdId}: Exported "${res.fileName}" (${visSolids.length} 3D solid(s)).`, 'info');
+          }
+        });
+        return;
+      }
+
       // Immediate commands (no multi-step canvas state needed)
       if (cmdId === 'SELECT') {
         setActiveCommand(null);
@@ -3946,6 +4377,9 @@ function CadMasterApp() {
                 const blob = await renderDocumentToPngBlob(previewDoc, { width: 2400, height: 1600, background: 'dark' });
                 return { bytes: new Uint8Array(await blob.arrayBuffer()), mimeType: 'image/png' };
               }
+              if (chosenExt === 'stl' || chosenExt === 'obj') {
+                return { text: '', mimeType: 'text/plain' };
+              }
               const built = buildEditableDocumentPayload(previewDoc, chosenExt);
               if (!built) throw new Error('Unable to serialize drawing.');
               return built.payload;
@@ -4023,6 +4457,9 @@ function CadMasterApp() {
               if (chosenExt === 'png') {
                 const blob = await renderDocumentToPngBlob(previewDoc, { width: 2400, height: 1600, background: 'dark' });
                 return { bytes: new Uint8Array(await blob.arrayBuffer()), mimeType: 'image/png' };
+              }
+              if (chosenExt === 'stl' || chosenExt === 'obj') {
+                return { text: '', mimeType: 'text/plain' };
               }
               const built = buildEditableDocumentPayload(previewDoc, chosenExt);
               if (!built) throw new Error('Unable to serialize drawing.');
@@ -4488,6 +4925,7 @@ function CadMasterApp() {
       appendLog,
       baseEntityProps,
       buildEditableDocumentPayload,
+      changeModuleMode,
       commitDiskSaveSuccess,
       createNewDwgTab,
       createNewPaperLayout,
@@ -4496,12 +4934,15 @@ function CadMasterApp() {
       handleUndo,
       isLayerLocked,
       lastLinearDim,
+      moduleMode,
       openBlockPromptForSelection,
       openEditTextForEntity,
       openSystemModal,
+      requestView3dPreset,
       runJoinForIds,
       saveDocumentAs,
       selectedIds,
+      selectedSolidIds,
       setRightTab,
       setShowRightPanels,
       showSaveToast,
@@ -7590,6 +8031,20 @@ function CadMasterApp() {
           startCommand('ERASE');
           return;
         }
+        if (selectedSolidIds.size > 0) {
+          e.preventDefault();
+          const toRemove = new Set(selectedSolidIds);
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              solids3d: (prev.solids3d || []).filter((s) => !toRemove.has(s.id) || s.locked),
+            }),
+            true
+          );
+          setSelectedSolidIds(new Set());
+          appendLog(`Deleted ${toRemove.size} selected 3D solid(s).`, 'info');
+          return;
+        }
         if (selectedViewportId && !activeViewportId) {
           e.preventDefault();
           const delVpId = selectedViewportId;
@@ -9241,6 +9696,13 @@ function CadMasterApp() {
       onOpenMultiViewport={() => setActiveModal('multi_viewport')}
       onChangeDockSide={(dock) => setPanelDockConfig((prev) => ({ ...prev, dock }))}
       onStartDragPanel={startPanelDrag}
+      selectedSolidIds={selectedSolidIds}
+      onSelectSolidIds={setSelectedSolidIds}
+      onSwitchModuleMode={changeModuleMode}
+      onRequestView3dPreset={(preset) => {
+        if (moduleMode === '2d') changeModuleMode('3d');
+        requestView3dPreset(preset);
+      }}
     />
   );
 
@@ -9346,6 +9808,8 @@ function CadMasterApp() {
           if (act === 'export_pdf') void saveDocumentAs('pdf', stem);
           if (act === 'export_svg') handleExportSvg();
           if (act === 'export_png') handleExportPng();
+          if (act === 'export_stl') startCommand('STLOUT');
+          if (act === 'export_obj') startCommand('OBJOUT');
           if (act === 'export_layout_model') {
             const cur = docRef.current;
             const lay = cur.layouts.find((l) => l.id === cur.activeLayoutId);
@@ -9471,7 +9935,16 @@ function CadMasterApp() {
         onToggleWorkspaceMode={toggleWorkspaceMode}
         onSetWorkspaceMode={setWorkspaceMode}
         workspacePreset={workspacePreset}
-        onChangeWorkspacePreset={setWorkspacePreset}
+        onChangeWorkspacePreset={(preset) => {
+          setWorkspacePreset(preset);
+          if (preset === 'modeling3d') {
+            changeModuleMode('3d');
+            setRibbonTab('3D Modeling');
+          } else if (preset === 'drafting' && moduleMode === '3d') {
+            changeModuleMode('2d');
+            setRibbonTab('Home');
+          }
+        }}
         ribbonTab={ribbonTab}
         onChangeRibbonTab={setRibbonTab}
         ribbonCollapsed={ribbonCollapsed}
@@ -9613,6 +10086,12 @@ function CadMasterApp() {
             false
           );
         }}
+        moduleMode={moduleMode}
+        onChangeModuleMode={changeModuleMode}
+        onRequestView3dPreset={(preset) => {
+          if (moduleMode === '2d') changeModuleMode('3d');
+          requestView3dPreset(preset);
+        }}
       />
 
       {/* DWG FastView Multi-Drawing Tabs Strip */}
@@ -9671,19 +10150,53 @@ function CadMasterApp() {
           </button>
         </div>
 
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={toggleWorkspaceMode}
-          className={`hidden sm:flex items-center gap-1 px-2 h-5 rounded text-[10px] font-semibold border whitespace-nowrap shrink-0 ${
-            workspaceMode === 'fastview'
-              ? 'bg-[#22c55e]/15 border-[#22c55e]/60 text-[#4ade80]'
-              : 'bg-[#1e242e] border-[#343c4a] text-[#94a3b8] hover:text-white'
-          }`}
-        >
-          {workspaceMode === 'fastview' ? <Eye size={11} /> : <Edit3 size={11} />}
-          <span>{workspaceMode === 'fastview' ? 'DWG FastView Mode' : 'CAD Edit Mode'}</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            className="flex items-center bg-[#0f1318] border border-[#343c4a] rounded-sm p-0.5 shrink-0"
+            role="group"
+            aria-label="Workspace View Mode"
+          >
+            {(['2d', 'split', '3d'] as const).map((m) => {
+              const active = moduleMode === m;
+              const label = m === '2d' ? '2D' : m === 'split' ? 'Split' : '3D';
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => changeModuleMode(m)}
+                  title={
+                    m === '2d'
+                      ? '2D Drafting Viewport'
+                      : m === 'split'
+                        ? 'Synchronized Split 2D + 3D Modeling Viewports'
+                        : 'Interactive 3D Solid Modeling Viewport'
+                  }
+                  className={`px-2 h-4 rounded-[2px] text-[10px] font-semibold transition-colors ${
+                    active
+                      ? 'bg-[#38bdf8] text-[#0b1018]'
+                      : 'text-[#94a3b8] hover:text-white hover:bg-[#1e242e]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={toggleWorkspaceMode}
+            className={`hidden sm:flex items-center gap-1 px-2 h-5 rounded text-[10px] font-semibold border whitespace-nowrap shrink-0 ${
+              workspaceMode === 'fastview'
+                ? 'bg-[#22c55e]/15 border-[#22c55e]/60 text-[#4ade80]'
+                : 'bg-[#1e242e] border-[#343c4a] text-[#94a3b8] hover:text-white'
+            }`}
+          >
+            {workspaceMode === 'fastview' ? <Eye size={11} /> : <Edit3 size={11} />}
+            <span>{workspaceMode === 'fastview' ? 'DWG FastView Mode' : 'CAD Edit Mode'}</span>
+          </button>
+        </div>
       </div>
       )}
 
@@ -9851,37 +10364,7 @@ function CadMasterApp() {
                   onStartDragToolbar={startToolbarDrag}
                 />
               ))}
-          <div
-            ref={containerRef}
-            className="flex-1 relative overflow-hidden"
-            style={{ backgroundColor: doc.settings.backgroundColor || '#000000' }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              setSelectionCycleMenu(null);
-              selectionCycleHoverIdRef.current = null;
-              if (selectionBoxRef.current || selectionLassoRef.current) {
-                selectionBoxRef.current = null;
-                selectionLassoRef.current = null;
-                selectionBoxDraggingRef.current = false;
-                selectionBoxIgnoreNextMouseUpRef.current = false;
-                setIsTwoClickBoxSelecting(false);
-                scheduleCanvasRender();
-              }
-              if (!activeCommand && canvasRef.current) {
-                const effCam = getEffectiveCamera();
-                const scr = getCanvasPoint(e.clientX, e.clientY);
-                const w = screenToWorld(scr, effCam);
-                const hits = hitTestAllEntities(w, visibleEntities, 14 / effCam.zoom, doc.blocks);
-                setContextOverlapHits(hits);
-                if (hits[0] && !selectedIds.has(hits[0].id)) {
-                  setSelectedIds(new Set([hits[0].id]));
-                }
-              } else {
-                setContextOverlapHits([]);
-              }
-              setContextMenu({ x: e.clientX, y: e.clientY });
-            }}
-          >
+          <div className="flex-1 flex flex-col sm:flex-row relative overflow-hidden min-w-0 min-h-0">
             {saveToast && (
               <div
                 className={`pointer-events-auto absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded border shadow-xl flex items-center gap-2 text-xs font-medium ${
@@ -9930,13 +10413,49 @@ function CadMasterApp() {
                 </div>
               </div>
             )}
-            {resolvedPlatform !== 'phone' && !cleanScreen && (
-              <NavigationOverlay
+
+            {moduleMode !== '3d' && (
+              <div
+                ref={containerRef}
+                className="flex-1 relative overflow-hidden min-w-0 min-h-0"
+                style={{ backgroundColor: doc.settings.backgroundColor || '#000000' }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setSelectionCycleMenu(null);
+                  selectionCycleHoverIdRef.current = null;
+                  if (selectionBoxRef.current || selectionLassoRef.current) {
+                    selectionBoxRef.current = null;
+                    selectionLassoRef.current = null;
+                    selectionBoxDraggingRef.current = false;
+                    selectionBoxIgnoreNextMouseUpRef.current = false;
+                    setIsTwoClickBoxSelecting(false);
+                    scheduleCanvasRender();
+                  }
+                  if (!activeCommand && canvasRef.current) {
+                    const effCam = getEffectiveCamera();
+                    const scr = getCanvasPoint(e.clientX, e.clientY);
+                    const w = screenToWorld(scr, effCam);
+                    const hits = hitTestAllEntities(w, visibleEntities, 14 / effCam.zoom, doc.blocks);
+                    setContextOverlapHits(hits);
+                    if (hits[0] && !selectedIds.has(hits[0].id)) {
+                      setSelectedIds(new Set([hits[0].id]));
+                    }
+                  } else {
+                    setContextOverlapHits([]);
+                  }
+                  setContextMenu({ x: e.clientX, y: e.clientY });
+                }}
+              >
+                {resolvedPlatform !== 'phone' && !cleanScreen && (
+                  <NavigationOverlay
                 visibleCube={doc.settings.viewCubeVisible !== false}
                 visibleNavBar={doc.settings.navBarVisible !== false}
                 findBarOpen={findBarOpen}
                 viewRotationDeg={doc.settings.viewRotationDeg || 0}
+                ucsAngle={doc.settings.ucsAngle || 0}
                 visualStyle={doc.settings.visualStyle || '2d_wireframe'}
+                visualStyle3d={doc.settings.visualStyle3d || 'realistic'}
+                moduleMode={moduleMode}
                 activeCommand={activeCommand?.id || null}
                 canViewPrev={viewHistory.length > 0}
                 canViewNext={viewFuture.length > 0}
@@ -9979,6 +10498,72 @@ function CadMasterApp() {
                 onRunCommand={startCommand}
                 onOpenVisualStyles={() => openSystemModal('visualstyles')}
                 onOpenNamedViews={() => openSystemModal('view')}
+                onChangeModuleMode={changeModuleMode}
+                onSelectVisualStyle2d={(visualStyle) =>
+                  updateDocument(
+                    (prev) => ({ ...prev, settings: { ...prev.settings, visualStyle } }),
+                    false
+                  )
+                }
+                onSelectVisualStyle3d={(visualStyle3d) =>
+                  updateDocument(
+                    (prev) => ({ ...prev, settings: { ...prev.settings, visualStyle3d } }),
+                    false
+                  )
+                }
+                onRequestView3dPreset={requestView3dPreset}
+                onSetWcsWorld={() => {
+                  updateDocument(
+                    (prev) => ({
+                      ...prev,
+                      settings: {
+                        ...prev.settings,
+                        ucsOrigin: { x: 0, y: 0 },
+                        ucsAngle: 0,
+                        viewRotationDeg: 0,
+                      },
+                    }),
+                    false
+                  );
+                  appendLog('Coordinate system reset to World (WCS).', 'info');
+                }}
+                onRotateUcs={(deltaDeg) => {
+                  updateDocument(
+                    (prev) => ({
+                      ...prev,
+                      settings: {
+                        ...prev.settings,
+                        ucsAngle: (((prev.settings.ucsAngle || 0) + deltaDeg) % 360 + 360) % 360,
+                      },
+                    }),
+                    false
+                  );
+                }}
+                onToggleViewCube={() =>
+                  updateDocument(
+                    (prev) => ({
+                      ...prev,
+                      settings: {
+                        ...prev.settings,
+                        viewCubeVisible: prev.settings.viewCubeVisible === false,
+                      },
+                    }),
+                    false
+                  )
+                }
+                onToggleNavBar={() =>
+                  updateDocument(
+                    (prev) => ({
+                      ...prev,
+                      settings: {
+                        ...prev.settings,
+                        navBarVisible: prev.settings.navBarVisible === false,
+                      },
+                    }),
+                    false
+                  )
+                }
+                onOpenMultiViewport={() => setActiveModal('multi_viewport')}
               />
             )}
             <canvas
@@ -11686,6 +12271,147 @@ function CadMasterApp() {
                   </div>
                 );
               })()}
+              </div>
+            )}
+
+            {moduleMode !== '2d' && (
+              <div
+                className={`flex-1 relative overflow-hidden min-w-0 min-h-0 ${
+                  moduleMode === 'split' ? 'border-t sm:border-t-0 sm:border-l border-[#2b313d]' : ''
+                }`}
+              >
+                <Viewport3D
+                  doc={doc}
+                  selectedSolidIds={selectedSolidIds}
+                  onSelectSolids={setSelectedSolidIds}
+                  onUpdateSolidTransform={(id, position, rotation, scale) => {
+                    updateDocument(
+                      (prev) => ({
+                        ...prev,
+                        solids3d: (prev.solids3d || []).map((s) =>
+                          s.id === id && !s.locked ? { ...s, position, rotation, scale } : s
+                        ),
+                      }),
+                      true
+                    );
+                  }}
+                  transformMode={transform3dMode}
+                  onTransformModeChange={setTransform3dMode}
+                  visualStyle3d={doc.settings.visualStyle3d || 'realistic'}
+                  onVisualStyle3dChange={(style) =>
+                    updateDocument(
+                      (prev) => ({ ...prev, settings: { ...prev.settings, visualStyle3d: style } }),
+                      false
+                    )
+                  }
+                  projection3d={doc.settings.projection3d || 'perspective'}
+                  onProjection3dChange={(proj) =>
+                    updateDocument(
+                      (prev) => ({ ...prev, settings: { ...prev.settings, projection3d: proj } }),
+                      false
+                    )
+                  }
+                  show2dUnderlay={doc.settings.show2dUnderlayIn3d !== false}
+                  onToggle2dUnderlay={() =>
+                    updateDocument(
+                      (prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          show2dUnderlayIn3d: prev.settings.show2dUnderlayIn3d === false,
+                        },
+                      }),
+                      false
+                    )
+                  }
+                  showEdges={doc.settings.show3dEdges !== false}
+                  onToggleEdges={() =>
+                    updateDocument(
+                      (prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          show3dEdges: prev.settings.show3dEdges === false,
+                        },
+                      }),
+                      false
+                    )
+                  }
+                  sectionPlane={
+                    doc.settings.sectionPlane3d || { enabled: false, axis: 'z', offset: 0, flipped: false }
+                  }
+                  onSectionPlaneChange={(sec) =>
+                    updateDocument(
+                      (prev) => ({ ...prev, settings: { ...prev.settings, sectionPlane3d: sec } }),
+                      false
+                    )
+                  }
+                  viewPresetRequest={view3dPresetRequest}
+                  onRunCommand={(cmd) => startCommand(cmd)}
+                  isSplitPane={moduleMode === 'split'}
+                  onSwitchModuleMode={changeModuleMode}
+                  onSelectVisualStyle2d={(visualStyle) =>
+                    updateDocument(
+                      (prev) => ({ ...prev, settings: { ...prev.settings, visualStyle } }),
+                      false
+                    )
+                  }
+                  onToggleViewCube={() =>
+                    updateDocument(
+                      (prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          viewCubeVisible: prev.settings.viewCubeVisible === false,
+                        },
+                      }),
+                      false
+                    )
+                  }
+                  onToggleNavBar={() =>
+                    updateDocument(
+                      (prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          navBarVisible: prev.settings.navBarVisible === false,
+                        },
+                      }),
+                      false
+                    )
+                  }
+                  onOpenMultiViewport={() => setActiveModal('multi_viewport')}
+                  onOpenNamedViews={() => openSystemModal('view')}
+                  onOpenVisualStyles={() => openSystemModal('visualstyles')}
+                  onSetWcsWorld={() =>
+                    updateDocument(
+                      (prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          ucsOrigin: { x: 0, y: 0 },
+                          ucsAngle: 0,
+                          viewRotationDeg: 0,
+                        },
+                      }),
+                      false
+                    )
+                  }
+                  onRotateUcs={(deltaDeg) =>
+                    updateDocument(
+                      (prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          ucsAngle: (((prev.settings.ucsAngle || 0) + deltaDeg) % 360 + 360) % 360,
+                        },
+                      }),
+                      false
+                    )
+                  }
+                />
+              </div>
+            )}
           </div>
 
           {/* Model / Layout1 / Layout2 Tabs */}
@@ -12183,7 +12909,16 @@ function CadMasterApp() {
           onUpdate={updateDocument}
           onClose={() => setActiveModal(null)}
           workspacePreset={workspacePreset}
-          onChangeWorkspacePreset={setWorkspacePreset}
+          onChangeWorkspacePreset={(preset) => {
+            setWorkspacePreset(preset);
+            if (preset === 'modeling3d') {
+              changeModuleMode('3d');
+              setRibbonTab('3D Modeling');
+            } else if (preset === 'drafting' && moduleMode === '3d') {
+              changeModuleMode('2d');
+              setRibbonTab('Home');
+            }
+          }}
           showFileTabs={showFileTabs}
           onToggleFileTabs={setShowFileTabs}
           showLayoutTabs={showLayoutTabs}

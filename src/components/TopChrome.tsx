@@ -20,12 +20,18 @@ import {
   type ToolbarId,
 } from '../engine/toolbarConfig';
 import type { RecentFileEntry } from '../engine/storage';
-import type { DrawingDocument, LinetypeName, VisualStyleId } from '../engine/types';
+import type {
+  Cad3DViewPreset,
+  DrawingDocument,
+  LinetypeName,
+  VisualStyleId,
+  WorkspaceModuleMode,
+} from '../engine/types';
 import type { RightPanelTab } from './RightPanels';
 import type { ActiveCadSystemModal } from './CadSystemModals';
 
 export type WorkspacePlatformMode = 'auto' | 'desktop' | 'tablet' | 'phone';
-export type WorkspacePreset = 'drafting' | 'classic';
+export type WorkspacePreset = 'drafting' | 'classic' | 'modeling3d';
 
 export interface MenuItemDef {
   label: string;
@@ -76,6 +82,8 @@ interface TopChromeProps {
       | 'export_pdf'
       | 'export_svg'
       | 'export_png'
+      | 'export_stl'
+      | 'export_obj'
       | 'export_layout_model'
       | 'share_transmit'
       | 'recover_autosave'
@@ -141,6 +149,9 @@ interface TopChromeProps {
   onSelectDimStyle?: (styleId: string) => void;
   onSetAnnoScale?: (name: string, ratio: number) => void;
   onSetVisualStyle?: (style: VisualStyleId) => void;
+  moduleMode?: WorkspaceModuleMode;
+  onChangeModuleMode?: (mode: WorkspaceModuleMode) => void;
+  onRequestView3dPreset?: (preset: Cad3DViewPreset) => void;
 }
 
 const renderLightMenuIcon = (item: MenuItemDef) => {
@@ -229,6 +240,9 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   onSelectDimStyle,
   onSetAnnoScale,
   onSetVisualStyle,
+  moduleMode = '2d',
+  onChangeModuleMode,
+  onRequestView3dPreset,
 }) => {
   const [openMenu, setOpenMenu] = useState<{ name: string; left: number; top: number } | null>(null);
   const [openSubIdx, setOpenSubIdx] = useState<number | null>(null);
@@ -326,6 +340,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           { label: 'Vector PDF (.pdf)', divider: true, action: () => onFileAction('export_pdf') },
           { label: 'Vector SVG (.svg)', action: () => onFileAction('export_svg') },
           { label: 'High-Res PNG (.png)', action: () => onFileAction('export_png') },
+          { label: '3D Print Mesh (.stl)', divider: true, action: () => onFileAction('export_stl') },
+          { label: 'Wavefront 3D (.obj)', action: () => onFileAction('export_obj') },
         ],
       },
       { label: 'Export Layout to Model...', isCadIcon: true, icon: <CadToolIcon command="UI_MODEL_PAPER" size={12} />, action: () => onFileAction('export_layout_model') },
@@ -398,6 +414,22 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         ],
       },
       { label: 'Pan', shortcut: 'P', isCadIcon: true, icon: <CadToolIcon command="PAN" size={12} />, action: () => onExecuteCommand('PAN') },
+      {
+        label: '2D / 3D Viewport Module',
+        divider: true,
+        isCadIcon: true,
+        icon: <CadToolIcon command="3DORBIT" size={12} />,
+        submenu: [
+          { label: '2D Drafting Plan', checked: moduleMode === '2d', isCadIcon: true, icon: <CadToolIcon command="UI_MODE_2D" size={12} />, action: () => onChangeModuleMode?.('2d') },
+          { label: 'Split 2D Plan + 3D Orbit', checked: moduleMode === 'split', isCadIcon: true, icon: <CadToolIcon command="UI_MODE_SPLIT" size={12} />, action: () => onChangeModuleMode?.('split') },
+          { label: '3D Modeling Viewport', checked: moduleMode === '3d', isCadIcon: true, icon: <CadToolIcon command="UI_MODE_3D" size={12} />, action: () => onChangeModuleMode?.('3d') },
+          { label: 'SW Isometric 3D View', divider: true, isCadIcon: true, icon: <CadToolIcon command="VPOINT3D" size={12} />, action: () => onRequestView3dPreset ? onRequestView3dPreset('sw_iso') : onExecuteCommand('VPOINT3D') },
+          { label: 'Top Plan 3D View', isCadIcon: true, icon: <CadToolIcon command="VPOINT3D" size={12} />, action: () => onRequestView3dPreset?.('top') },
+          { label: 'Front Elevation 3D View', isCadIcon: true, icon: <CadToolIcon command="VPOINT3D" size={12} />, action: () => onRequestView3dPreset?.('front') },
+          { label: 'Right Side 3D View', isCadIcon: true, icon: <CadToolIcon command="VPOINT3D" size={12} />, action: () => onRequestView3dPreset?.('right') },
+          { label: 'Section Plane (Live Slice)', divider: true, shortcut: 'SEC', isCadIcon: true, icon: <CadToolIcon command="SECTIONPLANE" size={12} />, action: () => onExecuteCommand('SECTIONPLANE') },
+        ],
+      },
       {
         label: 'Viewports (Paper Space)',
         divider: true,
@@ -552,6 +584,14 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             },
           },
           {
+            label: '3D Modeling (Solid + Orbit)',
+            checked: workspacePreset === 'modeling3d' && workspaceMode === 'edit',
+            action: () => {
+              onSetWorkspaceMode?.('edit');
+              onChangeWorkspacePreset?.('modeling3d');
+            },
+          },
+          {
             label: 'CAD Classic (Menu + Toolbars)',
             checked: workspacePreset === 'classic' && workspaceMode === 'edit',
             action: () => {
@@ -650,6 +690,28 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           { label: 'Markup Freehand', isCadIcon: true, icon: <CadToolIcon command="MARKUP_FREEHAND" size={13} />, action: () => onExecuteCommand('MARKUP_FREEHAND') },
         ],
       },
+      {
+        label: '3D Modeling (Solids & 2D→3D)',
+        divider: true,
+        isCadIcon: true,
+        icon: <CadToolIcon command="BOX" size={13} />,
+        submenu: [
+          { label: '3D Box', shortcut: 'BOX', isCadIcon: true, icon: <CadToolIcon command="BOX" size={13} />, action: () => onExecuteCommand('BOX') },
+          { label: '3D Cylinder', shortcut: 'CYL', isCadIcon: true, icon: <CadToolIcon command="CYLINDER" size={13} />, action: () => onExecuteCommand('CYLINDER') },
+          { label: '3D Cone', shortcut: 'CONE', isCadIcon: true, icon: <CadToolIcon command="CONE" size={13} />, action: () => onExecuteCommand('CONE') },
+          { label: '3D Sphere', shortcut: 'SPH', isCadIcon: true, icon: <CadToolIcon command="SPHERE" size={13} />, action: () => onExecuteCommand('SPHERE') },
+          { label: '3D Pyramid', shortcut: 'PYR', isCadIcon: true, icon: <CadToolIcon command="PYRAMID" size={13} />, action: () => onExecuteCommand('PYRAMID') },
+          { label: '3D Wedge', shortcut: 'WE', isCadIcon: true, icon: <CadToolIcon command="WEDGE" size={13} />, action: () => onExecuteCommand('WEDGE') },
+          { label: '3D Torus', shortcut: 'TOR', isCadIcon: true, icon: <CadToolIcon command="TORUS" size={13} />, action: () => onExecuteCommand('TORUS') },
+          { label: '3D Helix Coil', shortcut: 'HEL', isCadIcon: true, icon: <CadToolIcon command="HELIX" size={13} />, action: () => onExecuteCommand('HELIX') },
+          { label: 'Extrude Selected 2D→3D', divider: true, shortcut: 'EXT', isCadIcon: true, icon: <CadToolIcon command="EXTRUDE" size={13} />, action: () => onExecuteCommand('EXTRUDE') },
+          { label: 'Presspull', shortcut: 'PP', isCadIcon: true, icon: <CadToolIcon command="PRESSPULL" size={13} />, action: () => onExecuteCommand('PRESSPULL') },
+          { label: 'Revolve 2D→3D', shortcut: 'REV', isCadIcon: true, icon: <CadToolIcon command="REVOLVE" size={13} />, action: () => onExecuteCommand('REVOLVE') },
+          { label: 'Sweep Along Path', shortcut: 'SW', isCadIcon: true, icon: <CadToolIcon command="SWEEP" size={13} />, action: () => onExecuteCommand('SWEEP') },
+          { label: 'Loft Profiles', shortcut: 'LOFT', isCadIcon: true, icon: <CadToolIcon command="LOFT" size={13} />, action: () => onExecuteCommand('LOFT') },
+          { label: 'Auto Build 3D From 2D Plan', divider: true, shortcut: '3DPLAN', isCadIcon: true, icon: <CadToolIcon command="3DPLAN" size={13} />, action: () => onExecuteCommand('3DPLAN') },
+        ],
+      },
     ],
     Dimension: [
       { label: 'Linear', shortcut: 'DLI', isCadIcon: true, icon: <CadToolIcon command="DIMLINEAR" size={13} />, action: () => onExecuteCommand('DIMLINEAR') },
@@ -705,6 +767,23 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           { label: 'Remove Leader Branch', isCadIcon: true, icon: <CadToolIcon command="REMOVE_LEADER" size={13} />, action: () => onExecuteCommand('REMOVE_LEADER') },
           { label: 'Align Multileaders', shortcut: 'MLA', isCadIcon: true, icon: <CadToolIcon command="MLEADER_ALIGN" size={13} />, action: () => onExecuteCommand('MLEADER_ALIGN') },
           { label: 'Collect Multileaders', shortcut: 'MLC', isCadIcon: true, icon: <CadToolIcon command="MLEADER_COLLECT" size={13} />, action: () => onExecuteCommand('MLEADER_COLLECT') },
+        ],
+      },
+      {
+        label: '3D Operations (Boolean & Gizmos)',
+        divider: true,
+        isCadIcon: true,
+        icon: <CadToolIcon command="UNION" size={13} />,
+        submenu: [
+          { label: '3D Union', shortcut: 'UNI', isCadIcon: true, icon: <CadToolIcon command="UNION" size={13} />, action: () => onExecuteCommand('UNION') },
+          { label: '3D Subtract', shortcut: 'SU', isCadIcon: true, icon: <CadToolIcon command="SUBTRACT" size={13} />, action: () => onExecuteCommand('SUBTRACT') },
+          { label: '3D Intersect', shortcut: 'IN', isCadIcon: true, icon: <CadToolIcon command="INTERSECT" size={13} />, action: () => onExecuteCommand('INTERSECT') },
+          { label: 'Hollow Shell Toggle', divider: true, shortcut: 'SHELL', isCadIcon: true, icon: <CadToolIcon command="SHELL" size={13} />, action: () => onExecuteCommand('SHELL') },
+          { label: '3D Move Gizmo', shortcut: '3MV', isCadIcon: true, icon: <CadToolIcon command="3DMOVE" size={13} />, action: () => onExecuteCommand('3DMOVE') },
+          { label: '3D Rotate Gizmo', shortcut: '3RO', isCadIcon: true, icon: <CadToolIcon command="3DROTATE" size={13} />, action: () => onExecuteCommand('3DROTATE') },
+          { label: '3D Scale Gizmo', shortcut: '3SC', isCadIcon: true, icon: <CadToolIcon command="3DSCALE" size={13} />, action: () => onExecuteCommand('3DSCALE') },
+          { label: '3D Rectangular Array', divider: true, shortcut: '3A', isCadIcon: true, icon: <CadToolIcon command="3DARRAY" size={13} />, action: () => onExecuteCommand('3DARRAY') },
+          { label: '3D Mirror Across YZ', shortcut: '3MI', isCadIcon: true, icon: <CadToolIcon command="3DMIRROR" size={13} />, action: () => onExecuteCommand('3DMIRROR') },
         ],
       },
       { label: 'Explode', shortcut: 'X', isCadIcon: true, icon: <CadToolIcon command="EXPLODE" size={13} />, action: () => onExecuteCommand('EXPLODE') },
@@ -1189,7 +1268,13 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   }
 
   const workspaceSelectValue =
-    workspaceMode === 'fastview' ? 'fastview' : workspacePreset === 'classic' ? 'classic' : 'drafting';
+    workspaceMode === 'fastview'
+      ? 'fastview'
+      : workspacePreset === 'classic'
+        ? 'classic'
+        : workspacePreset === 'modeling3d'
+          ? 'modeling3d'
+          : 'drafting';
 
   const runToolSearch = (cmdId: CadCommandId) => {
     setToolSearch('');
@@ -1230,13 +1315,16 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                 onSetWorkspaceMode?.('fastview');
               } else {
                 onSetWorkspaceMode?.('edit');
-                onChangeWorkspacePreset?.(val === 'classic' ? 'classic' : 'drafting');
+                onChangeWorkspacePreset?.(
+                  val === 'classic' ? 'classic' : val === 'modeling3d' ? 'modeling3d' : 'drafting'
+                );
               }
             }}
-            title="Switch CAD Workspace (Drafting & Annotation Ribbon, CAD Classic, or DWG FastView)"
+            title="Switch CAD Workspace (Drafting & Annotation, 3D Modeling, CAD Classic, or DWG FastView)"
             className="h-5.5 px-1.5 rounded-xs bg-[#242a35] border border-[#394252] text-[11px] text-[#e2e8f0] focus:outline-none hover:border-[#4c586d] max-w-[165px]"
           >
             <option value="drafting" className="bg-[#1b1f27] text-white">Drafting &amp; Annotation</option>
+            <option value="modeling3d" className="bg-[#1b1f27] text-white">3D Modeling</option>
             <option value="classic" className="bg-[#1b1f27] text-white">CAD Classic</option>
             <option value="fastview" className="bg-[#1b1f27] text-white">DWG FastView</option>
           </select>
@@ -1398,8 +1486,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       {renderMenuBarStrip(false)}
       {renderMenuDropdown()}
 
-      {/* C. AutoCAD 2018 Ribbon (Drafting & Annotation) OR Classic Standard Toolbar */}
-      {!cleanScreen && workspacePreset === 'drafting' && workspaceMode !== 'fastview' ? (
+      {/* C. AutoCAD 2018 Ribbon (Drafting & Annotation / 3D Modeling) OR Classic Standard Toolbar */}
+      {!cleanScreen && workspacePreset !== 'classic' && workspaceMode !== 'fastview' ? (
         <CadRibbon
           doc={doc}
           activeTab={ribbonTab}
@@ -1436,6 +1524,9 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           onSetAnnoScale={onSetAnnoScale}
           onSetVisualStyle={onSetVisualStyle}
           onOpenMultiViewport={onOpenMultiViewport}
+          moduleMode={moduleMode}
+          onChangeModuleMode={onChangeModuleMode}
+          onRequestView3dPreset={onRequestView3dPreset}
         />
       ) : !cleanScreen ? (
         <div className="flex flex-wrap items-center gap-1 px-2 py-1 bg-[#262b34] border-b border-[#1c2026]">

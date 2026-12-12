@@ -9,6 +9,7 @@ import {
   INQUIRY_TOOLS,
   LAYERS_TOOLS,
   MODIFY_TOOLS,
+  SOLID3D_TOOLS,
   TOOLBAR_DISPLAY_LABELS,
   TOOLBAR_MASTER_TOOLS,
   VIEW_TOOLS,
@@ -60,7 +61,7 @@ function installMemoryLocalStorage() {
   };
 }
 
-test('All 7 AutoCAD toolbar sets are registered and 100% covered by CadToolIcon', () => {
+test('All 8 AutoCAD toolbar sets (including 3D Modeling) are registered and 100% covered by CadToolIcon', () => {
   assert.deepEqual(ALL_TOOLBAR_IDS, [
     'draw',
     'modify',
@@ -69,6 +70,7 @@ test('All 7 AutoCAD toolbar sets are registered and 100% covered by CadToolIcon'
     'view',
     'layers',
     'inquiry',
+    'solid3d',
   ]);
   assert.equal(DRAW_TOOLS.length, 18);
   assert.equal(MODIFY_TOOLS.length, 18);
@@ -77,6 +79,7 @@ test('All 7 AutoCAD toolbar sets are registered and 100% covered by CadToolIcon'
   assert.ok(VIEW_TOOLS.length >= 12);
   assert.equal(LAYERS_TOOLS.length, 15);
   assert.equal(INQUIRY_TOOLS.length, 15);
+  assert.ok(SOLID3D_TOOLS.length >= 18);
 
   for (const tbId of ALL_TOOLBAR_IDS) {
     assert.ok(TOOLBAR_DISPLAY_LABELS[tbId].length > 0);

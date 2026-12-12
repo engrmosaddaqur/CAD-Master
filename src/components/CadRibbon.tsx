@@ -23,11 +23,17 @@ import {
   computeRibbonOverflowLayout,
 } from '../engine/toolbarConfig';
 import { DEFAULT_ANNO_SCALES } from '../engine/templates';
-import type { DrawingDocument, LinetypeName, VisualStyleId } from '../engine/types';
+import type {
+  Cad3DViewPreset,
+  DrawingDocument,
+  LinetypeName,
+  VisualStyleId,
+  WorkspaceModuleMode,
+} from '../engine/types';
 import type { RightPanelTab } from './RightPanels';
 import type { ActiveCadSystemModal } from './CadSystemModals';
 
-export type RibbonTabId = 'Home' | 'Insert' | 'Annotate' | 'View' | 'Manage' | 'Express Tools';
+export type RibbonTabId = 'Home' | 'Insert' | 'Annotate' | 'View' | 'Manage' | '3D Modeling' | 'Express Tools';
 
 export interface CommandLaunchOptions {
   textParam?: string;
@@ -74,6 +80,9 @@ interface CadRibbonProps {
   onSelectMLeaderStyle?: (styleId: string) => void;
   onToggleShowMarkups?: () => void;
   onOpenMultiViewport?: () => void;
+  moduleMode?: WorkspaceModuleMode;
+  onChangeModuleMode?: (mode: WorkspaceModuleMode) => void;
+  onRequestView3dPreset?: (preset: Cad3DViewPreset) => void;
 }
 
 interface RibbonPanelDef {
@@ -91,6 +100,7 @@ const RIBBON_TABS: RibbonTabId[] = [
   'Annotate',
   'View',
   'Manage',
+  '3D Modeling',
   'Express Tools',
 ];
 
@@ -162,6 +172,9 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
   onSelectMLeaderStyle,
   onToggleShowMarkups,
   onOpenMultiViewport,
+  moduleMode = '2d',
+  onChangeModuleMode,
+  onRequestView3dPreset,
 }) => {
   const activeLayer = doc.layers.find((l) => l.id === doc.activeLayerId) || doc.layers[0];
   const activeDimStyle = doc.dimStyles.find((d) => d.id === doc.activeDimStyleId) || doc.dimStyles[0];
@@ -1813,6 +1826,147 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
       ];
     }
 
+    if (activeTab === '3D Modeling') {
+      return [
+        {
+          id: '3d-workspace',
+          title: 'Workspace & Views',
+          expandedWidth: 210,
+          collapsedWidth: 66,
+          collapsedIcon: <CadToolIcon command="3DORBIT" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn
+                icon={<CadToolIcon command="UI_MODE_2D" size={22} />}
+                label="2D Plan"
+                active={moduleMode === '2d'}
+                onClick={() => onChangeModuleMode?.('2d')}
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="UI_MODE_SPLIT" size={22} />}
+                label="Split"
+                active={moduleMode === 'split'}
+                onClick={() => onChangeModuleMode?.('split')}
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="UI_MODE_3D" size={22} />}
+                label="3D Orbit"
+                active={moduleMode === '3d'}
+                onClick={() => onChangeModuleMode?.('3d')}
+              />
+              <div className="flex flex-col justify-between py-0.5 pl-0.5">
+                <MiniBtn icon={<CadToolIcon command="VPOINT3D" size={12} />} label="SW Iso" onClick={() => onRequestView3dPreset ? onRequestView3dPreset('sw_iso') : runCmd('VPOINT3D')} />
+                <MiniBtn icon={<CadToolIcon command="VPOINT3D" size={12} />} label="Top View" onClick={() => onRequestView3dPreset ? onRequestView3dPreset('top') : runCmd('VPOINT3D')} />
+                <MiniBtn icon={<CadToolIcon command="SECTIONPLANE" size={12} />} label="Section" active={Boolean(doc.settings.sectionPlane3d?.enabled)} onClick={() => runCmd('SECTIONPLANE')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: '3d-primitives',
+          title: '3D Primitives',
+          expandedWidth: 248,
+          collapsedWidth: 64,
+          collapsedIcon: <CadToolIcon command="BOX" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <SplitLargeBtn
+                icon={<CadToolIcon command="BOX" size={22} />}
+                label="Box"
+                active={activeCommand === 'BOX'}
+                menuOpen={openMenu?.id === '3d-prim-menu'}
+                onClick={() => runCmd('BOX')}
+                onToggleMenu={(el) =>
+                  toggleMenu('3d-prim-menu', el, () => (
+                    <>
+                      <DropdownSection label="Solid Primitives" />
+                      <DropdownItem icon={<CadToolIcon command="BOX" size={12} />} label="3D Box" hint="BOX" onClick={() => runCmd('BOX')} />
+                      <DropdownItem icon={<CadToolIcon command="CYLINDER" size={12} />} label="3D Cylinder" hint="CYL" onClick={() => runCmd('CYLINDER')} />
+                      <DropdownItem icon={<CadToolIcon command="CONE" size={12} />} label="3D Cone / Frustum" hint="CONE" onClick={() => runCmd('CONE')} />
+                      <DropdownItem icon={<CadToolIcon command="SPHERE" size={12} />} label="3D Sphere" hint="SPH" onClick={() => runCmd('SPHERE')} />
+                      <DropdownItem icon={<CadToolIcon command="PYRAMID" size={12} />} label="3D Pyramid" hint="PYR" onClick={() => runCmd('PYRAMID')} />
+                      <DropdownItem icon={<CadToolIcon command="WEDGE" size={12} />} label="3D Wedge" hint="WE" onClick={() => runCmd('WEDGE')} />
+                      <DropdownItem icon={<CadToolIcon command="TORUS" size={12} />} label="3D Torus" hint="TOR" onClick={() => runCmd('TORUS')} />
+                      <DropdownItem icon={<CadToolIcon command="HELIX" size={12} />} label="3D Helix Coil" hint="HEL" onClick={() => runCmd('HELIX')} />
+                    </>
+                  ))
+                }
+              />
+              <LargeBtn icon={<CadToolIcon command="CYLINDER" size={22} />} label="Cylinder" active={activeCommand === 'CYLINDER'} onClick={() => runCmd('CYLINDER')} />
+              <LargeBtn icon={<CadToolIcon command="SPHERE" size={22} />} label="Sphere" active={activeCommand === 'SPHERE'} onClick={() => runCmd('SPHERE')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="CONE" size={12} />} label="Cone" active={activeCommand === 'CONE'} onClick={() => runCmd('CONE')} />
+                <MiniBtn icon={<CadToolIcon command="PYRAMID" size={12} />} label="Pyramid" active={activeCommand === 'PYRAMID'} onClick={() => runCmd('PYRAMID')} />
+                <MiniBtn icon={<CadToolIcon command="WEDGE" size={12} />} label="Wedge" active={activeCommand === 'WEDGE'} onClick={() => runCmd('WEDGE')} />
+              </div>
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="TORUS" size={12} />} label="Torus" active={activeCommand === 'TORUS'} onClick={() => runCmd('TORUS')} />
+                <MiniBtn icon={<CadToolIcon command="HELIX" size={12} />} label="Helix" active={activeCommand === 'HELIX'} onClick={() => runCmd('HELIX')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: '3d-derive',
+          title: '2D → 3D Modeling',
+          expandedWidth: 238,
+          collapsedWidth: 68,
+          collapsedIcon: <CadToolIcon command="EXTRUDE" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="EXTRUDE" size={22} />} label="Extrude" active={activeCommand === 'EXTRUDE'} onClick={() => runCmd('EXTRUDE')} />
+              <LargeBtn icon={<CadToolIcon command="3DPLAN" size={22} />} label="2D→3D" active={activeCommand === '3DPLAN'} onClick={() => runCmd('3DPLAN')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="PRESSPULL" size={12} />} label="Presspull" active={activeCommand === 'PRESSPULL'} onClick={() => runCmd('PRESSPULL')} />
+                <MiniBtn icon={<CadToolIcon command="REVOLVE" size={12} />} label="Revolve" active={activeCommand === 'REVOLVE'} onClick={() => runCmd('REVOLVE')} />
+                <MiniBtn icon={<CadToolIcon command="SWEEP" size={12} />} label="Sweep" active={activeCommand === 'SWEEP'} onClick={() => runCmd('SWEEP')} />
+              </div>
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="LOFT" size={12} />} label="Loft" active={activeCommand === 'LOFT'} onClick={() => runCmd('LOFT')} />
+                <MiniBtn icon={<CadToolIcon command="SHELL" size={12} />} label="Shell" active={activeCommand === 'SHELL'} onClick={() => runCmd('SHELL')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: '3d-boolean-edit',
+          title: 'Boolean & 3D Edit',
+          expandedWidth: 274,
+          collapsedWidth: 68,
+          collapsedIcon: <CadToolIcon command="UNION" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="UNION" size={22} />} label="Union" active={activeCommand === 'UNION'} onClick={() => runCmd('UNION')} />
+              <LargeBtn icon={<CadToolIcon command="SUBTRACT" size={22} />} label="Subtract" active={activeCommand === 'SUBTRACT'} onClick={() => runCmd('SUBTRACT')} />
+              <LargeBtn icon={<CadToolIcon command="INTERSECT" size={22} />} label="Intersect" active={activeCommand === 'INTERSECT'} onClick={() => runCmd('INTERSECT')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="3DMOVE" size={12} />} label="3D Move" active={activeCommand === '3DMOVE'} onClick={() => runCmd('3DMOVE')} />
+                <MiniBtn icon={<CadToolIcon command="3DROTATE" size={12} />} label="3D Rot" active={activeCommand === '3DROTATE'} onClick={() => runCmd('3DROTATE')} />
+                <MiniBtn icon={<CadToolIcon command="3DSCALE" size={12} />} label="3D Scale" active={activeCommand === '3DSCALE'} onClick={() => runCmd('3DSCALE')} />
+              </div>
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="3DARRAY" size={12} />} label="3D Array" active={activeCommand === '3DARRAY'} onClick={() => runCmd('3DARRAY')} />
+                <MiniBtn icon={<CadToolIcon command="3DMIRROR" size={12} />} label="3D Mirror" active={activeCommand === '3DMIRROR'} onClick={() => runCmd('3DMIRROR')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: '3d-export',
+          title: '3D Mesh Export',
+          expandedWidth: 140,
+          collapsedWidth: 58,
+          collapsedIcon: <CadToolIcon command="STLOUT" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="STLOUT" size={22} />} label="STL Out" onClick={() => runCmd('STLOUT')} />
+              <LargeBtn icon={<CadToolIcon command="OBJOUT" size={22} />} label="OBJ Out" onClick={() => runCmd('OBJOUT')} />
+            </div>
+          ),
+        },
+      ];
+    }
+
     // Express Tools
     return [
       {
@@ -1934,6 +2088,8 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
     doc.settings.annoScale,
     doc.settings.annoAllVisible,
     doc.settings.showMarkups,
+    doc.settings.sectionPlane3d?.enabled,
+    moduleMode,
     isModelSpace,
     openMenu?.id,
     selectedCount,
@@ -1959,6 +2115,8 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
     onToggleLayoutTabs,
     onToggleModelPaper,
     onOpenMultiViewport,
+    onChangeModuleMode,
+    onRequestView3dPreset,
     openSys,
     renderAnnoScaleMenu,
     renderInsertBlockMenu,
@@ -2073,8 +2231,34 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           {collapsed ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
         </button>
 
-        {/* Quick AutoCAD Palette Switcher */}
+        {/* Quick 2D / Split / 3D Switcher & AutoCAD Palette Switcher */}
         <div className="ml-auto pl-2 flex items-center gap-0.5 shrink-0">
+          {onChangeModuleMode && (
+            <div className="flex items-center gap-0.5 mr-1.5 pr-1.5 border-r border-[#3b4351]">
+              {(
+                [
+                  { id: '2d' as const, label: '2D' },
+                  { id: 'split' as const, label: '2D+3D' },
+                  { id: '3d' as const, label: '3D' },
+                ]
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onChangeModuleMode(m.id)}
+                  title={`Switch to ${m.label} Viewport Mode`}
+                  className={`px-1.5 h-4.5 rounded-xs border text-[10px] transition-colors whitespace-nowrap shrink-0 ${
+                    moduleMode === m.id
+                      ? 'bg-[#38bdf8] border-[#38bdf8] text-[#0f172a] font-bold'
+                      : 'bg-[#262c36] border-[#3a4353] text-[#cbd5e1] hover:text-white hover:bg-[#313846]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          )}
           {(
             [
               { id: 'layers' as const, label: 'Layers' },

@@ -3,6 +3,108 @@ export interface Point2D {
   y: number;
 }
 
+export interface Point3D {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export type WorkspaceModuleMode = '2d' | '3d' | 'split';
+
+export type Solid3DPrimitiveType =
+  | 'box'
+  | 'cylinder'
+  | 'cone'
+  | 'sphere'
+  | 'pyramid'
+  | 'wedge'
+  | 'torus'
+  | 'helix'
+  | 'extrude'
+  | 'revolve'
+  | 'sweep'
+  | 'loft'
+  | 'wall'
+  | 'csg_mesh';
+
+export type Cad3DMaterialPreset =
+  | 'layer_color'
+  | 'brushed_steel'
+  | 'anodized_aluminum'
+  | 'architectural_concrete'
+  | 'warm_timber'
+  | 'red_brick'
+  | 'tempered_glass'
+  | 'matte_plaster'
+  | 'copper_brass'
+  | 'dark_slate';
+
+export type Cad3DVisualStyle =
+  | 'realistic'
+  | 'conceptual'
+  | 'shaded_edges'
+  | 'wireframe_3d'
+  | 'hidden_3d'
+  | 'xray_3d';
+
+export type Cad3DViewPreset =
+  | 'top'
+  | 'bottom'
+  | 'front'
+  | 'back'
+  | 'left'
+  | 'right'
+  | 'sw_iso'
+  | 'se_iso'
+  | 'ne_iso'
+  | 'nw_iso';
+
+export interface Solid3DParams {
+  width?: number;
+  depth?: number;
+  height?: number;
+  radius?: number;
+  radiusTop?: number;
+  radiusBottom?: number;
+  tubeRadius?: number;
+  majorRadius?: number;
+  sides?: number;
+  turns?: number;
+  taperAngleDeg?: number;
+  bevelSize?: number;
+  hollowShell?: boolean;
+  wallThickness?: number;
+  sweepAngleDeg?: number;
+  revolveAxis?: 'x' | 'y';
+  profilePoints?: Point2D[];
+  holeLoops?: Point2D[][];
+  pathPoints?: Point3D[];
+  loftProfiles?: Array<{ points: Point2D[]; z: number }>;
+  sourceEntityId?: string;
+}
+
+export interface Solid3DSerializedMesh {
+  positions: number[];
+  normals: number[];
+}
+
+export interface Solid3DEntity {
+  id: string;
+  name: string;
+  primitiveType: Solid3DPrimitiveType;
+  layerId: string;
+  color: string; // 'BYLAYER' or hex string
+  materialPreset: Cad3DMaterialPreset;
+  position: Point3D; // CAD WCS (X, Y, Z bottom elevation)
+  rotation: Point3D; // Euler degrees RX, RY, RZ in CAD WCS
+  scale: Point3D;
+  params: Solid3DParams;
+  csgMesh?: Solid3DSerializedMesh;
+  transparency?: number; // 0..90
+  visible?: boolean;
+  locked?: boolean;
+}
+
 export type LinetypeName =
   | 'Continuous'
   | 'Dashed'
@@ -694,6 +796,17 @@ export interface DraftingSettings {
   navBarVisible?: boolean;
   pickStyleGroup?: boolean;
   showMarkups?: boolean;
+  visualStyle3d?: Cad3DVisualStyle;
+  projection3d?: 'perspective' | 'orthographic';
+  extrudeDefaultHeight?: number;
+  show2dUnderlayIn3d?: boolean;
+  show3dEdges?: boolean;
+  sectionPlane3d?: {
+    enabled: boolean;
+    axis: 'x' | 'y' | 'z';
+    offset: number;
+    flipped: boolean;
+  };
 }
 
 export interface DrawingMetadata {
@@ -712,6 +825,7 @@ export interface DrawingDocument {
   version: string;
   metadata: DrawingMetadata;
   entities: CadEntity[];
+  solids3d?: Solid3DEntity[];
   layers: Layer[];
   activeLayerId: string;
   linetypes?: Record<string, number[]>;

@@ -1061,8 +1061,8 @@ export const WorkspaceSettingsModal: React.FC<{
   doc: DrawingDocument;
   onUpdate: (updater: (prev: DrawingDocument) => DrawingDocument) => void;
   onClose: () => void;
-  workspacePreset?: 'drafting' | 'classic';
-  onChangeWorkspacePreset?: (preset: 'drafting' | 'classic') => void;
+  workspacePreset?: 'drafting' | 'classic' | 'modeling3d';
+  onChangeWorkspacePreset?: (preset: 'drafting' | 'classic' | 'modeling3d') => void;
   showFileTabs?: boolean;
   onToggleFileTabs?: (next: boolean) => void;
   showLayoutTabs?: boolean;
@@ -1105,7 +1105,7 @@ export const WorkspaceSettingsModal: React.FC<{
     lassoSelect: Boolean(doc.settings.lassoSelect),
     selectionPreview: doc.settings.selectionPreview !== false,
   }));
-  const [draftPreset, setDraftPreset] = useState<'drafting' | 'classic'>(workspacePreset);
+  const [draftPreset, setDraftPreset] = useState<'drafting' | 'classic' | 'modeling3d'>(workspacePreset);
   const [draftFileTabs, setDraftFileTabs] = useState<boolean>(showFileTabs);
   const [draftLayoutTabs, setDraftLayoutTabs] = useState<boolean>(showLayoutTabs);
   const [draftMultiSelect, setDraftMultiSelect] = useState<boolean>(multiSelectMode);
@@ -1164,7 +1164,12 @@ export const WorkspaceSettingsModal: React.FC<{
             Active Drawing: <strong className="text-white">{doc.metadata.filename}</strong>
           </span>
           <span className="text-[#38bdf8] font-mono-cad">
-            Profile: {draftPreset === 'drafting' ? 'Drafting & Annotation' : 'CAD Classic'}
+            Profile:{' '}
+            {draftPreset === 'modeling3d'
+              ? '3D Modeling'
+              : draftPreset === 'drafting'
+                ? 'Drafting & Annotation'
+                : 'CAD Classic'}
           </span>
         </div>
 
@@ -1262,10 +1267,10 @@ export const WorkspaceSettingsModal: React.FC<{
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={draftPreset === 'drafting'}
+                      checked={draftPreset !== 'classic'}
                       onChange={(e) => setDraftPreset(e.target.checked ? 'drafting' : 'classic')}
                     />
-                    <span>Show AutoCAD Ribbon (Drafting &amp; Annotation)</span>
+                    <span>Show AutoCAD Ribbon (Drafting &amp; 3D Modeling)</span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input

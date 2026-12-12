@@ -8,7 +8,8 @@ export type ToolbarId =
   | 'annotation'
   | 'view'
   | 'layers'
-  | 'inquiry';
+  | 'inquiry'
+  | 'solid3d';
 
 export const ALL_TOOLBAR_IDS: ToolbarId[] = [
   'draw',
@@ -18,6 +19,7 @@ export const ALL_TOOLBAR_IDS: ToolbarId[] = [
   'view',
   'layers',
   'inquiry',
+  'solid3d',
 ];
 
 export type ToolbarDockSide = 'left' | 'right' | 'top' | 'bottom' | 'floating';
@@ -201,6 +203,29 @@ export const INQUIRY_TOOLS: ToolButtonSpec[] = [
   { id: 'OPTIONS', label: 'Drafting Options', alias: 'OP' },
 ];
 
+export const SOLID3D_TOOLS: ToolButtonSpec[] = [
+  { id: 'BOX', label: '3D Box', alias: 'BOX' },
+  { id: 'CYLINDER', label: '3D Cylinder', alias: 'CYL' },
+  { id: 'CONE', label: '3D Cone', alias: 'CONE' },
+  { id: 'SPHERE', label: '3D Sphere', alias: 'SPH' },
+  { id: 'PYRAMID', label: '3D Pyramid', alias: 'PYR' },
+  { id: 'WEDGE', label: '3D Wedge', alias: 'WE' },
+  { id: 'TORUS', label: '3D Torus', alias: 'TOR' },
+  { id: 'HELIX', label: '3D Helix', alias: 'HEL' },
+  { id: 'EXTRUDE', label: 'Extrude 2D → 3D', alias: 'EXT' },
+  { id: 'REVOLVE', label: 'Revolve 2D → 3D', alias: 'REV' },
+  { id: 'SWEEP', label: 'Sweep 2D Path', alias: 'SW' },
+  { id: 'LOFT', label: 'Loft Profiles', alias: 'LOFT' },
+  { id: 'UNION', label: 'Boolean Union', alias: 'UNI' },
+  { id: 'SUBTRACT', label: 'Boolean Subtract', alias: 'SU' },
+  { id: 'INTERSECT', label: 'Boolean Intersect', alias: 'IN' },
+  { id: '3DMOVE', label: '3D Move Gizmo', alias: '3MV' },
+  { id: '3DROTATE', label: '3D Rotate Gizmo', alias: '3RO' },
+  { id: '3DSCALE', label: '3D Scale Gizmo', alias: '3SC' },
+  { id: 'SECTIONPLANE', label: '3D Section Plane', alias: 'SLICE' },
+  { id: '3DPLAN', label: 'Auto 2D → 3D Plan', alias: '3DPLAN' },
+];
+
 export const TOOLBAR_MASTER_TOOLS: Record<ToolbarId, ToolButtonSpec[]> = {
   draw: DRAW_TOOLS,
   modify: MODIFY_TOOLS,
@@ -209,6 +234,7 @@ export const TOOLBAR_MASTER_TOOLS: Record<ToolbarId, ToolButtonSpec[]> = {
   view: VIEW_TOOLS,
   layers: LAYERS_TOOLS,
   inquiry: INQUIRY_TOOLS,
+  solid3d: SOLID3D_TOOLS,
 };
 
 export const TOOLBAR_DISPLAY_LABELS: Record<ToolbarId, string> = {
@@ -219,6 +245,7 @@ export const TOOLBAR_DISPLAY_LABELS: Record<ToolbarId, string> = {
   view: 'View & Navigation',
   layers: 'Layers & Blocks',
   inquiry: 'Inquiry & Utilities',
+  solid3d: '3D Modeling',
 };
 
 export const ESSENTIAL_TOOLBAR_TOOL_IDS: Record<ToolbarId, CadCommandId[]> = {
@@ -229,6 +256,7 @@ export const ESSENTIAL_TOOLBAR_TOOL_IDS: Record<ToolbarId, CadCommandId[]> = {
   view: ['PAN', 'ZOOM_EXTENTS', 'ZOOM_WINDOW', 'ZOOM_IN', 'ZOOM_OUT', 'MVIEW', 'MSPACE', 'PSPACE'],
   layers: ['LAYER', 'PROPERTIES', 'MATCHPROP', 'GROUP', 'BLOCK', 'INSERT', 'ATTDEF', 'XREF'],
   inquiry: ['DIST', 'AREA', 'ID', 'CALIBRATE', 'QSELECT', 'FIND', 'PURGE', 'UNITS'],
+  solid3d: ['BOX', 'CYLINDER', 'SPHERE', 'EXTRUDE', 'REVOLVE', 'UNION', 'SUBTRACT', '3DMOVE', '3DROTATE', '3DPLAN'],
 };
 
 const TOOLBAR_CONFIG_KEY = 'cadmaster_toolbar_config_v1';
@@ -345,6 +373,24 @@ export function getDefaultSingleToolbarConfig(id: ToolbarId): SingleToolbarConfi
       hiddenToolIds: [],
     };
   }
+  if (id === 'solid3d') {
+    return {
+      id: 'solid3d',
+      title: '3D',
+      visible: false,
+      collapsed: false,
+      dock: 'left',
+      columns: 1,
+      iconSize: 'compact',
+      showLabels: false,
+      floatX: 52,
+      floatY: 266,
+      floatOrientation: 'horizontal',
+      layoutVersion: TOOLBAR_LAYOUT_VERSION,
+      toolOrder: master.map((t) => t.id),
+      hiddenToolIds: [],
+    };
+  }
   return {
     id: 'inquiry',
     title: 'INQ',
@@ -372,6 +418,7 @@ export function getDefaultToolbarConfig(): WorkspaceToolbarConfig {
     view: getDefaultSingleToolbarConfig('view'),
     layers: getDefaultSingleToolbarConfig('layers'),
     inquiry: getDefaultSingleToolbarConfig('inquiry'),
+    solid3d: getDefaultSingleToolbarConfig('solid3d'),
   };
 }
 
@@ -479,6 +526,7 @@ export function loadToolbarConfig(): WorkspaceToolbarConfig {
       view: sanitizeSingleToolbar('view', parsed.view, !isCoreV2),
       layers: sanitizeSingleToolbar('layers', parsed.layers, !isCoreV2),
       inquiry: sanitizeSingleToolbar('inquiry', parsed.inquiry, !isCoreV2),
+      solid3d: sanitizeSingleToolbar('solid3d', parsed.solid3d, !isCoreV2),
     };
   } catch {
     return defaults;
