@@ -1,14 +1,120 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Settings, HelpCircle, ChevronUp, ChevronDown, Maximize } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Settings,
+  HelpCircle,
+  ChevronUp,
+  ChevronDown,
+  Maximize,
+  Menu,
+  Maximize2,
+  ScanSearch,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+} from 'lucide-react';
 import { getCommandSuggestions, resolveCommandInput } from '../engine/commands';
 import { formatLinearValue, getUnitDefinition } from '../engine/units';
+import { DEFAULT_ANNO_SCALES } from '../engine/templates';
+import {
+  DropdownDivider,
+  DropdownItem,
+  DropdownSection,
+  PortalDropdown,
+} from './UniversalWindow';
 import type { CadCommandId, CommandDefinition } from '../engine/commands';
-import type { DraftingSettings, Point2D } from '../engine/types';
+import type { DraftingSettings, OSnapMode, Point2D, UnitName, VisualStyleId } from '../engine/types';
 
 export interface CommandLogEntry {
   id: string;
   text: string;
   kind: 'command' | 'prompt' | 'info' | 'error';
+}
+
+export interface StatusBarVisibility {
+  coords: boolean;
+  snap: boolean;
+  grid: boolean;
+  ortho: boolean;
+  polar: boolean;
+  osnap: boolean;
+  otrack: boolean;
+  dynInput: boolean;
+  lineweightDisplay: boolean;
+  quickProps: boolean;
+  selectionModes: boolean;
+  annoScale: boolean;
+  visualStyle: boolean;
+  units: boolean;
+  space: boolean;
+  zoom: boolean;
+}
+
+const DEFAULT_STATUS_VIS: StatusBarVisibility = {
+  coords: true,
+  snap: true,
+  grid: true,
+  ortho: true,
+  polar: true,
+  osnap: true,
+  otrack: true,
+  dynInput: true,
+  lineweightDisplay: true,
+  quickProps: true,
+  selectionModes: true,
+  annoScale: true,
+  visualStyle: true,
+  units: true,
+  space: true,
+  zoom: true,
+};
+
+const STATUS_VIS_KEY = 'cadmaster_statusbar_vis_v1';
+
+const OSNAP_ITEMS: Array<{ mode: OSnapMode; label: string }> = [
+  { mode: 'endpoint', label: 'Endpoint' },
+  { mode: 'midpoint', label: 'Midpoint' },
+  { mode: 'center', label: 'Center' },
+  { mode: 'node', label: 'Node / Point' },
+  { mode: 'quadrant', label: 'Quadrant' },
+  { mode: 'intersection', label: 'Intersection' },
+  { mode: 'perpendicular', label: 'Perpendicular' },
+  { mode: 'tangent', label: 'Tangent' },
+  { mode: 'nearest', label: 'Nearest' },
+  { mode: 'extension', label: 'Extension' },
+  { mode: 'parallel', label: 'Parallel' },
+];
+
+const POLAR_ANGLES = [5, 10, 15, 22.5, 30, 45, 90];
+const GRID_SPACING_PRESETS = [5, 10, 25, 50, 100, 250, 500, 1000];
+const QUICK_UNITS: Array<{ unit: UnitName; label: string }> = [
+  { unit: 'mm', label: 'Millimeters (mm)' },
+  { unit: 'cm', label: 'Centimeters (cm)' },
+  { unit: 'm', label: 'Meters (m)' },
+  { unit: 'km', label: 'Kilometers (km)' },
+  { unit: 'in', label: 'Inches (in)' },
+  { unit: 'ft', label: 'Feet (ft)' },
+  { unit: 'yd', label: 'Yards (yd)' },
+  { unit: 'unitless', label: 'Unitless' },
+];
+
+const VISUAL_STYLE_OPTIONS: Array<{ id: VisualStyleId; short: string; label: string }> = [
+  { id: '2d_wireframe', short: '2D Wire', label: '2D Wireframe' },
+  { id: 'shaded_fills', short: 'Shaded', label: 'Shaded Fills' },
+  { id: 'technical_blueprint', short: 'Blueprint', label: 'Technical Blueprint' },
+  { id: 'monochrome_cad', short: 'Mono', label: 'Monochrome CAD' },
+  { id: 'xray', short: 'X-Ray', label: 'X-Ray Translucent' },
+  { id: 'high_contrast', short: 'Contrast', label: 'High Contrast' },
+];
+
+function loadStatusVisibility(): StatusBarVisibility {
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(STATUS_VIS_KEY) : null;
+    if (!raw) return DEFAULT_STATUS_VIS;
+    const parsed = JSON.parse(raw) as Partial<StatusBarVisibility>;
+    return { ...DEFAULT_STATUS_VIS, ...parsed };
+  } catch {
+    return DEFAULT_STATUS_VIS;
+  }
 }
 
 interface CommandAndStatusProps {
@@ -21,7 +127,14 @@ interface CommandAndStatusProps {
   onRepeatLastCommand: () => void;
   cursorWorld: Point2D;
   settings: DraftingSettings;
+  annoScaleList?: Array<{ name: string; ratio: number }>;
   onToggleSetting: (key: keyof Pick<DraftingSettings, 'snap' | 'grid' | 'ortho' | 'polar' | 'osnap' | 'otrack' | 'dynInput' | 'lineweightDisplay' | 'selectionCycling' | 'lassoSelect'>) => void;
+  onUpdateSettings?: (patch: Partial<DraftingSettings>) => void;
+  onToggleOsnapMode?: (mode: OSnapMode) => void;
+  onSetAllOsnapModes?: (enabled: boolean) => void;
+  onExecuteCommand?: (cmd: CadCommandId) => void;
+  quickPropsEnabled?: boolean;
+  onToggleQuickProps?: () => void;
   isModelSpace: boolean;
   onToggleModelPaper: () => void;
   zoom: number;
@@ -44,6 +157,8 @@ interface CommandAndStatusProps {
   onToggleExtendedSetting?: (key: 'pickStyleGroup' | 'showMarkups') => void;
 }
 
+type StatusMenuId = 'snap' | 'polar' | 'osnap' | 'anno' | 'visual' | 'units' | 'zoom' | 'customize';
+
 export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   logs,
   activePrompt,
@@ -54,7 +169,14 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   onRepeatLastCommand,
   cursorWorld,
   settings,
+  annoScaleList,
   onToggleSetting,
+  onUpdateSettings,
+  onToggleOsnapMode,
+  onSetAllOsnapModes,
+  onExecuteCommand,
+  quickPropsEnabled = true,
+  onToggleQuickProps,
   isModelSpace,
   onToggleModelPaper,
   zoom,
@@ -82,7 +204,27 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
   const [selectedSuggestionIdx, setSelectedSuggestionIdx] = useState(0);
   const [suggestionNavigated, setSuggestionNavigated] = useState(false);
+  const [vis, setVis] = useState<StatusBarVisibility>(loadStatusVisibility);
+  const [statusMenu, setStatusMenu] = useState<{ id: StatusMenuId; anchor: HTMLElement } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const scales = annoScaleList && annoScaleList.length > 0 ? annoScaleList : DEFAULT_ANNO_SCALES;
+
+  const updateVis = useCallback((patch: Partial<StatusBarVisibility>) => {
+    setVis((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        window.localStorage.setItem(STATUS_VIS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors in restricted browsing contexts.
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleStatusMenu = (id: StatusMenuId, anchor: HTMLElement) => {
+    setStatusMenu((prev) => (prev?.id === id ? null : { id, anchor }));
+  };
 
   const suggestions: CommandDefinition[] =
     !activeCommand && input.trim().length > 0 ? getCommandSuggestions(input) : [];
@@ -217,21 +359,259 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   const unitBadgeText = `${getUnitDefinition(settings.units).shortLabel} · ${unitBadgeFormat}${
     settings.dualUnits ? ' [Dual]' : ''
   }`;
+  const currentVisual =
+    VISUAL_STYLE_OPTIONS.find((v) => v.id === (settings.visualStyle || '2d_wireframe')) ||
+    VISUAL_STYLE_OPTIONS[0];
 
-  const statusButtons: Array<{
-    key: keyof Pick<DraftingSettings, 'snap' | 'grid' | 'ortho' | 'polar' | 'osnap' | 'otrack' | 'dynInput' | 'lineweightDisplay'>;
-    label: string;
-    title: string;
-  }> = [
-    { key: 'snap', label: 'SNAP', title: 'Grid Snap (F9)' },
-    { key: 'grid', label: 'GRID', title: 'Grid Display (F7)' },
-    { key: 'ortho', label: 'ORTHO', title: 'Ortho Mode 90° (F8)' },
-    { key: 'polar', label: 'POLAR', title: 'Polar Tracking (F10)' },
-    { key: 'osnap', label: 'OSNAP', title: 'Object Snap (F3)' },
-    { key: 'otrack', label: 'OTRACK', title: 'Object Snap Tracking (F11)' },
-    { key: 'dynInput', label: 'DYN', title: 'Dynamic Input HUD (F12)' },
-    { key: 'lineweightDisplay', label: 'LWT', title: 'Show/Hide Lineweight' },
-  ];
+  const renderStatusMenuBody = () => {
+    if (!statusMenu) return null;
+    const close = () => setStatusMenu(null);
+
+    if (statusMenu.id === 'snap') {
+      return (
+        <>
+          <DropdownSection label="Snap & Grid Spacing" />
+          {GRID_SPACING_PRESETS.map((sp) => (
+            <DropdownItem
+              key={sp}
+              label={`${sp} ${getUnitDefinition(settings.units).shortLabel}`}
+              checked={settings.snapSpacing === sp}
+              onClick={() => {
+                onUpdateSettings?.({ snapSpacing: sp, gridSpacing: sp });
+                close();
+              }}
+            />
+          ))}
+          <DropdownDivider />
+          <DropdownItem
+            icon={<Settings size={11} />}
+            label="Snap & Grid Settings..."
+            onClick={() => {
+              onOpenSettings();
+              close();
+            }}
+          />
+        </>
+      );
+    }
+
+    if (statusMenu.id === 'polar') {
+      return (
+        <>
+          <DropdownSection label="Polar Increment Angle" />
+          {POLAR_ANGLES.map((ang) => (
+            <DropdownItem
+              key={ang}
+              label={`${ang}°`}
+              checked={settings.polarAngle === ang}
+              onClick={() => {
+                onUpdateSettings?.({ polarAngle: ang, polar: true });
+                close();
+              }}
+            />
+          ))}
+        </>
+      );
+    }
+
+    if (statusMenu.id === 'osnap') {
+      return (
+        <>
+          <DropdownSection label="Running Object Snaps" />
+          {OSNAP_ITEMS.map((item) => (
+            <DropdownItem
+              key={item.mode}
+              label={item.label}
+              checked={Boolean(settings.osnapModes?.[item.mode])}
+              onClick={() => {
+                if (onToggleOsnapMode) {
+                  onToggleOsnapMode(item.mode);
+                } else if (onUpdateSettings) {
+                  onUpdateSettings({
+                    osnapModes: {
+                      ...settings.osnapModes,
+                      [item.mode]: !settings.osnapModes?.[item.mode],
+                    },
+                  });
+                }
+              }}
+            />
+          ))}
+          <DropdownDivider />
+          <div className="flex items-center gap-1 px-2 py-1">
+            <button
+              type="button"
+              onClick={() => onSetAllOsnapModes?.(true)}
+              className="flex-1 py-0.5 rounded-xs bg-[#263042] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px] text-[#e2e8f0]"
+            >
+              Select All
+            </button>
+            <button
+              type="button"
+              onClick={() => onSetAllOsnapModes?.(false)}
+              className="flex-1 py-0.5 rounded-xs bg-[#222936] hover:bg-[#333d4f] text-[10px] text-[#94a3b8] hover:text-white"
+            >
+              Clear All
+            </button>
+          </div>
+        </>
+      );
+    }
+
+    if (statusMenu.id === 'anno') {
+      return (
+        <>
+          <DropdownSection label="Annotation Scale" />
+          {scales.map((sc) => (
+            <DropdownItem
+              key={`${sc.name}-${sc.ratio}`}
+              label={sc.name}
+              hint={`×${sc.ratio}`}
+              checked={(settings.annoScale || '1:1') === sc.name}
+              onClick={() => {
+                onUpdateSettings?.({ annoScale: sc.name, annoScaleRatio: sc.ratio });
+                close();
+              }}
+            />
+          ))}
+          {onOpenSystemModal && (
+            <>
+              <DropdownDivider />
+              <DropdownItem
+                label="Custom Scale List..."
+                hint="CANNOSCALE"
+                onClick={() => {
+                  onOpenSystemModal('cannoscale');
+                  close();
+                }}
+              />
+            </>
+          )}
+        </>
+      );
+    }
+
+    if (statusMenu.id === 'visual') {
+      return (
+        <>
+          <DropdownSection label="Visual Style" />
+          {VISUAL_STYLE_OPTIONS.map((vs) => (
+            <DropdownItem
+              key={vs.id}
+              label={vs.label}
+              checked={(settings.visualStyle || '2d_wireframe') === vs.id}
+              onClick={() => {
+                onUpdateSettings?.({ visualStyle: vs.id });
+                close();
+              }}
+            />
+          ))}
+          {onOpenSystemModal && (
+            <>
+              <DropdownDivider />
+              <DropdownItem
+                label="Visual Styles Manager..."
+                hint="VS"
+                onClick={() => {
+                  onOpenSystemModal('visualstyles');
+                  close();
+                }}
+              />
+            </>
+          )}
+        </>
+      );
+    }
+
+    if (statusMenu.id === 'units') {
+      return (
+        <>
+          <DropdownSection label="Drawing Insertion Units" />
+          {QUICK_UNITS.map((u) => (
+            <DropdownItem
+              key={u.unit}
+              label={u.label}
+              checked={settings.units === u.unit}
+              onClick={() => {
+                onUpdateSettings?.({
+                  units: u.unit,
+                  measurementSystem: u.unit === 'in' || u.unit === 'ft' || u.unit === 'yd' ? 'imperial' : 'metric',
+                });
+                close();
+              }}
+            />
+          ))}
+          {onOpenUnits && (
+            <>
+              <DropdownDivider />
+              <DropdownItem
+                label="Units & Conversion..."
+                hint="UN"
+                onClick={() => {
+                  onOpenUnits();
+                  close();
+                }}
+              />
+            </>
+          )}
+        </>
+      );
+    }
+
+    if (statusMenu.id === 'zoom') {
+      return (
+        <>
+          <DropdownSection label="Viewport Zoom" />
+          <DropdownItem icon={<Maximize2 size={11} className="text-[#fde68a]" />} label="Zoom Extents" hint="ZE" onClick={() => { onExecuteCommand?.('ZOOM_EXTENTS'); close(); }} />
+          <DropdownItem icon={<ScanSearch size={11} className="text-[#38bdf8]" />} label="Zoom Window" hint="ZW" onClick={() => { onExecuteCommand?.('ZOOM_WINDOW'); close(); }} />
+          <DropdownItem icon={<ZoomIn size={11} />} label="Zoom In" hint="ZI" onClick={() => { onExecuteCommand?.('ZOOM_IN'); close(); }} />
+          <DropdownItem icon={<ZoomOut size={11} />} label="Zoom Out" hint="ZO" onClick={() => { onExecuteCommand?.('ZOOM_OUT'); close(); }} />
+        </>
+      );
+    }
+
+    // customize
+    const toggleItems: Array<{ key: keyof StatusBarVisibility; label: string }> = [
+      { key: 'coords', label: 'Coordinates (X, Y, Z)' },
+      { key: 'snap', label: 'Grid Snap (SNAP)' },
+      { key: 'grid', label: 'Grid Display (GRID)' },
+      { key: 'ortho', label: 'Ortho Mode (ORTHO)' },
+      { key: 'polar', label: 'Polar Tracking (POLAR)' },
+      { key: 'osnap', label: 'Object Snap (OSNAP)' },
+      { key: 'otrack', label: 'Snap Tracking (OTRACK)' },
+      { key: 'dynInput', label: 'Dynamic Input (DYN)' },
+      { key: 'lineweightDisplay', label: 'Lineweight (LWT)' },
+      { key: 'quickProps', label: 'Quick Properties (QP)' },
+      { key: 'selectionModes', label: 'Selection & Markup Modes' },
+      { key: 'annoScale', label: 'Annotation Scale' },
+      { key: 'visualStyle', label: 'Visual Style' },
+      { key: 'units', label: 'Drawing Units' },
+      { key: 'space', label: 'Model / Paper Space' },
+      { key: 'zoom', label: 'Zoom Percentage' },
+    ];
+    return (
+      <>
+        <DropdownSection label="Status Bar Customization" />
+        {toggleItems.map((it) => (
+          <DropdownItem
+            key={it.key}
+            label={it.label}
+            checked={vis[it.key]}
+            onClick={() => updateVis({ [it.key]: !vis[it.key] })}
+          />
+        ))}
+        <DropdownDivider />
+        <DropdownItem
+          icon={<RotateCcw size={11} />}
+          label="Show All Controls"
+          onClick={() => {
+            updateVis(DEFAULT_STATUS_VIS);
+            close();
+          }}
+        />
+      </>
+    );
+  };
 
   return (
     <div className="bg-[#1b1f27] border-t border-[#343b48] select-none shrink-0 relative">
@@ -288,7 +668,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                   <span className="text-[#94a3b8] ml-2">{cmd.label}</span>
                 </div>
                 <span className="text-[10px] font-mono-cad text-[#64748b]">
-                  {cmd.aliases[0]}
+                  {cmd.aliases[0] || cmd.id}
                 </span>
               </button>
             );
@@ -365,248 +745,32 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
         </div>
       )}
 
-      {/* Bottom Status Bar */}
-      <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-[#1e222a] text-[11px] overflow-x-auto cad-scroll">
-        {/* Live Coordinates */}
-        <div className="flex items-center gap-3 shrink-0">
-          <div
-            ref={coordReadoutRef}
-            className="font-mono-cad tabular-nums text-[#cbd5e1] min-w-[165px]"
-          >
-            {formatLinearValue(cursorWorld.x, fmtOpts)}, {formatLinearValue(cursorWorld.y, fmtOpts)}, 0
-          </div>
-
-          <div className="flex items-center gap-1">
-            {statusButtons.map((btn) => {
-              const active = settings[btn.key];
-              return (
-                <button
-                  key={btn.key}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onToggleSetting(btn.key);
-                  }}
-                  title={btn.title}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
-                    active
-                      ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/60'
-                      : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
-                  }`}
-                >
-                  {btn.label}
-                </button>
-              );
-            })}
-            {onToggleMultiSelect && (
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onToggleMultiSelect();
-                }}
-                title="Auto Multi-Select Mode (ON: Click or box multiple objects to add/remove automatically)"
-                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
-                  multiSelectMode
-                    ? 'bg-[#38bdf8]/25 text-[#38bdf8] border-[#38bdf8]'
-                    : 'bg-[#171a20] text-[#94a3b8] border-[#2e3440] hover:text-[#e2e8f0]'
-                }`}
-              >
-                {selectedCount > 0 ? `MULTI (${selectedCount})` : 'MULTI'}
-              </button>
-            )}
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onToggleSetting('selectionCycling');
-              }}
-              title="Selection Cycling (SCYCLE): Shows overlapping object picker when clicking stacked entities"
-              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
-                settings.selectionCycling !== false
-                  ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/60'
-                  : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
-              }`}
-            >
-              CYCLE
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onToggleSetting('lassoSelect');
-              }}
-              title="Freehand Lasso Drag (LASSO): Press and drag to select with a freehand boundary (Space switches Box/Lasso while dragging)"
-              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
-                settings.lassoSelect
-                  ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/60'
-                  : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
-              }`}
-            >
-              LASSO
-            </button>
-            {onToggleExtendedSetting && (
-              <>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onToggleExtendedSetting('pickStyleGroup');
-                  }}
-                  title="Group Selection (PICKSTYLE): Select entire group when clicking a member"
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
-                    settings.pickStyleGroup !== false
-                      ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/60'
-                      : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
-                  }`}
-                >
-                  GROUP
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onToggleExtendedSetting('showMarkups');
-                  }}
-                  title="Show / Hide Review Markups"
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
-                    settings.showMarkups !== false
-                      ? 'bg-[#f43f5e]/20 text-[#fda4af] border-[#f43f5e]/60'
-                      : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
-                  }`}
-                >
-                  MARKUP
-                </button>
-              </>
-            )}
-            {onToggleTouchCrosshair && (
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onToggleTouchCrosshair();
-                }}
-                title='Toggle 1-inch Offset Touch Cursor (lifts crosshair 1" above finger on touch screens)'
-                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
-                  touchCrosshairMode
-                    ? 'bg-[#22c55e]/20 text-[#4ade80] border-[#22c55e]/70'
-                    : 'bg-[#171a20] text-[#94a3b8] border-[#2e3440] hover:text-[#e2e8f0]'
-                }`}
-              >
-                1&quot; TOUCH
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Right Status Controls */}
-        <div className="flex items-center gap-2 shrink-0">
-          {onOpenSystemModal && (
-            <>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenSystemModal('cannoscale');
-                }}
-                title="Annotation Scale (CANNOSCALE)"
-                className="px-2 py-0.5 rounded text-[10px] font-mono-cad font-semibold bg-[#1c2330] hover:bg-[#38bdf8] text-[#fde68a] hover:text-[#0f172a] border border-[#f59e0b]/40 whitespace-nowrap transition-colors"
-              >
-                Anno {settings.annoScale || '1:1'}
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenSystemModal('visualstyles');
-                }}
-                title="Visual Styles Manager (VISUALSTYLES)"
-                className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#1d222c] hover:bg-[#38bdf8] text-[#cbd5e1] hover:text-[#0f172a] border border-[#3d4554] whitespace-nowrap transition-colors"
-              >
-                {settings.visualStyle === 'shaded_fills'
-                  ? 'Shaded'
-                  : settings.visualStyle === 'technical_blueprint'
-                    ? 'Blueprint'
-                    : settings.visualStyle === 'monochrome_cad'
-                      ? 'Mono'
-                      : settings.visualStyle === 'xray'
-                        ? 'X-Ray'
-                        : settings.visualStyle === 'high_contrast'
-                          ? 'Contrast'
-                          : '2D Wire'}
-              </button>
-            </>
-          )}
-          {onOpenUnits && (
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenUnits();
-              }}
-              title="Drawing Units, Formats & Conversion (UNITS)"
-              className="px-2 py-0.5 rounded text-[10px] font-mono-cad font-semibold bg-[#182230] hover:bg-[#38bdf8] text-[#7dd3fc] hover:text-[#0f172a] border border-[#38bdf8]/40 whitespace-nowrap transition-colors"
-            >
-              {unitBadgeText}
-            </button>
-          )}
+      {/* Bottom Status Bar — Assigned Right-to-Left (anchored flush right, flowing leftward like AutoCAD) */}
+      <div
+        role="status"
+        aria-label="Drafting Status Bar"
+        data-status-align="right-to-left"
+        className="flex items-center justify-end gap-1.5 px-2 py-1 bg-[#1e222a] text-[11px] overflow-x-auto cad-scroll"
+      >
+        <div className="ml-auto flex flex-row-reverse items-center gap-1 shrink-0">
+          {/* Far-Right Anchor: Customization, Clean Screen, Settings, Help */}
           <button
             type="button"
+            aria-label="Customize Status Bar"
+            aria-expanded={statusMenu?.id === 'customize'}
             onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => {
               e.currentTarget.blur();
-              onToggleModelPaper();
+              toggleStatusMenu('customize', e.currentTarget);
             }}
-            title="Switch Model / Paper Space (or toggle active Viewport MSPACE/PSPACE)"
-            className={`px-2 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap transition-colors ${
-              spaceBadgeLabel?.includes('VP')
-                ? 'bg-[#38bdf8]/20 hover:bg-[#38bdf8]/30 text-[#38bdf8] border-[#38bdf8]/70'
-                : 'bg-[#282e39] hover:bg-[#333b49] text-[#e2e8f0] border-[#3d4554]'
+            title="Customize Status Bar"
+            className={`p-1 rounded transition-colors shrink-0 ${
+              statusMenu?.id === 'customize'
+                ? 'bg-[#38bdf8]/20 text-[#38bdf8]'
+                : 'text-[#94a3b8] hover:text-white hover:bg-[#2c3340]'
             }`}
           >
-            {spaceBadgeLabel || (isModelSpace ? 'MODEL' : 'PAPER')}
-          </button>
-          <span
-            title="Current Viewport Magnification"
-            className="font-mono-cad tabular-nums text-[10px] text-[#94a3b8] px-1.5"
-          >
-            Zoom {(zoom * 100).toFixed(1)}%
-          </span>
-          {onOpenGuide && (
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenGuide();
-              }}
-              title="Toolbar & Command Usage Guide (F1)"
-              className="p-1 rounded text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#2c3340]"
-            >
-              <HelpCircle size={13} />
-            </button>
-          )}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onOpenSettings();
-            }}
-            title="Options & Drafting Settings (OP)"
-            className="p-1 rounded text-[#94a3b8] hover:text-white hover:bg-[#2c3340]"
-          >
-            <Settings size={13} />
+            <Menu size={13} />
           </button>
           {onToggleCleanScreen && (
             <button
@@ -617,7 +781,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                 onToggleCleanScreen();
               }}
               title="Clean Screen (Ctrl+0)"
-              className={`p-1 rounded transition-colors ${
+              className={`p-1 rounded transition-colors shrink-0 ${
                 cleanScreen
                   ? 'bg-[#38bdf8]/20 text-[#38bdf8]'
                   : 'text-[#94a3b8] hover:text-white hover:bg-[#2c3340]'
@@ -626,8 +790,410 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               <Maximize size={13} />
             </button>
           )}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenSettings();
+            }}
+            title="Options & Drafting Settings (OP)"
+            className="p-1 rounded text-[#94a3b8] hover:text-white hover:bg-[#2c3340] shrink-0"
+          >
+            <Settings size={13} />
+          </button>
+          {onOpenGuide && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenGuide();
+              }}
+              title="Toolbar & Command Usage Guide (F1)"
+              className="p-1 rounded text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#2c3340] shrink-0"
+            >
+              <HelpCircle size={13} />
+            </button>
+          )}
+
+          <div className="w-px h-3.5 bg-[#323a48] mx-0.5 shrink-0" />
+
+          {/* Space, Zoom, Units, Visual Style, Anno Scale */}
+          {vis.zoom && (
+            <button
+              type="button"
+              dir="ltr"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                if (onExecuteCommand) toggleStatusMenu('zoom', e.currentTarget);
+              }}
+              title="Current Viewport Magnification (click for zoom presets)"
+              className="inline-flex items-center gap-0.5 font-mono-cad tabular-nums text-[10px] text-[#94a3b8] hover:text-white hover:bg-[#2a313e] px-1.5 py-0.5 rounded whitespace-nowrap shrink-0 transition-colors"
+            >
+              <span>{(zoom * 100).toFixed(1)}%</span>
+              {onExecuteCommand && <ChevronUp size={9} className="text-[#64748b]" />}
+            </button>
+          )}
+          {vis.units && onOpenUnits && (
+            <StatusSplitPill
+              label={unitBadgeText}
+              title="Drawing Units, Formats & Conversion (UNITS)"
+              tone="sky"
+              mono
+              menuOpen={statusMenu?.id === 'units'}
+              onClick={onOpenUnits}
+              onToggleMenu={(el) => toggleStatusMenu('units', el)}
+            />
+          )}
+          {vis.visualStyle && onOpenSystemModal && (
+            <StatusSplitPill
+              label={currentVisual.short}
+              title="Visual Styles Manager (VISUALSTYLES)"
+              tone="slate"
+              menuOpen={statusMenu?.id === 'visual'}
+              onClick={() => onOpenSystemModal('visualstyles')}
+              onToggleMenu={(el) => toggleStatusMenu('visual', el)}
+            />
+          )}
+          {vis.annoScale && onOpenSystemModal && (
+            <StatusSplitPill
+              label={settings.annoScale || '1:1'}
+              title="Annotation Scale (CANNOSCALE)"
+              tone="amber"
+              mono
+              menuOpen={statusMenu?.id === 'anno'}
+              onClick={() => onOpenSystemModal('cannoscale')}
+              onToggleMenu={(el) => toggleStatusMenu('anno', el)}
+            />
+          )}
+
+          <div className="w-px h-3.5 bg-[#323a48] mx-0.5 shrink-0" />
+
+          {/* Quick Props & Selection / Markup Toggles */}
+          {onToggleTouchCrosshair && vis.selectionModes && (
+            <StatusToggleBtn
+              label='1" TOUCH'
+              active={touchCrosshairMode}
+              tone="green"
+              title='Toggle 1-inch Offset Touch Cursor'
+              onClick={onToggleTouchCrosshair}
+            />
+          )}
+          {vis.quickProps && onToggleQuickProps && (
+            <StatusToggleBtn
+              label="QP"
+              active={quickPropsEnabled}
+              title="Quick Properties / Spot Object Editor: Show floating inline controls near selected objects"
+              onClick={onToggleQuickProps}
+            />
+          )}
+          {vis.selectionModes && onToggleExtendedSetting && (
+            <>
+              <StatusToggleBtn
+                label="MARKUP"
+                active={settings.showMarkups !== false}
+                tone="rose"
+                title="Show / Hide Review Markups"
+                onClick={() => onToggleExtendedSetting('showMarkups')}
+              />
+              <StatusToggleBtn
+                label="GROUP"
+                active={settings.pickStyleGroup !== false}
+                title="Group Selection (PICKSTYLE)"
+                onClick={() => onToggleExtendedSetting('pickStyleGroup')}
+              />
+            </>
+          )}
+          {vis.selectionModes && (
+            <>
+              <StatusToggleBtn
+                label="LASSO"
+                active={Boolean(settings.lassoSelect)}
+                title="Freehand Lasso Drag (LASSO)"
+                onClick={() => onToggleSetting('lassoSelect')}
+              />
+              <StatusToggleBtn
+                label="CYCLE"
+                active={settings.selectionCycling !== false}
+                title="Selection Cycling (SCYCLE)"
+                onClick={() => onToggleSetting('selectionCycling')}
+              />
+              {onToggleMultiSelect && (
+                <StatusToggleBtn
+                  label={selectedCount > 0 ? `MULTI (${selectedCount})` : 'MULTI'}
+                  active={multiSelectMode}
+                  title="Auto Multi-Select Mode"
+                  onClick={onToggleMultiSelect}
+                />
+              )}
+            </>
+          )}
+
+          {/* Core Drafting Aids with Upward Flyout Dropdowns (right → left order) */}
+          {vis.lineweightDisplay && (
+            <StatusToggleBtn
+              label="LWT"
+              active={settings.lineweightDisplay}
+              title="Show/Hide Lineweight"
+              onClick={() => onToggleSetting('lineweightDisplay')}
+            />
+          )}
+          {vis.dynInput && (
+            <StatusToggleBtn
+              label="DYN"
+              active={settings.dynInput}
+              title="Dynamic Input HUD (F12)"
+              onClick={() => onToggleSetting('dynInput')}
+            />
+          )}
+          {vis.otrack && (
+            <StatusToggleBtn
+              label="OTRACK"
+              active={settings.otrack}
+              title="Object Snap Tracking (F11)"
+              onClick={() => onToggleSetting('otrack')}
+            />
+          )}
+          {vis.osnap && (
+            <StatusSplitToggle
+              label="OSNAP"
+              active={settings.osnap}
+              title="Object Snap (F3) — click arrow to toggle snap points"
+              menuOpen={statusMenu?.id === 'osnap'}
+              onToggle={() => onToggleSetting('osnap')}
+              onToggleMenu={(el) => toggleStatusMenu('osnap', el)}
+            />
+          )}
+          {vis.polar && (
+            <StatusSplitToggle
+              label={`POLAR ${settings.polarAngle}°`}
+              active={settings.polar}
+              title="Polar Tracking (F10) — click arrow to pick angle increment"
+              menuOpen={statusMenu?.id === 'polar'}
+              onToggle={() => onToggleSetting('polar')}
+              onToggleMenu={(el) => toggleStatusMenu('polar', el)}
+            />
+          )}
+          {vis.ortho && (
+            <StatusToggleBtn
+              label="ORTHO"
+              active={settings.ortho}
+              title="Ortho Mode 90° (F8)"
+              onClick={() => onToggleSetting('ortho')}
+            />
+          )}
+          {vis.grid && (
+            <StatusToggleBtn
+              label="GRID"
+              active={settings.grid}
+              title="Grid Display (F7)"
+              onClick={() => onToggleSetting('grid')}
+            />
+          )}
+          {vis.snap && (
+            <StatusSplitToggle
+              label="SNAP"
+              active={settings.snap}
+              title="Grid Snap (F9) — click arrow for snap/grid spacing presets"
+              menuOpen={statusMenu?.id === 'snap'}
+              onToggle={() => onToggleSetting('snap')}
+              onToggleMenu={(el) => toggleStatusMenu('snap', el)}
+            />
+          )}
+
+          {vis.space && (
+            <button
+              type="button"
+              dir="ltr"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleModelPaper();
+              }}
+              title="Switch Model / Paper Space (or toggle active Viewport MSPACE/PSPACE)"
+              className={`px-2 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap shrink-0 transition-colors ${
+                spaceBadgeLabel?.includes('VP')
+                  ? 'bg-[#38bdf8]/20 hover:bg-[#38bdf8]/30 text-[#38bdf8] border-[#38bdf8]/70'
+                  : 'bg-[#282e39] hover:bg-[#333b49] text-[#e2e8f0] border-[#3d4554]'
+              }`}
+            >
+              {spaceBadgeLabel || (isModelSpace ? 'MODEL' : 'PAPER')}
+            </button>
+          )}
+
+          {vis.coords && (
+            <>
+              <div className="w-px h-3.5 bg-[#323a48] mx-0.5 shrink-0" />
+              <div
+                ref={coordReadoutRef}
+                dir="ltr"
+                title="Live cursor world coordinates (X, Y, Z)"
+                className="font-mono-cad tabular-nums text-[10.5px] text-[#cbd5e1] min-w-[152px] text-right pr-1 whitespace-nowrap shrink-0"
+              >
+                {formatLinearValue(cursorWorld.x, fmtOpts)}, {formatLinearValue(cursorWorld.y, fmtOpts)}, 0
+              </div>
+            </>
+          )}
         </div>
       </div>
+
+      {/* Upward Portal Dropdown for Status Bar Menus */}
+      <PortalDropdown
+        open={Boolean(statusMenu)}
+        anchorEl={statusMenu?.anchor || null}
+        placement="top-end"
+        minWidth={statusMenu?.id === 'customize' ? 210 : 168}
+        maxHeight={340}
+        onClose={() => setStatusMenu(null)}
+      >
+        {renderStatusMenuBody()}
+      </PortalDropdown>
+    </div>
+  );
+};
+
+const StatusToggleBtn: React.FC<{
+  label: string;
+  active: boolean;
+  title: string;
+  tone?: 'sky' | 'rose' | 'green';
+  onClick: () => void;
+}> = ({ label, active, title, tone = 'sky', onClick }) => {
+  const activeCls =
+    tone === 'rose'
+      ? 'bg-[#f43f5e]/20 text-[#fda4af] border-[#f43f5e]/60'
+      : tone === 'green'
+        ? 'bg-[#22c55e]/20 text-[#4ade80] border-[#22c55e]/70'
+        : 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/60';
+  return (
+    <button
+      type="button"
+      dir="ltr"
+      aria-pressed={active}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => {
+        e.currentTarget.blur();
+        onClick();
+      }}
+      title={title}
+      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
+        active
+          ? activeCls
+          : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
+      }`}
+    >
+      {label}
+    </button>
+  );
+};
+
+const StatusSplitToggle: React.FC<{
+  label: string;
+  active: boolean;
+  title: string;
+  menuOpen: boolean;
+  onToggle: () => void;
+  onToggleMenu: (anchor: HTMLElement) => void;
+}> = ({ label, active, title, menuOpen, onToggle, onToggleMenu }) => {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  return (
+    <div
+      ref={wrapRef}
+      dir="ltr"
+      className={`inline-flex items-stretch rounded border overflow-hidden shrink-0 transition-colors ${
+        active
+          ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/60'
+          : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
+      } ${menuOpen ? 'ring-1 ring-[#38bdf8]/70' : ''}`}
+    >
+      <button
+        type="button"
+        aria-pressed={active}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          e.currentTarget.blur();
+          onToggle();
+        }}
+        title={title}
+        className="pl-1.5 pr-1 py-0.5 text-[10px] font-semibold tracking-tight whitespace-nowrap"
+      >
+        {label}
+      </button>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        aria-label={`${label} settings`}
+        title={`${label} options`}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          e.stopPropagation();
+          e.currentTarget.blur();
+          onToggleMenu(wrapRef.current || e.currentTarget);
+        }}
+        className="px-0.5 flex items-center justify-center border-l border-current/20 hover:bg-white/10"
+      >
+        <ChevronUp size={9} />
+      </button>
+    </div>
+  );
+};
+
+const StatusSplitPill: React.FC<{
+  label: string;
+  title: string;
+  tone: 'amber' | 'slate' | 'sky';
+  mono?: boolean;
+  menuOpen: boolean;
+  onClick: () => void;
+  onToggleMenu: (anchor: HTMLElement) => void;
+}> = ({ label, title, tone, mono, menuOpen, onClick, onToggleMenu }) => {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const cls =
+    tone === 'amber'
+      ? 'bg-[#1c2330] text-[#fde68a] border-[#f59e0b]/40'
+      : tone === 'sky'
+        ? 'bg-[#182230] text-[#7dd3fc] border-[#38bdf8]/40'
+        : 'bg-[#1d222c] text-[#cbd5e1] border-[#3d4554]';
+  return (
+    <div
+      ref={wrapRef}
+      dir="ltr"
+      className={`inline-flex items-stretch rounded border overflow-hidden shrink-0 ${cls} ${
+        menuOpen ? 'ring-1 ring-[#38bdf8]' : ''
+      }`}
+    >
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          e.currentTarget.blur();
+          onClick();
+        }}
+        title={title}
+        className={`pl-1.5 pr-1 py-0.5 text-[10px] font-semibold whitespace-nowrap hover:bg-white/10 transition-colors ${
+          mono ? 'font-mono-cad' : ''
+        }`}
+      >
+        {label}
+      </button>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        aria-label={`${label} options`}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          e.stopPropagation();
+          e.currentTarget.blur();
+          onToggleMenu(wrapRef.current || e.currentTarget);
+        }}
+        className="px-0.5 flex items-center justify-center border-l border-current/20 hover:bg-white/10"
+      >
+        <ChevronUp size={9} />
+      </button>
     </div>
   );
 };

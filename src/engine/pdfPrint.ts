@@ -12,6 +12,7 @@ import {
   getTableGridAndTextGeometry,
   tessellatePolylinePoints,
 } from './drawingTools';
+import { buildTagShapePolygon, computeLeaderLayout } from './leaderGeometry';
 import type {
   CadEntity,
   DimensionStyle,
@@ -196,17 +197,102 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
         return;
       }
 
+      if (ent.type === 'leader') {
+        const layout = computeLeaderLayout(ent, doc);
+        const [lr, lg, lb] =
+          setup.colorMode === 'monochrome'
+            ? [0, 0, 0]
+            : layout.leaderColor
+              ? hexToRgbNorm(layout.leaderColor)
+              : [r, g, b];
+        const [tr, tg, tb] =
+          setup.colorMode === 'monochrome'
+            ? [0, 0, 0]
+            : layout.textColor
+              ? hexToRgbNorm(layout.textColor)
+              : [r, g, b];
+        ops.push(`q /${gsKey} gs ${lr.toFixed(3)} ${lg.toFixed(3)} ${lb.toFixed(3)} RG ${lr.toFixed(3)} ${lg.toFixed(3)} ${lb.toFixed(3)} rg`);
+        for (const arm of layout.arms) {
+          for (let i = 0; i < arm.strokePts.length - 1; i++) {
+            drawSegment(arm.strokePts[i], arm.strokePts[i + 1]);
+          }
+          if (layout.hasArrowhead && layout.arrowStyle !== 'none') {
+            const [tx, ty] = toPdf(arm.arrowTip);
+            const [fx, fy] = toPdf(arm.arrowFrom);
+            const ang = Math.atan2(ty - fy, tx - fx);
+            const sz = Math.max(2, Math.min(14, layout.arrowSize * scalePtPerUnit));
+            const spread = 0.28;
+            if (layout.arrowStyle === 'tick') {
+              const rad = sz * 0.55;
+              const ta = ang + Math.PI / 4;
+              ops.push(`${(tx - rad * Math.cos(ta)).toFixed(2)} ${(ty - rad * Math.sin(ta)).toFixed(2)} m ${(tx + rad * Math.cos(ta)).toFixed(2)} ${(ty + rad * Math.sin(ta)).toFixed(2)} l S`);
+            } else {
+              const x1 = tx - sz * Math.cos(ang - spread);
+              const y1 = ty - sz * Math.sin(ang - spread);
+              const x2 = tx - sz * Math.cos(ang + spread);
+              const y2 = ty - sz * Math.sin(ang + spread);
+              ops.push(
+                layout.arrowStyle === 'open'
+                  ? `${x1.toFixed(2)} ${y1.toFixed(2)} m ${tx.toFixed(2)} ${ty.toFixed(2)} l ${x2.toFixed(2)} ${y2.toFixed(2)} l S`
+                  : `${tx.toFixed(2)} ${ty.toFixed(2)} m ${x1.toFixed(2)} ${y1.toFixed(2)} l ${x2.toFixed(2)} ${y2.toFixed(2)} l f`
+              );
+            }
+          }
+        }
+        if (layout.underlineSeg) {
+          drawSegment(layout.underlineSeg[0], layout.underlineSeg[1]);
+        }
+        const [mr, mg, mb] = layout.backgroundMaskColor ? hexToRgbNorm(layout.backgroundMaskColor) : [1, 1, 1];
+        if (layout.contentType === 'block' && layout.tagCenter) {
+          const poly = buildTagShapePolygon(layout.tagShape, layout.tagCenter, layout.tagRx, layout.tagRy);
+          if (layout.backgroundMask) {
+            ops.push(`q ${mr.toFixed(3)} ${mg.toFixed(3)} ${mb.toFixed(3)} rg`);
+            tracePolygonPath(poly);
+            ops.push('f Q');
+          }
+          tracePolygonPath(poly);
+          ops.push('S');
+          if (layout.lines[0]) {
+            const [cx, cy] = toPdf(layout.tagCenter);
+            const fontPt = Math.max(5, Math.min(20, layout.effectiveTextHeight * 0.86 * scalePtPerUnit));
+            const approxW = layout.lines[0].length * fontPt * 0.56;
+            ops.push(`${tr.toFixed(3)} ${tg.toFixed(3)} ${tb.toFixed(3)} rg BT /F1 ${fontPt.toFixed(2)} Tf ${(cx - approxW / 2).toFixed(2)} ${(cy - fontPt * 0.34).toFixed(2)} Td (${escapePdfText(layout.lines[0])}) Tj ET`);
+          }
+        } else if (layout.contentType === 'mtext' && layout.lines.length > 0) {
+          if (layout.frameBox && (layout.backgroundMask || layout.frameStyle !== 'none')) {
+            const boxPoly: Point2D[] = [
+              { x: layout.frameBox.minX, y: layout.frameBox.minY },
+              { x: layout.frameBox.maxX, y: layout.frameBox.minY },
+              { x: layout.frameBox.maxX, y: layout.frameBox.maxY },
+              { x: layout.frameBox.minX, y: layout.frameBox.maxY },
+            ];
+            if (layout.backgroundMask) {
+              ops.push(`q ${mr.toFixed(3)} ${mg.toFixed(3)} ${mb.toFixed(3)} rg`);
+              tracePolygonPath(boxPoly);
+              ops.push('f Q');
+            }
+            if (layout.frameStyle !== 'none') {
+              tracePolygonPath(boxPoly);
+              ops.push('S');
+            }
+          }
+          const fontPt = Math.max(5, Math.min(22, layout.effectiveTextHeight * scalePtPerUnit));
+          ops.push(`${tr.toFixed(3)} ${tg.toFixed(3)} ${tb.toFixed(3)} rg`);
+          for (let li = 0; li < layout.lines.length; li++) {
+            const txt = layout.lines[li];
+            const [ax, ay] = toPdf({ x: layout.textAnchorX, y: layout.lineYs[li] });
+            const approxW = txt.length * fontPt * 0.56;
+            const dx = layout.textAlign === 'right' ? -approxW : layout.textAlign === 'center' ? -approxW / 2 : 0;
+            ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${(ax + dx).toFixed(2)} ${(ay - fontPt * 0.34).toFixed(2)} Td (${escapePdfText(txt)}) Tj ET`);
+          }
+        }
+        ops.push('Q');
+        return;
+      }
+
       const segs = getEntitySegments(ent);
       if (segs.length > 0 && ent.type !== 'hatch') {
         for (const [p1, p2] of segs) drawSegment(p1, p2);
-        if (ent.type === 'leader' && ent.text) {
-          const last = ent.points[ent.points.length - 1];
-          if (last) {
-            const [tx, ty] = toPdf(last);
-            const fontPt = Math.max(6, Math.min(18, ent.textHeight * scalePtPerUnit));
-            ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${(tx + 4).toFixed(2)} ${ty.toFixed(2)} Td (${escapePdfText(ent.text)}) Tj ET`);
-          }
-        }
         return;
       }
 

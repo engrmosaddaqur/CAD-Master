@@ -188,17 +188,37 @@ import {
   resolveCommandInput,
 } from './engine/commands';
 import type { CadCommandId } from './engine/commands';
+import {
+  addSmartBranchToLeader,
+  alignLeaderEntities,
+  applyOptionsToLeaderFields,
+  buildLeaderPointsFromPicks,
+  collectLeaderEntities,
+  findClosestLeaderBranch,
+  leaderOptionsFromEntity,
+  leaderOptionsFromStyle,
+  resolveLeaderLandingSide,
+  type LeaderCollectSeparator,
+  type LeaderDraftOptions,
+  type LeaderPlacementOrder,
+} from './engine/leaderGeometry';
 import type {
   AssociativeRef,
   BBox,
   CadEntity,
+  DimensionArrowStyle,
   DimensionEntity,
   DrawingDocument,
   HatchEntity,
   HatchPatternName,
   LayoutTab,
+  LeaderAttachmentMode,
   LeaderEntity,
+  LeaderFrameStyle,
+  LeaderLineType,
+  LeaderTagShape,
   LineEntity,
+  MLeaderStyle,
   PageSetup,
   PaperViewport,
   Point2D,
@@ -206,17 +226,24 @@ import type {
   ViewportCamera,
 } from './engine/types';
 import { TopChrome, type WorkspacePlatformMode, type WorkspacePreset } from './components/TopChrome';
-import type { RibbonTabId } from './components/CadRibbon';
+import type { CommandLaunchOptions, RibbonTabId } from './components/CadRibbon';
+import { UniversalWindow } from './components/UniversalWindow';
 import {
-  DIMENSION_TOOLS,
-  DRAW_TOOLS,
+  SpotObjectEditor,
+  SpotTextEditor,
+  type SpotTextCommitPayload,
+  type SpotTextEntity,
+} from './components/SpotEditors';
+import {
   FloatingToolbarWindow,
   HorizontalToolbarStrip,
-  MODIFY_TOOLS,
   VerticalToolbarColumn,
   type StartToolbarDragHandler,
 } from './components/VerticalToolbars';
 import {
+  ALL_TOOLBAR_IDS,
+  TOOLBAR_DISPLAY_LABELS,
+  TOOLBAR_MASTER_TOOLS,
   getDefaultToolbarConfig,
   loadPanelDockConfig,
   loadToolbarConfig,
@@ -230,7 +257,9 @@ import {
   type WorkspaceToolbarConfig,
 } from './engine/toolbarConfig';
 import { RightPanels, type RightPanelTab } from './components/RightPanels';
+import { MultiViewportModal } from './components/MultiViewportModal';
 import { CadSystemModals, type ActiveCadSystemModal } from './components/CadSystemModals';
+import { LeaderEditorModal } from './components/LeaderEditorModal';
 import { NavigationOverlay } from './components/NavigationOverlay';
 import { CommandAndStatus, type CommandLogEntry } from './components/CommandAndStatus';
 import {
@@ -273,6 +302,7 @@ interface ActiveCommandSession {
   lengthenMode?: 'delta' | 'total' | 'percent';
   dimSelectObj?: boolean;
   rectDimMode?: boolean;
+  pendingLeaderText?: string;
 }
 
 interface DrawingTab {
@@ -303,6 +333,8 @@ const SELECTION_STEP_COMMANDS: ReadonlySet<CadCommandId> = new Set([
   'BLOCK',
   'JOIN',
   'ARRAY',
+  'MLEADER_ALIGN',
+  'MLEADER_COLLECT',
 ]);
 
 const PICK_TARGET_COMMANDS: ReadonlySet<CadCommandId> = new Set([
@@ -420,7 +452,8 @@ function computePreviewData(
   baseProps: { layerId: string; color: string; linetype: 'BYLAYER'; lineweight: -1; transparency: 0 },
   isLayerLockedFn: (layerId: string) => boolean,
   spaceEntities: CadEntity[],
-  shiftKey = false
+  shiftKey = false,
+  leaderDraft?: LeaderDraftOptions
 ): { previewEntities: CadEntity[]; previewHighlightIds: Set<string> } {
   const empty = { previewEntities: [] as CadEntity[], previewHighlightIds: new Set<string>() };
   if (!activeCommand) return empty;
@@ -471,8 +504,39 @@ function computePreviewData(
       previewHighlightIds: highlights,
     };
   }
-  if ((c.id === 'PLINE' || c.id === 'SPLINE' || c.id === 'LEADER' || c.id === 'MLEADER') && c.points.length >= 1) {
+  if ((c.id === 'PLINE' || c.id === 'SPLINE') && c.points.length >= 1) {
     return { previewEntities: [{ ...base, type: 'polyline', points: [...c.points, targetPt], closed: false }], previewHighlightIds: highlights };
+  }
+  if ((c.id === 'LEADER' || c.id === 'MLEADER') && c.points.length >= 1) {
+    const isMulti = c.id === 'MLEADER';
+    const fallbackStyle = doc.mleaderStyles?.find((s) => s.id === doc.activeMLeaderStyleId) || doc.mleaderStyles?.[0];
+    const fallbackH =
+      doc.dimStyles.find((d) => d.id === doc.activeDimStyleId)?.textHeight ||
+      doc.dimStyles[0]?.textHeight ||
+      doc.textStyles[0]?.height ||
+      180;
+    const opts = leaderDraft || leaderOptionsFromStyle(fallbackStyle, fallbackH, isMulti, doc.activeTextStyleId || 'txt_standard');
+    const previewPts = buildLeaderPointsFromPicks([...c.points, targetPt], opts);
+    const previewText =
+      opts.contentType === 'none'
+        ? ''
+        : c.pendingLeaderText !== undefined
+          ? c.pendingLeaderText
+          : opts.contentType === 'block'
+            ? 'A1'
+            : opts.defaultText || (isMulti ? 'DETAIL CALLOUT' : 'LEADER NOTE');
+    const ghost: LeaderEntity = {
+      ...base,
+      type: 'leader',
+      points: previewPts,
+      text: previewText,
+      textHeight: opts.textHeight,
+      isMulti,
+      ...applyOptionsToLeaderFields(opts),
+      leaderColor: opts.leaderColor === 'BYLAYER' ? '#38bdf8' : opts.leaderColor,
+      textColor: opts.textColor === 'BYLAYER' ? '#bae6fd' : opts.textColor,
+    };
+    return { previewEntities: [ghost], previewHighlightIds: highlights };
   }
   if ((c.id === 'MARKUP_CALLOUT' || c.id === 'MARKUP_FREEHAND') && c.points.length >= 1) {
     return {
@@ -491,11 +555,23 @@ function computePreviewData(
       highlights.add(c.targetEntityIds[0]);
       const leader = spaceEntities.find((e): e is LeaderEntity => e.id === c.targetEntityIds[0] && e.type === 'leader');
       if (leader && leader.points.length >= 1) {
-        const anchor = leader.points[leader.points.length - 2] || leader.points[0];
-        return {
-          previewEntities: [{ ...base, color: '#4ade80', type: 'line', p1: targetPt, p2: anchor }],
-          previewHighlightIds: highlights,
-        };
+        const updated = addSmartBranchToLeader(leader, targetPt, doc);
+        const newArm = updated.branches?.[updated.branches.length - 1];
+        if (newArm && newArm.length >= 2) {
+          const ghostArm: LeaderEntity = {
+            ...leader,
+            ...base,
+            id: '__preview_branch__',
+            color: '#4ade80',
+            leaderColor: '#4ade80',
+            points: newArm,
+            branches: undefined,
+            contentType: 'none',
+            text: '',
+            hasDogleg: false,
+          };
+          return { previewEntities: [ghostArm], previewHighlightIds: highlights };
+        }
       }
     } else {
       const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
@@ -503,12 +579,88 @@ function computePreviewData(
     }
     return { previewEntities: [], previewHighlightIds: highlights };
   }
-  if (c.id === 'REMOVE_LEADER' || c.id === 'EATTEDIT' || c.id === 'HATCHEDIT' || c.id === 'TABLEEDIT') {
+  if (c.id === 'REMOVE_LEADER') {
+    const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
+    if (hit?.type === 'leader') {
+      highlights.add(hit.id);
+      const closest = findClosestLeaderBranch(hit, cursorWorld, doc);
+      if (closest && hit.branches?.[closest.branchIndex]) {
+        const ghostArm: LeaderEntity = {
+          ...hit,
+          ...base,
+          id: '__preview_rem_branch__',
+          color: '#fb7185',
+          leaderColor: '#fb7185',
+          points: hit.branches[closest.branchIndex],
+          branches: undefined,
+          contentType: 'none',
+          text: '',
+          hasDogleg: false,
+        };
+        return { previewEntities: [ghostArm], previewHighlightIds: highlights };
+      }
+    }
+    return { previewEntities: [], previewHighlightIds: highlights };
+  }
+  if (c.id === 'MLEADER_ALIGN' && c.step >= 1) {
+    const selSet = new Set(c.selectedIdsAtStart);
+    const targets = spaceEntities.filter((e): e is LeaderEntity => e.type === 'leader' && selSet.has(e.id));
+    targets.forEach((t) => highlights.add(t.id));
+    if (targets.length >= 2) {
+      const axis: 'vertical' | 'horizontal' = c.textParam === 'horizontal' ? 'horizontal' : 'vertical';
+      const aligned = alignLeaderEntities(targets, targetPt, axis, c.numericParam || 0);
+      const ghosts: CadEntity[] = aligned.map((l, i) => ({
+        ...l,
+        id: `__preview_ml_align_${i}`,
+        color: '#38bdf8',
+        leaderColor: '#38bdf8',
+        textColor: '#bae6fd',
+        linetype: 'Dashed',
+      }));
+      const span = 10000 / Math.max(1e-4, camZoom);
+      ghosts.push({
+        ...base,
+        id: '__preview_ml_align_guide',
+        color: '#38bdf8',
+        type: 'line',
+        p1: axis === 'vertical' ? { x: targetPt.x, y: targetPt.y - span } : { x: targetPt.x - span, y: targetPt.y },
+        p2: axis === 'vertical' ? { x: targetPt.x, y: targetPt.y + span } : { x: targetPt.x + span, y: targetPt.y },
+      });
+      return { previewEntities: ghosts, previewHighlightIds: highlights };
+    }
+    return { previewEntities: [], previewHighlightIds: highlights };
+  }
+  if (c.id === 'MLEADER_COLLECT' && c.step >= 1) {
+    const selSet = new Set(c.selectedIdsAtStart);
+    const targets = spaceEntities.filter((e): e is LeaderEntity => e.type === 'leader' && selSet.has(e.id));
+    targets.forEach((t) => highlights.add(t.id));
+    if (targets.length >= 2) {
+      const sep: LeaderCollectSeparator =
+        c.textParam === 'comma' ? 'comma' : c.textParam === 'space' ? 'space' : 'newline';
+      const collected = collectLeaderEntities(targets, targetPt, sep, doc);
+      if (collected) {
+        return {
+          previewEntities: [
+            {
+              ...collected.merged,
+              id: '__preview_ml_collect__',
+              color: '#fbbf24',
+              leaderColor: '#fbbf24',
+              textColor: '#fef3c7',
+              linetype: 'Dashed',
+            },
+          ],
+          previewHighlightIds: highlights,
+        };
+      }
+    }
+    return { previewEntities: [], previewHighlightIds: highlights };
+  }
+  if (c.id === 'EATTEDIT' || c.id === 'HATCHEDIT' || c.id === 'TABLEEDIT') {
     const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
     if (
       hit &&
-      ((c.id === 'REMOVE_LEADER' && hit.type === 'leader') ||
-        (c.id === 'EATTEDIT' && hit.type === 'blockref') ||
+      ((c.id === 'EATTEDIT' && hit.type === 'blockref') ||
         (c.id === 'HATCHEDIT' && hit.type === 'hatch') ||
         (c.id === 'TABLEEDIT' && hit.type === 'table'))
     ) {
@@ -1412,7 +1564,56 @@ function CadMasterApp() {
     hint?: string;
     onConfirm: (val: string) => void;
   } | null>(null);
+  const [leaderDraftOpts, setLeaderDraftOpts] = useState<LeaderDraftOptions>(() =>
+    leaderOptionsFromStyle(undefined, 180, true, 'txt_standard')
+  );
+  const leaderDraftOptsRef = useRef<LeaderDraftOptions>(leaderDraftOpts);
+  const updateLeaderDraftOpts = useCallback(
+    (updater: LeaderDraftOptions | ((prev: LeaderDraftOptions) => LeaderDraftOptions)) => {
+      setLeaderDraftOpts((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        leaderDraftOptsRef.current = next;
+        return next;
+      });
+    },
+    []
+  );
+  const [leaderEditorState, setLeaderEditorState] = useState<{
+    mode: 'create' | 'edit';
+    isMulti: boolean;
+    entityId?: string;
+    points?: Point2D[];
+    contentFirstAnchor?: Point2D;
+    initialText: string;
+    initialOptions: LeaderDraftOptions;
+    initialSide?: 'left' | 'right';
+    branchCount?: number;
+  } | null>(null);
   const [arrayModalOpen, setArrayModalOpen] = useState(false);
+  const [spotTextEdit, setSpotTextEdit] = useState<{
+    entityId: string;
+    worldAnchor: Point2D;
+  } | null>(null);
+  const [quickPropsEnabled, setQuickPropsEnabled] = useState<boolean>(() => {
+    try {
+      const saved = typeof window !== 'undefined' ? window.localStorage.getItem('cadmaster_qp_enabled_v1') : null;
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [spotObjectDismissedSig, setSpotObjectDismissedSig] = useState<string>('');
+  const toggleQuickProps = useCallback(() => {
+    setQuickPropsEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('cadmaster_qp_enabled_v1', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  }, []);
 
   const [platformMode, setPlatformMode] = useState<WorkspacePlatformMode>('auto');
   const [windowWidth, setWindowWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1440));
@@ -1714,7 +1915,7 @@ function CadMasterApp() {
       setActiveDockDrag({
         kind: 'toolbar',
         toolbarId,
-        label: 'Toolbar',
+        label: TOOLBAR_DISPLAY_LABELS[toolbarId] || 'Toolbar',
         targetDock: initialDock,
         pointerX: clientX,
         pointerY: clientY,
@@ -2463,7 +2664,8 @@ function CadMasterApp() {
       baseProps,
       (lid) => Boolean(layerMap.get(lid)?.locked),
       spaceEnts,
-      shiftKeyPressedRef.current
+      shiftKeyPressedRef.current,
+      leaderDraftOptsRef.current
     );
     const spec = getCommandCursorSpec(cmd?.id ?? null, cmd?.step ?? 0, cmd?.points.length ?? 0, Boolean(cmd?.dimSelectObj));
     const hasLinearOrAlignedDim = Boolean(lastLinearDimRef.current) || spaceHasLinearDim;
@@ -2816,68 +3018,150 @@ function CadMasterApp() {
     [appendLog, getSpaceEntities, isLayerLocked, updateSpaceEntities]
   );
 
+  const openFullLeaderEditorForEntity = useCallback((ent: LeaderEntity, overrideText?: string) => {
+    const curDoc = docRef.current;
+    setSpotTextEdit(null);
+    setLeaderEditorState({
+      mode: 'edit',
+      isMulti: ent.isMulti,
+      entityId: ent.id,
+      initialText: overrideText !== undefined ? overrideText : ent.text,
+      initialOptions: leaderOptionsFromEntity(ent, curDoc),
+      initialSide: resolveLeaderLandingSide(ent),
+      branchCount: ent.branches?.length || 0,
+    });
+  }, []);
+
+  const openSpotTextForEntity = useCallback(
+    (ent: SpotTextEntity) => {
+      if (isLayerLocked(ent.layerId)) {
+        appendLog('TEXTEDIT: Entity is on a locked layer.', 'error');
+        return;
+      }
+      const curDoc = docRef.current;
+      let worldAnchor: Point2D;
+      if (ent.type === 'text' || ent.type === 'mtext' || ent.type === 'attdef') {
+        worldAnchor = { ...ent.position };
+      } else if (ent.type === 'leader') {
+        const lastPt = ent.points[ent.points.length - 1] || { x: 0, y: 0 };
+        worldAnchor = { ...lastPt };
+      } else {
+        const bb = getEntityBBox(ent, curDoc.blocks);
+        worldAnchor = bb ? { x: (bb.minX + bb.maxX) / 2, y: (bb.minY + bb.maxY) / 2 } : { x: 0, y: 0 };
+      }
+      setSpotTextEdit({ entityId: ent.id, worldAnchor });
+    },
+    [appendLog, isLayerLocked]
+  );
+
+  const handleCommitSpotText = useCallback(
+    (entityId: string, payload: SpotTextCommitPayload) => {
+      const target = getSpaceEntities(docRef.current).find((item) => item.id === entityId);
+      setSpotTextEdit(null);
+      if (!target) return;
+      if (isLayerLocked(target.layerId)) {
+        appendLog('TEXTEDIT: Entity is on a locked layer.', 'error');
+        return;
+      }
+      if (target.type === 'text' || target.type === 'mtext') {
+        if (!payload.text.trim()) return;
+        updateSpaceEntities(
+          (ents) =>
+            ents.map((item) =>
+              item.id === entityId && (item.type === 'text' || item.type === 'mtext')
+                ? {
+                    ...item,
+                    text: payload.text,
+                    height: payload.height ?? item.height,
+                    rotation: payload.rotation ?? item.rotation,
+                    styleId: payload.styleId ?? item.styleId,
+                    align: payload.align ?? item.align,
+                    color: payload.color ?? item.color,
+                  }
+                : item
+            ),
+          true
+        );
+        appendLog(`Updated ${target.type.toUpperCase()} contents.`, 'info');
+        return;
+      }
+      if (target.type === 'attdef') {
+        updateSpaceEntities(
+          (ents) =>
+            ents.map((item) =>
+              item.id === entityId && item.type === 'attdef'
+                ? {
+                    ...item,
+                    tag: payload.tag || item.tag,
+                    prompt: payload.prompt !== undefined ? payload.prompt : item.prompt,
+                    defaultValue: payload.text,
+                    height: payload.height ?? item.height,
+                    rotation: payload.rotation ?? item.rotation,
+                    styleId: payload.styleId ?? item.styleId,
+                    align: payload.align ?? item.align,
+                    color: payload.color ?? item.color,
+                  }
+                : item
+            ),
+          true
+        );
+        appendLog(`Updated ATTDEF "${payload.tag || target.tag}".`, 'info');
+        return;
+      }
+      if (target.type === 'leader') {
+        updateSpaceEntities(
+          (ents) =>
+            ents.map((item) =>
+              item.id === entityId && item.type === 'leader'
+                ? {
+                    ...item,
+                    text: payload.text,
+                    textHeight: payload.height ?? item.textHeight,
+                    textAlign: payload.align ?? item.textAlign,
+                    textColor: payload.color ?? item.textColor,
+                  }
+                : item
+            ),
+          true
+        );
+        appendLog(`Updated ${target.isMulti ? 'MLEADER' : 'LEADER'} text.`, 'info');
+        return;
+      }
+      if (target.type === 'dimension') {
+        const clean = payload.text.trim() === '<>' ? '' : payload.text.trim();
+        updateSpaceEntities(
+          (ents) =>
+            ents.map((item) =>
+              item.id === entityId && item.type === 'dimension'
+                ? { ...item, overrideText: clean }
+                : item
+            ),
+          true
+        );
+        appendLog(
+          clean ? `Dimension text set to "${clean}".` : 'Dimension restored to automatic measurement.',
+          'info'
+        );
+      }
+    },
+    [appendLog, getSpaceEntities, isLayerLocked, updateSpaceEntities]
+  );
+
   const openEditTextForEntity = useCallback(
     (ent: CadEntity) => {
       if (isLayerLocked(ent.layerId)) {
         appendLog('TEXTEDIT: Entity is on a locked layer.', 'error');
         return;
       }
-      if (ent.type === 'text' || ent.type === 'mtext') {
-        setTextModalPrompt({
-          title: ent.type === 'mtext' ? 'Edit Multiline Text' : 'Edit Single-Line Text',
-          defaultVal: ent.text,
-          hint: 'Press Enter to save changes, Shift+Enter for a new line.',
-          onConfirm: (txt) => {
-            if (!txt.trim()) return;
-            updateSpaceEntities(
-              (ents) => ents.map((item) => (item.id === ent.id ? { ...item, text: txt } : item)),
-              true
-            );
-            appendLog(`Updated ${ent.type.toUpperCase()} contents.`, 'info');
-          },
-        });
+      if (ent.type === 'text' || ent.type === 'mtext' || ent.type === 'attdef' || ent.type === 'dimension') {
+        openSpotTextForEntity(ent);
         return;
       }
       if (ent.type === 'leader') {
-        setTextModalPrompt({
-          title: 'Edit Leader Callout Text',
-          defaultVal: ent.text,
-          hint: 'Press Enter to update callout text.',
-          onConfirm: (txt) => {
-            updateSpaceEntities(
-              (ents) => ents.map((item) => (item.id === ent.id ? { ...item, text: txt } : item)),
-              true
-            );
-            appendLog('Updated LEADER callout text.', 'info');
-          },
-        });
-        return;
-      }
-      if (ent.type === 'dimension') {
-        setTextModalPrompt({
-          title: 'Edit Dimension Value / Text',
-          defaultVal: ent.overrideText || '',
-          hint: 'Type a custom value (e.g. 2400 mm), or leave blank / <> to restore automatic measurement.',
-          onConfirm: (txt) => {
-            const clean = txt.trim() === '<>' ? '' : txt.trim();
-            updateSpaceEntities(
-              (ents) =>
-                ents.map((item) =>
-                  item.id === ent.id && item.type === 'dimension'
-                    ? { ...item, overrideText: clean }
-                    : item
-                ),
-              true
-            );
-            appendLog(
-              clean ? `Dimension text set to "${clean}".` : 'Dimension restored to automatic measurement.',
-              'info'
-            );
-          },
-        });
+        openFullLeaderEditorForEntity(ent);
       }
     },
-    [appendLog, isLayerLocked, updateSpaceEntities]
+    [appendLog, isLayerLocked, openFullLeaderEditorForEntity, openSpotTextForEntity]
   );
 
   const resolveDxfVersionFromSaveAs = (fmt?: SaveAsFormat): DxfAcadVersion => {
@@ -3206,10 +3490,11 @@ function CadMasterApp() {
   );
 
   const startCommand = useCallback(
-    (cmdId: CadCommandId) => {
+    (cmdId: CadCommandId, launchOpts?: CommandLaunchOptions) => {
       setContextMenu(null);
       setLayoutContextMenu(null);
       setSelectionCycleMenu(null);
+      setSpotTextEdit(null);
       selectionBoxRef.current = null;
       selectionLassoRef.current = null;
       selectionCycleHoverIdRef.current = null;
@@ -3261,6 +3546,11 @@ function CadMasterApp() {
         setSelectedViewportId(null);
         setSelectedIds(new Set());
         appendLog('MSPACE: Activated Paper Space Viewport (double-click outside or run PSPACE to exit).', 'info');
+        return;
+      }
+      if (cmdId === 'VPORTS') {
+        setActiveModal('multi_viewport');
+        appendLog('VPORTS: Opened Multi-Viewport Builder.', 'command');
         return;
       }
       if (cmdId === 'MVIEW') {
@@ -3798,7 +4088,14 @@ function CadMasterApp() {
         if (selectedIds.size === 1) {
           const singleId = Array.from(selectedIds)[0];
           const ent = spaceEnts.find((e) => e.id === singleId);
-          if (ent && (ent.type === 'text' || ent.type === 'mtext' || ent.type === 'leader' || ent.type === 'dimension')) {
+          if (
+            ent &&
+            (ent.type === 'text' ||
+              ent.type === 'mtext' ||
+              ent.type === 'attdef' ||
+              ent.type === 'leader' ||
+              ent.type === 'dimension')
+          ) {
             openEditTextForEntity(ent);
             return;
           }
@@ -3814,7 +4111,7 @@ function CadMasterApp() {
           textParam: '',
           targetEntityIds: [],
         });
-        appendLog('TEXTEDIT: Click any text, multiline text, leader, or dimension to edit.', 'command');
+        appendLog('TEXTEDIT: Click any text, multiline text, attribute, leader, or dimension to edit.', 'command');
         return;
       }
 
@@ -3828,30 +4125,65 @@ function CadMasterApp() {
         setLastCommandId('INSERT');
         setRightTab('blocks');
         setShowRightPanels(true);
-        const firstBlk = Object.keys(currentDoc.blocks)[0] || 'DOOR_900';
+        const availableBlocks = Object.keys(currentDoc.blocks || {});
+        const requested = launchOpts?.textParam;
+        const chosenBlk =
+          requested && currentDoc.blocks[requested]
+            ? requested
+            : availableBlocks[0] || '';
+        if (!chosenBlk) {
+          appendLog('INSERT: No block definitions in drawing yet. Create one with BLOCK (B) or import from the Blocks palette.', 'info');
+          return;
+        }
         setActiveCommand({
           id: 'INSERT',
           step: 0,
           points: [],
           refs: [],
           selectedIdsAtStart: [],
-          numericParam: 1,
+          numericParam: launchOpts?.numericParam || 1,
           numericParam2: 0,
-          textParam: firstBlk,
+          textParam: chosenBlk,
           targetEntityIds: [],
         });
-        appendLog(`INSERT: Click insertion point for block "${firstBlk}" (or pick another block in Blocks Panel).`, 'command');
+        appendLog(`INSERT: Click insertion point for block "${chosenBlk}" (or pick another block in Blocks Panel).`, 'command');
+        return;
+      }
+
+      if (cmdId === 'PAN') {
+        setLastCommandId('PAN');
+        setActiveCommand({
+          id: 'PAN',
+          step: 0,
+          points: [],
+          refs: [],
+          selectedIdsAtStart: [],
+          numericParam: 0,
+          numericParam2: 0,
+          textParam: '',
+          targetEntityIds: [],
+        });
+        appendLog('PAN: Drag on the canvas to pan view (press Esc to exit).', 'command');
         return;
       }
 
       if (cmdId === 'ERASE' && selectedIds.size > 0) {
-        const count = selectedIds.size;
-        updateSpaceEntities(
-          (ents) => ents.filter((e) => !selectedIds.has(e.id) || isLayerLocked(e.layerId)),
-          true
-        );
+        const selectedEnts = spaceEnts.filter((e) => selectedIds.has(e.id));
+        const unlockedCount = selectedEnts.filter((e) => !isLayerLocked(e.layerId)).length;
+        const lockedCount = selectedEnts.length - unlockedCount;
+        if (unlockedCount > 0) {
+          updateSpaceEntities(
+            (ents) => ents.filter((e) => !selectedIds.has(e.id) || isLayerLocked(e.layerId)),
+            true
+          );
+        }
         setSelectedIds(new Set());
-        appendLog(`ERASE: Removed ${count} object(s).`, 'command');
+        appendLog(
+          lockedCount > 0
+            ? `ERASE: Removed ${unlockedCount} object(s); ${lockedCount} object(s) kept on locked layer(s).`
+            : `ERASE: Removed ${unlockedCount} object(s).`,
+          unlockedCount > 0 ? 'command' : 'error'
+        );
         setLastCommandId('ERASE');
         return;
       }
@@ -4093,21 +4425,64 @@ function CadMasterApp() {
         }
       }
 
+      let nextLeaderOrder: LeaderPlacementOrder | null = null;
+      if (effectiveCmdId === 'LEADER' || effectiveCmdId === 'MLEADER') {
+        const isMulti = effectiveCmdId === 'MLEADER';
+        const curDoc = docRef.current;
+        const activeStyle =
+          curDoc.mleaderStyles?.find((s) => s.id === curDoc.activeMLeaderStyleId) || curDoc.mleaderStyles?.[0];
+        const fallbackH =
+          curDoc.dimStyles.find((d) => d.id === curDoc.activeDimStyleId)?.textHeight ||
+          curDoc.dimStyles[0]?.textHeight ||
+          curDoc.textStyles[0]?.height ||
+          180;
+        const freshOpts = leaderOptionsFromStyle(
+          activeStyle,
+          fallbackH,
+          isMulti,
+          curDoc.activeTextStyleId || 'txt_standard'
+        );
+        nextLeaderOrder = freshOpts.placementOrder;
+        updateLeaderDraftOpts(freshOpts);
+      }
+
+      const preselectedLeaderIds =
+        effectiveCmdId === 'MLEADER_ALIGN' || effectiveCmdId === 'MLEADER_COLLECT'
+          ? selArr.filter((id) => spaceEnts.some((e) => e.id === id && e.type === 'leader'))
+          : [];
       const isTransformNeedingSelection = ['MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'ALIGN'].includes(effectiveCmdId);
-      const initialStep = isTransformNeedingSelection && selArr.length > 0 ? 1 : 0;
+      const isLeaderGroupCommand = effectiveCmdId === 'MLEADER_ALIGN' || effectiveCmdId === 'MLEADER_COLLECT';
+      const initialStep =
+        (isTransformNeedingSelection && selArr.length > 0) ||
+        (isLeaderGroupCommand && preselectedLeaderIds.length >= 2)
+          ? 1
+          : 0;
+      const effectiveTextParam =
+        launchOpts?.textParam !== undefined
+          ? launchOpts.textParam
+          : nextLeaderOrder
+            ? nextLeaderOrder
+            : effectiveCmdId === 'MLEADER_ALIGN'
+              ? 'vertical'
+              : effectiveCmdId === 'MLEADER_COLLECT'
+                ? 'newline'
+                : defaultTextParam;
 
       setActiveCommand({
         id: effectiveCmdId,
         step: initialStep,
         points: initialPoints,
         refs: [],
-        selectedIdsAtStart: selArr,
-        numericParam: defaultParam,
+        selectedIdsAtStart: isLeaderGroupCommand ? preselectedLeaderIds : selArr,
+        numericParam: launchOpts?.numericParam !== undefined ? launchOpts.numericParam : defaultParam,
         numericParam2: defaultParam2,
-        textParam: defaultTextParam,
+        textParam: effectiveTextParam,
         targetEntityIds: initialTargets,
       });
-      appendLog(`Command: ${effectiveCmdId}`, 'command');
+      appendLog(
+        launchOpts?.textParam ? `Command: ${effectiveCmdId} [${launchOpts.textParam}]` : `Command: ${effectiveCmdId}`,
+        'command'
+      );
     },
     [
       appendLog,
@@ -4132,6 +4507,7 @@ function CadMasterApp() {
       showSaveToast,
       switchLayout,
       updateDocument,
+      updateLeaderDraftOpts,
       updateSpaceEntities,
       viewFuture,
       viewHistory,
@@ -5405,12 +5781,19 @@ function CadMasterApp() {
 
         case 'TEXTEDIT': {
           const hit = hitTestEntities(pickWorld, visibleEntities, Math.max(pickTol, 14 / Math.max(1e-5, effCam.zoom)), doc.blocks);
-          if (hit && (hit.type === 'text' || hit.type === 'mtext' || hit.type === 'leader' || hit.type === 'dimension')) {
+          if (
+            hit &&
+            (hit.type === 'text' ||
+              hit.type === 'mtext' ||
+              hit.type === 'attdef' ||
+              hit.type === 'leader' ||
+              hit.type === 'dimension')
+          ) {
             setSelectedIds(new Set([hit.id]));
             setActiveCommand(null);
             openEditTextForEntity(hit);
           } else {
-            appendLog('TEXTEDIT: Click directly on a text, multiline text, leader, or dimension.', 'error');
+            appendLog('TEXTEDIT: Click directly on a text, multiline text, attribute, leader, or dimension.', 'error');
           }
           break;
         }
@@ -5644,7 +6027,56 @@ function CadMasterApp() {
 
         case 'LEADER':
         case 'MLEADER': {
-          setActiveCommand({ ...c, points: [...c.points, pt] });
+          const isMulti = c.id === 'MLEADER';
+          const draft = leaderDraftOptsRef.current;
+          if (
+            draft.placementOrder === 'content_first' &&
+            c.points.length === 0 &&
+            c.pendingLeaderText === undefined &&
+            draft.contentType !== 'none'
+          ) {
+            setLeaderEditorState({
+              mode: 'create',
+              isMulti,
+              contentFirstAnchor: pt,
+              initialText: draft.contentType === 'block' ? 'A1' : draft.defaultText,
+              initialOptions: draft,
+              initialSide: draft.textSide === 'left' ? 'left' : 'right',
+            });
+            break;
+          }
+          const nextPts = [...c.points, pt];
+          const shouldFinishNow = draft.maxPoints >= 2 && nextPts.length >= draft.maxPoints;
+          if (shouldFinishNow) {
+            const normalizedPts = buildLeaderPointsFromPicks(nextPts, draft);
+            if (draft.contentType === 'none' || c.pendingLeaderText !== undefined) {
+              const created: LeaderEntity = {
+                ...baseProps,
+                id: createId('lead'),
+                type: 'leader',
+                points: normalizedPts,
+                text: draft.contentType === 'none' ? '' : c.pendingLeaderText || '',
+                textHeight: draft.textHeight,
+                isMulti,
+                ...applyOptionsToLeaderFields(draft),
+              };
+              updateSpaceEntities((ents) => [...ents, created], true);
+              appendLog(`${c.id}: Placed ${isMulti ? 'multileader' : 'leader'}.`, 'info');
+            } else {
+              const side = resolveLeaderLandingSide({ points: normalizedPts, textSide: draft.textSide });
+              setLeaderEditorState({
+                mode: 'create',
+                isMulti,
+                points: normalizedPts,
+                initialText: draft.contentType === 'block' ? 'A1' : draft.defaultText,
+                initialOptions: draft,
+                initialSide: side,
+              });
+            }
+            setActiveCommand(null);
+          } else {
+            setActiveCommand({ ...c, points: nextPts });
+          }
           break;
         }
 
@@ -5945,7 +6377,8 @@ function CadMasterApp() {
           } else {
             const targetId = c.targetEntityIds[0];
             updateSpaceEntities(
-              (ents) => ents.map((e) => (e.id === targetId && e.type === 'leader' ? addBranchToLeader(e, pt) : e)),
+              (ents, prev) =>
+                ents.map((e) => (e.id === targetId && e.type === 'leader' ? addSmartBranchToLeader(e, pt, prev) : e)),
               true
             );
             appendLog('ADD_LEADER: Added new leader branch arm.', 'info');
@@ -5961,17 +6394,8 @@ function CadMasterApp() {
               appendLog('REMOVE_LEADER: This leader has no secondary branches left to remove.', 'info');
               break;
             }
-            let bestIdx = branches.length - 1;
-            let bestD = Infinity;
-            branches.forEach((b, idx) => {
-              b.forEach((p) => {
-                const d = dist(pickWorld, p);
-                if (d < bestD) {
-                  bestD = d;
-                  bestIdx = idx;
-                }
-              });
-            });
+            const closest = findClosestLeaderBranch(hit, pickWorld, currentDoc);
+            const bestIdx = closest ? closest.branchIndex : branches.length - 1;
             updateSpaceEntities(
               (ents) => ents.map((e) => (e.id === hit.id && e.type === 'leader' ? removeBranchFromLeader(e, bestIdx) : e)),
               true
@@ -5979,6 +6403,54 @@ function CadMasterApp() {
             appendLog(`REMOVE_LEADER: Removed branch arm #${bestIdx + 1}.`, 'info');
           } else {
             appendLog('REMOVE_LEADER: Click near a Multileader branch arm.', 'error');
+          }
+          break;
+        }
+
+        case 'MLEADER_ALIGN': {
+          if (c.step >= 1) {
+            const selSet = new Set(c.selectedIdsAtStart);
+            const axis: 'vertical' | 'horizontal' = c.textParam === 'horizontal' ? 'horizontal' : 'vertical';
+            const spacing = Math.max(0, c.numericParam || 0);
+            let count = 0;
+            updateSpaceEntities((ents) => {
+              const targets = ents.filter((e): e is LeaderEntity => e.type === 'leader' && selSet.has(e.id));
+              if (targets.length < 2) return ents;
+              count = targets.length;
+              const aligned = alignLeaderEntities(targets, pt, axis, spacing);
+              const byId = new Map(aligned.map((a) => [a.id, a]));
+              return ents.map((e) => byId.get(e.id) || e);
+            }, true);
+            appendLog(
+              `MLEADER_ALIGN: Aligned ${count} leader(s) ${axis === 'vertical' ? 'vertically' : 'horizontally'}${spacing > 0 ? ` (spacing ${spacing})` : ''}.`,
+              'info'
+            );
+            setActiveCommand(null);
+          }
+          break;
+        }
+
+        case 'MLEADER_COLLECT': {
+          if (c.step >= 1) {
+            const selSet = new Set(c.selectedIdsAtStart);
+            const sep: LeaderCollectSeparator =
+              c.textParam === 'comma' ? 'comma' : c.textParam === 'space' ? 'space' : 'newline';
+            let mergedId: string | null = null;
+            let count = 0;
+            updateSpaceEntities((ents, prev) => {
+              const targets = ents.filter((e): e is LeaderEntity => e.type === 'leader' && selSet.has(e.id));
+              const res = collectLeaderEntities(targets, pt, sep, prev);
+              if (!res) return ents;
+              count = targets.length;
+              mergedId = res.merged.id;
+              const removeSet = new Set(res.removedIds);
+              return ents.filter((e) => !removeSet.has(e.id)).map((e) => (e.id === res.merged.id ? res.merged : e));
+            }, true);
+            if (mergedId) {
+              setSelectedIds(new Set([mergedId]));
+              appendLog(`MLEADER_COLLECT: Collected ${count} leaders into one multileader.`, 'info');
+            }
+            setActiveCommand(null);
           }
           break;
         }
@@ -6113,9 +6585,24 @@ function CadMasterApp() {
       setActiveCommand(null);
       return true;
     }
+    if (activeCommand.id === 'MLEADER_ALIGN' || activeCommand.id === 'MLEADER_COLLECT') {
+      const spaceEnts = getSpaceEntities(docRef.current);
+      const leaderIds = ids.filter((id) => spaceEnts.some((e) => e.id === id && e.type === 'leader'));
+      if (leaderIds.length < 2) {
+        appendLog(`${activeCommand.id}: Select at least 2 Leaders or Multileaders.`, 'error');
+        return false;
+      }
+      setActiveCommand({
+        ...activeCommand,
+        step: 1,
+        selectedIdsAtStart: leaderIds,
+        textParam: activeCommand.id === 'MLEADER_ALIGN' ? activeCommand.textParam || 'vertical' : activeCommand.textParam || 'newline',
+      });
+      return true;
+    }
     setActiveCommand({ ...activeCommand, step: 1, selectedIdsAtStart: ids });
     return true;
-  }, [activeCommand, appendLog, openBlockPromptForSelection, runJoinForIds, selectedIds]);
+  }, [activeCommand, appendLog, getSpaceEntities, openBlockPromptForSelection, runJoinForIds, selectedIds]);
 
   const finishMultiPointCommand = useCallback(
     (closeChain = false) => {
@@ -6203,36 +6690,52 @@ function CadMasterApp() {
         );
         appendLog('WIPEOUT: Mask boundary created.', 'info');
       } else if ((c.id === 'LEADER' || c.id === 'MLEADER') && c.points.length >= 2) {
-        const pts = [...c.points];
+        const draft = leaderDraftOptsRef.current;
+        const normalizedPts = buildLeaderPointsFromPicks(c.points, draft);
         const isMulti = c.id === 'MLEADER';
-        setTextModalPrompt({
-          title: isMulti ? 'Multileader Callout Text' : 'Leader Note',
-          defaultVal: 'DETAIL CALLOUT',
-          onConfirm: (txt) => {
-            updateSpaceEntities(
-              (ents, prev) => {
-                const styleHeight =
-                  prev.dimStyles.find((d) => d.id === prev.activeDimStyleId)?.textHeight ||
-                  prev.dimStyles[0]?.textHeight ||
-                  prev.textStyles[0]?.height ||
-                  180;
-                return [
-                  ...ents,
-                  {
-                    ...baseProps,
-                    id: createId('lead'),
-                    type: 'leader',
-                    points: pts,
-                    text: txt,
-                    textHeight: styleHeight,
-                    isMulti,
-                  },
-                ];
-              },
-              true
-            );
-          },
-        });
+        if (draft.contentType === 'none' || c.pendingLeaderText !== undefined) {
+          const created: LeaderEntity = {
+            ...baseProps,
+            id: createId('lead'),
+            type: 'leader',
+            points: normalizedPts,
+            text: draft.contentType === 'none' ? '' : c.pendingLeaderText || '',
+            textHeight: draft.textHeight,
+            isMulti,
+            ...applyOptionsToLeaderFields(draft),
+          };
+          updateSpaceEntities((ents) => [...ents, created], true);
+          appendLog(`${c.id}: Placed ${isMulti ? 'multileader' : 'leader'}.`, 'info');
+        } else {
+          const side = resolveLeaderLandingSide({ points: normalizedPts, textSide: draft.textSide });
+          setLeaderEditorState({
+            mode: 'create',
+            isMulti,
+            points: normalizedPts,
+            initialText: draft.contentType === 'block' ? 'A1' : draft.defaultText,
+            initialOptions: draft,
+            initialSide: side,
+          });
+        }
+      } else if (c.id === 'MLEADER_COLLECT' && c.step >= 1) {
+        const selSet = new Set(c.selectedIdsAtStart);
+        const sep: LeaderCollectSeparator =
+          c.textParam === 'comma' ? 'comma' : c.textParam === 'space' ? 'space' : 'newline';
+        let mergedId: string | null = null;
+        let count = 0;
+        updateSpaceEntities((ents, prev) => {
+          const targets = ents.filter((e): e is LeaderEntity => e.type === 'leader' && selSet.has(e.id));
+          const res = collectLeaderEntities(targets, undefined, sep, prev);
+          if (!res) return ents;
+          count = targets.length;
+          mergedId = res.merged.id;
+          const removeSet = new Set(res.removedIds);
+          return ents.filter((e) => !removeSet.has(e.id)).map((e) => (e.id === res.merged.id ? res.merged : e));
+        }, true);
+        if (mergedId) {
+          setSelectedIds(new Set([mergedId]));
+          appendLog(`MLEADER_COLLECT: Collected ${count} leaders into one multileader.`, 'info');
+        }
       } else if (c.id === 'ALIGN' && c.step >= 1 && c.points.length === 2) {
         const shift = sub(c.points[1], c.points[0]);
         const selSet = new Set(c.selectedIdsAtStart);
@@ -6485,6 +6988,119 @@ function CadMasterApp() {
         setActiveCommand({ ...c, rectDimMode: nextDimMode });
         appendLog(`RECTANG: ${nextDimMode ? 'Enter WxH or W,H dimensions.' : 'Switched to corner pick.'}`, 'info');
         return;
+      }
+      if (c.id === 'LEADER' || c.id === 'MLEADER') {
+        const draft = leaderDraftOptsRef.current;
+        const applyDraft = (patch: Partial<LeaderDraftOptions>, msg: string, nextOrder?: LeaderPlacementOrder) => {
+          updateLeaderDraftOpts({ ...draft, ...patch });
+          if (nextOrder) {
+            setActiveCommand({ ...c, textParam: nextOrder, points: [], pendingLeaderText: undefined });
+          }
+          scheduleCanvasRender();
+          appendLog(`${c.id}: ${msg}`, 'info');
+        };
+        if (up === 'S' || up === 'SPLINE') {
+          const nextType: LeaderLineType = draft.leaderType === 'spline' ? 'straight' : 'spline';
+          applyDraft({ leaderType: nextType }, `Leader line switched to ${nextType.toUpperCase()}.`);
+          return;
+        }
+        if (up === 'D' || up === 'DOGLEG') {
+          const nextDog = !draft.hasDogleg;
+          applyDraft(
+            { hasDogleg: nextDog, doglegLength: nextDog ? Math.max(draft.doglegLength, draft.textHeight * 1.25) : 0 },
+            `Dogleg landing ${nextDog ? 'ON' : 'OFF'}.`
+          );
+          return;
+        }
+        if (up === 'F' || up === 'FRAME') {
+          const order: LeaderFrameStyle[] = ['none', 'rect', 'rounded', 'capsule'];
+          const nextFrame = order[(order.indexOf(draft.frameStyle) + 1) % order.length];
+          applyDraft({ frameStyle: nextFrame }, `Text frame set to ${nextFrame.toUpperCase()}.`);
+          return;
+        }
+        if (up === 'M' || up === 'MASK') {
+          applyDraft({ backgroundMask: !draft.backgroundMask }, `Background mask ${!draft.backgroundMask ? 'ON' : 'OFF'}.`);
+          return;
+        }
+        if (up === 'H' || up === 'HEAD') {
+          applyDraft({ placementOrder: 'head_first' }, 'Placement order: Arrowhead first.', 'head_first');
+          return;
+        }
+        if (up === 'L' || up === 'LANDING') {
+          applyDraft({ placementOrder: 'landing_first' }, 'Placement order: Landing first.', 'landing_first');
+          return;
+        }
+        if (up === 'C' || up === 'CONTENT') {
+          applyDraft({ placementOrder: 'content_first' }, 'Placement order: Content first.', 'content_first');
+          return;
+        }
+        if (up === '2') {
+          applyDraft({ maxPoints: 2 }, '2-point quick placement mode.');
+          return;
+        }
+        if (up === '3') {
+          applyDraft({ maxPoints: 3 }, '3-point bend placement mode.');
+          return;
+        }
+        if (up === 'P' || up === 'POLY' || up === 'MULTI') {
+          applyDraft({ maxPoints: 0 }, 'Multi-point leader mode (Enter to finish).');
+          return;
+        }
+        if (up === 'N' || up === 'NONE') {
+          applyDraft({ contentType: 'none' }, 'Content type set to NONE (arrow only).');
+          return;
+        }
+        if (up === 'T' || up === 'TEXT' || up === 'MTEXT') {
+          applyDraft({ contentType: 'mtext' }, 'Content type set to MTEXT.');
+          return;
+        }
+        if (up === 'B' || up === 'BLOCK' || up === 'TAG') {
+          applyDraft({ contentType: 'block' }, 'Content type set to TAG BUBBLE / BLOCK.');
+          return;
+        }
+        if (up === 'A' || up === 'ANNOTATIVE') {
+          applyDraft({ annotative: !draft.annotative }, `Annotative scaling ${!draft.annotative ? 'ON' : 'OFF'}.`);
+          return;
+        }
+        if (up === 'O' || up === 'OPTIONS' || up === 'ST' || up === 'STYLE') {
+          openSystemModal('mleaderstyle');
+          return;
+        }
+      }
+      if (c.id === 'MLEADER_ALIGN' && c.step >= 1) {
+        if (up === 'V' || up === 'VERTICAL') {
+          setActiveCommand({ ...c, textParam: 'vertical' });
+          appendLog('MLEADER_ALIGN: Vertical alignment axis (shared X).', 'info');
+          return;
+        }
+        if (up === 'H' || up === 'HORIZONTAL') {
+          setActiveCommand({ ...c, textParam: 'horizontal' });
+          appendLog('MLEADER_ALIGN: Horizontal alignment axis (shared Y).', 'info');
+          return;
+        }
+        const sp = Number(trimmed);
+        if (Number.isFinite(sp) && sp >= 0 && !trimmed.includes(',')) {
+          setActiveCommand({ ...c, numericParam: sp });
+          appendLog(`MLEADER_ALIGN: Spacing set to ${sp === 0 ? 'Keep existing' : sp}.`, 'info');
+          return;
+        }
+      }
+      if (c.id === 'MLEADER_COLLECT' && c.step >= 1) {
+        if (up === 'N' || up === 'NEWLINE') {
+          setActiveCommand({ ...c, textParam: 'newline' });
+          appendLog('MLEADER_COLLECT: Separator set to New Line.', 'info');
+          return;
+        }
+        if (up === 'C' || up === 'COMMA') {
+          setActiveCommand({ ...c, textParam: 'comma' });
+          appendLog('MLEADER_COLLECT: Separator set to Comma.', 'info');
+          return;
+        }
+        if (up === 'S' || up === 'SPACE') {
+          setActiveCommand({ ...c, textParam: 'space' });
+          appendLog('MLEADER_COLLECT: Separator set to Space.', 'info');
+          return;
+        }
       }
       if (
         (up === 'C' || up === 'CLOSE') &&
@@ -6770,7 +7386,9 @@ function CadMasterApp() {
       handleCommandPoint,
       isLayerLocked,
       lastCommandId,
+      openSystemModal,
       startCommand,
+      updateLeaderDraftOpts,
       updateSpaceEntities,
     ]
   );
@@ -6845,7 +7463,13 @@ function CadMasterApp() {
           setFindBarOpen(false);
           return;
         }
-        if (textModalPrompt || arrayModalOpen || activeModal) {
+        if (spotTextEdit) {
+          setSpotTextEdit(null);
+          return;
+        }
+        if (leaderEditorState || systemModalState || textModalPrompt || arrayModalOpen || activeModal) {
+          setLeaderEditorState(null);
+          setSystemModalState(null);
           setTextModalPrompt(null);
           setArrayModalOpen(false);
           setActiveModal(null);
@@ -6863,7 +7487,7 @@ function CadMasterApp() {
         return;
       }
 
-      if (e.key === 'Tab' && !inInput && !activeModal && !textModalPrompt && !arrayModalOpen && (!activeCommand || isSelectionPhase(activeCommand))) {
+      if (e.key === 'Tab' && !inInput && !activeModal && !leaderEditorState && !textModalPrompt && !arrayModalOpen && (!activeCommand || isSelectionPhase(activeCommand))) {
         const currentDoc = docRef.current;
         const effCam = getEffectiveCamera(currentDoc, cameraRef.current, activeViewportIdRef.current);
         const hits = hitTestAllEntities(cursorWorldRef.current, visibleEntities, 12 / effCam.zoom, currentDoc.blocks);
@@ -7011,7 +7635,7 @@ function CadMasterApp() {
         scheduleCanvasRender();
         return;
       }
-      if ((e.key === 'Enter' || isSpace) && !inInput && !activeModal && !textModalPrompt && !arrayModalOpen) {
+      if ((e.key === 'Enter' || isSpace) && !inInput && !activeModal && !leaderEditorState && !textModalPrompt && !arrayModalOpen) {
         e.preventDefault();
         setContextMenu(null);
         if (target && target.tagName === 'BUTTON') {
@@ -7078,10 +7702,13 @@ function CadMasterApp() {
     handleRedo,
     handleUndo,
     lastCommandId,
+    leaderEditorState,
     selectedIds,
     selectedViewportId,
     selectionCycleMenu,
+    spotTextEdit,
     startCommand,
+    systemModalState,
     textModalPrompt,
     updateDocument,
     updateSpaceEntities,
@@ -7815,7 +8442,14 @@ function CadMasterApp() {
     const effCam = getEffectiveCamera(currentDoc, cameraRef.current, activeViewportIdRef.current);
     const w = screenToWorld(scr, effCam);
     const hit = hitTestEntities(w, visibleEntities, 16 / effCam.zoom, currentDoc.blocks);
-    if (hit && (hit.type === 'text' || hit.type === 'mtext' || hit.type === 'leader' || hit.type === 'dimension')) {
+    if (
+      hit &&
+      (hit.type === 'text' ||
+        hit.type === 'mtext' ||
+        hit.type === 'attdef' ||
+        hit.type === 'leader' ||
+        hit.type === 'dimension')
+    ) {
       setSelectedIds(new Set([hit.id]));
       openEditTextForEntity(hit);
     } else if (hit?.type === 'hatch') {
@@ -7824,10 +8458,6 @@ function CadMasterApp() {
     } else if (hit?.type === 'table') {
       setSelectedIds(new Set([hit.id]));
       openSystemModal('tableedit', { entityId: hit.id });
-    } else if (hit?.type === 'attdef') {
-      setSelectedIds(new Set([hit.id]));
-      setRightTab('properties');
-      setShowRightPanels(true);
     } else if (hit?.type === 'blockref') {
       setSelectedIds(new Set([hit.id]));
       const blkDef = currentDoc.blocks[hit.blockName];
@@ -8588,6 +9218,7 @@ function CadMasterApp() {
       onOpenDimStyle={() => startCommand('DIMSTYLE')}
       onOpenSystemModal={openSystemModal}
       onRunCommand={startCommand}
+      onEditLeader={(ent) => openEditTextForEntity(ent)}
       activeViewportId={activeViewportId}
       selectedViewportId={selectedViewportId}
       onSelectViewport={(vpId) => {
@@ -8603,6 +9234,11 @@ function CadMasterApp() {
         setActiveViewportId(vpId);
       }}
       dockSide={dockSide}
+      collapsed={Boolean(panelDockConfig.collapsed)}
+      onToggleCollapsed={() =>
+        setPanelDockConfig((prev) => ({ ...prev, collapsed: !prev.collapsed }))
+      }
+      onOpenMultiViewport={() => setActiveModal('multi_viewport')}
       onChangeDockSide={(dock) => setPanelDockConfig((prev) => ({ ...prev, dock }))}
       onStartDragPanel={startPanelDrag}
     />
@@ -8758,24 +9394,46 @@ function CadMasterApp() {
           if (act === 'redo') handleRedo();
           if (act === 'cut_clip' && selectedIds.size > 0) {
             const spaceEnts = getSpaceEntities(docRef.current);
-            setClipboard(spaceEnts.filter((e) => selectedIds.has(e.id)));
+            const selectedEnts = spaceEnts.filter((e) => selectedIds.has(e.id));
+            const unlocked = selectedEnts.filter((e) => !isLayerLocked(e.layerId));
+            const lockedCount = selectedEnts.length - unlocked.length;
+            if (unlocked.length === 0) {
+              appendLog('CUT: Selected object(s) are on locked layer(s).', 'error');
+              return;
+            }
+            setClipboard(unlocked);
             updateSpaceEntities(
               (ents) => ents.filter((e) => !selectedIds.has(e.id) || isLayerLocked(e.layerId)),
               true
             );
             setSelectedIds(new Set());
+            appendLog(
+              lockedCount > 0
+                ? `CUT: Moved ${unlocked.length} object(s) to clipboard (${lockedCount} locked skipped).`
+                : `CUT: Moved ${unlocked.length} object(s) to clipboard.`,
+              'info'
+            );
           }
           if (act === 'copy_clip') {
             const spaceEnts = getSpaceEntities(docRef.current);
-            setClipboard(spaceEnts.filter((e) => selectedIds.has(e.id)));
+            const picked = spaceEnts.filter((e) => selectedIds.has(e.id));
+            if (picked.length > 0) {
+              setClipboard(picked);
+              appendLog(`COPYCLIP: Copied ${picked.length} object(s) to clipboard.`, 'info');
+            }
           }
-          if (act === 'paste_clip' && clipboard.length > 0) {
+          if (act === 'paste_clip') {
+            if (clipboard.length === 0) {
+              appendLog('PASTECLIP: Clipboard is empty.', 'info');
+              return;
+            }
             const pasted = clipboard.map((e) => ({
               ...translateEntity(e, { x: 400, y: -400 }),
               id: createId(e.type),
             }));
             updateSpaceEntities((ents) => [...ents, ...pasted], true);
             setSelectedIds(new Set(pasted.map((p) => p.id)));
+            appendLog(`PASTECLIP: Pasted ${pasted.length} object(s).`, 'info');
           }
           if (act === 'select_all') setSelectedIds(new Set(visibleEntities.map((e) => e.id)));
           if (act === 'deselect') setSelectedIds(new Set());
@@ -8834,26 +9492,76 @@ function CadMasterApp() {
           switchLayout(nextId);
         }}
         onCustomizeToolbar={(tab) => openCustomizeToolbar(tab)}
-        toolbarVisibility={{
-          draw: toolbarConfig.draw.visible,
-          modify: toolbarConfig.modify.visible,
-          dimension: toolbarConfig.dimension.visible,
-        }}
+        toolbarVisibility={Object.fromEntries(
+          ALL_TOOLBAR_IDS.map((id) => [id, toolbarConfig[id].visible])
+        ) as Partial<Record<ToolbarId, boolean>>}
+        toolbarCollapsed={Object.fromEntries(
+          ALL_TOOLBAR_IDS.map((id) => [id, Boolean(toolbarConfig[id].collapsed)])
+        ) as Partial<Record<ToolbarId, boolean>>}
         onToggleToolbarVisibility={(tab) =>
           setToolbarConfig((prev) => ({
             ...prev,
             [tab]: { ...prev[tab], visible: !prev[tab].visible },
           }))
         }
-        onShowAllToolbars={() =>
+        onToggleToolbarCollapsed={(tab) =>
           setToolbarConfig((prev) => ({
-            draw: { ...prev.draw, visible: true },
-            modify: { ...prev.modify, visible: true },
-            dimension: { ...prev.dimension, visible: true },
+            ...prev,
+            [tab]: { ...prev[tab], collapsed: !prev[tab].collapsed },
           }))
         }
+        onExpandAllToolbars={() =>
+          setToolbarConfig((prev) => {
+            const next = { ...prev };
+            for (const id of ALL_TOOLBAR_IDS) {
+              next[id] = { ...next[id], collapsed: false };
+            }
+            return next;
+          })
+        }
+        onCollapseAllToolbars={() =>
+          setToolbarConfig((prev) => {
+            const next = { ...prev };
+            for (const id of ALL_TOOLBAR_IDS) {
+              next[id] = { ...next[id], collapsed: true };
+            }
+            return next;
+          })
+        }
+        onShowAllToolbars={() =>
+          setToolbarConfig((prev) => {
+            const next = { ...prev };
+            for (const id of ALL_TOOLBAR_IDS) {
+              next[id] = { ...next[id], visible: true };
+            }
+            return next;
+          })
+        }
         onResetToolbars={() => setToolbarConfig(getDefaultToolbarConfig())}
+        panelDockSide={panelDockConfig.dock}
+        panelCollapsed={Boolean(panelDockConfig.collapsed)}
+        onSetPanelDock={(dock) =>
+          setPanelDockConfig((prev) => ({ ...prev, dock, visible: true }))
+        }
+        onTogglePanelCollapsed={() =>
+          setPanelDockConfig((prev) => ({ ...prev, visible: true, collapsed: !prev.collapsed }))
+        }
+        onOpenMultiViewport={() => setActiveModal('multi_viewport')}
+        onSwitchLayout={(layoutId) => switchLayout(layoutId)}
         onOpenSystemModal={(m) => openSystemModal(m)}
+        onSelectMLeaderStyle={(styleId) => {
+          const found = doc.mleaderStyles?.find((s) => s.id === styleId);
+          updateDocument((prev) => ({ ...prev, activeMLeaderStyleId: styleId }), false);
+          if (found) {
+            const isMulti = activeCommand?.id !== 'LEADER';
+            updateLeaderDraftOpts((prev) => ({
+              ...leaderOptionsFromStyle(found, prev.textHeight, isMulti, doc.activeTextStyleId || 'txt_standard'),
+              placementOrder: prev.placementOrder,
+            }));
+            scheduleCanvasRender();
+            appendLog(`Active Multileader style: "${found.name}".`, 'info');
+          }
+        }}
         onToggleShowMarkups={() =>
           updateDocument(
             (prev) => ({
@@ -8863,6 +9571,48 @@ function CadMasterApp() {
             false
           )
         }
+        onToggleLayerPropById={(layerId, prop) =>
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              layers: prev.layers.map((l) => (l.id === layerId ? { ...l, [prop]: !l[prop] } : l)),
+            }),
+            false
+          )
+        }
+        onUpdateActiveLayer={(patch) =>
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              layers: prev.layers.map((l) => (l.id === prev.activeLayerId ? { ...l, ...patch } : l)),
+            }),
+            true
+          )
+        }
+        onQuickInsertBlock={(blockName) => startCommand('INSERT', { textParam: blockName })}
+        onSelectTextStyle={(styleId) => {
+          const st = doc.textStyles.find((t) => t.id === styleId);
+          updateDocument((prev) => ({ ...prev, activeTextStyleId: styleId }), false);
+          if (st) appendLog(`Active Text style: "${st.name}".`, 'info');
+        }}
+        onSelectDimStyle={(styleId) => {
+          const ds = doc.dimStyles.find((d) => d.id === styleId);
+          updateDocument((prev) => ({ ...prev, activeDimStyleId: styleId }), false);
+          if (ds) appendLog(`Active Dimension style: "${ds.name}".`, 'info');
+        }}
+        onSetAnnoScale={(name, ratio) => {
+          updateDocument(
+            (prev) => ({ ...prev, settings: { ...prev.settings, annoScale: name, annoScaleRatio: ratio } }),
+            false
+          );
+          appendLog(`Annotation scale set to ${name}.`, 'info');
+        }}
+        onSetVisualStyle={(visualStyle) => {
+          updateDocument(
+            (prev) => ({ ...prev, settings: { ...prev.settings, visualStyle } }),
+            false
+          );
+        }}
       />
 
       {/* DWG FastView Multi-Drawing Tabs Strip */}
@@ -9029,9 +9779,13 @@ function CadMasterApp() {
         {resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'left' && (
           <div
             style={{
-              width: resolvedPlatform === 'tablet' ? Math.min(panelDockConfig.width, 256) : panelDockConfig.width,
+              width: panelDockConfig.collapsed
+                ? 38
+                : resolvedPlatform === 'tablet'
+                ? Math.min(panelDockConfig.width, 256)
+                : panelDockConfig.width,
             }}
-            className="shrink-0 h-full overflow-hidden"
+            className="shrink-0 h-full overflow-hidden transition-[width] duration-150"
           >
             {renderDockablePalette('left')}
           </div>
@@ -9040,14 +9794,14 @@ function CadMasterApp() {
         {/* LEFT-SIDE CUSTOMIZABLE VERTICAL TOOLBARS (Desktop & Tablet in CAD Edit Mode) */}
         {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' && (
           <div className="flex shrink-0">
-            {(['draw', 'modify', 'dimension'] as ToolbarId[])
+            {ALL_TOOLBAR_IDS
               .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'left')
               .map((id) => (
                 <VerticalToolbarColumn
                   key={id}
                   toolbarId={id}
                   title={toolbarConfig[id].title}
-                  tools={id === 'draw' ? DRAW_TOOLS : id === 'modify' ? MODIFY_TOOLS : DIMENSION_TOOLS}
+                  tools={TOOLBAR_MASTER_TOOLS[id]}
                   config={toolbarConfig[id]}
                   activeCommand={activeCommand?.id || null}
                   onSelectCommand={startCommand}
@@ -9081,17 +9835,18 @@ function CadMasterApp() {
           }}
         >
           {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
-            (['draw', 'modify', 'dimension'] as ToolbarId[])
+            ALL_TOOLBAR_IDS
               .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'top')
               .map((id) => (
                 <HorizontalToolbarStrip
                   key={`top_${id}`}
                   toolbarId={id}
                   config={toolbarConfig[id]}
-                  tools={id === 'draw' ? DRAW_TOOLS : id === 'modify' ? MODIFY_TOOLS : DIMENSION_TOOLS}
+                  tools={TOOLBAR_MASTER_TOOLS[id]}
                   activeCommand={activeCommand?.id || null}
                   onSelectCommand={startCommand}
                   onOpenCustomize={openCustomizeToolbar}
+                  onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
                   dockSide="top"
                   onStartDragToolbar={startToolbarDrag}
                 />
@@ -9278,6 +10033,117 @@ function CadMasterApp() {
               }`}
             />
 
+            {/* In-Place On-Canvas Spot Text Editor */}
+            {spotTextEdit &&
+              (() => {
+                const ent = getSpaceEntities(doc).find((item) => item.id === spotTextEdit.entityId);
+                if (
+                  !ent ||
+                  (ent.type !== 'text' &&
+                    ent.type !== 'mtext' &&
+                    ent.type !== 'attdef' &&
+                    ent.type !== 'dimension' &&
+                    ent.type !== 'leader')
+                ) {
+                  return null;
+                }
+                const effCam = getEffectiveCamera(doc, camera, activeViewportId);
+                const scr = worldToScreen(spotTextEdit.worldAnchor, effCam);
+                const cw = canvasRef.current?.clientWidth || windowWidth;
+                const ch = canvasRef.current?.clientHeight || 560;
+                return (
+                  <SpotTextEditor
+                    key={ent.id}
+                    entity={ent}
+                    screenAnchor={scr}
+                    containerSize={{ width: cw, height: ch }}
+                    doc={doc}
+                    onCommit={(payload) => handleCommitSpotText(ent.id, payload)}
+                    onCancel={() => setSpotTextEdit(null)}
+                    onOpenFullLeaderEditor={(ldr, draft) => openFullLeaderEditorForEntity(ldr, draft)}
+                  />
+                );
+              })()}
+
+            {/* Floating On-Canvas Spot Object Quick-Edit Controls (QP) */}
+            {quickPropsEnabled &&
+              workspaceMode === 'edit' &&
+              !activeCommand &&
+              !spotTextEdit &&
+              !isPanning &&
+              !contextMenu &&
+              !selectionCycleMenu &&
+              !isTwoClickBoxSelecting &&
+              !gripDragRef.current?.active &&
+              selectedIds.size > 0 &&
+              (() => {
+                const spaceEnts = getSpaceEntities(doc);
+                const selectedEnts = spaceEnts.filter((item) => selectedIds.has(item.id));
+                if (selectedEnts.length === 0) return null;
+                const sig = selectedEnts.map((e) => e.id).join(',');
+                if (sig === spotObjectDismissedSig) return null;
+                const effCam = getEffectiveCamera(doc, camera, activeViewportId);
+                let minX = Infinity;
+                let minY = Infinity;
+                let maxX = -Infinity;
+                let maxY = -Infinity;
+                for (const ent of selectedEnts) {
+                  const bb = getEntityBBox(ent, doc.blocks);
+                  if (!bb) continue;
+                  const s1 = worldToScreen({ x: bb.minX, y: bb.minY }, effCam);
+                  const s2 = worldToScreen({ x: bb.maxX, y: bb.maxY }, effCam);
+                  minX = Math.min(minX, s1.x, s2.x);
+                  maxX = Math.max(maxX, s1.x, s2.x);
+                  minY = Math.min(minY, s1.y, s2.y);
+                  maxY = Math.max(maxY, s1.y, s2.y);
+                }
+                const cw = canvasRef.current?.clientWidth || windowWidth;
+                const ch = canvasRef.current?.clientHeight || 560;
+                if (!Number.isFinite(minX)) {
+                  minX = cw / 2 - 40;
+                  maxX = cw / 2 + 40;
+                  minY = ch / 2 - 20;
+                  maxY = ch / 2 + 20;
+                }
+                return (
+                  <SpotObjectEditor
+                    entities={selectedEnts}
+                    screenBBox={{ minX, minY, maxX, maxY }}
+                    containerSize={{ width: cw, height: ch }}
+                    doc={doc}
+                    onPatchEntities={(ids, updater) => {
+                      const idSet = new Set(ids);
+                      updateSpaceEntities(
+                        (ents) =>
+                          ents.map((item) =>
+                            idSet.has(item.id) && !isLayerLocked(item.layerId) ? updater(item) : item
+                          ),
+                        true
+                      );
+                    }}
+                    onRunCommand={(cmd) => startCommand(cmd)}
+                    onOpenSpotText={(ent) => openSpotTextForEntity(ent)}
+                    onOpenFullLeaderEditor={(ldr) => openFullLeaderEditorForEntity(ldr)}
+                    onOpenSystemModal={(modal) => {
+                      const only = selectedEnts[0];
+                      if (modal === 'bedit' && only?.type === 'blockref') {
+                        openSystemModal('bedit', { blockName: only.blockName });
+                      } else if (only) {
+                        openSystemModal(modal, { entityId: only.id });
+                      } else {
+                        openSystemModal(modal);
+                      }
+                    }}
+                    onOpenPropertiesPanel={() => {
+                      setRightTab('properties');
+                      setShowRightPanels(true);
+                    }}
+                    onDeleteSelected={() => startCommand('ERASE')}
+                    onDismiss={() => setSpotObjectDismissedSig(sig)}
+                  />
+                );
+              })()}
+
             {/* Dismissible On-Canvas Measure Result Card (DIST / AREA / ID) */}
             {measureResult && (
               <div
@@ -9352,7 +10218,7 @@ function CadMasterApp() {
                         Done ({activeCommand.selectedIdsAtStart.length})
                       </button>
                     )}
-                    {activeCommand.points.length > 0 && ['LINE', 'PLINE', 'MLINE', 'SPLINE', 'BOUNDARY', 'AREA', 'FENCE', 'WPOLYGON', 'CPOLYGON'].includes(activeCommand.id) && (
+                    {activeCommand.points.length > 0 && ['LINE', 'PLINE', 'MLINE', 'SPLINE', 'LEADER', 'MLEADER', 'BOUNDARY', 'AREA', 'FENCE', 'WPOLYGON', 'CPOLYGON'].includes(activeCommand.id) && (
                       <button
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
@@ -9396,7 +10262,9 @@ function CadMasterApp() {
                               ? 'Move (2pt)'
                               : activeCommand.id === 'WPOLYGON' || activeCommand.id === 'CPOLYGON' || activeCommand.id === 'FENCE'
                                 ? 'Select'
-                                : 'Finish'}
+                                : (activeCommand.id === 'LEADER' || activeCommand.id === 'MLEADER') && activeCommand.points.length >= 2
+                                  ? 'Finish & Text'
+                                  : 'Finish'}
                         </button>
                       )}
                     <button
@@ -9425,6 +10293,323 @@ function CadMasterApp() {
                     </button>
                   </div>
                 </div>
+                )}
+
+                {/* Live Inline Leader / Multileader Options Bar */}
+                {(activeCommand.id === 'LEADER' || activeCommand.id === 'MLEADER') && (
+                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#141820]/95 border border-[#38bdf8]/50 text-[10.5px] text-[#e2e8f0] shadow">
+                    <select
+                      aria-label="Leader Style"
+                      value={leaderDraftOpts.styleId}
+                      onChange={(e) => {
+                        const st = doc.mleaderStyles?.find((s) => s.id === e.target.value);
+                        if (!st) return;
+                        updateDocument((prev) => ({ ...prev, activeMLeaderStyleId: st.id }), false);
+                        updateLeaderDraftOpts((prev) => ({
+                          ...leaderOptionsFromStyle(
+                            st,
+                            prev.textHeight,
+                            activeCommand.id === 'MLEADER',
+                            doc.activeTextStyleId || 'txt_standard'
+                          ),
+                          placementOrder: prev.placementOrder,
+                        }));
+                        scheduleCanvasRender();
+                      }}
+                      className="bg-[#0e1116] border border-[#3a4354] rounded px-1.5 py-0.5 text-white text-[10.5px] max-w-[122px]"
+                    >
+                      {(doc.mleaderStyles || []).map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        updateLeaderDraftOpts((prev) => ({
+                          ...prev,
+                          leaderType: prev.leaderType === 'spline' ? 'straight' : 'spline',
+                        }));
+                        scheduleCanvasRender();
+                      }}
+                      className={`px-1.5 py-0.5 rounded border text-[10px] ${
+                        leaderDraftOpts.leaderType === 'spline'
+                          ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                          : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354]'
+                      }`}
+                      title="Toggle Straight / Spline (S)"
+                    >
+                      {leaderDraftOpts.leaderType === 'spline' ? 'Spline (S)' : 'Straight (S)'}
+                    </button>
+                    <select
+                      aria-label="Arrowhead Style"
+                      value={leaderDraftOpts.hasArrowhead ? leaderDraftOpts.arrowStyle : 'none'}
+                      onChange={(e) => {
+                        const v = e.target.value as DimensionArrowStyle;
+                        updateLeaderDraftOpts((prev) => ({ ...prev, hasArrowhead: v !== 'none', arrowStyle: v }));
+                        scheduleCanvasRender();
+                      }}
+                      className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                      title="Arrowhead style"
+                    >
+                      <option value="closed">Arrow: Closed</option>
+                      <option value="open">Arrow: Open</option>
+                      <option value="tick">Arrow: Tick</option>
+                      <option value="dot">Arrow: Dot</option>
+                      <option value="none">Arrow: None</option>
+                    </select>
+                    <select
+                      aria-label="Content Type"
+                      value={leaderDraftOpts.contentType}
+                      onChange={(e) => {
+                        const ct = e.target.value as LeaderDraftOptions['contentType'];
+                        updateLeaderDraftOpts((prev) => ({ ...prev, contentType: ct }));
+                        scheduleCanvasRender();
+                      }}
+                      className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                      title="Content type (T/B/N)"
+                    >
+                      <option value="mtext">MText (T)</option>
+                      <option value="block">Tag/Block (B)</option>
+                      <option value="none">None (N)</option>
+                    </select>
+                    {leaderDraftOpts.contentType === 'block' && (
+                      <select
+                        aria-label="Tag Shape"
+                        value={leaderDraftOpts.tagShape}
+                        onChange={(e) => {
+                          updateLeaderDraftOpts((prev) => ({ ...prev, tagShape: e.target.value as LeaderTagShape }));
+                          scheduleCanvasRender();
+                        }}
+                        className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                      >
+                        <option value="circle">Circle</option>
+                        <option value="hexagon">Hexagon</option>
+                        <option value="square">Square</option>
+                        <option value="triangle">Triangle</option>
+                        <option value="diamond">Diamond</option>
+                        <option value="slot">Slot</option>
+                        <option value="block">Block</option>
+                      </select>
+                    )}
+                    <label className="flex items-center gap-1 text-[10px] cursor-pointer" title="Dogleg landing (D)">
+                      <input
+                        type="checkbox"
+                        checked={leaderDraftOpts.hasDogleg}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          updateLeaderDraftOpts((prev) => ({
+                            ...prev,
+                            hasDogleg: on,
+                            doglegLength: on ? Math.max(prev.doglegLength, prev.textHeight * 1.25) : 0,
+                          }));
+                          scheduleCanvasRender();
+                        }}
+                      />
+                      <span>Dogleg</span>
+                    </label>
+                    {leaderDraftOpts.hasDogleg && (
+                      <input
+                        type="number"
+                        min="0"
+                        step="25"
+                        aria-label="Dogleg Length"
+                        value={Math.round(leaderDraftOpts.doglegLength)}
+                        onChange={(e) => {
+                          const v = Math.max(0, Number(e.target.value) || 0);
+                          updateLeaderDraftOpts((prev) => ({ ...prev, doglegLength: v }));
+                          scheduleCanvasRender();
+                        }}
+                        className="w-12 bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 font-mono-cad text-[10px] text-white"
+                        title="Dogleg length"
+                      />
+                    )}
+                    {leaderDraftOpts.contentType === 'mtext' && (
+                      <>
+                        <select
+                          aria-label="Frame Style"
+                          value={leaderDraftOpts.frameStyle}
+                          onChange={(e) => {
+                            updateLeaderDraftOpts((prev) => ({ ...prev, frameStyle: e.target.value as LeaderFrameStyle }));
+                            scheduleCanvasRender();
+                          }}
+                          className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                          title="Text frame (F)"
+                        >
+                          <option value="none">No Frame</option>
+                          <option value="rect">Box</option>
+                          <option value="rounded">Rounded</option>
+                          <option value="capsule">Capsule</option>
+                        </select>
+                        <select
+                          aria-label="Text Attachment"
+                          value={leaderDraftOpts.textAttachment}
+                          onChange={(e) => {
+                            updateLeaderDraftOpts((prev) => ({ ...prev, textAttachment: e.target.value as LeaderAttachmentMode }));
+                            scheduleCanvasRender();
+                          }}
+                          className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                          title="Text attachment"
+                        >
+                          <option value="top">Top</option>
+                          <option value="middle">Middle</option>
+                          <option value="bottom">Bottom</option>
+                          <option value="underline_top">UL Top</option>
+                          <option value="underline_bottom">UL Bot</option>
+                        </select>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        updateLeaderDraftOpts((prev) => ({ ...prev, backgroundMask: !prev.backgroundMask }));
+                        scheduleCanvasRender();
+                      }}
+                      className={`px-1.5 py-0.5 rounded border text-[10px] ${
+                        leaderDraftOpts.backgroundMask
+                          ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                          : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354]'
+                      }`}
+                      title="Toggle background mask (M)"
+                    >
+                      Mask (M)
+                    </button>
+                    <select
+                      aria-label="Placement Order"
+                      value={leaderDraftOpts.placementOrder}
+                      onChange={(e) => {
+                        const ord = e.target.value as LeaderPlacementOrder;
+                        updateLeaderDraftOpts((prev) => ({ ...prev, placementOrder: ord }));
+                        setActiveCommand((prev) =>
+                          prev ? { ...prev, textParam: ord, points: [], pendingLeaderText: undefined } : prev
+                        );
+                        scheduleCanvasRender();
+                      }}
+                      className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                      title="Pick order (H/L/C)"
+                    >
+                      <option value="head_first">Head 1st (H)</option>
+                      <option value="landing_first">Land 1st (L)</option>
+                      <option value="content_first">Text 1st (C)</option>
+                    </select>
+                    <select
+                      aria-label="Leader Points Mode"
+                      value={leaderDraftOpts.maxPoints}
+                      onChange={(e) => {
+                        updateLeaderDraftOpts((prev) => ({ ...prev, maxPoints: Number(e.target.value) }));
+                      }}
+                      className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                      title="Number of picks (2/3/P)"
+                    >
+                      <option value={2}>2-Pt</option>
+                      <option value={3}>3-Pt</option>
+                      <option value={0}>Multi</option>
+                    </select>
+                    <label className="flex items-center gap-1 text-[10px]">
+                      <span className="text-[#94a3b8]">H:</span>
+                      <input
+                        type="number"
+                        min="0.1"
+                        step="10"
+                        aria-label="Leader Text Height"
+                        value={leaderDraftOpts.textHeight}
+                        onChange={(e) => {
+                          const v = Math.max(0.01, Number(e.target.value) || 1);
+                          updateLeaderDraftOpts((prev) => ({ ...prev, textHeight: v }));
+                          scheduleCanvasRender();
+                        }}
+                        className="w-12 bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 font-mono-cad text-[10px] text-white"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => openSystemModal('mleaderstyle')}
+                      className="px-1.5 py-0.5 rounded bg-[#0f2936] hover:bg-[#163a4d] border border-[#0284c7]/60 text-[#7dd3fc] text-[10px]"
+                    >
+                      Styles...
+                    </button>
+                  </div>
+                )}
+
+                {activeCommand.id === 'MLEADER_ALIGN' && activeCommand.step >= 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#141820]/95 border border-[#38bdf8]/50 text-[10.5px] text-[#e2e8f0] shadow">
+                    <span className="text-[#94a3b8]">Axis:</span>
+                    {(['vertical', 'horizontal'] as const).map((ax) => (
+                      <button
+                        key={ax}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setActiveCommand((prev) => (prev ? { ...prev, textParam: ax } : prev));
+                          scheduleCanvasRender();
+                        }}
+                        className={`px-2 py-0.5 rounded border text-[10px] ${
+                          (activeCommand.textParam || 'vertical') === ax
+                            ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                            : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354]'
+                        }`}
+                      >
+                        {ax === 'vertical' ? 'Vertical (V)' : 'Horizontal (H)'}
+                      </button>
+                    ))}
+                    <label className="flex items-center gap-1 ml-1 text-[10px]">
+                      <span className="text-[#94a3b8]">Spacing (0=keep):</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="50"
+                        value={activeCommand.numericParam || 0}
+                        onChange={(e) => {
+                          const v = Math.max(0, Number(e.target.value) || 0);
+                          setActiveCommand((prev) => (prev ? { ...prev, numericParam: v } : prev));
+                          scheduleCanvasRender();
+                        }}
+                        className="w-16 bg-[#0e1116] border border-[#3a4354] rounded px-1.5 py-0.5 font-mono-cad text-[10px] text-white"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {activeCommand.id === 'MLEADER_COLLECT' && activeCommand.step >= 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#141820]/95 border border-[#fbbf24]/50 text-[10.5px] text-[#e2e8f0] shadow">
+                    <span className="text-[#94a3b8]">Separator:</span>
+                    {(
+                      [
+                        { id: 'newline', label: 'New Line (N)' },
+                        { id: 'comma', label: 'Comma (C)' },
+                        { id: 'space', label: 'Space (S)' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setActiveCommand((prev) => (prev ? { ...prev, textParam: opt.id } : prev));
+                          scheduleCanvasRender();
+                        }}
+                        className={`px-2 py-0.5 rounded border text-[10px] ${
+                          (activeCommand.textParam || 'newline') === opt.id
+                            ? 'bg-[#fbbf24] text-[#0f172a] border-[#fde68a] font-semibold'
+                            : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => finishMultiPointCommand(false)}
+                      className="px-2 py-0.5 rounded bg-[#38bdf8] text-[#0f172a] font-semibold text-[10px] ml-1"
+                    >
+                      Collect Here
+                    </button>
+                  </div>
                 )}
 
                 {/* Inline Friendly Parameter Bar for Parameterized Commands */}
@@ -10452,6 +11637,16 @@ function CadMasterApp() {
                           }}
                         />
                         <CtxItem
+                          label="Multi-Viewport Builder (VPORTS)..."
+                          onClick={() => {
+                            setLayoutContextMenu(null);
+                            if (docRef.current.activeLayoutId !== ctxLay.id) {
+                              switchLayout(ctxLay.id);
+                            }
+                            setActiveModal('multi_viewport');
+                          }}
+                        />
+                        <CtxItem
                           label="Page Setup / Print..."
                           onClick={() => {
                             setLayoutContextMenu(null);
@@ -10595,17 +11790,18 @@ function CadMasterApp() {
           </div>
           )}
           {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
-            (['draw', 'modify', 'dimension'] as ToolbarId[])
+            ALL_TOOLBAR_IDS
               .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'bottom')
               .map((id) => (
                 <HorizontalToolbarStrip
                   key={`bottom_${id}`}
                   toolbarId={id}
                   config={toolbarConfig[id]}
-                  tools={id === 'draw' ? DRAW_TOOLS : id === 'modify' ? MODIFY_TOOLS : DIMENSION_TOOLS}
+                  tools={TOOLBAR_MASTER_TOOLS[id]}
                   activeCommand={activeCommand?.id || null}
                   onSelectCommand={startCommand}
                   onOpenCustomize={openCustomizeToolbar}
+                  onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
                   dockSide="bottom"
                   onStartDragToolbar={startToolbarDrag}
                 />
@@ -10615,14 +11811,14 @@ function CadMasterApp() {
         {/* RIGHT-SIDE CUSTOMIZABLE VERTICAL TOOLBARS (Desktop & Tablet in CAD Edit Mode) */}
         {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' && (
           <div className="flex shrink-0">
-            {(['draw', 'modify', 'dimension'] as ToolbarId[])
+            {ALL_TOOLBAR_IDS
               .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'right')
               .map((id) => (
                 <VerticalToolbarColumn
                   key={id}
                   toolbarId={id}
                   title={toolbarConfig[id].title}
-                  tools={id === 'draw' ? DRAW_TOOLS : id === 'modify' ? MODIFY_TOOLS : DIMENSION_TOOLS}
+                  tools={TOOLBAR_MASTER_TOOLS[id]}
                   config={toolbarConfig[id]}
                   activeCommand={activeCommand?.id || null}
                   onSelectCommand={startCommand}
@@ -10640,9 +11836,13 @@ function CadMasterApp() {
         {resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'right' && (
           <div
             style={{
-              width: resolvedPlatform === 'tablet' ? Math.min(panelDockConfig.width, 256) : panelDockConfig.width,
+              width: panelDockConfig.collapsed
+                ? 38
+                : resolvedPlatform === 'tablet'
+                ? Math.min(panelDockConfig.width, 256)
+                : panelDockConfig.width,
             }}
-            className="shrink-0 h-full overflow-hidden"
+            className="shrink-0 h-full overflow-hidden transition-[width] duration-150"
           >
             {renderDockablePalette('right')}
           </div>
@@ -10650,14 +11850,14 @@ function CadMasterApp() {
 
         {/* FLOATING TOOLBAR WINDOWS */}
         {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
-          (['draw', 'modify', 'dimension'] as ToolbarId[])
+          ALL_TOOLBAR_IDS
             .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'floating')
             .map((id) => (
               <FloatingToolbarWindow
                 key={`float_${id}`}
                 toolbarId={id}
                 config={toolbarConfig[id]}
-                tools={id === 'draw' ? DRAW_TOOLS : id === 'modify' ? MODIFY_TOOLS : DIMENSION_TOOLS}
+                tools={TOOLBAR_MASTER_TOOLS[id]}
                 activeCommand={activeCommand?.id || null}
                 onSelectCommand={startCommand}
                 onOpenCustomize={openCustomizeToolbar}
@@ -10666,47 +11866,49 @@ function CadMasterApp() {
               />
             ))}
 
-        {/* FLOATING PALETTE WINDOW (Draggable + Resizable) */}
+        {/* FLOATING PALETTE WINDOW (Draggable + Resizable + Collapsible) */}
         {resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'floating' && (
           <div
             style={{
               left: panelDockConfig.floatX,
               top: panelDockConfig.floatY,
               width: panelDockConfig.width,
-              height: panelDockConfig.floatHeight,
+              height: panelDockConfig.collapsed ? 'auto' : panelDockConfig.floatHeight,
             }}
             onMouseDown={(e) => e.stopPropagation()}
             className="absolute z-30 max-w-[92vw] max-h-[85vh] overflow-hidden rounded shadow-2xl"
           >
             {renderDockablePalette('floating')}
-            <div
-              title="Resize palette"
-              onPointerDown={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                const startX = e.clientX;
-                const startY = e.clientY;
-                const startW = panelDockConfig.width;
-                const startH = panelDockConfig.floatHeight;
-                const onMove = (ev: PointerEvent) => {
-                  const nextW = Math.max(240, Math.min(520, startW + (ev.clientX - startX)));
-                  const nextH = Math.max(240, Math.min(820, startH + (ev.clientY - startY)));
-                  setPanelDockConfig((prev) => ({ ...prev, width: nextW, floatHeight: nextH }));
-                };
-                const onUp = () => {
-                  window.removeEventListener('pointermove', onMove);
-                  window.removeEventListener('pointerup', onUp);
-                  window.removeEventListener('pointercancel', onUp);
-                };
-                window.addEventListener('pointermove', onMove);
-                window.addEventListener('pointerup', onUp);
-                window.addEventListener('pointercancel', onUp);
-              }}
-              className="absolute right-0 bottom-0 w-3.5 h-3.5 cursor-nwse-resize z-40"
-              style={{
-                background: 'linear-gradient(135deg, transparent 50%, #38bdf8 50%, #38bdf8 65%, transparent 65%, transparent 80%, #38bdf8 80%)',
-              }}
-            />
+            {!panelDockConfig.collapsed && (
+              <div
+                title="Resize palette"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const startX = e.clientX;
+                  const startY = e.clientY;
+                  const startW = panelDockConfig.width;
+                  const startH = panelDockConfig.floatHeight;
+                  const onMove = (ev: PointerEvent) => {
+                    const nextW = Math.max(240, Math.min(520, startW + (ev.clientX - startX)));
+                    const nextH = Math.max(240, Math.min(820, startH + (ev.clientY - startY)));
+                    setPanelDockConfig((prev) => ({ ...prev, width: nextW, floatHeight: nextH }));
+                  };
+                  const onUp = () => {
+                    window.removeEventListener('pointermove', onMove);
+                    window.removeEventListener('pointerup', onUp);
+                    window.removeEventListener('pointercancel', onUp);
+                  };
+                  window.addEventListener('pointermove', onMove);
+                  window.addEventListener('pointerup', onUp);
+                  window.addEventListener('pointercancel', onUp);
+                }}
+                className="absolute right-0 bottom-0 w-3.5 h-3.5 cursor-nwse-resize z-40"
+                style={{
+                  background: 'linear-gradient(135deg, transparent 50%, #38bdf8 50%, #38bdf8 65%, transparent 65%, transparent 80%, #38bdf8 80%)',
+                }}
+              />
+            )}
           </div>
         )}
 
@@ -10787,6 +11989,7 @@ function CadMasterApp() {
         coordReadoutRef={coordReadoutRef}
         spaceBadgeLabel={isModelSpace ? 'MODEL' : activeViewportId ? 'MODEL (VP)' : 'PAPER'}
         settings={doc.settings}
+        annoScaleList={doc.annoScaleList}
         onToggleSetting={(key) =>
           updateDocument(
             (prev) => ({
@@ -10796,6 +11999,61 @@ function CadMasterApp() {
             false
           )
         }
+        onUpdateSettings={(patch) =>
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              settings: { ...prev.settings, ...patch },
+            }),
+            false
+          )
+        }
+        onToggleOsnapMode={(mode) =>
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              settings: {
+                ...prev.settings,
+                osnapModes: {
+                  ...prev.settings.osnapModes,
+                  [mode]: !prev.settings.osnapModes?.[mode],
+                },
+              },
+            }),
+            false
+          )
+        }
+        onSetAllOsnapModes={(enabled) =>
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              settings: {
+                ...prev.settings,
+                osnap: enabled ? true : prev.settings.osnap,
+                osnapModes: {
+                  endpoint: enabled,
+                  midpoint: enabled,
+                  center: enabled,
+                  node: enabled,
+                  quadrant: enabled,
+                  intersection: enabled,
+                  perpendicular: enabled,
+                  tangent: enabled,
+                  nearest: enabled,
+                  extension: enabled,
+                  parallel: enabled,
+                },
+              },
+            }),
+            false
+          )
+        }
+        onExecuteCommand={(cmd) => startCommand(cmd)}
+        quickPropsEnabled={quickPropsEnabled}
+        onToggleQuickProps={() => {
+          setSpotObjectDismissedSig('');
+          toggleQuickProps();
+        }}
         isModelSpace={isModelSpace || Boolean(activeViewportId)}
         onToggleModelPaper={() => {
           if (!isModelSpace && activeLayout && activeLayout.viewports.length > 0) {
@@ -10813,7 +12071,7 @@ function CadMasterApp() {
         onOpenSettings={() => setActiveModal('settings')}
         onOpenUnits={() => setActiveModal('units')}
         compact={resolvedPlatform === 'phone'}
-        directTypeEnabled={!activeModal && !systemModalState && !textModalPrompt && !arrayModalOpen && !findBarOpen}
+        directTypeEnabled={!activeModal && !systemModalState && !leaderEditorState && !spotTextEdit && !textModalPrompt && !arrayModalOpen && !findBarOpen}
         multiSelectMode={multiSelectMode}
         selectedCount={selectedIds.size}
         onToggleMultiSelect={() => setMultiSelectMode((v) => !v)}
@@ -11026,6 +12284,26 @@ function CadMasterApp() {
           onClose={() => setActiveModal(null)}
         />
       )}
+      {activeModal === 'multi_viewport' && (
+        <MultiViewportModal
+          doc={doc}
+          onUpdateDocument={updateDocument}
+          onSwitchLayout={switchLayout}
+          onStartCornerDraw={() => {
+            setActiveModal(null);
+            startCommand('MVIEW');
+          }}
+          onEnterMspace={(vpId) => {
+            activeViewportIdRef.current = vpId;
+            selectedViewportIdRef.current = null;
+            setSelectedViewportId(null);
+            setSelectedIds(new Set());
+            setActiveViewportId(vpId);
+          }}
+          onNotify={(msg, kind) => showSaveToast(msg, kind || 'success')}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
       {activeModal === 'qselect' && (
         <QSelectModal
           entities={visibleEntities}
@@ -11064,6 +12342,167 @@ function CadMasterApp() {
           }}
           onNotify={(msg, kind) => showSaveToast(msg, kind === 'error' ? 'error' : 'success')}
           onClose={() => setSystemModalState(null)}
+        />
+      )}
+
+      {/* Leader / Multileader Rich Editor Modal */}
+      {leaderEditorState && (
+        <LeaderEditorModal
+          mode={leaderEditorState.mode}
+          isMulti={leaderEditorState.isMulti}
+          initialText={leaderEditorState.initialText}
+          initialOptions={leaderEditorState.initialOptions}
+          initialSide={leaderEditorState.initialSide}
+          doc={doc}
+          branchCount={leaderEditorState.branchCount}
+          onConfirm={({ text, isMulti, options }) => {
+            const nextDraft: LeaderDraftOptions = {
+              ...options,
+              defaultText: text.trim().length > 0 ? text : options.defaultText,
+            };
+            updateLeaderDraftOpts(nextDraft);
+            if (leaderEditorState.mode === 'create' && leaderEditorState.contentFirstAnchor) {
+              const anchor = leaderEditorState.contentFirstAnchor;
+              setActiveCommand((prev) => ({
+                id: isMulti ? 'MLEADER' : 'LEADER',
+                step: prev?.step ?? 0,
+                points: [anchor],
+                refs: [],
+                selectedIdsAtStart: [],
+                numericParam: 0,
+                numericParam2: 0,
+                textParam: 'content_first',
+                targetEntityIds: [],
+                pendingLeaderText: text,
+              }));
+              appendLog(
+                `${isMulti ? 'MLEADER' : 'LEADER'}: Text captured. Now pick arrowhead tip point.`,
+                'command'
+              );
+              setLeaderEditorState(null);
+              scheduleCanvasRender();
+              return;
+            }
+            if (leaderEditorState.mode === 'create' && leaderEditorState.points) {
+              const baseProps = baseEntityProps();
+              const created: LeaderEntity = {
+                ...baseProps,
+                id: createId('lead'),
+                type: 'leader',
+                points: leaderEditorState.points,
+                text,
+                textHeight: options.textHeight,
+                isMulti,
+                ...applyOptionsToLeaderFields(options),
+              };
+              updateSpaceEntities((ents) => [...ents, created], true);
+              appendLog(`${isMulti ? 'MLEADER' : 'LEADER'}: Placed callout.`, 'info');
+              setLeaderEditorState(null);
+              return;
+            }
+            if (leaderEditorState.mode === 'edit' && leaderEditorState.entityId) {
+              const targetId = leaderEditorState.entityId;
+              updateSpaceEntities(
+                (ents) =>
+                  ents.map((item) =>
+                    item.id === targetId && item.type === 'leader'
+                      ? {
+                          ...item,
+                          text,
+                          isMulti,
+                          textHeight: options.textHeight,
+                          ...applyOptionsToLeaderFields(options),
+                        }
+                      : item
+                  ),
+                true
+              );
+              appendLog(`Updated ${isMulti ? 'MULTILEADER' : 'LEADER'} text & formatting.`, 'info');
+              setLeaderEditorState(null);
+            }
+          }}
+          onCancel={() => setLeaderEditorState(null)}
+          onAddBranch={
+            leaderEditorState.mode === 'edit' && leaderEditorState.entityId
+              ? () => {
+                  const targetId = leaderEditorState.entityId!;
+                  setActiveCommand({
+                    id: 'ADD_LEADER',
+                    step: 0,
+                    points: [],
+                    refs: [],
+                    selectedIdsAtStart: [targetId],
+                    numericParam: 0,
+                    numericParam2: 0,
+                    textParam: '',
+                    targetEntityIds: [targetId],
+                  });
+                  appendLog('ADD_LEADER: Click new arrow tip location(s), press ESC when done.', 'command');
+                }
+              : undefined
+          }
+          onRemoveLastBranch={
+            leaderEditorState.mode === 'edit' && leaderEditorState.entityId
+              ? () => {
+                  const targetId = leaderEditorState.entityId!;
+                  updateSpaceEntities(
+                    (ents) =>
+                      ents.map((item) =>
+                        item.id === targetId && item.type === 'leader' && (item.branches?.length || 0) > 0
+                          ? removeBranchFromLeader(item, (item.branches?.length || 1) - 1)
+                          : item
+                      ),
+                    true
+                  );
+                  setLeaderEditorState((prev) =>
+                    prev ? { ...prev, branchCount: Math.max(0, (prev.branchCount || 0) - 1) } : null
+                  );
+                  appendLog('REMOVE_LEADER: Removed last branch arm.', 'info');
+                }
+              : undefined
+          }
+          onSaveAsStyle={(name, opts) => {
+            const createdStyle: MLeaderStyle = {
+              id: createId('mlstyle'),
+              name,
+              leaderType: opts.leaderType,
+              maxPoints: opts.maxPoints,
+              hasArrowhead: opts.hasArrowhead,
+              arrowStyle: opts.arrowStyle,
+              arrowSize: opts.arrowSize,
+              hasDogleg: opts.hasDogleg,
+              doglegLength: opts.doglegLength,
+              landingGap: opts.landingGap,
+              textHeight: opts.textHeight,
+              textStyleId: opts.textStyleId,
+              textColor: opts.textColor,
+              leaderColor: opts.leaderColor,
+              contentType: opts.contentType,
+              tagShape: opts.tagShape,
+              blockName: opts.blockName || undefined,
+              tagSize: opts.tagSize,
+              textAttachment: opts.textAttachment,
+              textAlign: opts.textAlign,
+              textWidth: opts.textWidth > 0 ? opts.textWidth : undefined,
+              lineSpacingFactor: opts.lineSpacingFactor,
+              frameStyle: opts.frameStyle,
+              boxed: opts.frameStyle !== 'none',
+              backgroundMask: opts.backgroundMask,
+              backgroundMaskColor: opts.backgroundMaskColor || undefined,
+              annotative: opts.annotative,
+              defaultText: opts.defaultText || undefined,
+            };
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                mleaderStyles: [...(prev.mleaderStyles || []), createdStyle],
+                activeMLeaderStyleId: createdStyle.id,
+              }),
+              true
+            );
+            updateLeaderDraftOpts((prev) => ({ ...prev, styleId: createdStyle.id }));
+            appendLog(`MLEADERSTYLE: Saved and activated style "${name}".`, 'info');
+          }}
         />
       )}
 
@@ -11133,41 +12572,48 @@ const InlinePromptModal: React.FC<{
 }> = ({ title, defaultValue, hint, onConfirm, onCancel }) => {
   const [val, setVal] = useState(defaultValue);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onCancel}>
-      <div
-        className="w-full max-w-sm bg-[#22262f] border border-[#3d4554] rounded-md p-4 space-y-3 text-xs shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="font-semibold text-white">{title}</div>
-        {hint && <div className="text-[11px] text-[#94a3b8] leading-snug">{hint}</div>}
-        <textarea
-          autoFocus
-          rows={3}
-          value={val}
-          onChange={(e) => setVal(e.target.value)}
-          onFocus={(e) => e.currentTarget.select()}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              onConfirm(val);
-            }
-          }}
-          className="w-full bg-[#13161c] border border-[#343b48] rounded p-2 text-white focus:outline-none focus:border-[#38bdf8]"
-        />
+    <UniversalWindow
+      title={title}
+      subtitle={hint}
+      width="max-w-sm"
+      minWidth={280}
+      maximizable={false}
+      onClose={onCancel}
+      bodyClassName="p-3.5 text-xs space-y-3"
+      footer={
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onCancel} className="px-3 py-1.5 rounded bg-[#2c3340] text-[#cbd5e1]">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="px-3 py-1 rounded bg-[#2c3340] hover:bg-[#384152] text-[#cbd5e1] text-[11px]"
+          >
             Cancel
           </button>
           <button
             type="button"
             onClick={() => onConfirm(val)}
-            className="px-3 py-1.5 rounded bg-[#38bdf8] text-[#0f172a] font-semibold"
+            className="px-3 py-1 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold text-[11px]"
           >
             Confirm
           </button>
         </div>
-      </div>
-    </div>
+      }
+    >
+      <textarea
+        autoFocus
+        rows={3}
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            onConfirm(val);
+          }
+        }}
+        className="w-full bg-[#13161c] border border-[#343b48] rounded p-2 text-white font-mono-cad focus:outline-none focus:border-[#38bdf8]"
+      />
+    </UniversalWindow>
   );
 };
 
@@ -11180,63 +12626,81 @@ const ArrayPromptModal: React.FC<{
   const [rowSpace, setRowSpace] = useState(1200);
   const [colSpace, setColSpace] = useState(1500);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="w-full max-w-sm bg-[#22262f] border border-[#3d4554] rounded-md p-4 space-y-3 text-xs">
-        <div className="font-semibold text-white">Rectangular Array</div>
-        <div className="grid grid-cols-2 gap-2.5">
-          <label className="space-y-1">
-            <span className="text-[#94a3b8]">Rows</span>
-            <input
-              type="number"
-              min={1}
-              max={50}
-              value={rows}
-              onChange={(e) => setRows(Math.max(1, Number(e.target.value) || 1))}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[#94a3b8]">Columns</span>
-            <input
-              type="number"
-              min={1}
-              max={50}
-              value={cols}
-              onChange={(e) => setCols(Math.max(1, Number(e.target.value) || 1))}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[#94a3b8]">Row Offset</span>
-            <input
-              type="number"
-              value={rowSpace}
-              onChange={(e) => setRowSpace(Number(e.target.value) || 0)}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[#94a3b8]">Column Offset</span>
-            <input
-              type="number"
-              value={colSpace}
-              onChange={(e) => setColSpace(Number(e.target.value) || 0)}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white"
-            />
-          </label>
-        </div>
+    <UniversalWindow
+      title="Rectangular Array"
+      subtitle="Distribute copies across rows and columns"
+      width="max-w-sm"
+      minWidth={280}
+      maximizable={false}
+      onClose={onCancel}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          onConfirm(rows, cols, rowSpace, colSpace);
+        }
+      }}
+      bodyClassName="p-3.5 text-xs"
+      footer={
         <div className="flex justify-end gap-2">
-          <button onClick={onCancel} className="px-3 py-1.5 rounded bg-[#2c3340] text-[#cbd5e1]">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="px-3 py-1 rounded bg-[#2c3340] hover:bg-[#384152] text-[#cbd5e1] text-[11px]"
+          >
             Cancel
           </button>
           <button
+            type="button"
             onClick={() => onConfirm(rows, cols, rowSpace, colSpace)}
-            className="px-3 py-1.5 rounded bg-[#38bdf8] text-[#0f172a] font-semibold"
+            className="px-3 py-1 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold text-[11px]"
           >
             Create Array
           </button>
         </div>
+      }
+    >
+      <div className="grid grid-cols-2 gap-2.5">
+        <label className="space-y-1">
+          <span className="text-[#94a3b8]">Rows</span>
+          <input
+            type="number"
+            min={1}
+            max={50}
+            value={rows}
+            onChange={(e) => setRows(Math.max(1, Number(e.target.value) || 1))}
+            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white font-mono-cad"
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="text-[#94a3b8]">Columns</span>
+          <input
+            type="number"
+            min={1}
+            max={50}
+            value={cols}
+            onChange={(e) => setCols(Math.max(1, Number(e.target.value) || 1))}
+            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white font-mono-cad"
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="text-[#94a3b8]">Row Offset</span>
+          <input
+            type="number"
+            value={rowSpace}
+            onChange={(e) => setRowSpace(Number(e.target.value) || 0)}
+            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white font-mono-cad"
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="text-[#94a3b8]">Column Offset</span>
+          <input
+            type="number"
+            value={colSpace}
+            onChange={(e) => setColSpace(Number(e.target.value) || 0)}
+            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white font-mono-cad"
+          />
+        </label>
       </div>
-    </div>
+    </UniversalWindow>
   );
 };

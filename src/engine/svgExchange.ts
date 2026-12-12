@@ -10,6 +10,7 @@ import {
   resolveEffectiveDimStyle,
 } from './math';
 import { getTableGridAndTextGeometry, tessellatePolylinePoints } from './drawingTools';
+import { buildTagShapePolygon, computeLeaderLayout } from './leaderGeometry';
 import type { DxfConversionReport } from './dxf';
 import { renderCadViewport } from './renderer';
 import { createBlankMetricDocument } from './templates';
@@ -272,24 +273,68 @@ export function exportToSvg(
       }
 
       case 'leader': {
-        if (ent.points.length >= 2) {
-          const ptsAttr = ent.points.map((p) => `${p.x.toFixed(3)},${(-p.y).toFixed(3)}`).join(' ');
-          out.push(`<polyline points="${ptsAttr}" ${common} />`);
-        }
-        if (ent.branches) {
-          for (const br of ent.branches) {
-            if (br.length >= 2) {
-              const ptsAttr = br.map((p) => `${p.x.toFixed(3)},${(-p.y).toFixed(3)}`).join(' ');
-              out.push(`<polyline points="${ptsAttr}" ${common} />`);
+        const layout = computeLeaderLayout(ent, doc);
+        const ldrStroke = layout.leaderColor ? resolveSvgStroke(layout.leaderColor, layer, bg) : stroke;
+        const textClr = layout.textColor ? resolveSvgStroke(layout.textColor, layer, bg) : stroke;
+        const ldrCommon = common.replace(/stroke="[^"]*"/, `stroke="${escapeXml(ldrStroke)}"`);
+        const maskFill = layout.backgroundMaskColor || (bg === 'light' ? '#ffffff' : '#0b0e14');
+
+        for (const arm of layout.arms) {
+          if (arm.strokePts.length < 2) continue;
+          const ptsAttr = arm.strokePts.map((p) => `${p.x.toFixed(3)},${(-p.y).toFixed(3)}`).join(' ');
+          out.push(`<polyline points="${ptsAttr}" ${ldrCommon} />`);
+          if (layout.hasArrowhead && layout.arrowStyle !== 'none') {
+            const ang = Math.atan2(-(arm.arrowTip.y - arm.arrowFrom.y), arm.arrowTip.x - arm.arrowFrom.x);
+            const tx = arm.arrowTip.x;
+            const ty = -arm.arrowTip.y;
+            const sz = layout.arrowSize;
+            const spread = 0.28;
+            if (layout.arrowStyle === 'dot') {
+              out.push(`<circle cx="${tx.toFixed(3)}" cy="${ty.toFixed(3)}" r="${(sz * 0.26).toFixed(3)}" fill="${escapeXml(ldrStroke)}" />`);
+            } else if (layout.arrowStyle === 'tick') {
+              const r = sz * 0.55;
+              const ta = ang + Math.PI / 4;
+              out.push(`<line x1="${(tx - r * Math.cos(ta)).toFixed(3)}" y1="${(ty - r * Math.sin(ta)).toFixed(3)}" x2="${(tx + r * Math.cos(ta)).toFixed(3)}" y2="${(ty + r * Math.sin(ta)).toFixed(3)}" stroke="${escapeXml(ldrStroke)}" stroke-width="${(Number(sw) * 1.4).toFixed(3)}" />`);
+            } else {
+              const x1 = tx - sz * Math.cos(ang - spread);
+              const y1 = ty - sz * Math.sin(ang - spread);
+              const x2 = tx - sz * Math.cos(ang + spread);
+              const y2 = ty - sz * Math.sin(ang + spread);
+              if (layout.arrowStyle === 'open') {
+                out.push(`<polyline points="${x1.toFixed(3)},${y1.toFixed(3)} ${tx.toFixed(3)},${ty.toFixed(3)} ${x2.toFixed(3)},${y2.toFixed(3)}" fill="none" stroke="${escapeXml(ldrStroke)}" stroke-width="${sw}" />`);
+              } else {
+                out.push(`<polygon points="${tx.toFixed(3)},${ty.toFixed(3)} ${x1.toFixed(3)},${y1.toFixed(3)} ${x2.toFixed(3)},${y2.toFixed(3)}" fill="${escapeXml(ldrStroke)}" />`);
+              }
             }
           }
         }
-        if (ent.text && ent.points.length >= 1) {
-          const last = ent.points[ent.points.length - 1];
-          const textClr = ent.textColor ? resolveSvgStroke(ent.textColor, layer, bg) : stroke;
-          out.push(
-            `<text x="${last.x.toFixed(3)}" y="${(-last.y).toFixed(3)}" font-size="${ent.textHeight.toFixed(2)}" font-family="sans-serif" fill="${escapeXml(textClr)}">${escapeXml(ent.text)}</text>`
-          );
+        if (layout.underlineSeg) {
+          const [ua, ub] = layout.underlineSeg;
+          out.push(`<line x1="${ua.x.toFixed(3)}" y1="${(-ua.y).toFixed(3)}" x2="${ub.x.toFixed(3)}" y2="${(-ub.y).toFixed(3)}" ${ldrCommon} />`);
+        }
+        if (layout.contentType === 'block' && layout.tagCenter) {
+          const poly = buildTagShapePolygon(layout.tagShape, layout.tagCenter, layout.tagRx, layout.tagRy);
+          const ptsAttr = poly.map((p) => `${p.x.toFixed(3)},${(-p.y).toFixed(3)}`).join(' ');
+          const fillAttr = layout.backgroundMask ? escapeXml(maskFill) : 'none';
+          out.push(`<polygon points="${ptsAttr}" fill="${fillAttr}" stroke="${escapeXml(ldrStroke)}" stroke-width="${sw}" />`);
+          if (layout.lines[0]) {
+            out.push(`<text x="${layout.tagCenter.x.toFixed(3)}" y="${(-layout.tagCenter.y).toFixed(3)}" font-size="${(layout.effectiveTextHeight * 0.86).toFixed(2)}" font-family="sans-serif" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="${escapeXml(textClr)}">${escapeXml(layout.lines[0])}</text>`);
+          }
+        } else if (layout.contentType === 'mtext' && layout.lines.length > 0) {
+          if (layout.frameBox && (layout.backgroundMask || layout.frameStyle !== 'none')) {
+            const fw = layout.frameBox.maxX - layout.frameBox.minX;
+            const fh = layout.frameBox.maxY - layout.frameBox.minY;
+            const rx = layout.frameStyle === 'capsule' ? fh / 2 : layout.frameStyle === 'rounded' ? fh * 0.22 : 0;
+            const fillAttr = layout.backgroundMask ? escapeXml(maskFill) : 'none';
+            const strokeAttr = layout.frameStyle !== 'none' ? escapeXml(ldrStroke) : 'none';
+            out.push(`<rect x="${layout.frameBox.minX.toFixed(3)}" y="${(-layout.frameBox.maxY).toFixed(3)}" width="${fw.toFixed(3)}" height="${fh.toFixed(3)}" rx="${rx.toFixed(3)}" fill="${fillAttr}" stroke="${strokeAttr}" stroke-width="${sw}" />`);
+          }
+          const anchor = layout.textAlign === 'center' ? 'middle' : layout.textAlign === 'right' ? 'end' : 'start';
+          for (let li = 0; li < layout.lines.length; li++) {
+            out.push(
+              `<text x="${layout.textAnchorX.toFixed(3)}" y="${(-layout.lineYs[li]).toFixed(3)}" font-size="${layout.effectiveTextHeight.toFixed(2)}" font-family="sans-serif" text-anchor="${anchor}" dominant-baseline="central" fill="${escapeXml(textClr)}">${escapeXml(layout.lines[li])}</text>`
+            );
+          }
         }
         break;
       }

@@ -1,7 +1,9 @@
 import React, { useRef, useState } from 'react';
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   GripHorizontal,
   GripVertical,
   RotateCw,
@@ -11,17 +13,36 @@ import {
 import { CadToolIcon } from './CadIcons';
 import { getCommandDefinition, type CadCommandId } from '../engine/commands';
 import {
+  ALL_TOOLBAR_IDS,
+  ANNOTATION_TOOLS,
   DIMENSION_TOOLS,
   DRAW_TOOLS,
+  INQUIRY_TOOLS,
+  LAYERS_TOOLS,
   MODIFY_TOOLS,
+  TOOLBAR_DISPLAY_LABELS,
+  TOOLBAR_MASTER_TOOLS,
+  VIEW_TOOLS,
   getDefaultSingleToolbarConfig,
   getVisibleToolsForToolbar,
   type SingleToolbarConfig,
   type ToolButtonSpec,
+  type ToolbarDockSide,
   type ToolbarId,
 } from '../engine/toolbarConfig';
 
-export { DRAW_TOOLS, MODIFY_TOOLS, DIMENSION_TOOLS, type ToolButtonSpec };
+export {
+  ALL_TOOLBAR_IDS,
+  ANNOTATION_TOOLS,
+  DIMENSION_TOOLS,
+  DRAW_TOOLS,
+  INQUIRY_TOOLS,
+  LAYERS_TOOLS,
+  MODIFY_TOOLS,
+  TOOLBAR_MASTER_TOOLS,
+  VIEW_TOOLS,
+  type ToolButtonSpec,
+};
 
 export type StartToolbarDragHandler = (
   toolbarId: ToolbarId,
@@ -30,6 +51,16 @@ export type StartToolbarDragHandler = (
   grabOffsetX: number,
   grabOffsetY: number
 ) => void;
+
+const TOOLBAR_LEAD_ICON: Record<ToolbarId, CadCommandId> = {
+  draw: 'LINE',
+  modify: 'MOVE',
+  dimension: 'DIMLINEAR',
+  annotation: 'MTEXT',
+  view: 'ZOOM_EXTENTS',
+  layers: 'LAYER',
+  inquiry: 'DIST',
+};
 
 interface HoveredToolState {
   tool: ToolButtonSpec;
@@ -144,14 +175,28 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
   side,
   compactTouch = false,
   onOpenCustomize,
+  onUpdateConfig,
   onStartDragToolbar,
 }) => {
-  const [collapsed, setCollapsed] = useState(false);
+  const [localCollapsed, setLocalCollapsed] = useState(false);
   const [hovered, setHovered] = useState<HoveredToolState | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  const effectiveCfg = config || getDefaultSingleToolbarConfig(toolbarId || 'draw');
+  const resolvedId = toolbarId || 'draw';
+  const effectiveCfg = config || getDefaultSingleToolbarConfig(resolvedId);
+  const collapsed = config?.collapsed !== undefined ? Boolean(config.collapsed) : localCollapsed;
   const visibleTools = config ? getVisibleToolsForToolbar(config, tools) : tools;
+  const displayLabel = TOOLBAR_DISPLAY_LABELS[resolvedId] || title;
+  const leadIconCmd = TOOLBAR_LEAD_ICON[resolvedId] || 'LINE';
+
+  const toggleCollapsed = () => {
+    setHovered(null);
+    if (onUpdateConfig) {
+      onUpdateConfig({ ...effectiveCfg, collapsed: !collapsed });
+    } else {
+      setLocalCollapsed((c) => !c);
+    }
+  };
 
   const isTwoCol = !effectiveCfg.showLabels && effectiveCfg.columns === 2;
   const iconSizePx = compactTouch
@@ -190,62 +235,104 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
             ? 'w-[28px]'
             : 'w-[32px]';
 
+  const ExpandChevron = side === 'left' ? ChevronRight : ChevronLeft;
+  const CollapseChevron = side === 'left' ? ChevronLeft : ChevronRight;
+
   return (
     <div
       ref={rootRef}
+      data-toolbar-id={resolvedId}
+      data-toolbar-collapsed={collapsed ? 'true' : 'false'}
       className={`flex flex-col bg-[#21252e] ${
-        collapsed ? 'w-[20px]' : containerWidthClass
+        collapsed ? 'w-[24px]' : containerWidthClass
       } ${
         side === 'left' ? 'border-r border-[#333a47]' : 'border-l border-[#333a47]'
       } select-none shrink-0 relative`}
       onMouseLeave={() => setHovered(null)}
     >
-      {/* Draggable Vertical Toolbar Grip Handle (no text title) */}
-      <div className="flex items-center justify-center h-5 w-full bg-[#191c23] border-b border-[#313845] overflow-hidden">
+      {/* Draggable Vertical Toolbar Grip Handle + Explicit Expand/Collapse Toggle */}
+      <div className="flex flex-col bg-[#191c23] border-b border-[#313845] shrink-0">
+        <div className="flex items-center justify-center h-5 w-full overflow-hidden">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onPointerDown={(e) => {
+              if (!toolbarId || !onStartDragToolbar) return;
+              setHovered(null);
+              attachDragThreshold(
+                e,
+                rootRef.current,
+                (cx, cy, ox, oy) => onStartDragToolbar(toolbarId, cx, cy, ox, oy),
+                () => toggleCollapsed()
+              );
+            }}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              if (!onStartDragToolbar) {
+                toggleCollapsed();
+              }
+            }}
+            onContextMenu={(e) => {
+              if (toolbarId && onOpenCustomize) {
+                e.preventDefault();
+                e.stopPropagation();
+                setHovered(null);
+                onOpenCustomize(toolbarId);
+              }
+            }}
+            aria-label={`${displayLabel} toolbar grip`}
+            title={`Drag ${displayLabel} toolbar to move/dock · Click to ${collapsed ? 'expand' : 'collapse'} · Right-click to customize`}
+            className="flex items-center justify-center w-full h-full px-0.5 text-[#7c8aa0] hover:text-white leading-none cursor-grab active:cursor-grabbing"
+          >
+            <GripHorizontal size={11} className="shrink-0" />
+          </button>
+        </div>
+
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onPointerDown={(e) => {
-            if (!toolbarId || !onStartDragToolbar) return;
-            setHovered(null);
-            attachDragThreshold(
-              e,
-              rootRef.current,
-              (cx, cy, ox, oy) => onStartDragToolbar(toolbarId, cx, cy, ox, oy),
-              () => {
-                setCollapsed((c) => !c);
-                setHovered(null);
-              }
-            );
-          }}
           onClick={(e) => {
             e.currentTarget.blur();
-            if (!onStartDragToolbar) {
-              setCollapsed((c) => !c);
-              setHovered(null);
-            }
+            toggleCollapsed();
           }}
-          onContextMenu={(e) => {
-            if (toolbarId && onOpenCustomize) {
-              e.preventDefault();
-              e.stopPropagation();
-              setHovered(null);
-              onOpenCustomize(toolbarId);
-            }
-          }}
-          aria-label={`${title} toolbar grip`}
-          title="Drag to undock/move anywhere · Click to collapse · Right-click to customize"
-          className="flex items-center justify-center w-full h-full px-0.5 text-[#7c8aa0] hover:text-white leading-none cursor-grab active:cursor-grabbing"
+          aria-label={collapsed ? `Expand ${displayLabel} toolbar` : `Collapse ${displayLabel} toolbar`}
+          aria-expanded={!collapsed}
+          title={collapsed ? `Expand ${displayLabel} Toolbar` : `Collapse ${displayLabel} Toolbar`}
+          className="flex items-center justify-center w-full h-5 border-t border-[#282e3b] text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#232935] transition-colors"
         >
-          {collapsed ? (
-            side === 'left' ? <ChevronRight size={10} /> : <ChevronLeft size={10} />
-          ) : (
-            <GripHorizontal size={11} className="shrink-0" />
-          )}
+          {collapsed ? <ExpandChevron size={12} /> : <CollapseChevron size={12} />}
         </button>
       </div>
 
-      {!collapsed && (
+      {collapsed ? (
+        <div className="flex-1 flex flex-col items-center justify-between py-2">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              toggleCollapsed();
+            }}
+            title={`Expand ${displayLabel} Toolbar (${visibleTools.length} tools)`}
+            aria-label={`Expand ${displayLabel} tools`}
+            className="w-5 h-6 flex items-center justify-center rounded-xs hover:bg-[#2b3240] text-[#cbd5e1]"
+          >
+            <CadToolIcon command={leadIconCmd} size={13} />
+          </button>
+          {toolbarId && onOpenCustomize && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onOpenCustomize(toolbarId)}
+              title={`Customize ${displayLabel} Toolbar`}
+              aria-label={`Customize ${displayLabel} Toolbar`}
+              className="w-5 h-5 flex items-center justify-center rounded-xs text-[#64748b] hover:text-[#38bdf8] hover:bg-[#2b3240]"
+            >
+              <SlidersHorizontal size={10} />
+            </button>
+          )}
+        </div>
+      ) : (
         <div
           className={`flex-1 overflow-y-auto cad-scroll py-0.5 w-full ${
             isTwoCol
@@ -324,6 +411,7 @@ export const HorizontalToolbarStrip: React.FC<{
   activeCommand: CadCommandId | null;
   onSelectCommand: (cmd: CadCommandId) => void;
   onOpenCustomize: (toolbarId: ToolbarId) => void;
+  onUpdateConfig?: (next: SingleToolbarConfig) => void;
   dockSide?: 'top' | 'bottom';
   onStartDragToolbar?: StartToolbarDragHandler;
 }> = ({
@@ -333,17 +421,43 @@ export const HorizontalToolbarStrip: React.FC<{
   activeCommand,
   onSelectCommand,
   onOpenCustomize,
+  onUpdateConfig,
   dockSide = 'top',
   onStartDragToolbar,
 }) => {
+  const [localCollapsed, setLocalCollapsed] = useState(false);
   const [hovered, setHovered] = useState<HoveredToolState | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
+
+  const collapsed = config.collapsed !== undefined ? Boolean(config.collapsed) : localCollapsed;
   const visibleTools = getVisibleToolsForToolbar(config, tools);
+  const displayLabel = TOOLBAR_DISPLAY_LABELS[toolbarId] || config.title;
+  const leadIconCmd = TOOLBAR_LEAD_ICON[toolbarId] || 'LINE';
   const iconSizePx = config.iconSize === 'large' ? 18 : config.iconSize === 'compact' ? 13 : 15;
+
+  const toggleCollapsed = () => {
+    setHovered(null);
+    if (onUpdateConfig) {
+      onUpdateConfig({ ...config, collapsed: !collapsed });
+    } else {
+      setLocalCollapsed((c) => !c);
+    }
+  };
+
+  const CollapseIcon =
+    dockSide === 'bottom'
+      ? collapsed
+        ? ChevronUp
+        : ChevronDown
+      : collapsed
+        ? ChevronDown
+        : ChevronUp;
 
   return (
     <div
       ref={stripRef}
+      data-toolbar-id={toolbarId}
+      data-toolbar-collapsed={collapsed ? 'true' : 'false'}
       onMouseLeave={() => setHovered(null)}
       className={`flex items-center gap-1 px-1.5 py-0.5 bg-[#1e232c] ${
         dockSide === 'bottom' ? 'border-t border-[#313846]' : 'border-b border-[#313846]'
@@ -361,7 +475,7 @@ export const HorizontalToolbarStrip: React.FC<{
           e.preventDefault();
           onOpenCustomize(toolbarId);
         }}
-        title="Drag to move or dock · Click gear to customize"
+        title={`Drag ${displayLabel} toolbar to move/dock · Click chevron to ${collapsed ? 'expand' : 'collapse'} · Click gear to customize`}
         className="flex items-center gap-0.5 px-1 py-0.5 rounded-xs bg-[#171a21] border border-[#313846] text-[#94a3b8] hover:text-white shrink-0 cursor-grab active:cursor-grabbing"
       >
         <GripVertical size={11} className="text-[#64748b]" />
@@ -369,51 +483,91 @@ export const HorizontalToolbarStrip: React.FC<{
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onPointerDown={(e) => e.stopPropagation()}
+          onClick={toggleCollapsed}
+          title={collapsed ? `Expand ${displayLabel} Toolbar` : `Collapse ${displayLabel} Toolbar`}
+          aria-label={collapsed ? `Expand ${displayLabel} toolbar` : `Collapse ${displayLabel} toolbar`}
+          aria-expanded={!collapsed}
+          className="text-[#94a3b8] hover:text-[#38bdf8] px-0.5"
+        >
+          <CollapseIcon size={11} />
+        </button>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={(e) => e.stopPropagation()}
           onClick={() => onOpenCustomize(toolbarId)}
-          title="Customize Toolbar"
-          aria-label="Customize Toolbar"
+          title={`Customize ${displayLabel} Toolbar`}
+          aria-label={`Customize ${displayLabel} Toolbar`}
           className="text-[#94a3b8] hover:text-[#38bdf8]"
         >
           <SlidersHorizontal size={9} />
         </button>
       </div>
-      {visibleTools.map((tool) => {
-        const isActive = activeCommand === tool.id;
-        return (
+
+      {collapsed ? (
+        <div className="flex items-center gap-1.5 text-[10.5px] text-[#cbd5e1] py-0.5">
           <button
-            key={tool.id}
             type="button"
             onMouseDown={(e) => e.preventDefault()}
-            onMouseEnter={(e) => {
-              const r = e.currentTarget.getBoundingClientRect();
-              const winW = typeof window !== 'undefined' ? window.innerWidth : 1280;
-              const winH = typeof window !== 'undefined' ? window.innerHeight : 720;
-              const top =
-                dockSide === 'bottom' ? Math.max(48, r.top - 175) : Math.min(winH - 210, r.bottom + 8);
-              const left = Math.max(8, Math.min(winW - 266, r.left));
-              setHovered({ tool, top, left });
-            }}
-            onMouseLeave={() => setHovered(null)}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setHovered(null);
-              onSelectCommand(tool.id);
-            }}
-            aria-label={`${tool.label} (${tool.alias})`}
-            aria-pressed={isActive}
-            className={`flex items-center gap-1 rounded-sm border transition-colors shrink-0 ${
-              config.showLabels ? 'px-1.5 py-0.5' : 'w-6 h-6 justify-center'
-            } ${
-              isActive
-                ? 'bg-[#38bdf8]/30 border-[#38bdf8] text-white'
-                : 'border-transparent hover:bg-[#2f3644] hover:border-[#434c5e] text-[#cbd5e1]'
-            }`}
+            onClick={toggleCollapsed}
+            className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-xs bg-[#262c38] hover:bg-[#31394a] border border-[#394254] text-[#e2e8f0] whitespace-nowrap"
           >
-            <CadToolIcon command={tool.id} size={iconSizePx} />
-            {config.showLabels && <span className="text-[10.5px] whitespace-nowrap">{tool.label}</span>}
+            <CadToolIcon command={leadIconCmd} size={13} />
+            <span className="font-medium">{displayLabel}</span>
+            <span className="text-[9.5px] text-[#94a3b8] tabular-nums">({visibleTools.length})</span>
           </button>
-        );
-      })}
+          {onUpdateConfig && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onUpdateConfig({ ...config, visible: false })}
+              title="Close Toolbar"
+              aria-label={`Close ${displayLabel} Toolbar`}
+              className="p-0.5 rounded-xs text-[#94a3b8] hover:text-[#fca5a5] hover:bg-[#3e252c]"
+            >
+              <X size={10} />
+            </button>
+          )}
+        </div>
+      ) : (
+        visibleTools.map((tool) => {
+          const isActive = activeCommand === tool.id;
+          return (
+            <button
+              key={tool.id}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                const winW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+                const winH = typeof window !== 'undefined' ? window.innerHeight : 720;
+                const top =
+                  dockSide === 'bottom' ? Math.max(48, r.top - 175) : Math.min(winH - 210, r.bottom + 8);
+                const left = Math.max(8, Math.min(winW - 266, r.left));
+                setHovered({ tool, top, left });
+              }}
+              onMouseLeave={() => setHovered(null)}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setHovered(null);
+                onSelectCommand(tool.id);
+              }}
+              aria-label={`${tool.label} (${tool.alias})`}
+              aria-pressed={isActive}
+              className={`flex items-center gap-1 rounded-sm border transition-colors shrink-0 ${
+                config.showLabels ? 'px-1.5 py-0.5' : 'w-6 h-6 justify-center'
+              } ${
+                isActive
+                  ? 'bg-[#38bdf8]/30 border-[#38bdf8] text-white'
+                  : 'border-transparent hover:bg-[#2f3644] hover:border-[#434c5e] text-[#cbd5e1]'
+              }`}
+            >
+              <CadToolIcon command={tool.id} size={iconSizePx} />
+              {config.showLabels && <span className="text-[10.5px] whitespace-nowrap">{tool.label}</span>}
+            </button>
+          );
+        })
+      )}
       <ToolUsageCard hovered={hovered} />
     </div>
   );
@@ -442,6 +596,10 @@ export const FloatingToolbarWindow: React.FC<{
   const floatRef = useRef<HTMLDivElement | null>(null);
   const visibleTools = getVisibleToolsForToolbar(config, tools);
   const isHorizontal = config.floatOrientation !== 'vertical';
+  const collapsed = Boolean(config.collapsed);
+  const displayLabel = TOOLBAR_DISPLAY_LABELS[toolbarId] || config.title;
+  const leadIconCmd = TOOLBAR_LEAD_ICON[toolbarId] || 'LINE';
+
   const iconSizePx = config.iconSize === 'large' ? 18 : config.iconSize === 'compact' ? 13 : 15;
   const btnSizeClass = config.showLabels
     ? 'px-1.5 h-6 gap-1.5 justify-start'
@@ -459,10 +617,25 @@ export const FloatingToolbarWindow: React.FC<{
       floatOrientation: isHorizontal ? 'vertical' : 'horizontal',
     });
 
+  const toggleCollapsed = () => {
+    setHovered(null);
+    onUpdateConfig({
+      ...config,
+      collapsed: !collapsed,
+    });
+  };
+
+  const cycleDock = (dock: ToolbarDockSide) => {
+    setHovered(null);
+    onUpdateConfig({ ...config, dock });
+  };
+
   if (isHorizontal) {
     return (
       <div
         ref={floatRef}
+        data-toolbar-id={toolbarId}
+        data-toolbar-collapsed={collapsed ? 'true' : 'false'}
         style={{ left, top }}
         onMouseDown={(e) => e.stopPropagation()}
         onMouseLeave={() => setHovered(null)}
@@ -472,7 +645,7 @@ export const FloatingToolbarWindow: React.FC<{
         }}
         className="absolute z-30 flex items-center gap-0.5 px-1 py-0.5 bg-[#262b35]/95 backdrop-blur-xs border border-[#4a5468] rounded-xs shadow-2xl select-none max-w-[92vw]"
       >
-        {/* Classic AutoCAD Horizontal Dotted Grab Handle (no toolbar title) */}
+        {/* Classic AutoCAD Horizontal Dotted Grab Handle */}
         <div
           onPointerDown={(e) => {
             setHovered(null);
@@ -481,84 +654,123 @@ export const FloatingToolbarWindow: React.FC<{
             );
           }}
           onDoubleClick={toggleOrientation}
-          title="Drag to move anywhere or snap to any edge · Double-click to rotate · Right-click to customize"
-          aria-label="Move floating toolbar"
+          title={`Drag ${displayLabel} toolbar to move or dock · Double-click to rotate · Right-click to customize`}
+          aria-label={`Move floating ${displayLabel} toolbar`}
           className="flex items-center justify-center w-3 h-6 rounded-xs hover:bg-[#323947] cursor-grab active:cursor-grabbing shrink-0"
         >
           <GripVertical size={12} className="text-[#8a97ad]" />
         </div>
 
-        {/* Single-Row Floating Tool Strip */}
-        <div
-          className={`flex items-center flex-wrap gap-0.5 ${
-            config.showLabels ? 'max-w-[78vw]' : ''
-          }`}
+        {/* Expand / Collapse Button for Floating Horizontal Strip */}
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={toggleCollapsed}
+          title={collapsed ? `Expand ${displayLabel} Toolbar` : `Collapse ${displayLabel} Toolbar`}
+          aria-label={collapsed ? `Expand ${displayLabel} toolbar` : `Collapse ${displayLabel} toolbar`}
+          aria-expanded={!collapsed}
+          className="w-4 h-5 flex items-center justify-center rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#343c4c] shrink-0"
         >
-          {visibleTools.length === 0 ? (
-            <button
-              type="button"
-              onClick={() => onOpenCustomize(toolbarId)}
-              className="text-[10px] text-[#94a3b8] hover:text-[#38bdf8] px-1.5 py-0.5"
-            >
-              +Tools
-            </button>
-          ) : (
-            visibleTools.map((tool) => {
-              const isActive = activeCommand === tool.id;
-              return (
-                <button
-                  key={tool.id}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseEnter={(e) => {
-                    const r = e.currentTarget.getBoundingClientRect();
-                    const winW = typeof window !== 'undefined' ? window.innerWidth : 1280;
-                    const winH = typeof window !== 'undefined' ? window.innerHeight : 720;
-                    const cardTop = r.bottom + 8 + 180 < winH ? r.bottom + 8 : Math.max(48, r.top - 185);
-                    setHovered({
-                      tool,
-                      top: cardTop,
-                      left: Math.max(8, Math.min(winW - 266, r.left)),
-                    });
-                  }}
-                  onMouseLeave={() => setHovered(null)}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    setHovered(null);
-                    onSelectCommand(tool.id);
-                  }}
-                  aria-label={`${tool.label} (${tool.alias})`}
-                  aria-pressed={isActive}
-                  className={`flex items-center rounded-xs border transition-colors shrink-0 ${btnSizeClass} ${
-                    isActive
-                      ? 'bg-[#38bdf8]/30 border-[#38bdf8] text-white'
-                      : 'border-transparent hover:bg-[#384050] hover:border-[#535e74] text-[#dbe2ee]'
-                  }`}
-                >
-                  <CadToolIcon command={tool.id} size={iconSizePx} />
-                  {config.showLabels && (
-                    <span className="text-[10px] whitespace-nowrap">{tool.label}</span>
-                  )}
-                </button>
-              );
-            })
-          )}
-        </div>
+          {collapsed ? <ChevronRight size={11} /> : <ChevronLeft size={11} />}
+        </button>
+
+        {collapsed ? (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={toggleCollapsed}
+            title={`Click to expand ${displayLabel} Toolbar (${visibleTools.length} tools)`}
+            className="flex items-center gap-1.5 px-1.5 h-6 text-[10.5px] font-medium text-[#e2e8f0] hover:text-[#38bdf8] whitespace-nowrap"
+          >
+            <CadToolIcon command={leadIconCmd} size={13} />
+            <span>{displayLabel}</span>
+            <span className="text-[9.5px] text-[#94a3b8] tabular-nums">({visibleTools.length})</span>
+          </button>
+        ) : (
+          <div
+            className={`flex items-center flex-wrap gap-0.5 ${
+              config.showLabels ? 'max-w-[78vw]' : ''
+            }`}
+          >
+            {visibleTools.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => onOpenCustomize(toolbarId)}
+                className="text-[10px] text-[#94a3b8] hover:text-[#38bdf8] px-1.5 py-0.5"
+              >
+                +Tools
+              </button>
+            ) : (
+              visibleTools.map((tool) => {
+                const isActive = activeCommand === tool.id;
+                return (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseEnter={(e) => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      const winW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+                      const winH = typeof window !== 'undefined' ? window.innerHeight : 720;
+                      const cardTop = r.bottom + 8 + 180 < winH ? r.bottom + 8 : Math.max(48, r.top - 185);
+                      setHovered({
+                        tool,
+                        top: cardTop,
+                        left: Math.max(8, Math.min(winW - 266, r.left)),
+                      });
+                    }}
+                    onMouseLeave={() => setHovered(null)}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setHovered(null);
+                      onSelectCommand(tool.id);
+                    }}
+                    aria-label={`${tool.label} (${tool.alias})`}
+                    aria-pressed={isActive}
+                    className={`flex items-center rounded-xs border transition-colors shrink-0 ${btnSizeClass} ${
+                      isActive
+                        ? 'bg-[#38bdf8]/30 border-[#38bdf8] text-white'
+                        : 'border-transparent hover:bg-[#384050] hover:border-[#535e74] text-[#dbe2ee]'
+                    }`}
+                  >
+                    <CadToolIcon command={tool.id} size={iconSizePx} />
+                    {config.showLabels && (
+                      <span className="text-[10px] whitespace-nowrap">{tool.label}</span>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        )}
 
         {/* Classic Compact Right End-Cap Controls */}
         <div
           className="flex items-center gap-0.5 pl-1 ml-0.5 border-l border-[#394152] shrink-0"
           onPointerDown={(e) => e.stopPropagation()}
         >
+          {!collapsed && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={toggleOrientation}
+              title="Switch to Vertical Strip"
+              aria-label="Rotate toolbar vertical"
+              className="w-4 h-5 flex items-center justify-center rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#343c4c]"
+            >
+              <RotateCw size={9} />
+            </button>
+          )}
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={toggleOrientation}
-            title="Switch to Vertical Strip"
-            aria-label="Rotate toolbar vertical"
-            className="w-4 h-5 flex items-center justify-center rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#343c4c]"
+            onClick={() => cycleDock('top')}
+            title="Dock to Top Edge"
+            aria-label={`Dock ${displayLabel} top`}
+            className="w-4 h-5 flex items-center justify-center rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#343c4c]"
           >
-            <RotateCw size={9} />
+            <ChevronUp size={10} />
           </button>
           <button
             type="button"
@@ -590,6 +802,8 @@ export const FloatingToolbarWindow: React.FC<{
   return (
     <div
       ref={floatRef}
+      data-toolbar-id={toolbarId}
+      data-toolbar-collapsed={collapsed ? 'true' : 'false'}
       style={{ left, top }}
       onMouseDown={(e) => e.stopPropagation()}
       onMouseLeave={() => setHovered(null)}
@@ -599,7 +813,7 @@ export const FloatingToolbarWindow: React.FC<{
       }}
       className="absolute z-30 flex flex-col bg-[#262b35]/95 backdrop-blur-xs border border-[#4a5468] rounded-xs shadow-2xl select-none max-w-[92vw] max-h-[75vh]"
     >
-      {/* Compact Vertical Floating Grip Strip (no toolbar title) */}
+      {/* Compact Vertical Floating Grip Strip with Expand/Collapse */}
       <div
         onPointerDown={(e) => {
           setHovered(null);
@@ -608,21 +822,37 @@ export const FloatingToolbarWindow: React.FC<{
           );
         }}
         onDoubleClick={toggleOrientation}
-        title="Drag to move anywhere or snap to any edge · Double-click for Horizontal strip · Right-click to customize"
+        title={`Drag ${displayLabel} toolbar to move or dock · Double-click for Horizontal strip · Right-click to customize`}
         className="flex items-center justify-between gap-1 px-1 py-0.5 bg-[#1b1f27] border-b border-[#343c4b] cursor-grab active:cursor-grabbing"
       >
-        <GripHorizontal size={11} className="text-[#8a97ad] shrink-0" />
+        <div className="flex items-center gap-0.5">
+          <GripHorizontal size={11} className="text-[#8a97ad] shrink-0" />
+          {collapsed && <CadToolIcon command={leadIconCmd} size={12} />}
+        </div>
         <div className="flex items-center gap-0.5" onPointerDown={(e) => e.stopPropagation()}>
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={toggleOrientation}
-            title="Switch to Horizontal Strip"
-            aria-label="Rotate toolbar horizontal"
-            className="p-0.5 rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#343c4c]"
+            onClick={toggleCollapsed}
+            title={collapsed ? `Expand ${displayLabel} Toolbar` : `Collapse ${displayLabel} Toolbar`}
+            aria-label={collapsed ? `Expand ${displayLabel} toolbar` : `Collapse ${displayLabel} toolbar`}
+            aria-expanded={!collapsed}
+            className="p-0.5 rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#343c4c]"
           >
-            <RotateCw size={9} />
+            {collapsed ? <ChevronDown size={10} /> : <ChevronUp size={10} />}
           </button>
+          {!collapsed && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={toggleOrientation}
+              title="Switch to Horizontal Strip"
+              aria-label="Rotate toolbar horizontal"
+              className="p-0.5 rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#343c4c]"
+            >
+              <RotateCw size={9} />
+            </button>
+          )}
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -647,55 +877,57 @@ export const FloatingToolbarWindow: React.FC<{
       </div>
 
       {/* Vertical Floating Tool Grid */}
-      <div
-        className={`p-1 overflow-auto cad-scroll ${
-          config.showLabels
-            ? 'flex flex-col gap-0.5 min-w-[132px]'
-            : config.columns === 2
-              ? 'grid grid-cols-2 gap-0.5'
-              : 'flex flex-col items-center gap-0.5'
-        }`}
-      >
-        {visibleTools.map((tool) => {
-          const isActive = activeCommand === tool.id;
-          return (
-            <button
-              key={tool.id}
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onMouseEnter={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                const winW = typeof window !== 'undefined' ? window.innerWidth : 1280;
-                const winH = typeof window !== 'undefined' ? window.innerHeight : 720;
-                const preferRight = r.right + 272 < winW;
-                setHovered({
-                  tool,
-                  top: Math.max(48, Math.min(winH - 210, r.top)),
-                  left: preferRight ? r.right + 8 : Math.max(8, r.left - 264),
-                });
-              }}
-              onMouseLeave={() => setHovered(null)}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                setHovered(null);
-                onSelectCommand(tool.id);
-              }}
-              aria-label={`${tool.label} (${tool.alias})`}
-              aria-pressed={isActive}
-              className={`flex items-center rounded-xs border transition-colors shrink-0 ${btnSizeClass} ${
-                isActive
-                  ? 'bg-[#38bdf8]/30 border-[#38bdf8] text-white'
-                  : 'border-transparent hover:bg-[#384050] hover:border-[#535e74] text-[#dbe2ee]'
-              }`}
-            >
-              <CadToolIcon command={tool.id} size={iconSizePx} />
-              {config.showLabels && (
-                <span className="text-[10.5px] whitespace-nowrap truncate">{tool.label}</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {!collapsed && (
+        <div
+          className={`p-1 overflow-auto cad-scroll ${
+            config.showLabels
+              ? 'flex flex-col gap-0.5 min-w-[132px]'
+              : config.columns === 2
+                ? 'grid grid-cols-2 gap-0.5'
+                : 'flex flex-col items-center gap-0.5'
+          }`}
+        >
+          {visibleTools.map((tool) => {
+            const isActive = activeCommand === tool.id;
+            return (
+              <button
+                key={tool.id}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const winW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+                  const winH = typeof window !== 'undefined' ? window.innerHeight : 720;
+                  const preferRight = r.right + 272 < winW;
+                  setHovered({
+                    tool,
+                    top: Math.max(48, Math.min(winH - 210, r.top)),
+                    left: preferRight ? r.right + 8 : Math.max(8, r.left - 264),
+                  });
+                }}
+                onMouseLeave={() => setHovered(null)}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setHovered(null);
+                  onSelectCommand(tool.id);
+                }}
+                aria-label={`${tool.label} (${tool.alias})`}
+                aria-pressed={isActive}
+                className={`flex items-center rounded-xs border transition-colors shrink-0 ${btnSizeClass} ${
+                  isActive
+                    ? 'bg-[#38bdf8]/30 border-[#38bdf8] text-white'
+                    : 'border-transparent hover:bg-[#384050] hover:border-[#535e74] text-[#dbe2ee]'
+                }`}
+              >
+                <CadToolIcon command={tool.id} size={iconSizePx} />
+                {config.showLabels && (
+                  <span className="text-[10.5px] whitespace-nowrap truncate">{tool.label}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <ToolUsageCard hovered={hovered} />
     </div>

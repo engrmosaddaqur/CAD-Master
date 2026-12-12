@@ -24,8 +24,10 @@ import {
   worldToScreen,
 } from './math';
 import { getCachedSpatialIndex } from './spatialIndex';
+import { buildTagShapePolygon, computeLeaderLayout } from './leaderGeometry';
 import { getTableGridAndTextGeometry, tessellatePolylinePoints } from './drawingTools';
 import { PAPER_DIMENSIONS_MM } from './pdfPrint';
+import { formatViewportScaleLabel } from './multiViewport';
 import type { CadCursorMode } from './commands';
 import { formatAngleValue, formatLinearValue } from './units';
 import type {
@@ -2365,73 +2367,169 @@ function drawEntity(
       break;
     }
     case 'leader': {
-      const drawArm = (armPts: Point2D[]) => {
-        if (armPts.length < 2) return;
-        const scrPts = armPts.map((p) => worldToScreen(p, camera));
+      const annoMul = resolveEntityAnnoScaleFactor(ent, doc);
+      const rawTextPx = Math.max(0.5, ent.textHeight * annoMul * camera.zoom);
+      const clampedPx = Math.min(72, rawTextPx);
+      const fontScaleToWorld = camera.zoom > 1e-9 ? rawTextPx / (clampedPx * camera.zoom) : 1;
+      const measureWidthWorld = (line: string, fontHeightWorld: number, fontFamily: string): number => {
+        const px = Math.max(1, Math.min(72, fontHeightWorld * camera.zoom));
+        ctx.font = `400 ${px}px ${fontFamily}`;
+        return ctx.measureText(line).width * (camera.zoom > 1e-9 ? (fontHeightWorld * camera.zoom) / (px * camera.zoom) : fontScaleToWorld);
+      };
+      const layout = computeLeaderLayout(ent, doc, annoMul, measureWidthWorld);
+      const strokeClr =
+        layout.leaderColor && !isSelected && !isHovered
+          ? applyVisualStyleColor(layout.leaderColor, visualStyle, lightBg)
+          : color;
+      const textClr =
+        layout.textColor && !isSelected && !isHovered
+          ? applyVisualStyleColor(layout.textColor, visualStyle, lightBg)
+          : color;
+      const maskClr = layout.backgroundMaskColor || resolveVisualStyleBg(doc);
+
+      const traceWorldRoundedRect = (
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        r: number
+      ) => {
+        const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+        ctx.beginPath();
+        ctx.moveTo(x + rr, y);
+        ctx.lineTo(x + w - rr, y);
+        if (rr > 0) ctx.arcTo(x + w, y, x + w, y + rr, rr);
+        ctx.lineTo(x + w, y + h - rr);
+        if (rr > 0) ctx.arcTo(x + w, y + h, x + w - rr, y + h, rr);
+        ctx.lineTo(x + rr, y + h);
+        if (rr > 0) ctx.arcTo(x, y + h, x, y + h - rr, rr);
+        ctx.lineTo(x, y + rr);
+        if (rr > 0) ctx.arcTo(x, y, x + rr, y, rr);
+        ctx.closePath();
+      };
+
+      ctx.strokeStyle = strokeClr;
+      ctx.fillStyle = strokeClr;
+      const arrowPx = Math.max(1.8, Math.min(18, layout.arrowSize * camera.zoom));
+      for (const arm of layout.arms) {
+        if (arm.strokePts.length < 2) continue;
+        const scrPts = arm.strokePts.map((p) => worldToScreen(p, camera));
         ctx.beginPath();
         ctx.moveTo(scrPts[0].x, scrPts[0].y);
         for (let i = 1; i < scrPts.length; i++) ctx.lineTo(scrPts[i].x, scrPts[i].y);
         ctx.stroke();
-        const annoMul = resolveEntityAnnoScaleFactor(ent, doc);
-        const rawArrowPx = (ent.arrowSize ? ent.arrowSize : ent.textHeight * 0.75) * annoMul * camera.zoom;
-        const arrowPx = Math.max(1.5, Math.min(14, rawArrowPx));
-        if (ent.hasArrowhead !== false && arrowPx >= 1.8) {
-          drawArrowhead(ctx, scrPts[1], scrPts[0], arrowPx, color, ent.arrowStyle || 'closed');
+        if (layout.hasArrowhead && arrowPx >= 1.8) {
+          const fromScr = worldToScreen(arm.arrowFrom, camera);
+          const tipScr = worldToScreen(arm.arrowTip, camera);
+          drawArrowhead(ctx, fromScr, tipScr, arrowPx, strokeClr, layout.arrowStyle);
         }
-      };
-
-      drawArm(ent.points);
-      if (ent.branches) {
-        for (const br of ent.branches) drawArm(br);
       }
 
-      if (ent.points.length >= 1) {
-        const lastWorld = ent.points[ent.points.length - 1];
-        const last = worldToScreen(lastWorld, camera);
-        const annoMul = resolveEntityAnnoScaleFactor(ent, doc);
-        const rawPx = ent.textHeight * annoMul * camera.zoom;
-        const gapPx = Math.max(3, (ent.landingGap || 0) * camera.zoom + rawPx * 0.25);
+      if (layout.underlineSeg) {
+        const ua = worldToScreen(layout.underlineSeg[0], camera);
+        const ub = worldToScreen(layout.underlineSeg[1], camera);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(ua.x, ua.y);
+        ctx.lineTo(ub.x, ub.y);
+        ctx.stroke();
+        ctx.restore();
+      }
 
-        if (ent.contentType === 'block' && ent.blockName) {
-          const r = Math.max(5, Math.min(18, rawPx * 0.75));
-          ctx.save();
-          ctx.setLineDash([]);
-          ctx.beginPath();
-          ctx.arc(last.x + gapPx + r, last.y, r, 0, Math.PI * 2);
-          ctx.stroke();
-          if (ent.text && rawPx >= 2) {
-            ctx.font = `600 ${Math.max(7, Math.min(14, rawPx * 0.85))}px "JetBrains Mono", monospace`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillStyle = ent.textColor && !isSelected ? applyVisualStyleColor(ent.textColor, visualStyle, lightBg) : color;
-            ctx.fillText(ent.text, last.x + gapPx + r, last.y);
+      if (layout.contentType === 'block' && layout.tagCenter) {
+        if (layout.tagBlockDef && depth < 4) {
+          const defBBox = getDocumentBBox(layout.tagBlockDef.entities, doc.blocks);
+          const defSpan = defBBox ? Math.max(1e-3, defBBox.maxX - defBBox.minX, defBBox.maxY - defBBox.minY) : 1;
+          const blkScale = (layout.tagRx * 2) / defSpan;
+          const cxDef = defBBox ? (defBBox.minX + defBBox.maxX) / 2 : 0;
+          const cyDef = defBBox ? (defBBox.minY + defBBox.maxY) / 2 : 0;
+          const pseudoRef = {
+            id: `${ent.id}_tagblk`,
+            type: 'blockref' as const,
+            layerId: ent.layerId,
+            color: strokeClr,
+            linetype: 'Continuous' as const,
+            lineweight: ent.lineweight,
+            transparency: ent.transparency,
+            blockName: layout.tagBlockDef.name,
+            position: layout.tagCenter,
+            scaleX: blkScale,
+            scaleY: blkScale,
+            rotation: 0,
+          };
+          for (const child of layout.tagBlockDef.entities) {
+            const tr = transformEntityForBlock(child, pseudoRef, { x: cxDef, y: cyDef });
+            drawEntity(ctx, tr, doc, layerMap, dimMap, camera, isSelected, isHovered, viewW, viewH, depth + 1, viewBBox, false, fallbackTransparency, fastLod, textStyleMap);
           }
-          ctx.restore();
-        } else if (ent.text && rawPx >= 1.5 && ent.contentType !== 'none') {
-          const px = Math.min(64, rawPx);
-          const fontWeight = px < 10 ? 500 : 400;
-          ctx.font = `${fontWeight} ${px}px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif`;
-          const textClr = ent.textColor && !isSelected && !isHovered
-            ? applyVisualStyleColor(ent.textColor, visualStyle, lightBg)
-            : color;
-          ctx.fillStyle = textClr;
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'middle';
-          const lines = ent.text.split('\n');
-          const lineStep = px * 1.2;
-          if (ent.boxed) {
-            const maxW = Math.max(...lines.map((l) => ctx.measureText(l).width), px);
-            const boxH = lines.length * lineStep + 6;
+        } else {
+          const polyWorld = buildTagShapePolygon(layout.tagShape, layout.tagCenter, layout.tagRx, layout.tagRy);
+          if (polyWorld.length >= 3) {
             ctx.save();
-            ctx.setLineDash([]);
-            ctx.strokeRect(last.x + gapPx - 4, last.y - boxH / 2, maxW + 8, boxH);
+            ctx.setLineDash(isSelected ? [6, 4] : []);
+            ctx.beginPath();
+            const p0 = worldToScreen(polyWorld[0], camera);
+            ctx.moveTo(p0.x, p0.y);
+            for (let i = 1; i < polyWorld.length; i++) {
+              const pi = worldToScreen(polyWorld[i], camera);
+              ctx.lineTo(pi.x, pi.y);
+            }
+            ctx.closePath();
+            if (layout.backgroundMask) {
+              ctx.fillStyle = maskClr;
+              ctx.fill();
+            }
+            ctx.strokeStyle = strokeClr;
+            ctx.stroke();
             ctx.restore();
           }
-          lines.forEach((ln, li) => {
-            const yOff = (li - (lines.length - 1) / 2) * lineStep;
-            ctx.fillText(ln, last.x + gapPx, last.y + yOff);
-          });
+          if (layout.lines.length > 0 && rawTextPx >= 2) {
+            const cScr = worldToScreen(layout.tagCenter, camera);
+            const tagFontPx = Math.max(5, Math.min(48, rawTextPx * 0.86));
+            ctx.save();
+            ctx.font = `600 ${tagFontPx}px ${layout.fontFamily}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = textClr;
+            ctx.fillText(layout.lines[0], cScr.x, cScr.y);
+            ctx.restore();
+          }
         }
+      } else if (layout.contentType === 'mtext' && layout.lines.length > 0 && rawTextPx >= 1.4) {
+        if (layout.frameBox && (layout.backgroundMask || layout.frameStyle !== 'none')) {
+          const tl = worldToScreen({ x: layout.frameBox.minX, y: layout.frameBox.maxY }, camera);
+          const br = worldToScreen({ x: layout.frameBox.maxX, y: layout.frameBox.minY }, camera);
+          const fw = Math.max(2, br.x - tl.x);
+          const fh = Math.max(2, br.y - tl.y);
+          const radius =
+            layout.frameStyle === 'capsule'
+              ? fh / 2
+              : layout.frameStyle === 'rounded'
+                ? Math.min(10, Math.max(3, fh * 0.24))
+                : 0;
+          ctx.save();
+          ctx.setLineDash(isSelected ? [6, 4] : []);
+          traceWorldRoundedRect(tl.x, tl.y, fw, fh, radius);
+          if (layout.backgroundMask) {
+            ctx.fillStyle = maskClr;
+            ctx.fill();
+          }
+          if (layout.frameStyle !== 'none') {
+            ctx.strokeStyle = strokeClr;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        const fontWeight = clampedPx < 10 ? 500 : 400;
+        ctx.save();
+        ctx.font = `${fontWeight} ${clampedPx}px ${layout.fontFamily}`;
+        ctx.fillStyle = textClr;
+        ctx.textAlign = layout.textAlign;
+        ctx.textBaseline = 'middle';
+        for (let li = 0; li < layout.lines.length; li++) {
+          const scr = worldToScreen({ x: layout.textAnchorX, y: layout.lineYs[li] }, camera);
+          ctx.fillText(layout.lines[li], scr.x, scr.y);
+        }
+        ctx.restore();
       }
       break;
     }
@@ -2862,11 +2960,15 @@ function drawPaperSpaceLayout(
     ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
 
     const vpCam = getViewportModelCamera(vp, sheetH, camera);
+    const vpDoc: DrawingDocument =
+      vp.visualStyle && vp.visualStyle !== doc.settings.visualStyle
+        ? { ...doc, settings: { ...doc.settings, visualStyle: vp.visualStyle } }
+        : doc;
     drawDocumentEntities(
       ctx,
       width,
       height,
-      doc,
+      vpDoc,
       vpCam,
       {
         ...transient,
@@ -2878,15 +2980,18 @@ function drawPaperSpaceLayout(
     );
     ctx.restore();
 
+    const scaleTag = formatViewportScaleLabel(vp.modelScale);
+    const vpNameTag = vp.name || 'VP';
+
     if (isActiveVp) {
       ctx.save();
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 2.4;
       ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
-      const badgeText = vp.locked ? 'MODEL (VP LOCKED)' : 'MODEL (VP ACTIVE)';
+      const badgeText = `${vpNameTag} · ${scaleTag} · ${vp.locked ? 'LOCKED' : 'MODEL ACTIVE'}`;
       ctx.font = '600 10px "Plus Jakarta Sans", sans-serif';
       const tw = ctx.measureText(badgeText).width;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
       ctx.fillRect(rect.x + 6, rect.y + 6, tw + 12, 18);
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 1;
@@ -2911,6 +3016,26 @@ function drawPaperSpaceLayout(
       ctx.lineWidth = 0.8;
       ctx.setLineDash([4, 4]);
       ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+      ctx.restore();
+    }
+
+    // Subtle non-intrusive per-viewport scale readout on multi/inactive viewports when large enough
+    if (!isActiveVp && rect.width >= 96 && rect.height >= 48) {
+      ctx.save();
+      const label = `${vpNameTag} · ${scaleTag}${vp.locked ? ' [LOCK]' : ''}`;
+      ctx.font = '500 9.5px "JetBrains Mono", monospace';
+      const tw = ctx.measureText(label).width;
+      if (tw + 14 < rect.width) {
+        const bx = rect.x + 5;
+        const by = rect.y + rect.height - 20;
+        ctx.fillStyle = isSelectedVp ? 'rgba(245, 158, 11, 0.22)' : 'rgba(15, 23, 42, 0.78)';
+        ctx.fillRect(bx, by, tw + 10, 15);
+        ctx.strokeStyle = isSelectedVp ? '#f59e0b' : 'rgba(100, 116, 139, 0.55)';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(bx, by, tw + 10, 15);
+        ctx.fillStyle = isSelectedVp ? '#fde68a' : '#cbd5e1';
+        ctx.fillText(label, bx + 5, by + 11);
+      }
       ctx.restore();
     }
   }

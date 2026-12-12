@@ -703,27 +703,82 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
         pair(11, ent.direction.x.toFixed(6));
         pair(21, ent.direction.y.toFixed(6));
         break;
-      case 'leader':
+      case 'leader': {
+        const metaPayload = JSON.stringify({
+          gid: ent.id,
+          isMulti: ent.isMulti,
+          leaderType: ent.leaderType,
+          arrowStyle: ent.arrowStyle,
+          arrowSize: ent.arrowSize,
+          hasDogleg: ent.hasDogleg,
+          doglegLength: ent.doglegLength,
+          landingGap: ent.landingGap,
+          contentType: ent.contentType,
+          tagShape: ent.tagShape,
+          blockName: ent.blockName,
+          tagSize: ent.tagSize,
+          styleId: ent.styleId,
+          textStyleId: ent.textStyleId,
+          textSide: ent.textSide,
+          textAttachment: ent.textAttachment,
+          textAlign: ent.textAlign,
+          textWidth: ent.textWidth,
+          lineSpacingFactor: ent.lineSpacingFactor,
+          frameStyle: ent.frameStyle,
+          boxed: ent.boxed,
+          backgroundMask: ent.backgroundMask,
+          backgroundMaskColor: ent.backgroundMaskColor,
+          textColor: ent.textColor,
+          leaderColor: ent.leaderColor,
+          textHeight: ent.textHeight,
+        });
         pair(0, 'LEADER');
         writeCommon();
+        pair(71, ent.hasArrowhead === false ? 0 : 1);
+        pair(72, ent.leaderType === 'spline' ? 1 : 0);
+        pair(73, ent.contentType === 'block' ? 2 : ent.contentType === 'none' ? 3 : 0);
         pair(76, ent.points.length);
         for (const p of ent.points) {
           pair(10, p.x.toFixed(6));
           pair(20, p.y.toFixed(6));
         }
+        pair(1001, 'CADMASTER_LEADER');
+        pair(1000, metaPayload);
         if (ent.branches) {
           for (const br of ent.branches) {
             if (br.length < 2) continue;
             pair(0, 'LEADER');
             writeCommon();
+            pair(71, ent.hasArrowhead === false ? 0 : 1);
+            pair(72, ent.leaderType === 'spline' ? 1 : 0);
             pair(76, br.length);
             for (const p of br) {
               pair(10, p.x.toFixed(6));
               pair(20, p.y.toFixed(6));
             }
+            pair(1001, 'CADMASTER_LEADER');
+            pair(1000, JSON.stringify({ branchOf: ent.id }));
           }
         }
+        if (ent.text && ent.contentType !== 'none' && ent.points.length >= 1) {
+          const land = ent.points[ent.points.length - 1];
+          const prev = ent.points[ent.points.length - 2] || land;
+          const dir = ent.textSide === 'left' ? -1 : ent.textSide === 'right' ? 1 : land.x < prev.x ? -1 : 1;
+          const gap = ent.landingGap ?? ent.textHeight * 0.35;
+          pair(0, 'MTEXT');
+          writeCommon();
+          pair(10, (land.x + dir * gap).toFixed(6));
+          pair(20, land.y.toFixed(6));
+          pair(30, 0);
+          pair(40, (ent.textHeight || 150).toFixed(4));
+          pair(41, (ent.textWidth || 0).toFixed(4));
+          pair(71, dir < 0 ? 6 : 4);
+          pair(1, ent.text.replace(/\n/g, '\\P'));
+          pair(1001, 'CADMASTER_LEADER');
+          pair(1000, JSON.stringify({ textOf: ent.id }));
+        }
         break;
+      }
       default: {
         const t = (ent as CadEntity).type;
         skippedTypes[t] = (skippedTypes[t] || 0) + 1;
@@ -837,6 +892,9 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
   const skippedTypes: Record<string, number> = {};
   const warnings: string[] = [];
   let lastInsertedBlockRef: BlockRefEntity | null = null;
+  const leaderGroupMap = new Map<string, Extract<CadEntity, { type: 'leader' }>>();
+  let pendingLeaderBranch: { branchOf: string; points: Point2D[] } | null = null;
+  let pendingLeaderText: { textOf: string; text: string; height: number } | null = null;
 
   const readEntityBlock = (entityType: string, startIdx: number): { entity: CadEntity | null; nextIdx: number } => {
     const props: Array<{ code: number; value: string }> = [];
@@ -1032,22 +1090,38 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
           },
           nextIdx: j,
         };
-      case 'MTEXT':
+      case 'MTEXT': {
+        const cmAppIdx = props.findIndex((pr) => pr.code === 1001 && pr.value === 'CADMASTER_LEADER');
+        const cmJson = cmAppIdx >= 0 ? props.slice(cmAppIdx + 1).find((pr) => pr.code === 1000)?.value : undefined;
+        const decodedText = cleanAutoCadText(first(1, ''));
+        const decodedH = Math.max(1, num(40, 180));
+        if (cmJson) {
+          try {
+            const parsed = JSON.parse(cmJson) as { textOf?: string };
+            if (parsed.textOf) {
+              pendingLeaderText = { textOf: parsed.textOf, text: decodedText, height: decodedH };
+              return { entity: null, nextIdx: j };
+            }
+          } catch {
+            // fall through to regular MTEXT
+          }
+        }
         return {
           entity: {
             ...base,
             id: createId('mtxt'),
             type: 'mtext',
             position: { x: num(10), y: num(20) },
-            height: Math.max(1, num(40, 180)),
+            height: decodedH,
             width: Math.max(10, num(41, 1000)),
-            text: cleanAutoCadText(first(1, '')),
+            text: decodedText,
             rotation: num(50, 0),
             align: 'left',
             styleId: 'txt_standard',
           },
           nextIdx: j,
         };
+      }
       case 'SPLINE': {
         const xs = allNum(10);
         const ys = allNum(20);
@@ -1185,16 +1259,65 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
         const xs = allNum(10);
         const ys = allNum(20);
         const pts: Point2D[] = xs.map((x, k) => ({ x, y: ys[k] ?? 0 }));
+        const hasArrow = first(71, '1') !== '0';
+        const isSpline = first(72, '0') === '1';
+        const cmAppIdx = props.findIndex((pr) => pr.code === 1001 && pr.value === 'CADMASTER_LEADER');
+        const cmJson = cmAppIdx >= 0 ? props.slice(cmAppIdx + 1).find((pr) => pr.code === 1000)?.value : undefined;
+        let meta: Record<string, unknown> | null = null;
+        if (cmJson) {
+          try {
+            meta = JSON.parse(cmJson) as Record<string, unknown>;
+          } catch {
+            meta = null;
+          }
+        }
+        if (meta && typeof meta.branchOf === 'string') {
+          pendingLeaderBranch = { branchOf: meta.branchOf, points: pts };
+          return { entity: null, nextIdx: j };
+        }
+        const leaderEnt: Extract<CadEntity, { type: 'leader' }> = {
+          ...base,
+          id: createId('lead'),
+          type: 'leader',
+          points: pts,
+          text: '',
+          textHeight: typeof meta?.textHeight === 'number' ? meta.textHeight : 150,
+          isMulti: Boolean(meta?.isMulti),
+          hasArrowhead: hasArrow,
+          leaderType:
+            meta?.leaderType === 'spline' || meta?.leaderType === 'none' || meta?.leaderType === 'straight'
+              ? meta.leaderType
+              : isSpline
+                ? 'spline'
+                : 'straight',
+          ...(meta?.arrowStyle ? { arrowStyle: meta.arrowStyle as Extract<CadEntity, { type: 'leader' }>['arrowStyle'] } : {}),
+          ...(typeof meta?.arrowSize === 'number' ? { arrowSize: meta.arrowSize } : {}),
+          ...(typeof meta?.hasDogleg === 'boolean' ? { hasDogleg: meta.hasDogleg } : {}),
+          ...(typeof meta?.doglegLength === 'number' ? { doglegLength: meta.doglegLength } : {}),
+          ...(typeof meta?.landingGap === 'number' ? { landingGap: meta.landingGap } : {}),
+          ...(meta?.contentType ? { contentType: meta.contentType as 'mtext' | 'block' | 'none' } : {}),
+          ...(meta?.tagShape ? { tagShape: meta.tagShape as Extract<CadEntity, { type: 'leader' }>['tagShape'] } : {}),
+          ...(typeof meta?.blockName === 'string' ? { blockName: meta.blockName } : {}),
+          ...(typeof meta?.tagSize === 'number' ? { tagSize: meta.tagSize } : {}),
+          ...(typeof meta?.styleId === 'string' ? { styleId: meta.styleId } : {}),
+          ...(typeof meta?.textStyleId === 'string' ? { textStyleId: meta.textStyleId } : {}),
+          ...(meta?.textSide ? { textSide: meta.textSide as 'auto' | 'left' | 'right' } : {}),
+          ...(meta?.textAttachment ? { textAttachment: meta.textAttachment as Extract<CadEntity, { type: 'leader' }>['textAttachment'] } : {}),
+          ...(meta?.textAlign ? { textAlign: meta.textAlign as 'auto' | 'left' | 'center' | 'right' } : {}),
+          ...(typeof meta?.textWidth === 'number' ? { textWidth: meta.textWidth } : {}),
+          ...(typeof meta?.lineSpacingFactor === 'number' ? { lineSpacingFactor: meta.lineSpacingFactor } : {}),
+          ...(meta?.frameStyle ? { frameStyle: meta.frameStyle as Extract<CadEntity, { type: 'leader' }>['frameStyle'] } : {}),
+          ...(typeof meta?.boxed === 'boolean' ? { boxed: meta.boxed } : {}),
+          ...(typeof meta?.backgroundMask === 'boolean' ? { backgroundMask: meta.backgroundMask } : {}),
+          ...(typeof meta?.backgroundMaskColor === 'string' ? { backgroundMaskColor: meta.backgroundMaskColor } : {}),
+          ...(typeof meta?.textColor === 'string' ? { textColor: meta.textColor } : {}),
+          ...(typeof meta?.leaderColor === 'string' ? { leaderColor: meta.leaderColor } : {}),
+        };
+        if (meta && typeof meta.gid === 'string') {
+          leaderGroupMap.set(meta.gid, leaderEnt);
+        }
         return {
-          entity: {
-            ...base,
-            id: createId('lead'),
-            type: 'leader',
-            points: pts,
-            text: '',
-            textHeight: 150,
-            isMulti: false,
-          },
+          entity: leaderEnt,
           nextIdx: j,
         };
       }
@@ -1483,8 +1606,26 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
         continue;
       }
 
+      pendingLeaderBranch = null;
+      pendingLeaderText = null;
       const res = readEntityBlock(p.value, idx + 1);
-      if (res.entity) {
+      const capturedBranch = pendingLeaderBranch as { branchOf: string; points: Point2D[] } | null;
+      const capturedText = pendingLeaderText as { textOf: string; text: string; height: number } | null;
+      if (capturedBranch) {
+        const owner = leaderGroupMap.get(capturedBranch.branchOf);
+        if (owner && capturedBranch.points.length >= 2) {
+          owner.isMulti = true;
+          owner.branches = [...(owner.branches || []), capturedBranch.points];
+        }
+        pendingLeaderBranch = null;
+      } else if (capturedText) {
+        const owner = leaderGroupMap.get(capturedText.textOf);
+        if (owner) {
+          owner.text = capturedText.text;
+          if (!owner.textHeight) owner.textHeight = capturedText.height;
+        }
+        pendingLeaderText = null;
+      } else if (res.entity) {
         doc.entities.push(res.entity);
         lastInsertedBlockRef = res.entity.type === 'blockref' ? res.entity : null;
       } else if (p.value !== 'ATTRIB') {

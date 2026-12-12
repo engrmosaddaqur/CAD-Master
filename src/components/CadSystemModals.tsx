@@ -19,6 +19,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { UniversalWindow } from './UniversalWindow';
 import type {
   AttDefEntity,
   BlockAttributeDef,
@@ -32,6 +33,10 @@ import type {
   HatchEntity,
   HatchPatternName,
   LayerStateSnapshot,
+  LeaderAttachmentMode,
+  LeaderFrameStyle,
+  LeaderLineType,
+  LeaderTagShape,
   LinetypeDefinition,
   LinetypeName,
   MLeaderStyle,
@@ -55,6 +60,8 @@ import { importFromDxf, parseNativeDocument, serializeNativeDocument, exportToDx
 import { importFromDwgAsync } from '../engine/dwg';
 import { importFromSvg } from '../engine/svgExchange';
 import { saveLocalFileWithPicker } from '../engine/localFile';
+import { applyStyleToLeaderEntity, leaderOptionsFromStyle, resolveEffectiveFrameStyle } from '../engine/leaderGeometry';
+import { LeaderPreviewSvg } from './LeaderEditorModal';
 
 export type ActiveCadSystemModal =
   | 'style'
@@ -98,29 +105,15 @@ const SysModalShell: React.FC<{
   onClose: () => void;
   children: React.ReactNode;
 }> = ({ title, subtitle, width = 'max-w-2xl', onClose, children }) => (
-  <div
-    className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-[1px] p-3"
-    onMouseDown={(e) => {
-      if (e.target === e.currentTarget) onClose();
-    }}
+  <UniversalWindow
+    title={title}
+    subtitle={subtitle}
+    width={width}
+    onClose={onClose}
+    bodyClassName="p-3.5 text-xs"
   >
-    <div className={`w-full ${width} max-h-[90vh] flex flex-col rounded-md border border-[#333c4d] bg-[#181c23] text-[#e2e8f0] shadow-2xl overflow-hidden`}>
-      <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#12161c] border-b border-[#2b3342]">
-        <div className="min-w-0">
-          <h3 className="text-xs font-semibold tracking-wide text-white truncate">{title}</h3>
-          {subtitle && <p className="text-[10.5px] text-[#94a3b8] truncate">{subtitle}</p>}
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="p-1 rounded text-[#94a3b8] hover:text-white hover:bg-[#28303e]"
-        >
-          <X size={14} />
-        </button>
-      </div>
-      <div className="flex-1 overflow-y-auto cad-scroll p-3.5 text-xs">{children}</div>
-    </div>
-  </div>
+    {children}
+  </UniversalWindow>
 );
 
 function getActiveSpaceEnts(doc: DrawingDocument): CadEntity[] {
@@ -215,7 +208,15 @@ export const CadSystemModals: React.FC<CadSystemModalsProps> = ({
         />
       );
     case 'mleaderstyle':
-      return <MLeaderStyleModal doc={doc} onUpdate={onUpdate} onNotify={onNotify} onClose={onClose} />;
+      return (
+        <MLeaderStyleModal
+          doc={doc}
+          onUpdate={onUpdate}
+          onUpdateSpaceEntities={onUpdateSpaceEntities}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
     case 'tableedit':
       return (
         <TableEditorModal
@@ -1444,10 +1445,13 @@ const BlockEditorModal: React.FC<{
 const MLeaderStyleModal: React.FC<{
   doc: DrawingDocument;
   onUpdate: CadSystemModalsProps['onUpdate'];
+  onUpdateSpaceEntities: CadSystemModalsProps['onUpdateSpaceEntities'];
   onNotify: CadSystemModalsProps['onNotify'];
   onClose: () => void;
-}> = ({ doc, onUpdate, onNotify, onClose }) => {
+}> = ({ doc, onUpdate, onUpdateSpaceEntities, onNotify, onClose }) => {
   const styles = doc.mleaderStyles || [];
+  const textStyles = doc.textStyles || [];
+  const blockNames = useMemo(() => Object.keys(doc.blocks || {}).sort(), [doc.blocks]);
   const [selectedId, setSelectedId] = useState<string>(doc.activeMLeaderStyleId || styles[0]?.id || '');
   const [newName, setNewName] = useState('');
   const active = styles.find((s) => s.id === selectedId) || styles[0];
@@ -1463,11 +1467,56 @@ const MLeaderStyleModal: React.FC<{
     );
   };
 
+  const applyToExisting = () => {
+    if (!active) return;
+    let updatedCount = 0;
+    onUpdateSpaceEntities((ents) =>
+      ents.map((e) => {
+        if (e.type === 'leader' && (e.styleId === active.id || (!e.styleId && active.id === 'ml_standard'))) {
+          updatedCount += 1;
+          return applyStyleToLeaderEntity(e, active);
+        }
+        return e;
+      })
+    );
+    onNotify(
+      updatedCount > 0
+        ? `Updated ${updatedCount} existing leader${updatedCount === 1 ? '' : 's'} with style "${active.name}".`
+        : `No leaders currently use style "${active.name}".`,
+      updatedCount > 0 ? 'success' : undefined
+    );
+  };
+
+  const deleteActiveStyle = () => {
+    if (!active || styles.length <= 1) return;
+    const remaining = styles.filter((s) => s.id !== active.id);
+    const fallbackId = remaining[0].id;
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        mleaderStyles: remaining,
+        activeMLeaderStyleId: prev.activeMLeaderStyleId === active.id ? fallbackId : prev.activeMLeaderStyleId,
+      }),
+      true
+    );
+    setSelectedId(fallbackId);
+    onNotify(`Deleted Multileader style "${active.name}".`, 'success');
+  };
+
+  const activeFrame = active ? resolveEffectiveFrameStyle(active.frameStyle, active.boxed) : 'none';
+  const previewOpts = active
+    ? leaderOptionsFromStyle(active, active.textHeight, true, doc.activeTextStyleId || 'txt_standard')
+    : null;
+
   return (
-    <SysModalShell title="Multileader Style Manager (MLEADERSTYLE)" subtitle="Control leader arrowhead, dogleg, landing gap, boxed frame, and content type" onClose={onClose}>
-      <div className="grid grid-cols-1 md:grid-cols-[190px_1fr] gap-3">
+    <SysModalShell
+      title="Multileader Style Manager (MLEADERSTYLE)"
+      subtitle="Control leader line curve, arrowhead, dogleg, attachment, text frame, mask, and tag bubble options"
+      onClose={onClose}
+    >
+      <div className="grid grid-cols-1 md:grid-cols-[195px_1fr] gap-3">
         <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-2">
-          <div className="space-y-1 max-h-52 overflow-y-auto cad-scroll">
+          <div className="space-y-1 max-h-72 overflow-y-auto cad-scroll">
             {styles.map((s) => (
               <button
                 key={s.id}
@@ -1478,27 +1527,42 @@ const MLeaderStyleModal: React.FC<{
                 }`}
               >
                 <span className="truncate">{s.name}</span>
-                {doc.activeMLeaderStyleId === s.id && <Check size={11} className="text-[#38bdf8]" />}
+                {doc.activeMLeaderStyleId === s.id && <Check size={11} className="text-[#38bdf8] shrink-0" />}
               </button>
             ))}
           </div>
           <div className="flex gap-1 pt-1 border-t border-[#272f3d]">
-            <input type="text" placeholder="New style..." value={newName} onChange={(e) => setNewName(e.target.value)} className="flex-1 min-w-0 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px]" />
+            <input
+              type="text"
+              placeholder="New style..."
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              className="flex-1 min-w-0 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px]"
+            />
             <button
               type="button"
               onClick={() => {
                 const clean = newName.trim() || `ML_${styles.length + 1}`;
                 const created: MLeaderStyle = {
                   ...(active || {
+                    leaderType: 'straight',
+                    maxPoints: 2,
+                    hasArrowhead: true,
                     arrowStyle: 'closed',
                     arrowSize: 180,
+                    hasDogleg: true,
                     doglegLength: 300,
                     landingGap: 100,
                     textHeight: 200,
                     textColor: '#f8fafc',
                     leaderColor: 'BYLAYER',
                     contentType: 'mtext',
+                    textAttachment: 'middle',
+                    textAlign: 'auto',
+                    lineSpacingFactor: 1.25,
+                    frameStyle: 'none',
                     boxed: false,
+                    backgroundMask: false,
                     annotative: false,
                   }),
                   id: createId('mlstyle'),
@@ -1516,78 +1580,396 @@ const MLeaderStyleModal: React.FC<{
                 setNewName('');
               }}
               className="px-2 py-1 rounded bg-[#38bdf8] text-[#0f172a] font-semibold"
+              title="Create new style"
             >
               <Plus size={12} />
             </button>
           </div>
         </div>
 
-        {active && (
+        {active && previewOpts && (
           <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="font-semibold text-white">{active.name}</div>
-              <button
-                type="button"
-                onClick={() => {
-                  onUpdate((prev) => ({ ...prev, activeMLeaderStyleId: active.id }), false);
-                  onNotify(`Set active Multileader style "${active.name}".`, 'success');
-                }}
-                className="px-2.5 py-1 rounded bg-[#0f2936] hover:bg-[#163a4d] border border-[#0284c7]/60 text-[#7dd3fc] text-[11px]"
-              >
-                Set Current
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdate((prev) => ({ ...prev, activeMLeaderStyleId: active.id }), false);
+                    onNotify(`Set active Multileader style "${active.name}".`, 'success');
+                  }}
+                  className="px-2.5 py-1 rounded bg-[#0f2936] hover:bg-[#163a4d] border border-[#0284c7]/60 text-[#7dd3fc] text-[11px]"
+                >
+                  Set Current
+                </button>
+                <button
+                  type="button"
+                  onClick={applyToExisting}
+                  className="px-2.5 py-1 rounded bg-[#1c2432] hover:bg-[#263144] border border-[#334155] text-[#e2e8f0] text-[11px] flex items-center gap-1"
+                >
+                  <RefreshCw size={11} /> Apply to Existing
+                </button>
+                {styles.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={deleteActiveStyle}
+                    className="p-1.5 rounded bg-[#2a1c22] hover:bg-[#3f222b] text-[#fca5a5]"
+                    title="Delete style"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+
+            <LeaderPreviewSvg
+              text={active.defaultText || (active.contentType === 'block' ? 'A1' : `${active.name.toUpperCase()}\nNOTE LINE 2`)}
+              options={previewOpts}
+              isMulti
+              side="right"
+              doc={doc}
+              height={102}
+            />
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Leader Line Type</span>
+                <select
+                  value={active.leaderType || 'straight'}
+                  onChange={(e) => patch({ leaderType: e.target.value as LeaderLineType })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  <option value="straight">Straight</option>
+                  <option value="spline">Spline</option>
+                  <option value="none">None</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Max Leader Points</span>
+                <select
+                  value={active.maxPoints ?? 2}
+                  onChange={(e) => patch({ maxPoints: Number(e.target.value) })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  <option value={2}>2 Points (Quick)</option>
+                  <option value={3}>3 Points (Bend)</option>
+                  <option value={0}>Unlimited (Enter)</option>
+                </select>
+              </label>
               <label className="space-y-1">
                 <span className="text-[#94a3b8]">Arrowhead</span>
-                <select value={active.arrowStyle} onChange={(e) => patch({ arrowStyle: e.target.value as DimensionArrowStyle })} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white">
-                  {ARROW_STYLES.map((a) => <option key={a} value={a}>{a}</option>)}
+                <select
+                  value={active.arrowStyle}
+                  onChange={(e) => patch({ arrowStyle: e.target.value as DimensionArrowStyle })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  {ARROW_STYLES.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label className="space-y-1">
                 <span className="text-[#94a3b8]">Arrow Size</span>
-                <input type="number" min="10" step="20" value={active.arrowSize} onChange={(e) => patch({ arrowSize: Math.max(1, Number(e.target.value) || 180) })} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Text Height</span>
-                <input type="number" min="10" step="20" value={active.textHeight} onChange={(e) => patch({ textHeight: Math.max(1, Number(e.target.value) || 200) })} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
+                <input
+                  type="number"
+                  min="1"
+                  step="20"
+                  value={active.arrowSize}
+                  onChange={(e) => patch({ arrowSize: Math.max(0.1, Number(e.target.value) || 180) })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                />
               </label>
               <label className="space-y-1">
                 <span className="text-[#94a3b8]">Dogleg Length</span>
-                <input type="number" min="0" step="50" value={active.doglegLength} onChange={(e) => patch({ doglegLength: Math.max(0, Number(e.target.value) || 0) })} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
+                <input
+                  type="number"
+                  min="0"
+                  step="50"
+                  disabled={active.hasDogleg === false}
+                  value={active.doglegLength}
+                  onChange={(e) => patch({ doglegLength: Math.max(0, Number(e.target.value) || 0) })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad disabled:opacity-45"
+                />
               </label>
               <label className="space-y-1">
                 <span className="text-[#94a3b8]">Landing Gap</span>
-                <input type="number" min="0" step="25" value={active.landingGap} onChange={(e) => patch({ landingGap: Math.max(0, Number(e.target.value) || 0) })} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
+                <input
+                  type="number"
+                  min="0"
+                  step="25"
+                  value={active.landingGap}
+                  onChange={(e) => patch({ landingGap: Math.max(0, Number(e.target.value) || 0) })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                />
               </label>
               <label className="space-y-1">
                 <span className="text-[#94a3b8]">Content Type</span>
-                <select value={active.contentType} onChange={(e) => patch({ contentType: e.target.value as MLeaderStyle['contentType'] })} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white">
+                <select
+                  value={active.contentType}
+                  onChange={(e) => patch({ contentType: e.target.value as MLeaderStyle['contentType'] })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
                   <option value="mtext">MText</option>
-                  <option value="block">Block</option>
+                  <option value="block">Tag Bubble / Block</option>
                   <option value="none">None</option>
                 </select>
               </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Text Style</span>
+                <select
+                  value={active.textStyleId || doc.activeTextStyleId || 'txt_standard'}
+                  onChange={(e) => patch({ textStyleId: e.target.value })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  {textStyles.map((ts) => (
+                    <option key={ts.id} value={ts.id}>
+                      {ts.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Text Height</span>
+                <input
+                  type="number"
+                  min="1"
+                  step="20"
+                  value={active.textHeight}
+                  onChange={(e) => patch({ textHeight: Math.max(0.1, Number(e.target.value) || 200) })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Attachment</span>
+                <select
+                  value={active.textAttachment || 'middle'}
+                  onChange={(e) => patch({ textAttachment: e.target.value as LeaderAttachmentMode })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  <option value="top">Top Line</option>
+                  <option value="middle">Middle</option>
+                  <option value="bottom">Bottom Line</option>
+                  <option value="underline_top">Underline Top</option>
+                  <option value="underline_bottom">Underline Bottom</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Text Align</span>
+                <select
+                  value={active.textAlign || 'auto'}
+                  onChange={(e) => patch({ textAlign: e.target.value as NonNullable<MLeaderStyle['textAlign']> })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  <option value="auto">Auto</option>
+                  <option value="left">Left</option>
+                  <option value="center">Center</option>
+                  <option value="right">Right</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Frame Style</span>
+                <select
+                  value={activeFrame}
+                  onChange={(e) => {
+                    const fs = e.target.value as LeaderFrameStyle;
+                    patch({ frameStyle: fs, boxed: fs !== 'none' });
+                  }}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  <option value="none">None</option>
+                  <option value="rect">Rectangle</option>
+                  <option value="rounded">Rounded</option>
+                  <option value="capsule">Capsule</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Wrap Width (0 = off)</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="100"
+                  value={active.textWidth ?? 0}
+                  onChange={(e) => patch({ textWidth: Math.max(0, Number(e.target.value) || 0) })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Line Spacing</span>
+                <input
+                  type="number"
+                  min="0.8"
+                  max="3"
+                  step="0.05"
+                  value={active.lineSpacingFactor ?? 1.25}
+                  onChange={(e) =>
+                    patch({ lineSpacingFactor: Math.max(0.8, Math.min(3, Number(e.target.value) || 1.25)) })
+                  }
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Default Text</span>
+                <input
+                  type="text"
+                  value={active.defaultText || ''}
+                  placeholder="DETAIL CALLOUT"
+                  onChange={(e) => patch({ defaultText: e.target.value })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+                />
+              </label>
+
+              {active.contentType === 'block' && (
+                <>
+                  <label className="space-y-1">
+                    <span className="text-[#94a3b8]">Tag Shape</span>
+                    <select
+                      value={active.tagShape || 'circle'}
+                      onChange={(e) => patch({ tagShape: e.target.value as LeaderTagShape })}
+                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                    >
+                      <option value="circle">Circle</option>
+                      <option value="hexagon">Hexagon</option>
+                      <option value="square">Square</option>
+                      <option value="triangle">Triangle</option>
+                      <option value="diamond">Diamond</option>
+                      <option value="slot">Slot</option>
+                      <option value="block">Drawing Block</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#94a3b8]">Tag Size</span>
+                    <input
+                      type="number"
+                      min="1"
+                      step="20"
+                      value={active.tagSize ?? Math.round(active.textHeight * 1.1)}
+                      onChange={(e) => patch({ tagSize: Math.max(0.1, Number(e.target.value) || active.textHeight) })}
+                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                    />
+                  </label>
+                  {active.tagShape === 'block' && (
+                    <label className="space-y-1">
+                      <span className="text-[#94a3b8]">Block Name</span>
+                      <select
+                        value={active.blockName || ''}
+                        onChange={(e) => patch({ blockName: e.target.value || undefined })}
+                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                      >
+                        <option value="">-- Select block --</option>
+                        {blockNames.map((bn) => (
+                          <option key={bn} value={bn}>
+                            {bn}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
             </div>
-            <div className="flex flex-wrap items-center gap-4 pt-1">
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1.5 border-t border-[#242c39] text-[11px]">
               <label className="flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" checked={Boolean(active.boxed)} onChange={(e) => patch({ boxed: e.target.checked })} />
-                <span>Frame Text (Boxed)</span>
+                <input
+                  type="checkbox"
+                  checked={active.hasArrowhead !== false}
+                  onChange={(e) => patch({ hasArrowhead: e.target.checked })}
+                />
+                <span>Arrowhead</span>
               </label>
               <label className="flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" checked={Boolean(active.annotative)} onChange={(e) => patch({ annotative: e.target.checked })} />
+                <input
+                  type="checkbox"
+                  checked={active.hasDogleg !== false}
+                  onChange={(e) => patch({ hasDogleg: e.target.checked })}
+                />
+                <span>Dogleg</span>
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(active.backgroundMask)}
+                  onChange={(e) => patch({ backgroundMask: e.target.checked })}
+                />
+                <span>Background Mask</span>
+              </label>
+              {active.backgroundMask && (
+                <div className="flex items-center gap-1">
+                  <input
+                    type="color"
+                    value={active.backgroundMaskColor?.startsWith('#') ? active.backgroundMaskColor : '#0e1116'}
+                    onChange={(e) => patch({ backgroundMaskColor: e.target.value })}
+                    className="w-6 h-5 bg-transparent border-0 cursor-pointer"
+                  />
+                  {active.backgroundMaskColor && (
+                    <button
+                      type="button"
+                      onClick={() => patch({ backgroundMaskColor: undefined })}
+                      className="text-[10px] text-[#94a3b8] hover:text-white underline"
+                    >
+                      Auto
+                    </button>
+                  )}
+                </div>
+              )}
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(active.annotative)}
+                  onChange={(e) => patch({ annotative: e.target.checked })}
+                />
                 <span>Annotative</span>
               </label>
-              <label className="flex items-center gap-1.5">
-                <span className="text-[#94a3b8]">Text Color</span>
-                <input type="color" value={active.textColor.startsWith('#') ? active.textColor : '#f8fafc'} onChange={(e) => patch({ textColor: e.target.value })} className="w-7 h-5 bg-transparent border-0" />
-              </label>
+              <div className="flex items-center gap-1">
+                <span className="text-[#94a3b8]">Leader:</span>
+                <input
+                  type="color"
+                  value={active.leaderColor.startsWith('#') ? active.leaderColor : '#38bdf8'}
+                  onChange={(e) => patch({ leaderColor: e.target.value })}
+                  className="w-6 h-5 bg-transparent border-0 cursor-pointer"
+                />
+                <button
+                  type="button"
+                  onClick={() => patch({ leaderColor: 'BYLAYER' })}
+                  className={`px-1.5 py-0.5 rounded text-[10px] border ${
+                    active.leaderColor === 'BYLAYER'
+                      ? 'border-[#38bdf8] text-white'
+                      : 'border-[#333c4d] text-[#94a3b8]'
+                  }`}
+                >
+                  ByLayer
+                </button>
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="text-[#94a3b8]">Text:</span>
+                <input
+                  type="color"
+                  value={active.textColor.startsWith('#') ? active.textColor : '#f8fafc'}
+                  onChange={(e) => patch({ textColor: e.target.value })}
+                  className="w-6 h-5 bg-transparent border-0 cursor-pointer"
+                />
+                <button
+                  type="button"
+                  onClick={() => patch({ textColor: 'BYLAYER' })}
+                  className={`px-1.5 py-0.5 rounded text-[10px] border ${
+                    active.textColor === 'BYLAYER'
+                      ? 'border-[#38bdf8] text-white'
+                      : 'border-[#333c4d] text-[#94a3b8]'
+                  }`}
+                >
+                  ByLayer
+                </button>
+              </div>
             </div>
           </div>
         )}
       </div>
       <div className="mt-3 flex justify-end">
-        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#38bdf8] text-[#0f172a] font-semibold">Done</button>
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#38bdf8] text-[#0f172a] font-semibold">
+          Done
+        </button>
       </div>
     </SysModalShell>
   );

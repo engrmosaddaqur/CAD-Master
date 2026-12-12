@@ -30,6 +30,7 @@ import type {
   ViewportCamera,
   XLineEntity,
 } from './types';
+import { computeLeaderLayout } from './leaderGeometry';
 import { formatAngleValue, formatLinearValue } from './units';
 import { getCachedSpatialIndex } from './spatialIndex';
 
@@ -817,16 +818,15 @@ function computeEntitySegmentsUncached(
       return segs;
     }
     case 'leader': {
+      const layout = computeLeaderLayout(entity);
       const segs: Array<[Point2D, Point2D]> = [];
-      for (let i = 0; i < entity.points.length - 1; i++) {
-        segs.push([entity.points[i], entity.points[i + 1]]);
-      }
-      if (entity.branches) {
-        for (const br of entity.branches) {
-          for (let i = 0; i < br.length - 1; i++) {
-            segs.push([br[i], br[i + 1]]);
-          }
+      for (const arm of layout.arms) {
+        for (let i = 0; i < arm.strokePts.length - 1; i++) {
+          segs.push([arm.strokePts[i], arm.strokePts[i + 1]]);
         }
+      }
+      if (layout.underlineSeg) {
+        segs.push(layout.underlineSeg);
       }
       return segs;
     }
@@ -1286,7 +1286,7 @@ export function getEntityBBox(entity: CadEntity, blocks?: Record<string, BlockDe
     case 'dimension':
       return expandPoints([entity.p1, entity.p2, entity.textPos, ...(entity.p3 ? [entity.p3] : [])]);
     case 'leader':
-      return expandPoints([...entity.points, ...(entity.branches ? entity.branches.flat() : [])]);
+      return computeLeaderLayout(entity, blocks ? { mleaderStyles: [], textStyles: [], blocks, settings: {} as DrawingDocument['settings'] } : undefined).bbox;
     case 'table':
       return expandPoints(getTableGridAndTextGeometry(entity).corners);
   }
@@ -1399,13 +1399,13 @@ export function distanceToEntity(p: Point2D, entity: CadEntity, blocks?: Record<
     for (const [a, b] of segs) {
       minD = Math.min(minD, closestPointOnSegment(p, a, b).distance);
     }
-    if (entity.type === 'leader' && entity.text && entity.points.length > 0) {
-      const last = entity.points[entity.points.length - 1];
-      const w = Math.max(1, entity.text.length) * entity.textHeight * 0.65;
-      const h = entity.textHeight * 0.8;
-      const cx = Math.max(last.x, Math.min(p.x, last.x + w));
-      const cy = Math.max(last.y - h, Math.min(p.y, last.y + h));
-      minD = Math.min(minD, dist(p, { x: cx, y: cy }));
+    if (entity.type === 'leader') {
+      const layout = computeLeaderLayout(entity);
+      if (layout.frameBox) {
+        const cx = Math.max(layout.frameBox.minX, Math.min(p.x, layout.frameBox.maxX));
+        const cy = Math.max(layout.frameBox.minY, Math.min(p.y, layout.frameBox.maxY));
+        minD = Math.min(minD, dist(p, { x: cx, y: cy }));
+      }
     }
     if (
       (entity.type === 'hatch' && pointInPolygon(p, entity.boundary)) ||
@@ -1492,6 +1492,15 @@ export function distanceToEntity(p: Point2D, entity: CadEntity, blocks?: Record<
         minD = Math.min(minD, closestPointOnSegment(p, a, b).distance);
       }
       return minD;
+    }
+    case 'leader': {
+      const layout = computeLeaderLayout(entity, blocks ? { blocks, mleaderStyles: [], textStyles: [], settings: {} as never } : undefined);
+      if (layout.frameBox) {
+        const cx = Math.max(layout.frameBox.minX, Math.min(p.x, layout.frameBox.maxX));
+        const cy = Math.max(layout.frameBox.minY, Math.min(p.y, layout.frameBox.maxY));
+        return dist(p, { x: cx, y: cy });
+      }
+      return entity.points.length > 0 ? dist(p, entity.points[0]) : Infinity;
     }
     default:
       return Infinity;
@@ -2307,7 +2316,23 @@ export function updateEntityGrip(entity: CadEntity, gripIndex: number, newPos: P
     }
     case 'leader': {
       if (gripIndex < entity.points.length) {
-        return { ...entity, points: entity.points.map((p, i) => (i === gripIndex ? newPos : p)) };
+        const oldPt = entity.points[gripIndex];
+        const delta = sub(newPos, oldPt);
+        const isLandingOrElbow = gripIndex >= Math.max(1, entity.points.length - 2);
+        const nextPoints = entity.points.map((p, i) => (i === gripIndex ? newPos : p));
+        const nextBranches =
+          isLandingOrElbow && entity.branches
+            ? entity.branches.map((br) =>
+                br.map((bp, bi) =>
+                  bi > 0 && dist(bp, oldPt) <= 1e-2 ? add(bp, delta) : bp
+                )
+              )
+            : entity.branches;
+        return {
+          ...entity,
+          points: nextPoints,
+          ...(nextBranches ? { branches: nextBranches } : {}),
+        };
       }
       let offset = entity.points.length;
       if (entity.branches) {

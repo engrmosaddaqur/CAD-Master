@@ -70,6 +70,8 @@ export type CadCommandId =
   | 'MLEADER'
   | 'ADD_LEADER'
   | 'REMOVE_LEADER'
+  | 'MLEADER_ALIGN'
+  | 'MLEADER_COLLECT'
   | 'MLEADERSTYLE'
   | 'DIMSTYLE'
   | 'STYLE'
@@ -105,6 +107,7 @@ export type CadCommandId =
   | 'VISUALSTYLES'
   | 'CANNOSCALE'
   | 'MVIEW'
+  | 'VPORTS'
   | 'MSPACE'
   | 'PSPACE'
   | 'UNDO'
@@ -185,7 +188,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'RAY',
-    aliases: ['RAY'],
+    aliases: [],
     category: 'draw',
     label: 'Ray',
     description: 'Creates a semi-infinite line extending outward from an origin point',
@@ -683,25 +686,26 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'LEADER',
-    aliases: ['LE'],
+    aliases: ['LE', 'QLEADER'],
     category: 'dimension',
-    label: 'Leader',
-    description: 'Draws an arrowed callout pointer with editable note text',
+    label: 'Leader with Text',
+    description: 'Draws a customizable straight or spline arrowed leader with multiline text, frame, dogleg, or tag bubble',
     steps: [
-      'Click arrow tip point on feature.',
-      'Click elbow/landing point.',
-      'Press Space/Enter and enter the callout text.',
+      'Choose options in the top bar (Straight/Spline, Arrow, Dogleg, Frame, Content) or type keywords.',
+      'Click the arrowhead tip point, elbow vertex(es), and landing point.',
+      'Press Space/Enter (or click Finish & Text) to compose multiline callout text and options.',
     ],
   },
   {
     id: 'MLEADER',
-    aliases: ['MLE'],
+    aliases: ['MLE', 'MLD'],
     category: 'dimension',
     label: 'Multileader',
-    description: 'Draws a boxed multileader callout annotation',
+    description: 'Draws a style-driven multileader callout with auto-dogleg, text/block tag content, frame, mask, and branch arms',
     steps: [
-      'Click arrow tip point and landing point(s).',
-      'Press Space/Enter and enter the multileader callout text.',
+      'Pick a style or toggle Straight/Spline, Arrowhead, Content (MText/Tag/None), Frame, Mask, or Placement Order.',
+      'Click the arrowhead point and landing point (auto-adds horizontal dogleg).',
+      'Enter multiline callout text or tag label in the Leader Editor, or use ADD_LEADER to add more arrows.',
     ],
   },
   {
@@ -729,7 +733,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'SELECTSIMILAR',
-    aliases: ['SS', 'SELECTSIMILAR'],
+    aliases: ['SS'],
     category: 'view',
     label: 'Select Similar',
     description: 'Selects all objects in the drawing matching the selected object type and layer',
@@ -739,7 +743,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'FENCE',
-    aliases: ['FS', 'FENCE'],
+    aliases: ['FS'],
     category: 'view',
     label: 'Fence Select',
     description: 'Draws a multi-segment fence line and selects every object it crosses',
@@ -751,7 +755,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'WPOLYGON',
-    aliases: ['WP', 'WPOLYGON', 'WINDOWPOLYGON'],
+    aliases: ['WP', 'WINDOWPOLYGON'],
     category: 'view',
     label: 'Window Polygon',
     description: 'Draws a closed polygon and selects objects completely enclosed within it',
@@ -762,7 +766,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'CPOLYGON',
-    aliases: ['CPOLY', 'CPOLYGON', 'CROSSINGPOLYGON'],
+    aliases: ['CPOLY', 'CROSSINGPOLYGON'],
     category: 'view',
     label: 'Crossing Polygon',
     description: 'Draws a closed polygon and selects objects inside or crossing its boundary',
@@ -773,7 +777,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'LASSO',
-    aliases: ['LASSO', 'LSEL'],
+    aliases: ['LSEL'],
     category: 'view',
     label: 'Lasso Select Mode',
     description: 'Toggles freehand Lasso drag selection (Left→Right = Window, Right→Left = Crossing)',
@@ -783,7 +787,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'SCYCLE',
-    aliases: ['SCYCLE', 'SELECTIONCYCLING', 'CYCLING'],
+    aliases: ['SELECTIONCYCLING', 'CYCLING'],
     category: 'view',
     label: 'Selection Cycling',
     description: 'Toggles the overlapping-object Selection Cycling picker when clicking stacked entities',
@@ -1004,13 +1008,24 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'MVIEW',
-    aliases: ['MV', 'VPORTS'],
+    aliases: ['MV'],
     category: 'view',
     label: 'Create Viewport',
     description: 'Creates a rectangular Model Space viewport on the active Paper Space layout',
     steps: [
       'Switch to a Layout tab if in Model Space.',
       'Click two opposite corners on the paper sheet to place the Model Space viewport.',
+    ],
+  },
+  {
+    id: 'VPORTS',
+    aliases: ['VPORT', 'MULTIVP', '-VPORTS'],
+    category: 'view',
+    label: 'Multi-Viewport Builder',
+    description: 'Create and manage multiple Paper Space viewports with individual scales and visual styles',
+    steps: [
+      'Choose a layout arrangement (Single, 2 Vertical, 2 Horizontal, 3-Pane, 4-Equal, or Custom Grid).',
+      'Assign each viewport its own scale, visual style, and lock state.',
     ],
   },
   {
@@ -1039,7 +1054,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'REDO',
-    aliases: ['REDO'],
+    aliases: [],
     category: 'manage',
     label: 'Redo',
     description: 'Restores the last undone operation',
@@ -1079,7 +1094,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'NEW',
-    aliases: ['NEW', 'NEWDWG'],
+    aliases: ['NEWDWG'],
     category: 'file',
     label: 'New .DWG Drawing',
     description: 'Creates a blank .DWG drawing directly in Model Space ready for immediate drafting',
@@ -1087,7 +1102,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'OPEN',
-    aliases: ['OPEN', 'IMPORT', 'DWGIN', 'DXFIN', 'PDFIMPORT', 'PDFIN'],
+    aliases: ['IMPORT', 'DWGIN', 'DXFIN', 'PDFIMPORT', 'PDFIN'],
     category: 'file',
     label: 'Open / Import Drawing',
     description: 'Opens binary .DWG, ASCII/Binary .DXF, vector .PDF, layered .SVG, or .CADMASTER files',
@@ -1095,7 +1110,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'SAVE',
-    aliases: ['QSAVE', 'SAVE'],
+    aliases: ['QSAVE'],
     category: 'file',
     label: 'Save',
     description: 'Quick-saves the active drawing in its current format (or opens Save As for .DWG)',
@@ -1103,7 +1118,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'SAVEAS',
-    aliases: ['SAVEAS'],
+    aliases: [],
     category: 'file',
     label: 'Save As',
     description: 'Saves the drawing with a chosen filename and format (.DXF, .CADMASTER, .SVG, .PDF, .PNG)',
@@ -1114,7 +1129,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'DXFOUT',
-    aliases: ['DXF', 'DXFOUT'],
+    aliases: ['DXF'],
     category: 'file',
     label: 'Export AutoCAD DXF',
     description: 'Exports the drawing directly as an AutoCAD-compatible AC1015 .DXF file',
@@ -1122,7 +1137,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'SVGOUT',
-    aliases: ['SVG', 'SVGOUT'],
+    aliases: ['SVG'],
     category: 'file',
     label: 'Export Vector SVG',
     description: 'Exports layered vector graphics as .SVG',
@@ -1130,7 +1145,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'PNGOUT',
-    aliases: ['PNG', 'PNGOUT'],
+    aliases: ['PNG'],
     category: 'file',
     label: 'Export PNG Image',
     description: 'Renders and downloads a crisp 2400×1600 .PNG blueprint image',
@@ -1138,7 +1153,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'DWG',
-    aliases: ['DWG', 'DWG2DXF', 'EXPORT'],
+    aliases: ['DWG2DXF', 'EXPORT'],
     category: 'file',
     label: 'DWG & Format Center',
     description: 'Imports .DWG files and converts binary .DWG files directly to .DXF',
@@ -1146,7 +1161,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'DWGPROPS',
-    aliases: ['DWGPROPS', 'PROPS', 'FILEPROPS'],
+    aliases: ['PROPS', 'FILEPROPS'],
     category: 'file',
     label: 'Drawing Properties',
     description: 'Views and edits drawing metadata, units, file path, extents, and entity statistics',
@@ -1154,7 +1169,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'PURGE',
-    aliases: ['PURGE', 'PU'],
+    aliases: ['PU'],
     category: 'manage',
     label: 'Purge Unused Items',
     description: 'Removes unused layers and unreferenced block definitions from the drawing',
@@ -1162,7 +1177,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'AUDIT',
-    aliases: ['AUDIT'],
+    aliases: [],
     category: 'manage',
     label: 'Audit Drawing',
     description: 'Inspects and repairs degenerate geometry or orphaned layer references',
@@ -1170,7 +1185,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'PRINT',
-    aliases: ['PLOT', 'PRINT'],
+    aliases: ['PLOT'],
     category: 'file',
     label: 'Print / PDF',
     description: 'Opens Page Setup, live print preview, and Vector PDF 1.4 export',
@@ -1309,6 +1324,30 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     label: 'Remove Leader Branch',
     description: 'Removes an extra branch arm from a multileader',
     steps: ['Click near a multileader branch arm to remove it.'],
+  },
+  {
+    id: 'MLEADER_ALIGN',
+    aliases: ['MLA', 'MLEADERALIGN'],
+    category: 'dimension',
+    label: 'Align Multileaders',
+    description: 'Aligns selected leader/multileader landings vertically or horizontally while keeping arrow tips anchored',
+    steps: [
+      'Select two or more leaders/multileaders and confirm.',
+      'Choose Vertical (X) or Horizontal (Y) alignment and optional uniform spacing.',
+      'Click the alignment reference point.',
+    ],
+  },
+  {
+    id: 'MLEADER_COLLECT',
+    aliases: ['MLC', 'MLEADERCOLLECT'],
+    category: 'dimension',
+    label: 'Collect Multileaders',
+    description: 'Combines selected leaders/multileaders into a single callout while preserving every arrow branch arm',
+    steps: [
+      'Select two or more leaders/multileaders and confirm.',
+      'Choose a text separator (New Line, Comma, or Space).',
+      'Click the new landing point (or press Enter to keep the first leader landing).',
+    ],
   },
   {
     id: 'TABLEEDIT',
@@ -1509,6 +1548,8 @@ const SELECTION_COMMANDS: ReadonlySet<CadCommandId> = new Set([
   'BLOCK',
   'JOIN',
   'ARRAY',
+  'MLEADER_ALIGN',
+  'MLEADER_COLLECT',
 ]);
 
 const ALWAYS_PICKBOX_COMMANDS: ReadonlySet<CadCommandId> = new Set([
@@ -1591,6 +1632,7 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   PAN: 'PAN',
   ZOOM_WINDOW: 'ZOOM',
   MVIEW: 'MVIEW',
+  VPORTS: 'VPORTS',
   MSPACE: 'MSPACE',
   PSPACE: 'PSPACE',
   SELECTSIMILAR: 'SIMILAR',
@@ -1624,6 +1666,8 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   MLEADERSTYLE: 'MLS',
   ADD_LEADER: '+LEADER',
   REMOVE_LEADER: '-LEADER',
+  MLEADER_ALIGN: 'ML ALIGN',
+  MLEADER_COLLECT: 'ML COLL',
   TABLEEDIT: 'TBL EDIT',
   HATCHEDIT: 'HATCH ED',
   CANNOSCALE: 'ANNO',
@@ -2099,10 +2143,38 @@ export function getCommandStepPrompt(
         ? withHud(c.id, 'Specify feature location:')
         : withHud(c.id, 'Specify leader endpoint:');
     case 'LEADER':
-    case 'MLEADER':
-      if (c.pointsCount === 0) return withHud(c.id, 'Specify leader arrow point:');
-      if (c.pointsCount === 1) return withHud(c.id, 'Specify leader landing point:');
-      return withHud(c.id, 'Specify next point or Finish:', [{ label: 'Enter Text & Finish', value: '' }]);
+    case 'MLEADER': {
+      const mode = c.textParam || 'head_first';
+      const firstLabel =
+        mode === 'content_first'
+          ? 'Specify text/content placement point:'
+          : mode === 'landing_first'
+            ? 'Specify leader landing point:'
+            : 'Specify leader arrowhead point:';
+      const secondLabel =
+        mode === 'landing_first' || mode === 'content_first'
+          ? 'Specify leader arrowhead point:'
+          : 'Specify leader landing point:';
+      if (c.pointsCount === 0) {
+        return withHud(c.id, firstLabel, [
+          { label: 'Spline/Straight (S)', value: 'S' },
+          { label: 'Dogleg (D)', value: 'D' },
+          { label: 'Frame (F)', value: 'F' },
+          { label: 'Styles (O)', value: 'O' },
+        ]);
+      }
+      if (c.pointsCount === 1) {
+        return withHud(c.id, secondLabel, [
+          { label: 'Spline/Straight (S)', value: 'S' },
+          { label: 'Dogleg (D)', value: 'D' },
+          { label: 'Undo (U)', value: 'U' },
+        ]);
+      }
+      return withHud(c.id, 'Specify next vertex or Finish to add text:', [
+        { label: 'Enter Text & Finish', value: '' },
+        { label: 'Undo (U)', value: 'U' },
+      ]);
+    }
     case 'PAN':
       return withHud(c.id, 'Drag on canvas to Pan viewport (ESC to exit).');
     case 'ZOOM_WINDOW':
@@ -2191,6 +2263,21 @@ export function getCommandStepPrompt(
         : withHud(c.id, 'Click new arrow tip location on canvas (ESC when done):');
     case 'REMOVE_LEADER':
       return withHud(c.id, 'Click near a Multileader branch arm to remove it:');
+    case 'MLEADER_ALIGN':
+      return c.step === 0
+        ? withHud(c.id, 'Select 2 or more Leaders/Multileaders to align, then press Enter:', [{ label: 'Confirm', value: '' }])
+        : withHud(c.id, 'Click alignment point for leader landings:', [
+            { label: 'Vertical (V)', value: 'V' },
+            { label: 'Horizontal (H)', value: 'H' },
+          ]);
+    case 'MLEADER_COLLECT':
+      return c.step === 0
+        ? withHud(c.id, 'Select 2 or more Leaders/Multileaders to collect into one, then press Enter:', [{ label: 'Confirm', value: '' }])
+        : withHud(c.id, 'Click destination landing point (or Enter to keep first leader landing):', [
+            { label: 'Keep Current', value: '' },
+            { label: 'New Line (N)', value: 'N' },
+            { label: 'Comma (C)', value: 'C' },
+          ]);
     case 'MARKUP_CALLOUT':
       if (c.pointsCount === 0) return withHud(c.id, 'Click review markup callout arrow point:');
       if (c.pointsCount === 1) return withHud(c.id, 'Click callout landing point:');

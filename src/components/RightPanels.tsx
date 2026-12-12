@@ -29,7 +29,17 @@ import {
   MessageSquare,
   Users,
   Tag,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ChevronDown,
+  LayoutGrid,
 } from 'lucide-react';
+import {
+  VIEWPORT_SCALE_OPTIONS,
+  formatViewportScaleLabel,
+  parseViewportScaleInput,
+} from '../engine/multiViewport';
 import {
   formatDimensionText,
   getEntityGeometricSummary,
@@ -46,6 +56,11 @@ import {
   bindXrefAsBlock,
   createGroupFromIds,
 } from '../engine/drawingTools';
+import {
+  applyStyleToLeaderEntity,
+  resolveEffectiveFrameStyle,
+  resolveLeaderLandingSide,
+} from '../engine/leaderGeometry';
 import { PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
 import {
   UNIT_LIST,
@@ -69,8 +84,14 @@ import type {
   DrawingDocument,
   HatchPatternName,
   Layer,
+  LeaderAttachmentMode,
+  LeaderEntity,
+  LeaderFrameStyle,
+  LeaderLineType,
+  LeaderTagShape,
   LinearUnitFormat,
   LinetypeName,
+  MLeaderStyle,
   PaperSizeName,
   PaperViewport,
   Point2D,
@@ -111,11 +132,15 @@ interface RightPanelsProps {
   onOpenDimStyle?: () => void;
   onOpenSystemModal?: (modal: Exclude<ActiveCadSystemModal, null>, opts?: { entityId?: string; blockName?: string }) => void;
   onRunCommand?: (cmd: CadCommandId) => void;
+  onEditLeader?: (entity: LeaderEntity) => void;
   activeViewportId?: string | null;
   selectedViewportId?: string | null;
   onSelectViewport?: (vpId: string | null) => void;
   onEnterMspace?: (vpId: string) => void;
   dockSide?: 'left' | 'right' | 'floating';
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+  onOpenMultiViewport?: () => void;
   onChangeDockSide?: (dock: 'left' | 'right' | 'floating') => void;
   onStartDragPanel?: (clientX: number, clientY: number, grabOffsetX: number, grabOffsetY: number) => void;
 }
@@ -164,11 +189,15 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   onOpenDimStyle,
   onOpenSystemModal,
   onRunCommand,
+  onEditLeader,
   activeViewportId = null,
   selectedViewportId = null,
   onSelectViewport,
   onEnterMspace,
   dockSide = 'right',
+  collapsed = false,
+  onToggleCollapsed,
+  onOpenMultiViewport,
   onChangeDockSide,
   onStartDragPanel,
 }) => {
@@ -373,10 +402,121 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   ? 'Design & Units'
                   : 'Drawing Explorer';
 
+  const startPanelTitleDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!onStartDragPanel || (e.button !== 0 && e.pointerType === 'mouse')) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const rect = rootRef.current?.getBoundingClientRect();
+    const ox = rect ? Math.max(12, Math.min(rect.width - 12, startX - rect.left)) : 40;
+    const oy = rect ? Math.max(8, Math.min(rect.height - 8, startY - rect.top)) : 12;
+    let started = false;
+    const onMove = (ev: PointerEvent) => {
+      if (started) return;
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 5) {
+        started = true;
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        onStartDragPanel(ev.clientX, ev.clientY, ox, oy);
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  if (collapsed && (dockSide === 'left' || dockSide === 'right')) {
+    const ExpandIcon = dockSide === 'left' ? ChevronRight : ChevronLeft;
+    return (
+      <div
+        ref={rootRef}
+        data-palette-collapsed="true"
+        className={`flex flex-col items-center h-full w-full bg-[#1d2129] text-xs text-[#d6dbe4] select-none ${
+          dockSide === 'left' ? 'border-r border-[#343b48]' : 'border-l border-[#343b48]'
+        }`}
+      >
+        <div
+          onPointerDown={startPanelTitleDrag}
+          title="Drag palette dock · Click arrow to expand"
+          className={`w-full h-6 flex items-center justify-center bg-[#171a21] border-b border-[#313846] shrink-0 ${
+            onStartDragPanel ? 'cursor-grab active:cursor-grabbing' : ''
+          }`}
+        >
+          <GripHorizontal size={11} className="text-[#38bdf8]" />
+        </div>
+        {onToggleCollapsed && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onToggleCollapsed}
+            title={`Expand ${paletteFullTitle} Palette`}
+            aria-label="Expand Palette"
+            aria-expanded={false}
+            className="w-full h-7 flex items-center justify-center border-b border-[#2b3240] text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#252b37] transition-colors shrink-0"
+          >
+            <ExpandIcon size={13} />
+          </button>
+        )}
+        <div className="flex-1 flex flex-col items-center gap-1 py-1.5 w-full overflow-y-auto cad-scroll">
+          {tabs.map((t) => {
+            const isActive = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onChangeTab(t.id);
+                  onToggleCollapsed?.();
+                }}
+                title={`${t.label} — Click to expand`}
+                aria-label={`Expand ${t.label} palette`}
+                className={`w-7 h-7 flex items-center justify-center rounded-xs border transition-colors shrink-0 ${
+                  isActive
+                    ? 'bg-[#38bdf8]/25 border-[#38bdf8] text-[#38bdf8]'
+                    : 'border-transparent text-[#94a3b8] hover:text-white hover:bg-[#2a313f]'
+                }`}
+              >
+                {t.icon}
+              </button>
+            );
+          })}
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onClose}
+            title="Close Palette"
+            aria-label="Close Palette"
+            className="w-full h-6 flex items-center justify-center border-t border-[#2b3240] text-[#64748b] hover:text-[#fca5a5] hover:bg-[#3a2026] shrink-0"
+          >
+            <X size={11} />
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const CollapsePaletteIcon =
+    dockSide === 'floating'
+      ? collapsed
+        ? ChevronDown
+        : ChevronUp
+      : dockSide === 'left'
+        ? ChevronLeft
+        : ChevronRight;
+
   return (
     <div
       ref={rootRef}
-      className={`flex flex-col h-full bg-[#22262f] text-xs text-[#d6dbe4] select-none ${
+      data-palette-collapsed={collapsed ? 'true' : 'false'}
+      className={`flex flex-col ${collapsed && dockSide === 'floating' ? 'h-auto' : 'h-full'} bg-[#22262f] text-xs text-[#d6dbe4] select-none ${
         dockSide === 'left'
           ? 'border-r border-[#343b48]'
           : dockSide === 'floating'
@@ -386,34 +526,9 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
     >
       {/* AutoCAD-style Draggable Palette Title Bar */}
       <div
-        onPointerDown={(e) => {
-          if (!onStartDragPanel || (e.button !== 0 && e.pointerType === 'mouse')) return;
-          const startX = e.clientX;
-          const startY = e.clientY;
-          const rect = rootRef.current?.getBoundingClientRect();
-          const ox = rect ? Math.max(12, Math.min(rect.width - 12, startX - rect.left)) : 40;
-          const oy = rect ? Math.max(8, Math.min(rect.height - 8, startY - rect.top)) : 12;
-          let started = false;
-          const onMove = (ev: PointerEvent) => {
-            if (started) return;
-            if (Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 5) {
-              started = true;
-              window.removeEventListener('pointermove', onMove);
-              window.removeEventListener('pointerup', onUp);
-              window.removeEventListener('pointercancel', onUp);
-              onStartDragPanel(ev.clientX, ev.clientY, ox, oy);
-            }
-          };
-          const onUp = () => {
-            window.removeEventListener('pointermove', onMove);
-            window.removeEventListener('pointerup', onUp);
-            window.removeEventListener('pointercancel', onUp);
-          };
-          window.addEventListener('pointermove', onMove);
-          window.addEventListener('pointerup', onUp);
-          window.addEventListener('pointercancel', onUp);
-        }}
-        title="Drag to dock Left, Right, or Float"
+        onPointerDown={startPanelTitleDrag}
+        onDoubleClick={() => onToggleCollapsed?.()}
+        title="Drag to dock Left, Right, or Float · Double-click to collapse/expand"
         className={`flex items-center justify-between gap-1.5 px-2 h-6 bg-[#171a21] border-b border-[#313846] shrink-0 ${
           onStartDragPanel ? 'cursor-grab active:cursor-grabbing' : ''
         }`}
@@ -428,6 +543,19 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
           className="flex items-center gap-0.5 shrink-0"
           onPointerDown={(e) => e.stopPropagation()}
         >
+          {onToggleCollapsed && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={onToggleCollapsed}
+              title={collapsed ? 'Expand Palette' : 'Collapse Palette'}
+              aria-label={collapsed ? 'Expand Palette' : 'Collapse Palette'}
+              aria-expanded={!collapsed}
+              className="p-0.5 rounded text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#2a313e]"
+            >
+              <CollapsePaletteIcon size={11} />
+            </button>
+          )}
           {onChangeDockSide && (
             <>
               <button
@@ -488,6 +616,9 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
           )}
         </div>
       </div>
+
+      {!(collapsed && dockSide === 'floating') && (
+        <>
 
       {/* Docking Panel Tab Strip */}
       <div className="grid grid-cols-4 border-b border-[#343b48] bg-[#1b1e25] shrink-0">
@@ -1465,11 +1596,14 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     blocks={doc.blocks}
                     dimStyles={doc.dimStyles}
                     textStyles={doc.textStyles}
+                    mleaderStyles={doc.mleaderStyles || []}
                     units={doc.settings.units}
                     precision={doc.settings.precision}
                     settings={doc.settings}
                     onOpenDimStyle={onOpenDimStyle}
                     onOpenSystemModal={onOpenSystemModal}
+                    onRunCommand={onRunCommand}
+                    onEditLeader={onEditLeader}
                     onChange={(nextEnt) =>
                       onUpdateDocument(
                         (prev) => {
@@ -2350,48 +2484,61 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   <div className="text-[10px] font-semibold text-[#94a3b8] truncate">
                     PAGE &amp; VIEWPORT SETUP ({activeLayout.name})
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const dims = PAPER_DIMENSIONS_MM[activeLayout.paperSize];
-                      const sw = activeLayout.orientation === 'landscape' ? dims.height : dims.width;
-                      const sh = activeLayout.orientation === 'landscape' ? dims.width : dims.height;
-                      const bbox = getDocumentBBox(doc.entities, doc.blocks);
-                      const mw = bbox ? Math.max(10, bbox.maxX - bbox.minX) : 1000;
-                      const mh = bbox ? Math.max(10, bbox.maxY - bbox.minY) : 1000;
-                      const w = Math.max(40, Math.round(sw * 0.45));
-                      const h = Math.max(40, Math.round(sh * 0.45));
-                      const newVp: PaperViewport = {
-                        id: `vp_${Date.now().toString(36)}`,
-                        name: `Viewport ${activeLayout.viewports.length + 1}`,
-                        x: 20 + ((activeLayout.viewports.length * 16) % Math.max(20, sw - w - 30)),
-                        y: 20 + ((activeLayout.viewports.length * 16) % Math.max(20, sh - h - 30)),
-                        width: w,
-                        height: h,
-                        modelCenter: bbox
-                          ? { x: (bbox.minX + bbox.maxX) / 2, y: (bbox.minY + bbox.maxY) / 2 }
-                          : { x: 0, y: 0 },
-                        modelScale: Math.min((w * 0.85) / mw, (h * 0.85) / mh),
-                        showBorder: true,
-                      };
-                      const nextIdx = activeLayout.viewports.length;
-                      onUpdateDocument(
-                        (prev) => ({
-                          ...prev,
-                          layouts: prev.layouts.map((l) =>
-                            l.id === activeLayout.id ? { ...l, viewports: [...l.viewports, newVp] } : l
-                          ),
-                        }),
-                        true
-                      );
-                      setDesignVpIdx(nextIdx);
-                      onSelectViewport?.(newVp.id);
-                    }}
-                    className="px-1.5 py-0.5 rounded bg-[#2c3442] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10px] font-medium flex items-center gap-0.5 shrink-0 transition-colors"
-                  >
-                    <Plus size={10} />
-                    VP
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {onOpenMultiViewport && (
+                      <button
+                        type="button"
+                        onClick={onOpenMultiViewport}
+                        title="Open Multi-Viewport Layout Builder (VPORTS)"
+                        className="px-1.5 py-0.5 rounded bg-[#1d2b3b] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#38bdf8]/40 text-[#7dd3fc] text-[10px] font-medium flex items-center gap-0.5 transition-colors"
+                      >
+                        <LayoutGrid size={10} />
+                        Multi-VP
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const dims = PAPER_DIMENSIONS_MM[activeLayout.paperSize];
+                        const sw = activeLayout.orientation === 'landscape' ? dims.height : dims.width;
+                        const sh = activeLayout.orientation === 'landscape' ? dims.width : dims.height;
+                        const bbox = getDocumentBBox(doc.entities, doc.blocks);
+                        const mw = bbox ? Math.max(10, bbox.maxX - bbox.minX) : 1000;
+                        const mh = bbox ? Math.max(10, bbox.maxY - bbox.minY) : 1000;
+                        const w = Math.max(40, Math.round(sw * 0.45));
+                        const h = Math.max(40, Math.round(sh * 0.45));
+                        const newVp: PaperViewport = {
+                          id: `vp_${Date.now().toString(36)}`,
+                          name: `Viewport ${activeLayout.viewports.length + 1}`,
+                          x: 20 + ((activeLayout.viewports.length * 16) % Math.max(20, sw - w - 30)),
+                          y: 20 + ((activeLayout.viewports.length * 16) % Math.max(20, sh - h - 30)),
+                          width: w,
+                          height: h,
+                          modelCenter: bbox
+                            ? { x: (bbox.minX + bbox.maxX) / 2, y: (bbox.minY + bbox.maxY) / 2 }
+                            : { x: 0, y: 0 },
+                          modelScale: Math.min((w * 0.85) / mw, (h * 0.85) / mh),
+                          showBorder: true,
+                        };
+                        const nextIdx = activeLayout.viewports.length;
+                        onUpdateDocument(
+                          (prev) => ({
+                            ...prev,
+                            layouts: prev.layouts.map((l) =>
+                              l.id === activeLayout.id ? { ...l, viewports: [...l.viewports, newVp] } : l
+                            ),
+                          }),
+                          true
+                        );
+                        setDesignVpIdx(nextIdx);
+                        onSelectViewport?.(newVp.id);
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-[#2c3442] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10px] font-medium flex items-center gap-0.5 transition-colors"
+                    >
+                      <Plus size={10} />
+                      VP
+                    </button>
+                  </div>
                 </div>
                 <PropRow label="Paper Size">
                   <select
@@ -2530,43 +2677,90 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       </div>
                     </PropRow>
                     <PropRow label="VP Scale">
+                      <div className="flex items-center gap-1">
+                        <select
+                          value={String(targetVp.modelScale)}
+                          onChange={(e) => {
+                            const nextScale = parseFloat(e.target.value);
+                            const ratio = Math.round(1 / nextScale);
+                            onUpdateDocument(
+                              (prev) => ({
+                                ...prev,
+                                layouts: prev.layouts.map((l) =>
+                                  l.id === activeLayout.id
+                                    ? {
+                                        ...l,
+                                        titleBlock: { ...l.titleBlock, scaleLabel: formatViewportScaleLabel(nextScale) },
+                                        viewports: l.viewports.map((vp) =>
+                                          vp.id === targetVp.id
+                                            ? { ...vp, modelScale: nextScale, annoScaleRatio: ratio }
+                                            : vp
+                                        ),
+                                      }
+                                    : l
+                                ),
+                              }),
+                              false
+                            );
+                          }}
+                          className="flex-1 min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                        >
+                          {!VIEWPORT_SCALE_OPTIONS.some((o) => Math.abs(o.modelScale - targetVp.modelScale) < 1e-6) && (
+                            <option value={String(targetVp.modelScale)}>
+                              Custom ({formatViewportScaleLabel(targetVp.modelScale)})
+                            </option>
+                          )}
+                          {VIEWPORT_SCALE_OPTIONS.map((opt) => (
+                            <option key={opt.label} value={String(opt.modelScale)}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          key={`${targetVp.id}_${targetVp.modelScale}`}
+                          defaultValue={formatViewportScaleLabel(targetVp.modelScale)}
+                          onBlur={(e) => {
+                            const parsed = parseViewportScaleInput(e.target.value);
+                            if (parsed && parsed > 0) {
+                              updateViewportById(activeLayout.id, targetVp.id, {
+                                modelScale: parsed,
+                                annoScaleRatio: Math.round(1 / parsed),
+                              });
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              const parsed = parseViewportScaleInput(e.currentTarget.value);
+                              if (parsed && parsed > 0) {
+                                updateViewportById(activeLayout.id, targetVp.id, {
+                                  modelScale: parsed,
+                                  annoScaleRatio: Math.round(1 / parsed),
+                                });
+                              }
+                            }
+                          }}
+                          title="Custom scale e.g. 1:75 or 1:150"
+                          className="w-14 bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-[#38bdf8] font-mono-cad text-[10px] tabular-nums shrink-0"
+                        />
+                      </div>
+                    </PropRow>
+                    <PropRow label="VP Style">
                       <select
-                        value={String(targetVp.modelScale)}
-                        onChange={(e) => {
-                          const nextScale = parseFloat(e.target.value);
-                          const ratio = Math.round(1 / nextScale);
-                          onUpdateDocument(
-                            (prev) => ({
-                              ...prev,
-                              layouts: prev.layouts.map((l) =>
-                                l.id === activeLayout.id
-                                  ? {
-                                      ...l,
-                                      titleBlock: { ...l.titleBlock, scaleLabel: `1:${ratio}` },
-                                      viewports: l.viewports.map((vp) =>
-                                        vp.id === targetVp.id ? { ...vp, modelScale: nextScale } : vp
-                                      ),
-                                    }
-                                  : l
-                              ),
-                            }),
-                            false
-                          );
-                        }}
-                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                        value={targetVp.visualStyle || '2d_wireframe'}
+                        onChange={(e) =>
+                          updateViewportById(activeLayout.id, targetVp.id, {
+                            visualStyle: e.target.value as VisualStyleId,
+                          })
+                        }
+                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
                       >
-                        {![0.1, 0.05, 0.04, 0.02, 0.01, 0.005, 0.002].includes(targetVp.modelScale) && (
-                          <option value={String(targetVp.modelScale)}>
-                            Custom (1:{Math.round(1 / Math.max(1e-6, targetVp.modelScale))})
-                          </option>
-                        )}
-                        <option value="0.1">1:10</option>
-                        <option value="0.05">1:20</option>
-                        <option value="0.04">1:25</option>
-                        <option value="0.02">1:50</option>
-                        <option value="0.01">1:100</option>
-                        <option value="0.005">1:200</option>
-                        <option value="0.002">1:500</option>
+                        <option value="2d_wireframe">2D Wireframe</option>
+                        <option value="shaded_fills">Shaded Fills</option>
+                        <option value="technical_blueprint">Technical Blueprint</option>
+                        <option value="monochrome_cad">Monochrome CAD</option>
+                        <option value="xray">X-Ray Translucent</option>
+                        <option value="high_contrast">High Contrast</option>
                       </select>
                     </PropRow>
                     <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px]">
@@ -2766,6 +2960,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 };
@@ -2832,13 +3028,16 @@ const GeometryInspector: React.FC<{
   blocks: DrawingDocument['blocks'];
   dimStyles: DimensionStyle[];
   textStyles: TextStyle[];
+  mleaderStyles: MLeaderStyle[];
   units: UnitName;
   precision: number;
   settings: DraftingSettings;
   onOpenDimStyle?: () => void;
   onOpenSystemModal?: RightPanelsProps['onOpenSystemModal'];
+  onRunCommand?: RightPanelsProps['onRunCommand'];
+  onEditLeader?: RightPanelsProps['onEditLeader'];
   onChange: (next: CadEntity) => void;
-}> = ({ entity, blocks, dimStyles, textStyles, units, precision, settings, onOpenDimStyle, onOpenSystemModal, onChange }) => {
+}> = ({ entity, blocks, dimStyles, textStyles, mleaderStyles, units, precision, settings, onOpenDimStyle, onOpenSystemModal, onRunCommand, onEditLeader, onChange }) => {
   const [vertexIdx, setVertexIdx] = useState(0);
   const summary = getEntityGeometricSummary(entity, blocks);
 
@@ -3616,75 +3815,431 @@ const GeometryInspector: React.FC<{
             </>
           )}
 
-          {entity.type === 'leader' && (
-            <>
-              <PropRow label="Callout">
-                <textarea
-                  rows={2}
-                  value={entity.text}
-                  onChange={(e) => onChange({ ...entity, text: e.target.value })}
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-1 text-white resize-y leading-snug"
-                />
-              </PropRow>
-              <PropRow label="Height">
-                <NumInput
-                  value={entity.textHeight}
-                  precision={2}
-                  onCommit={(h) => onChange({ ...entity, textHeight: Math.max(0.001, h) })}
-                />
-              </PropRow>
-              <PropRow label="Arrow Style">
-                <select
-                  value={entity.arrowStyle || 'closed'}
-                  onChange={(e) => onChange({ ...entity, arrowStyle: e.target.value as DimensionArrowStyle })}
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
-                >
-                  <option value="closed">Closed Filled</option>
-                  <option value="open">Open Arrow</option>
-                  <option value="tick">Tick</option>
-                  <option value="dot">Dot</option>
-                  <option value="none">None</option>
-                </select>
-              </PropRow>
-              <PropRow label="Boxed Frame">
-                <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer">
-                  <input type="checkbox" checked={Boolean(entity.boxed)} onChange={(e) => onChange({ ...entity, boxed: e.target.checked })} />
-                  <span>Frame Callout Text</span>
-                </label>
-              </PropRow>
-              <PropRow label="Branches">
-                <div className="flex items-center gap-1">
-                  <span className="font-mono-cad text-[#38bdf8]">{1 + (entity.branches?.length || 0)}</span>
+          {entity.type === 'leader' && (() => {
+            const effectiveFrame = resolveEffectiveFrameStyle(entity.frameStyle, entity.boxed);
+            const resolvedSide = resolveLeaderLandingSide(entity);
+            const blockList = Object.keys(blocks || {}).sort();
+            const activeStyle = mleaderStyles.find((s) => s.id === entity.styleId);
+            return (
+              <>
+                {onEditLeader && (
                   <button
                     type="button"
-                    onClick={() => {
-                      const basePt = entity.points[0] || { x: 0, y: 0 };
-                      onChange(addBranchToLeader(entity, { x: basePt.x - 400, y: basePt.y - 400 }));
-                    }}
-                    className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px]"
+                    onClick={() => onEditLeader(entity)}
+                    className="w-full py-1 px-2 rounded bg-[#0f2936] hover:bg-[#163a4d] border border-[#0284c7]/60 text-[#7dd3fc] text-[10.5px] font-medium"
                   >
-                    +Branch
+                    Edit Text &amp; Options...
                   </button>
-                  {(entity.branches?.length || 0) > 0 && (
+                )}
+                <PropRow label="Style">
+                  <select
+                    value={entity.styleId || activeStyle?.id || mleaderStyles[0]?.id || 'ml_standard'}
+                    onChange={(e) => {
+                      const nextStyle = mleaderStyles.find((s) => s.id === e.target.value);
+                      if (nextStyle) {
+                        onChange(applyStyleToLeaderEntity(entity, nextStyle));
+                      } else {
+                        onChange({ ...entity, styleId: e.target.value });
+                      }
+                    }}
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  >
+                    {mleaderStyles.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name}
+                      </option>
+                    ))}
+                  </select>
+                </PropRow>
+                <PropRow label="Mode">
+                  <div className="grid grid-cols-2 gap-1">
                     <button
                       type="button"
-                      onClick={() => onChange(removeBranchFromLeader(entity, (entity.branches?.length || 1) - 1))}
-                      className="px-1.5 py-0.5 rounded bg-[#2c1d22] text-[#fca5a5] text-[10px]"
+                      onClick={() => onChange({ ...entity, isMulti: false })}
+                      className={`py-0.5 rounded text-[10px] border ${
+                        !entity.isMulti
+                          ? 'bg-[#38bdf8] text-[#0f172a] border-[#38bdf8] font-semibold'
+                          : 'bg-[#13161c] text-[#94a3b8] border-[#343b48]'
+                      }`}
                     >
-                      -Last
+                      Single
                     </button>
-                  )}
-                </div>
-              </PropRow>
-              {onOpenSystemModal && (
-                <button
-                  type="button"
-                  onClick={() => onOpenSystemModal('mleaderstyle')}
-                  className="w-full py-1 px-2 rounded bg-[#232b38] hover:bg-[#313d4f] text-[#7dd3fc] text-[10.5px]"
-                >
-                  Multileader Styles (MLEADERSTYLE)...
-                </button>
-              )}
+                    <button
+                      type="button"
+                      onClick={() => onChange({ ...entity, isMulti: true })}
+                      className={`py-0.5 rounded text-[10px] border ${
+                        entity.isMulti
+                          ? 'bg-[#38bdf8] text-[#0f172a] border-[#38bdf8] font-semibold'
+                          : 'bg-[#13161c] text-[#94a3b8] border-[#343b48]'
+                      }`}
+                    >
+                      Multileader
+                    </button>
+                  </div>
+                </PropRow>
+                {(entity.contentType || 'mtext') !== 'none' && (
+                  <PropRow label={entity.contentType === 'block' ? 'Tag Label' : 'Callout'}>
+                    <textarea
+                      rows={entity.contentType === 'block' ? 1 : 2}
+                      value={entity.text}
+                      onChange={(e) => onChange({ ...entity, text: e.target.value })}
+                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-1 text-white resize-y leading-snug"
+                    />
+                  </PropRow>
+                )}
+                <PropRow label="Height">
+                  <NumInput
+                    value={entity.textHeight}
+                    precision={2}
+                    onCommit={(h) => onChange({ ...entity, textHeight: Math.max(0.01, h) })}
+                  />
+                </PropRow>
+                <PropRow label="Text Style">
+                  <select
+                    value={entity.textStyleId || activeStyle?.textStyleId || textStyles[0]?.id || 'txt_standard'}
+                    onChange={(e) => onChange({ ...entity, textStyleId: e.target.value })}
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  >
+                    {textStyles.map((ts) => (
+                      <option key={ts.id} value={ts.id}>
+                        {ts.name}
+                      </option>
+                    ))}
+                  </select>
+                </PropRow>
+                <PropRow label="Leader Type">
+                  <select
+                    value={entity.leaderType || activeStyle?.leaderType || 'straight'}
+                    onChange={(e) => onChange({ ...entity, leaderType: e.target.value as LeaderLineType })}
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  >
+                    <option value="straight">Straight</option>
+                    <option value="spline">Spline</option>
+                    <option value="none">None</option>
+                  </select>
+                </PropRow>
+                <PropRow label="Arrowhead">
+                  <label className="flex items-center gap-1.5 text-[10.5px] text-[#cbd5e1] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={entity.hasArrowhead !== false}
+                      onChange={(e) => onChange({ ...entity, hasArrowhead: e.target.checked })}
+                    />
+                    <span>Show Arrow</span>
+                  </label>
+                </PropRow>
+                <PropRow label="Arrow Style">
+                  <select
+                    value={entity.arrowStyle || activeStyle?.arrowStyle || 'closed'}
+                    onChange={(e) => onChange({ ...entity, arrowStyle: e.target.value as DimensionArrowStyle })}
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  >
+                    <option value="closed">Closed Filled</option>
+                    <option value="open">Open Arrow</option>
+                    <option value="tick">Tick</option>
+                    <option value="dot">Dot</option>
+                    <option value="none">None</option>
+                  </select>
+                </PropRow>
+                <PropRow label="Arrow Size">
+                  <NumInput
+                    value={entity.arrowSize ?? activeStyle?.arrowSize ?? Number((entity.textHeight * 0.72).toFixed(2))}
+                    precision={2}
+                    onCommit={(v) => onChange({ ...entity, arrowSize: Math.max(0.01, v) })}
+                  />
+                </PropRow>
+                <PropRow label="Dogleg">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={entity.hasDogleg !== undefined ? entity.hasDogleg : (entity.doglegLength ?? activeStyle?.doglegLength ?? 1) > 0}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        const nextLen = checked ? Math.max(entity.textHeight * 0.8, entity.doglegLength || activeStyle?.doglegLength || entity.textHeight * 1.25) : 0;
+                        onChange({ ...entity, hasDogleg: checked, doglegLength: nextLen });
+                      }}
+                    />
+                    <NumInput
+                      value={entity.doglegLength ?? activeStyle?.doglegLength ?? Number((entity.textHeight * 1.25).toFixed(2))}
+                      precision={2}
+                      onCommit={(v) => onChange({ ...entity, hasDogleg: v > 0, doglegLength: Math.max(0, v) })}
+                    />
+                  </div>
+                </PropRow>
+                <PropRow label="Landing Gap">
+                  <NumInput
+                    value={entity.landingGap ?? activeStyle?.landingGap ?? Number((entity.textHeight * 0.35).toFixed(2))}
+                    precision={2}
+                    onCommit={(v) => onChange({ ...entity, landingGap: Math.max(0, v) })}
+                  />
+                </PropRow>
+                <PropRow label="Text Side">
+                  <div className="flex items-center gap-1">
+                    <select
+                      value={entity.textSide || 'auto'}
+                      onChange={(e) => onChange({ ...entity, textSide: e.target.value as NonNullable<LeaderEntity['textSide']> })}
+                      className="flex-1 min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-white"
+                    >
+                      <option value="auto">Auto ({resolvedSide})</option>
+                      <option value="right">Right</option>
+                      <option value="left">Left</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => onChange({ ...entity, textSide: resolvedSide === 'right' ? 'left' : 'right' })}
+                      className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#313d4f] text-[10px] text-[#cbd5e1]"
+                      title="Flip landing side"
+                    >
+                      Flip
+                    </button>
+                  </div>
+                </PropRow>
+                <PropRow label="Content">
+                  <select
+                    value={entity.contentType || activeStyle?.contentType || 'mtext'}
+                    onChange={(e) => onChange({ ...entity, contentType: e.target.value as NonNullable<LeaderEntity['contentType']> })}
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  >
+                    <option value="mtext">MText</option>
+                    <option value="block">Tag Bubble / Block</option>
+                    <option value="none">None</option>
+                  </select>
+                </PropRow>
+                {(entity.contentType || activeStyle?.contentType || 'mtext') === 'block' && (
+                  <>
+                    <PropRow label="Tag Shape">
+                      <select
+                        value={entity.tagShape || activeStyle?.tagShape || 'circle'}
+                        onChange={(e) => onChange({ ...entity, tagShape: e.target.value as LeaderTagShape })}
+                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                      >
+                        <option value="circle">Circle</option>
+                        <option value="hexagon">Hexagon</option>
+                        <option value="square">Square</option>
+                        <option value="triangle">Triangle</option>
+                        <option value="diamond">Diamond</option>
+                        <option value="slot">Slot</option>
+                        <option value="block">Drawing Block</option>
+                      </select>
+                    </PropRow>
+                    <PropRow label="Tag Size">
+                      <NumInput
+                        value={entity.tagSize ?? activeStyle?.tagSize ?? Number((entity.textHeight * 1.1).toFixed(2))}
+                        precision={2}
+                        onCommit={(v) => onChange({ ...entity, tagSize: Math.max(0.01, v) })}
+                      />
+                    </PropRow>
+                    {(entity.tagShape || activeStyle?.tagShape) === 'block' && (
+                      <PropRow label="Block">
+                        <select
+                          value={entity.blockName || ''}
+                          onChange={(e) => onChange({ ...entity, blockName: e.target.value || undefined })}
+                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                        >
+                          <option value="">-- Select --</option>
+                          {blockList.map((bn) => (
+                            <option key={bn} value={bn}>
+                              {bn}
+                            </option>
+                          ))}
+                        </select>
+                      </PropRow>
+                    )}
+                  </>
+                )}
+                {(entity.contentType || activeStyle?.contentType || 'mtext') === 'mtext' && (
+                  <>
+                    <PropRow label="Attachment">
+                      <select
+                        value={entity.textAttachment || activeStyle?.textAttachment || 'middle'}
+                        onChange={(e) => onChange({ ...entity, textAttachment: e.target.value as LeaderAttachmentMode })}
+                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                      >
+                        <option value="top">Top Line</option>
+                        <option value="middle">Middle</option>
+                        <option value="bottom">Bottom Line</option>
+                        <option value="underline_top">Underline Top</option>
+                        <option value="underline_bottom">Underline Bottom</option>
+                      </select>
+                    </PropRow>
+                    <PropRow label="Align">
+                      <select
+                        value={entity.textAlign || activeStyle?.textAlign || 'auto'}
+                        onChange={(e) => onChange({ ...entity, textAlign: e.target.value as NonNullable<LeaderEntity['textAlign']> })}
+                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                      >
+                        <option value="auto">Auto</option>
+                        <option value="left">Left</option>
+                        <option value="center">Center</option>
+                        <option value="right">Right</option>
+                      </select>
+                    </PropRow>
+                    <PropRow label="Frame">
+                      <select
+                        value={effectiveFrame}
+                        onChange={(e) => {
+                          const fs = e.target.value as LeaderFrameStyle;
+                          onChange({ ...entity, frameStyle: fs, boxed: fs !== 'none' });
+                        }}
+                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                      >
+                        <option value="none">None</option>
+                        <option value="rect">Rectangle</option>
+                        <option value="rounded">Rounded</option>
+                        <option value="capsule">Capsule</option>
+                      </select>
+                    </PropRow>
+                    <PropRow label="Wrap Width">
+                      <NumInput
+                        value={entity.textWidth ?? activeStyle?.textWidth ?? 0}
+                        precision={1}
+                        onCommit={(v) => onChange({ ...entity, textWidth: v > 0 ? v : undefined })}
+                      />
+                    </PropRow>
+                    <PropRow label="Line Space">
+                      <NumInput
+                        value={entity.lineSpacingFactor ?? activeStyle?.lineSpacingFactor ?? 1.25}
+                        precision={2}
+                        onCommit={(v) => onChange({ ...entity, lineSpacingFactor: Math.max(0.8, Math.min(3, v)) })}
+                      />
+                    </PropRow>
+                  </>
+                )}
+                <PropRow label="BG Mask">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(entity.backgroundMask)}
+                      onChange={(e) => onChange({ ...entity, backgroundMask: e.target.checked })}
+                    />
+                    {entity.backgroundMask && (
+                      <>
+                        <input
+                          type="color"
+                          value={entity.backgroundMaskColor?.startsWith('#') ? entity.backgroundMaskColor : '#0e1116'}
+                          onChange={(e) => onChange({ ...entity, backgroundMaskColor: e.target.value })}
+                          className="w-6 h-4 bg-transparent border-0 cursor-pointer"
+                        />
+                        {entity.backgroundMaskColor && (
+                          <button
+                            type="button"
+                            onClick={() => onChange({ ...entity, backgroundMaskColor: undefined })}
+                            className="text-[9.5px] text-[#94a3b8] hover:text-white underline"
+                          >
+                            Auto
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </PropRow>
+                <PropRow label="Line Color">
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="color"
+                      value={entity.leaderColor?.startsWith('#') ? entity.leaderColor : '#38bdf8'}
+                      onChange={(e) => onChange({ ...entity, leaderColor: e.target.value })}
+                      className="w-6 h-4 bg-transparent border-0 cursor-pointer"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onChange({ ...entity, leaderColor: undefined })}
+                      className={`px-1 py-0.5 rounded text-[9.5px] border ${
+                        !entity.leaderColor ? 'border-[#38bdf8] text-white' : 'border-[#343b48] text-[#94a3b8]'
+                      }`}
+                    >
+                      ByLayer
+                    </button>
+                  </div>
+                </PropRow>
+                <PropRow label="Text Color">
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="color"
+                      value={entity.textColor?.startsWith('#') ? entity.textColor : '#f8fafc'}
+                      onChange={(e) => onChange({ ...entity, textColor: e.target.value })}
+                      className="w-6 h-4 bg-transparent border-0 cursor-pointer"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onChange({ ...entity, textColor: undefined })}
+                      className={`px-1 py-0.5 rounded text-[9.5px] border ${
+                        !entity.textColor ? 'border-[#38bdf8] text-white' : 'border-[#343b48] text-[#94a3b8]'
+                      }`}
+                    >
+                      ByLayer
+                    </button>
+                  </div>
+                </PropRow>
+                <PropRow label="Annotative">
+                  <label className="flex items-center gap-1.5 text-[10.5px] text-[#cbd5e1] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(entity.annotative)}
+                      onChange={(e) => onChange({ ...entity, annotative: e.target.checked })}
+                    />
+                    <span>Scale with Annotation</span>
+                  </label>
+                </PropRow>
+                <PropRow label="Branches">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="font-mono-cad text-[#38bdf8] mr-0.5">{1 + (entity.branches?.length || 0)}</span>
+                    {onRunCommand ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onRunCommand('ADD_LEADER')}
+                          className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[9.5px]"
+                        >
+                          Pick +Add
+                        </button>
+                        {(entity.branches?.length || 0) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onRunCommand('REMOVE_LEADER')}
+                            className="px-1.5 py-0.5 rounded bg-[#2c1d22] hover:bg-[#47242e] text-[#fca5a5] text-[9.5px]"
+                          >
+                            Pick -Rem
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const basePt = entity.points[0] || { x: 0, y: 0 };
+                          onChange(addBranchToLeader(entity, { x: basePt.x - 400, y: basePt.y - 400 }));
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[9.5px]"
+                      >
+                        +Branch
+                      </button>
+                    )}
+                    {(entity.branches?.length || 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onChange(removeBranchFromLeader(entity, (entity.branches?.length || 1) - 1))}
+                        className="px-1.5 py-0.5 rounded bg-[#2c1d22] text-[#fca5a5] text-[9.5px]"
+                      >
+                        -Last
+                      </button>
+                    )}
+                  </div>
+                </PropRow>
+                {onOpenSystemModal && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenSystemModal('mleaderstyle')}
+                    className="w-full py-1 px-2 rounded bg-[#232b38] hover:bg-[#313d4f] text-[#7dd3fc] text-[10.5px]"
+                  >
+                    Multileader Styles (MLEADERSTYLE)...
+                  </button>
+                )}
+              </>
+            );
+          })()}
+          {entity.type === 'leader' && (
+            <>
               {entity.points.length > 0 && (
                 <>
                   <PropRow label="Arrow X">

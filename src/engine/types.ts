@@ -338,6 +338,11 @@ export interface DimensionEntity extends BaseEntity {
   toleranceLower?: number;
 }
 
+export type LeaderLineType = 'straight' | 'spline' | 'none';
+export type LeaderAttachmentMode = 'top' | 'middle' | 'bottom' | 'underline_top' | 'underline_bottom';
+export type LeaderFrameStyle = 'none' | 'rect' | 'rounded' | 'capsule';
+export type LeaderTagShape = 'circle' | 'hexagon' | 'square' | 'triangle' | 'diamond' | 'slot' | 'block';
+
 export interface LeaderEntity extends BaseEntity {
   type: 'leader';
   points: Point2D[];
@@ -345,16 +350,30 @@ export interface LeaderEntity extends BaseEntity {
   text: string;
   textHeight: number;
   isMulti: boolean;
+  leaderType?: LeaderLineType;
   hasArrowhead?: boolean;
   arrowSize?: number;
   arrowStyle?: DimensionArrowStyle;
+  hasDogleg?: boolean;
   doglegLength?: number;
   landingGap?: number;
   contentType?: 'mtext' | 'block' | 'none';
   blockName?: string;
+  tagShape?: LeaderTagShape;
+  tagSize?: number;
   styleId?: string;
+  textStyleId?: string;
+  textSide?: 'auto' | 'left' | 'right';
+  textAttachment?: LeaderAttachmentMode;
+  textAlign?: 'auto' | 'left' | 'center' | 'right';
+  textWidth?: number;
+  lineSpacingFactor?: number;
+  frameStyle?: LeaderFrameStyle;
   boxed?: boolean;
+  backgroundMask?: boolean;
+  backgroundMaskColor?: string;
   textColor?: string;
+  leaderColor?: string;
 }
 
 export interface TableMergedRange {
@@ -482,17 +501,32 @@ export interface ExternalReference {
 export interface MLeaderStyle {
   id: string;
   name: string;
+  leaderType?: LeaderLineType;
+  hasArrowhead?: boolean;
   arrowStyle: DimensionArrowStyle;
   arrowSize: number;
+  hasDogleg?: boolean;
   doglegLength: number;
   landingGap: number;
   textHeight: number;
+  textStyleId?: string;
   textColor: string;
   leaderColor: string;
   contentType: 'mtext' | 'block' | 'none';
   blockName?: string;
+  tagShape?: LeaderTagShape;
+  tagSize?: number;
+  textAttachment?: LeaderAttachmentMode;
+  textAlign?: 'auto' | 'left' | 'center' | 'right';
+  textWidth?: number;
+  lineSpacingFactor?: number;
+  frameStyle?: LeaderFrameStyle;
   boxed?: boolean;
+  backgroundMask?: boolean;
+  backgroundMaskColor?: string;
   annotative?: boolean;
+  maxPoints?: number;
+  defaultText?: string;
 }
 
 export interface NamedView {

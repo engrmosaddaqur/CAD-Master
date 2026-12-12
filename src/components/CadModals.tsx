@@ -17,7 +17,9 @@ import {
 } from '../engine/units';
 import { COMMAND_REGISTRY, type CadCommandId, type CommandDefinition } from '../engine/commands';
 import {
+  ALL_TOOLBAR_IDS,
   ESSENTIAL_TOOLBAR_TOOL_IDS,
+  TOOLBAR_DISPLAY_LABELS,
   TOOLBAR_MASTER_TOOLS,
   getDefaultSingleToolbarConfig,
   getDefaultToolbarConfig,
@@ -29,6 +31,7 @@ import {
   type WorkspaceToolbarConfig,
 } from '../engine/toolbarConfig';
 import { CadToolIcon } from './CadIcons';
+import { UniversalWindow } from './UniversalWindow';
 import type { RecentFileEntry } from '../engine/storage';
 import type {
   AngleBaseDirection,
@@ -58,6 +61,7 @@ export type ActiveModalType =
   | 'tool_guide'
   | 'toolbar_customize'
   | 'qselect'
+  | 'multi_viewport'
   | 'text_prompt'
   | 'array_prompt'
   | 'about';
@@ -2943,44 +2947,94 @@ export const ToolbarCustomizeModal: React.FC<{
     });
   };
 
-  const tabs: Array<{ id: ToolbarId; label: string }> = [
-    { id: 'draw', label: 'Draw Toolbar' },
-    { id: 'modify', label: 'Modify Toolbar' },
-    { id: 'dimension', label: 'Dimension Toolbar' },
-  ];
+  const tabs: Array<{ id: ToolbarId; label: string }> = ALL_TOOLBAR_IDS.map((id) => ({
+    id,
+    label: TOOLBAR_DISPLAY_LABELS[id],
+  }));
+
+  const setAllCollapsed = (collapsed: boolean) => {
+    const next = { ...config };
+    for (const id of ALL_TOOLBAR_IDS) {
+      next[id] = { ...next[id], collapsed };
+    }
+    onChange(next);
+  };
+
+  const setAllVisible = (visible: boolean) => {
+    const next = { ...config };
+    for (const id of ALL_TOOLBAR_IDS) {
+      next[id] = { ...next[id], visible };
+    }
+    onChange(next);
+  };
 
   return (
-    <ModalShell title="Customize Toolbars (Draw / Modify / Dimension)" onClose={onClose} width="max-w-2xl">
+    <ModalShell title="Customize Toolbars & Docking Bars" onClose={onClose} width="max-w-3xl">
       <div className="space-y-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#323947] pb-2">
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {tabs.map((t) => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setActiveTab(t.id)}
-                className={`px-3 py-1.5 rounded font-semibold transition-colors border ${
+                className={`px-2.5 py-1 rounded font-semibold transition-colors border text-[11px] flex items-center gap-1 ${
                   activeTab === t.id
                     ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/60'
                     : 'bg-[#171a22] text-[#cbd5e1] border-[#303746] hover:bg-[#232834]'
                 }`}
               >
-                {t.label} ({TOOLBAR_MASTER_TOOLS[t.id].length - config[t.id].hiddenToolIds.length}/{TOOLBAR_MASTER_TOOLS[t.id].length})
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    config[t.id].visible
+                      ? config[t.id].collapsed
+                        ? 'bg-[#f59e0b]'
+                        : 'bg-[#22c55e]'
+                      : 'bg-[#475569]'
+                  }`}
+                />
+                <span>{t.label}</span>
+                <span className="text-[10px] text-[#94a3b8] tabular-nums">
+                  ({TOOLBAR_MASTER_TOOLS[t.id].length - config[t.id].hiddenToolIds.length}/{TOOLBAR_MASTER_TOOLS[t.id].length})
+                </span>
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={() => onChange(getDefaultToolbarConfig())}
-            className="px-2.5 py-1 rounded bg-[#252c38] hover:bg-[#323b4b] border border-[#3c4658] text-[#cbd5e1] flex items-center gap-1 text-[11px]"
-          >
-            <RotateCcw size={11} />
-            Reset All Toolbars
-          </button>
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setAllVisible(true)}
+              className="px-2 py-1 rounded bg-[#1b222c] hover:bg-[#283342] border border-[#344052] text-[#cbd5e1] text-[10.5px]"
+            >
+              Show All
+            </button>
+            <button
+              type="button"
+              onClick={() => setAllCollapsed(false)}
+              className="px-2 py-1 rounded bg-[#1b222c] hover:bg-[#283342] border border-[#344052] text-[#cbd5e1] text-[10.5px]"
+            >
+              Expand All
+            </button>
+            <button
+              type="button"
+              onClick={() => setAllCollapsed(true)}
+              className="px-2 py-1 rounded bg-[#1b222c] hover:bg-[#283342] border border-[#344052] text-[#cbd5e1] text-[10.5px]"
+            >
+              Collapse All
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange(getDefaultToolbarConfig())}
+              className="px-2.5 py-1 rounded bg-[#252c38] hover:bg-[#323b4b] border border-[#3c4658] text-[#cbd5e1] flex items-center gap-1 text-[10.5px]"
+            >
+              <RotateCcw size={11} />
+              Reset All
+            </button>
+          </div>
         </div>
 
         {/* Appearance & Docking Settings */}
-        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 bg-[#161a22] border border-[#2f3644] rounded p-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-7 gap-2 bg-[#161a22] border border-[#2f3644] rounded p-2.5">
           <label className="flex flex-col justify-center gap-1">
             <span className="text-[10px] text-[#94a3b8] uppercase font-semibold">Visibility</span>
             <span className="flex items-center gap-1.5 cursor-pointer text-[#e2e8f0]">
@@ -2990,7 +3044,20 @@ export const ToolbarCustomizeModal: React.FC<{
                 onChange={(e) => patchToolbar({ visible: e.target.checked })}
                 className="accent-[#38bdf8]"
               />
-              Show Toolbar
+              Show Bar
+            </span>
+          </label>
+
+          <label className="flex flex-col justify-center gap-1">
+            <span className="text-[10px] text-[#94a3b8] uppercase font-semibold">State</span>
+            <span className="flex items-center gap-1.5 cursor-pointer text-[#e2e8f0]">
+              <input
+                type="checkbox"
+                checked={Boolean(current.collapsed)}
+                onChange={(e) => patchToolbar({ collapsed: e.target.checked })}
+                className="accent-[#38bdf8]"
+              />
+              Collapsed
             </span>
           </label>
 
@@ -3382,30 +3449,20 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
 
 const ModalShell: React.FC<{
   title: string;
+  subtitle?: string;
   onClose: () => void;
   width?: string;
   children: React.ReactNode;
-}> = ({ title, onClose, width = 'max-w-lg', children }) => (
-  <div
-    className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-3"
-    onClick={onClose}
+}> = ({ title, subtitle, onClose, width = 'max-w-lg', children }) => (
+  <UniversalWindow
+    title={title}
+    subtitle={subtitle}
+    width={width}
+    onClose={onClose}
+    bodyClassName="p-4"
   >
-    <div
-      className={`w-full ${width} bg-[#22262f] border border-[#3d4554] rounded-md shadow-2xl overflow-hidden`}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div className="flex items-center justify-between px-3.5 py-2 bg-[#181b22] border-b border-[#333a47]">
-        <span className="text-xs font-semibold text-[#e2e8f0]">{title}</span>
-        <button
-          onClick={onClose}
-          className="p-1 rounded text-[#94a3b8] hover:text-white hover:bg-[#2c3340]"
-        >
-          <X size={14} />
-        </button>
-      </div>
-      <div className="p-4">{children}</div>
-    </div>
-  </div>
+    {children}
+  </UniversalWindow>
 );
 
 const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
