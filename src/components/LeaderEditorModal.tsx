@@ -3,11 +3,20 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  Bold,
   BookmarkPlus,
   Check,
   GitBranch,
+  Indent,
+  Italic,
+  List,
+  ListOrdered,
   Minus,
   Plus,
+  RotateCw,
+  Sparkles,
+  Strikethrough,
+  Underline,
   X,
 } from 'lucide-react';
 import { UniversalWindow } from './UniversalWindow';
@@ -18,6 +27,7 @@ import type {
   LeaderEntity,
   LeaderFrameStyle,
   LeaderLineType,
+  LeaderPrefixSuffixMode,
   LeaderTagShape,
   Point2D,
 } from '../engine/types';
@@ -25,6 +35,9 @@ import {
   applyOptionsToLeaderFields,
   buildTagShapePolygon,
   computeLeaderLayout,
+  LEADER_ANGLE_PRESETS,
+  LEADER_FIELD_TOKENS,
+  LEADER_TEXT_ROTATION_PRESETS,
   leaderOptionsFromStyle,
   type LeaderDraftOptions,
   type LeaderPlacementOrder,
@@ -82,6 +95,27 @@ const TAG_SHAPE_OPTIONS: Array<{ value: LeaderTagShape; label: string }> = [
   { value: 'diamond', label: 'Diamond Mark' },
   { value: 'slot', label: 'Slot / Stadium' },
   { value: 'block', label: 'Drawing Block' },
+];
+
+const PREFIX_PRESETS: Array<{ label: string; value: string }> = [
+  { label: 'None', value: '' },
+  { label: 'NOTE: ', value: 'NOTE: ' },
+  { label: 'TYP. ', value: 'TYP. ' },
+  { label: 'SEE ', value: 'SEE ' },
+  { label: 'REF: ', value: 'REF: ' },
+  { label: '(', value: '(' },
+  { label: '[', value: '[' },
+  { label: 'Ø', value: 'Ø' },
+];
+
+const SUFFIX_PRESETS: Array<{ label: string; value: string }> = [
+  { label: 'None', value: '' },
+  { label: ' TYP.', value: ' TYP.' },
+  { label: ' (VIF)', value: ' (VIF)' },
+  { label: ' (NTS)', value: ' (NTS)' },
+  { label: ' mm', value: ' mm' },
+  { label: ')', value: ')' },
+  { label: ']', value: ']' },
 ];
 
 function renderArrowSvg(
@@ -168,8 +202,24 @@ export const LeaderPreviewSvg: React.FC<LeaderPreviewSvgProps> = ({
     const clampedWrap = options.textWidth > 0 ? Math.max(40, Math.min(260, options.textWidth * scale)) : 0;
 
     const dir = side === 'left' ? -1 : 1;
-    const tip: Point2D = { x: -dir * 54, y: -26 };
     const elbow: Point2D = { x: -dir * 10, y: 8 };
+    const defaultTip: Point2D = { x: -dir * 54, y: -26 };
+    const tip: Point2D =
+      options.leaderAnglePreset !== null && options.leaderAnglePreset !== undefined
+        ? (() => {
+            // Position tip such that tip -> elbow follows the chosen approach angle preset
+            const rad = (options.leaderAnglePreset * Math.PI) / 180;
+            const armLen = 54;
+            const ax =
+              Math.abs(options.leaderAnglePreset - 90) < 1e-4
+                ? 0
+                : options.leaderAnglePreset > 90
+                  ? Math.cos(rad)
+                  : dir * Math.abs(Math.cos(rad));
+            const ay = Math.abs(Math.sin(rad));
+            return { x: elbow.x - ax * armLen, y: elbow.y - ay * armLen };
+          })()
+        : defaultTip;
     const points: Point2D[] =
       clampedDogleg > 0.5
         ? [tip, elbow, { x: elbow.x + dir * clampedDogleg, y: elbow.y }]
@@ -305,45 +355,83 @@ export const LeaderPreviewSvg: React.FC<LeaderPreviewSvgProps> = ({
           />
         )}
 
-        {layout.contentType === 'mtext' && layout.frameBox && (layout.backgroundMask || layout.frameStyle !== 'none') && (
-          <rect
-            x={layout.frameBox.minX}
-            y={-layout.frameBox.maxY}
-            width={layout.frameBox.maxX - layout.frameBox.minX}
-            height={layout.frameBox.maxY - layout.frameBox.minY}
-            rx={frameRx}
-            ry={frameRx}
-            fill={layout.backgroundMask ? maskColor : 'none'}
-            stroke={layout.frameStyle !== 'none' ? strokeColor : 'none'}
-            strokeWidth={1.2}
-          />
-        )}
-
-        {tagPts && (
-          <polygon
-            points={tagPts.map((p) => `${p.x.toFixed(2)},${(-p.y).toFixed(2)}`).join(' ')}
-            fill={layout.backgroundMask ? maskColor : '#0b0f15'}
-            fillOpacity={layout.backgroundMask ? 1 : 0.72}
-            stroke={strokeColor}
-            strokeWidth={1.35}
-            strokeDasharray={layout.tagShape === 'block' ? '3 2' : undefined}
-          />
-        )}
-
-        {layout.lines.map((line, i) => (
-          <text
-            key={`ln-${i}`}
-            x={layout.textAnchorX}
-            y={-(layout.lineYs[i] ?? 0)}
-            fill={fillTextColor}
-            fontSize={layout.contentType === 'block' ? layout.effectiveTextHeight * 0.84 : layout.effectiveTextHeight}
-            fontFamily={layout.fontFamily}
-            textAnchor={svgAnchor}
-            dominantBaseline="central"
+        {layout.contentType === 'mtext' && (
+          <g
+            transform={
+              Math.abs(layout.textRotation) > 1e-4
+                ? `rotate(${(-layout.textRotation).toFixed(2)} ${layout.landingPoint.x.toFixed(2)} ${(-layout.landingPoint.y).toFixed(2)})`
+                : undefined
+            }
           >
-            {line}
-          </text>
-        ))}
+            {layout.frameBox && (layout.backgroundMask || layout.frameStyle !== 'none') && (
+              <rect
+                x={layout.frameBox.minX}
+                y={-layout.frameBox.maxY}
+                width={layout.frameBox.maxX - layout.frameBox.minX}
+                height={layout.frameBox.maxY - layout.frameBox.minY}
+                rx={frameRx}
+                ry={frameRx}
+                fill={layout.backgroundMask ? maskColor : 'none'}
+                stroke={layout.frameStyle !== 'none' ? strokeColor : 'none'}
+                strokeWidth={1.2}
+              />
+            )}
+
+            {layout.lines.map((line, i) => (
+              <text
+                key={`ln-${i}`}
+                x={layout.textAnchorX}
+                y={-(layout.lineYs[i] ?? 0)}
+                fill={fillTextColor}
+                fontSize={layout.effectiveTextHeight}
+                fontFamily={layout.fontFamily}
+                fontWeight={layout.fontBold ? 700 : 400}
+                fontStyle={layout.fontItalic ? 'italic' : 'normal'}
+                textDecoration={
+                  [
+                    layout.fontUnderline ? 'underline' : '',
+                    layout.fontStrikethrough ? 'line-through' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                }
+                textAnchor={svgAnchor}
+                dominantBaseline="central"
+              >
+                {line}
+              </text>
+            ))}
+          </g>
+        )}
+
+        {layout.contentType === 'block' && tagPts && (
+          <>
+            <polygon
+              points={tagPts.map((p) => `${p.x.toFixed(2)},${(-p.y).toFixed(2)}`).join(' ')}
+              fill={layout.backgroundMask ? maskColor : '#0b0f15'}
+              fillOpacity={layout.backgroundMask ? 1 : 0.72}
+              stroke={strokeColor}
+              strokeWidth={1.35}
+              strokeDasharray={layout.tagShape === 'block' ? '3 2' : undefined}
+            />
+            {layout.lines.map((line, i) => (
+              <text
+                key={`bln-${i}`}
+                x={layout.textAnchorX}
+                y={-(layout.lineYs[i] ?? 0)}
+                fill={fillTextColor}
+                fontSize={layout.effectiveTextHeight * 0.84}
+                fontFamily={layout.fontFamily}
+                fontWeight={600}
+                fontStyle={layout.fontItalic ? 'italic' : 'normal'}
+                textAnchor="middle"
+                dominantBaseline="central"
+              >
+                {line}
+              </text>
+            ))}
+          </>
+        )}
       </svg>
       <div className="pointer-events-none absolute top-1.5 right-2 text-[9px] uppercase tracking-wider text-[#64748b] bg-[#0b0f15]/80 px-1.5 py-0.5 rounded border border-[#1f2937]">
         Live Preview
@@ -360,7 +448,12 @@ export interface LeaderEditorModalProps {
   initialSide?: 'left' | 'right';
   doc: DrawingDocument;
   branchCount?: number;
-  onConfirm: (payload: { text: string; isMulti: boolean; options: LeaderDraftOptions }) => void;
+  onConfirm: (payload: {
+    text: string;
+    isMulti: boolean;
+    options: LeaderDraftOptions;
+    applyAngleToArm?: boolean;
+  }) => void;
   onCancel: () => void;
   onAddBranch?: () => void;
   onRemoveLastBranch?: () => void;
@@ -389,10 +482,14 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
   const [activeTab, setActiveTab] = useState<EditorTab>('format');
   const [savingStyle, setSavingStyle] = useState(false);
   const [newStyleName, setNewStyleName] = useState('');
+  const [applyAngleToArm, setApplyAngleToArm] = useState(false);
+  const [focusedField, setFocusedField] = useState<'text' | 'prefix' | 'suffix'>('text');
   const [previewSide, setPreviewSide] = useState<'left' | 'right'>(
     initialOptions.textSide === 'auto' ? initialSide : initialOptions.textSide
   );
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const prefixInputRef = useRef<HTMLInputElement | null>(null);
+  const suffixInputRef = useRef<HTMLInputElement | null>(null);
 
   const styles = doc.mleaderStyles || [];
   const textStyles = doc.textStyles || [];
@@ -436,7 +533,17 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
     }));
   };
 
-  const insertSymbol = (sym: string) => {
+  const insertTokenOrSymbol = (sym: string) => {
+    if (focusedField === 'prefix') {
+      patch({ textPrefix: (options.textPrefix || '') + sym });
+      prefixInputRef.current?.focus();
+      return;
+    }
+    if (focusedField === 'suffix') {
+      patch({ textSuffix: (options.textSuffix || '') + sym });
+      suffixInputRef.current?.focus();
+      return;
+    }
     const el = textareaRef.current;
     if (!el) {
       setText((prev) => prev + sym);
@@ -453,9 +560,81 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
     });
   };
 
-  const toggleUppercase = () => {
-    const isAllUpper = text === text.toUpperCase() && text !== text.toLowerCase();
-    setText(isAllUpper ? text.toLowerCase() : text.toUpperCase());
+  const transformSelectedLines = (fn: (lines: string[]) => string[]) => {
+    const el = textareaRef.current;
+    if (!el) {
+      setText((prev) => fn(prev.split('\n')).join('\n'));
+      return;
+    }
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? text.length;
+    if (start === end) {
+      // Apply to all lines when nothing is highlighted
+      const nextAll = fn(text.split('\n')).join('\n');
+      setText(nextAll);
+      return;
+    }
+    const lineStart = text.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+    const nextNl = text.indexOf('\n', end);
+    const lineEnd = nextNl === -1 ? text.length : nextNl;
+    const slice = text.slice(lineStart, lineEnd);
+    const transformed = fn(slice.split('\n')).join('\n');
+    const next = text.slice(0, lineStart) + transformed + text.slice(lineEnd);
+    setText(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(lineStart, lineStart + transformed.length);
+    });
+  };
+
+  const toggleBulletList = () => {
+    transformSelectedLines((lines) => {
+      const allBulleted = lines.every((l) => l.trim().length === 0 || l.trimStart().startsWith('• '));
+      return lines.map((l) => {
+        if (!l.trim()) return l;
+        const stripped = l.replace(/^\s*(?:•\s+|\d+\.\s+)/, '');
+        return allBulleted ? stripped : `• ${stripped}`;
+      });
+    });
+  };
+
+  const toggleNumberList = () => {
+    transformSelectedLines((lines) => {
+      const allNumbered = lines.every((l) => l.trim().length === 0 || /^\s*\d+\.\s+/.test(l));
+      let n = 1;
+      return lines.map((l) => {
+        if (!l.trim()) return l;
+        const stripped = l.replace(/^\s*(?:•\s+|\d+\.\s+)/, '');
+        if (allNumbered) return stripped;
+        const out = `${n}. ${stripped}`;
+        n += 1;
+        return out;
+      });
+    });
+  };
+
+  const indentLines = () => {
+    transformSelectedLines((lines) => lines.map((l) => (l.trim() ? `  ${l}` : l)));
+  };
+
+  const cleanLines = () => {
+    setText((prev) =>
+      prev
+        .split('\n')
+        .map((l) => l.trimEnd())
+        .filter((l, i, arr) => l.length > 0 || (i > 0 && arr[i - 1].length > 0))
+        .join('\n')
+    );
+  };
+
+  const cycleTextCase = (targetCase: 'upper' | 'lower' | 'title') => {
+    const toTitle = (s: string) =>
+      s.toLowerCase().replace(/\b([a-z])/g, (_, ch: string) => ch.toUpperCase());
+    transformSelectedLines((lines) =>
+      lines.map((l) =>
+        targetCase === 'upper' ? l.toUpperCase() : targetCase === 'lower' ? l.toLowerCase() : toTitle(l)
+      )
+    );
   };
 
   const handleSaveStyle = () => {
@@ -471,6 +650,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
       text: options.contentType === 'none' ? '' : text,
       isMulti,
       options,
+      applyAngleToArm: mode === 'edit' && applyAngleToArm && options.leaderAnglePreset !== null,
     });
   };
 
@@ -671,12 +851,71 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
           {options.contentType !== 'none' ? (
             <div className="bg-[#10141b] border border-[#2a3240] rounded p-2.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-[#cbd5e1]">
-                  {options.contentType === 'block' ? 'Tag / Bubble Label' : 'Callout Text (Multiline)'}
-                </span>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-medium text-[#cbd5e1]">
+                    {options.contentType === 'block' ? 'Tag / Bubble Label' : 'Callout Text (Multiline)'}
+                  </span>
+                  {(options.textPrefix || options.textSuffix) && (
+                    <span className="text-[10px] font-mono-cad text-[#7dd3fc] border border-[#0284c7]/50 bg-[#0f2936]/70 rounded px-1.5 py-0.5">
+                      {options.textPrefix ? `"${options.textPrefix}" + ` : ''}Text{options.textSuffix ? ` + "${options.textSuffix}"` : ''}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {/* Bold / Italic / Underline / Strikethrough */}
+                  <button
+                    type="button"
+                    onClick={() => patch({ fontBold: !options.fontBold })}
+                    title="Bold"
+                    className={`p-1 rounded border ${
+                      options.fontBold
+                        ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
+                        : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                    }`}
+                  >
+                    <Bold size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => patch({ fontItalic: !options.fontItalic })}
+                    title="Italic"
+                    className={`p-1 rounded border ${
+                      options.fontItalic
+                        ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
+                        : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                    }`}
+                  >
+                    <Italic size={12} />
+                  </button>
                   {options.contentType === 'mtext' && (
                     <>
+                      <button
+                        type="button"
+                        onClick={() => patch({ fontUnderline: !options.fontUnderline })}
+                        title="Underline"
+                        className={`p-1 rounded border ${
+                          options.fontUnderline
+                            ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
+                            : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                        }`}
+                      >
+                        <Underline size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => patch({ fontStrikethrough: !options.fontStrikethrough })}
+                        title="Strikethrough"
+                        className={`p-1 rounded border ${
+                          options.fontStrikethrough
+                            ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
+                            : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                        }`}
+                      >
+                        <Strikethrough size={12} />
+                      </button>
+
+                      <span className="h-4 w-px bg-[#263040] mx-0.5" />
+
                       <button
                         type="button"
                         onClick={() => patch({ textAlign: 'auto' })}
@@ -725,29 +964,116 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                       >
                         <AlignRight size={12} />
                       </button>
+
+                      <span className="h-4 w-px bg-[#263040] mx-0.5" />
+
+                      <button
+                        type="button"
+                        onClick={toggleBulletList}
+                        title="Toggle Bulleted List (• )"
+                        className="p-1 rounded border border-[#2d3748] text-[#94a3b8] hover:text-white"
+                      >
+                        <List size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={toggleNumberList}
+                        title="Toggle Numbered List (1. 2. 3.)"
+                        className="p-1 rounded border border-[#2d3748] text-[#94a3b8] hover:text-white"
+                      >
+                        <ListOrdered size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={indentLines}
+                        title="Indent Lines"
+                        className="p-1 rounded border border-[#2d3748] text-[#94a3b8] hover:text-white"
+                      >
+                        <Indent size={12} />
+                      </button>
                     </>
                   )}
-                  <button
-                    type="button"
-                    onClick={toggleUppercase}
-                    title="Toggle UPPERCASE / lowercase"
-                    className="px-1.5 py-0.5 rounded text-[10px] font-mono-cad border border-[#2d3748] text-[#cbd5e1] hover:text-white hover:border-[#475569]"
-                  >
-                    Aa
-                  </button>
                 </div>
               </div>
+
+              {options.contentType === 'mtext' && (
+                <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
+                  <div className="flex items-center gap-1">
+                    <span className="text-[#64748b]">Vert Align:</span>
+                    {(['top', 'middle', 'bottom'] as const).map((va) => (
+                      <button
+                        key={va}
+                        type="button"
+                        onClick={() => patch({ textAttachment: va, textVerticalAlign: va })}
+                        className={`px-1.5 py-0.5 rounded border capitalize ${
+                          options.textAttachment === va ||
+                          (va === 'top' && options.textAttachment === 'underline_top') ||
+                          (va === 'bottom' && options.textAttachment === 'underline_bottom')
+                            ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
+                            : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                        }`}
+                      >
+                        {va}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[#64748b]">Case:</span>
+                    <button
+                      type="button"
+                      onClick={() => cycleTextCase('upper')}
+                      className="px-1.5 py-0.5 rounded border border-[#2d3748] text-[#cbd5e1] hover:text-white font-mono-cad"
+                    >
+                      UPPER
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => cycleTextCase('lower')}
+                      className="px-1.5 py-0.5 rounded border border-[#2d3748] text-[#cbd5e1] hover:text-white font-mono-cad"
+                    >
+                      lower
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => cycleTextCase('title')}
+                      className="px-1.5 py-0.5 rounded border border-[#2d3748] text-[#cbd5e1] hover:text-white font-mono-cad"
+                    >
+                      Title
+                    </button>
+                    <button
+                      type="button"
+                      onClick={cleanLines}
+                      title="Trim trailing whitespace and duplicate blank lines"
+                      className="px-1.5 py-0.5 rounded border border-[#2d3748] text-[#94a3b8] hover:text-white flex items-center gap-1"
+                    >
+                      <Sparkles size={10} /> Clean
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <textarea
                 ref={textareaRef}
                 rows={options.contentType === 'block' ? 1 : 3}
                 value={text}
+                onFocus={() => setFocusedField('text')}
                 onChange={(e) => setText(e.target.value)}
                 placeholder={
                   options.contentType === 'block'
                     ? 'Enter short tag code (e.g. A1, D-04, 12)'
                     : 'Enter leader note text... (Enter for new line, Ctrl+Enter to apply)'
                 }
+                style={{
+                  fontWeight: options.fontBold ? 700 : 400,
+                  fontStyle: options.fontItalic ? 'italic' : 'normal',
+                  textDecoration:
+                    [
+                      options.fontUnderline ? 'underline' : '',
+                      options.fontStrikethrough ? 'line-through' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ') || 'none',
+                }}
                 className="w-full bg-[#0a0d12] border border-[#334155] focus:border-[#38bdf8] outline-none rounded px-2.5 py-1.5 text-[12px] text-white font-mono-cad resize-y min-h-[38px]"
               />
 
@@ -757,7 +1083,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                     key={sym.label}
                     type="button"
                     title={`Insert ${sym.title}`}
-                    onClick={() => insertSymbol(sym.value)}
+                    onClick={() => insertTokenOrSymbol(sym.value)}
                     className="px-1.5 py-0.5 rounded bg-[#181f2b] hover:bg-[#243044] border border-[#2a3444] text-[10px] font-mono-cad text-[#cbd5e1] hover:text-white"
                   >
                     {sym.label}
@@ -777,8 +1103,8 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
               {(
                 [
                   { id: 'format', label: 'Format & Text' },
-                  { id: 'leader', label: 'Leader & Arrow' },
-                  { id: 'content', label: 'Content & Frame' },
+                  { id: 'leader', label: 'Leader & Angle' },
+                  { id: 'content', label: 'Prefix, Suffix & Frame' },
                 ] as Array<{ id: EditorTab; label: string }>
               ).map((t) => (
                 <button
@@ -798,354 +1124,567 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
 
             <div className="p-3">
               {activeTab === 'format' && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-[11px]">
-                  <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Text Height</span>
-                    <input
-                      type="number"
-                      min="0.1"
-                      step="10"
-                      value={options.textHeight}
-                      onChange={(e) => patch({ textHeight: Math.max(0.01, Number(e.target.value) || 1) })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Text Style</span>
-                    <select
-                      value={options.textStyleId}
-                      onChange={(e) => patch({ textStyleId: e.target.value })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                    >
-                      {textStyles.map((ts) => (
-                        <option key={ts.id} value={ts.id}>
-                          {ts.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Attachment</span>
-                    <select
-                      value={options.textAttachment}
-                      onChange={(e) => patch({ textAttachment: e.target.value as LeaderAttachmentMode })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                    >
-                      {ATTACHMENT_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Landing Side</span>
-                    <select
-                      value={options.textSide}
-                      onChange={(e) => patch({ textSide: e.target.value as LeaderDraftOptions['textSide'] })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                    >
-                      <option value="auto">Auto (Follow Line)</option>
-                      <option value="right">Right</option>
-                      <option value="left">Left</option>
-                    </select>
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Wrap Width (0 = off)</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="100"
-                      value={options.textWidth}
-                      onChange={(e) => patch({ textWidth: Math.max(0, Number(e.target.value) || 0) })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Line Spacing</span>
-                    <input
-                      type="number"
-                      min="0.8"
-                      max="3"
-                      step="0.05"
-                      value={options.lineSpacingFactor}
-                      onChange={(e) =>
-                        patch({ lineSpacingFactor: Math.max(0.8, Math.min(3, Number(e.target.value) || 1.25)) })
-                      }
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
-                    />
-                  </label>
-                  <div className="space-y-1">
-                    <span className="text-[#94a3b8] block">Text Color</span>
-                    <div className="flex items-center gap-1.5">
+                <div className="space-y-3 text-[11px]">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <label className="space-y-1">
+                      <span className="text-[#94a3b8]">Text Height</span>
                       <input
-                        type="color"
-                        value={options.textColor.startsWith('#') ? options.textColor : '#f8fafc'}
-                        onChange={(e) => patch({ textColor: e.target.value })}
-                        className="w-7 h-6 bg-[#0e1116] border border-[#333c4d] rounded p-0.5 cursor-pointer"
+                        type="number"
+                        min="0.1"
+                        step="10"
+                        value={options.textHeight}
+                        onChange={(e) => patch({ textHeight: Math.max(0.01, Number(e.target.value) || 1) })}
+                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
                       />
-                      <button
-                        type="button"
-                        onClick={() => patch({ textColor: 'BYLAYER' })}
-                        className={`px-2 py-1 rounded text-[10px] border ${
-                          options.textColor === 'BYLAYER'
-                            ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                            : 'border-[#333c4d] text-[#94a3b8] hover:text-white'
-                        }`}
-                      >
-                        ByLayer
-                      </button>
-                    </div>
-                  </div>
-                  <div className="flex items-end pb-1">
-                    <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1]">
-                      <input
-                        type="checkbox"
-                        checked={options.annotative}
-                        onChange={(e) => patch({ annotative: e.target.checked })}
-                      />
-                      <span>Annotative Scaling</span>
                     </label>
+                    <label className="space-y-1">
+                      <span className="text-[#94a3b8]">Text Style</span>
+                      <select
+                        value={options.textStyleId}
+                        onChange={(e) => patch({ textStyleId: e.target.value })}
+                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                      >
+                        {textStyles.map((ts) => (
+                          <option key={ts.id} value={ts.id}>
+                            {ts.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#94a3b8]">Attachment</span>
+                      <select
+                        value={options.textAttachment}
+                        onChange={(e) => {
+                          const att = e.target.value as LeaderAttachmentMode;
+                          patch({
+                            textAttachment: att,
+                            textVerticalAlign:
+                              att === 'top' || att === 'underline_top'
+                                ? 'top'
+                                : att === 'bottom' || att === 'underline_bottom'
+                                  ? 'bottom'
+                                  : 'middle',
+                          });
+                        }}
+                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                      >
+                        {ATTACHMENT_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#94a3b8]">Landing Side</span>
+                      <select
+                        value={options.textSide}
+                        onChange={(e) => patch({ textSide: e.target.value as LeaderDraftOptions['textSide'] })}
+                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                      >
+                        <option value="auto">Auto (Follow Line)</option>
+                        <option value="right">Right</option>
+                        <option value="left">Left</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#94a3b8]">Wrap Width (0 = off)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="100"
+                        value={options.textWidth}
+                        onChange={(e) => patch({ textWidth: Math.max(0, Number(e.target.value) || 0) })}
+                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                      />
+                    </label>
+                    <div className="space-y-1">
+                      <span className="text-[#94a3b8] block">Line Spacing</span>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min="0.8"
+                          max="3"
+                          step="0.05"
+                          value={options.lineSpacingFactor}
+                          onChange={(e) =>
+                            patch({ lineSpacingFactor: Math.max(0.8, Math.min(3, Number(e.target.value) || 1.25)) })
+                          }
+                          className="w-16 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                        />
+                        {[1.0, 1.25, 1.5, 2.0].map((sp) => (
+                          <button
+                            key={sp}
+                            type="button"
+                            onClick={() => patch({ lineSpacingFactor: sp })}
+                            className={`px-1.5 py-1 rounded text-[10px] border font-mono-cad ${
+                              Math.abs(options.lineSpacingFactor - sp) < 0.02
+                                ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
+                                : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                            }`}
+                          >
+                            {sp}x
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-[#94a3b8] block">Text Color</span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="color"
+                          value={options.textColor.startsWith('#') ? options.textColor : '#f8fafc'}
+                          onChange={(e) => patch({ textColor: e.target.value })}
+                          className="w-7 h-6 bg-[#0e1116] border border-[#333c4d] rounded p-0.5 cursor-pointer"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => patch({ textColor: 'BYLAYER' })}
+                          className={`px-2 py-1 rounded text-[10px] border ${
+                            options.textColor === 'BYLAYER'
+                              ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
+                              : 'border-[#333c4d] text-[#94a3b8] hover:text-white'
+                          }`}
+                        >
+                          ByLayer
+                        </button>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-[#94a3b8] flex items-center gap-1">
+                        <RotateCw size={11} /> Text Rotation (°)
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          step="5"
+                          value={options.textRotation}
+                          onChange={(e) => patch({ textRotation: Number(e.target.value) || 0 })}
+                          className="w-16 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                        />
+                        {LEADER_TEXT_ROTATION_PRESETS.map((deg) => (
+                          <button
+                            key={deg}
+                            type="button"
+                            onClick={() => patch({ textRotation: deg })}
+                            className={`px-1.5 py-1 rounded text-[10px] border font-mono-cad ${
+                              Math.abs((options.textRotation || 0) - deg) < 0.1
+                                ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
+                                : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                            }`}
+                          >
+                            {deg}°
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex items-end pb-1">
+                      <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1]">
+                        <input
+                          type="checkbox"
+                          checked={options.annotative}
+                          onChange={(e) => patch({ annotative: e.target.checked })}
+                        />
+                        <span>Annotative Scaling</span>
+                      </label>
+                    </div>
                   </div>
                 </div>
               )}
 
               {activeTab === 'leader' && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-[11px]">
-                  <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Leader Line Type</span>
-                    <select
-                      value={options.leaderType}
-                      onChange={(e) => patch({ leaderType: e.target.value as LeaderLineType })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                    >
-                      <option value="straight">Straight Segments</option>
-                      <option value="spline">Smooth Spline</option>
-                      <option value="none">None (Text Only)</option>
-                    </select>
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Arrowhead Style</span>
-                    <select
-                      value={options.arrowStyle}
-                      onChange={(e) => patch({ arrowStyle: e.target.value as DimensionArrowStyle })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                    >
-                      {ARROW_OPTIONS.map((a) => (
-                        <option key={a.value} value={a.value}>
-                          {a.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Arrow Size</span>
-                    <input
-                      type="number"
-                      min="0.1"
-                      step="10"
-                      value={options.arrowSize}
-                      onChange={(e) => patch({ arrowSize: Math.max(0.01, Number(e.target.value) || 1) })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Dogleg Length</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="25"
-                      disabled={!options.hasDogleg}
-                      value={options.doglegLength}
-                      onChange={(e) => patch({ doglegLength: Math.max(0, Number(e.target.value) || 0) })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white disabled:opacity-45"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Landing Gap</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="10"
-                      value={options.landingGap}
-                      onChange={(e) => patch({ landingGap: Math.max(0, Number(e.target.value) || 0) })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
-                    />
-                  </label>
-                  <div className="space-y-1">
-                    <span className="text-[#94a3b8] block">Leader Color</span>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="color"
-                        value={options.leaderColor.startsWith('#') ? options.leaderColor : '#38bdf8'}
-                        onChange={(e) => patch({ leaderColor: e.target.value })}
-                        className="w-7 h-6 bg-[#0e1116] border border-[#333c4d] rounded p-0.5 cursor-pointer"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => patch({ leaderColor: 'BYLAYER' })}
-                        className={`px-2 py-1 rounded text-[10px] border ${
-                          options.leaderColor === 'BYLAYER'
-                            ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                            : 'border-[#333c4d] text-[#94a3b8] hover:text-white'
-                        }`}
-                      >
-                        ByLayer
-                      </button>
+                <div className="space-y-3 text-[11px]">
+                  {/* Approach Angle Presets */}
+                  <div className="bg-[#0c1017] border border-[#263040] rounded p-2 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[#cbd5e1] font-medium">Leader Arm Angle Preset</span>
+                      {mode === 'edit' && options.leaderAnglePreset !== null && (
+                        <label className="flex items-center gap-1.5 cursor-pointer text-[10.5px] text-[#7dd3fc]">
+                          <input
+                            type="checkbox"
+                            checked={applyAngleToArm}
+                            onChange={(e) => setApplyAngleToArm(e.target.checked)}
+                          />
+                          <span>Re-angle canvas arm on Apply</span>
+                        </label>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {LEADER_ANGLE_PRESETS.map((ang) => {
+                        const active =
+                          ang === null
+                            ? options.leaderAnglePreset === null || options.leaderAnglePreset === undefined
+                            : options.leaderAnglePreset === ang;
+                        return (
+                          <button
+                            key={ang === null ? 'free' : ang}
+                            type="button"
+                            onClick={() => {
+                              patch({ leaderAnglePreset: ang });
+                              if (mode === 'edit' && ang !== null) setApplyAngleToArm(true);
+                            }}
+                            className={`px-2 py-1 rounded border text-[10.5px] font-mono-cad transition-colors ${
+                              active
+                                ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white font-semibold'
+                                : 'border-[#2d3748] bg-[#0e1116] text-[#94a3b8] hover:text-white'
+                            }`}
+                          >
+                            {ang === null ? 'Free' : `${ang}°`}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
-                  <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1] pt-1">
-                    <input
-                      type="checkbox"
-                      checked={options.hasArrowhead}
-                      onChange={(e) => patch({ hasArrowhead: e.target.checked })}
-                    />
-                    <span>Show Arrowhead</span>
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1] pt-1">
-                    <input
-                      type="checkbox"
-                      checked={options.hasDogleg}
-                      onChange={(e) => patch({ hasDogleg: e.target.checked })}
-                    />
-                    <span>Include Dogleg Landing</span>
-                  </label>
-                  {mode === 'create' && (
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     <label className="space-y-1">
-                      <span className="text-[#94a3b8]">Next Pick Order</span>
+                      <span className="text-[#94a3b8]">Leader Line Type</span>
                       <select
-                        value={options.placementOrder}
-                        onChange={(e) => patch({ placementOrder: e.target.value as LeaderPlacementOrder })}
+                        value={options.leaderType}
+                        onChange={(e) => patch({ leaderType: e.target.value as LeaderLineType })}
                         className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
                       >
-                        <option value="head_first">Arrowhead First</option>
-                        <option value="landing_first">Landing First</option>
-                        <option value="content_first">Content First</option>
+                        <option value="straight">Straight Segments</option>
+                        <option value="spline">Smooth Spline</option>
+                        <option value="none">None (Text Only)</option>
                       </select>
                     </label>
-                  )}
-                </div>
-              )}
-
-              {activeTab === 'content' && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-[11px]">
-                  <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Content Type</span>
-                    <select
-                      value={options.contentType}
-                      onChange={(e) =>
-                        patch({ contentType: e.target.value as LeaderDraftOptions['contentType'] })
-                      }
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                    >
-                      <option value="mtext">Multiline Text (MText)</option>
-                      <option value="block">Tag Bubble / Block</option>
-                      <option value="none">None (Arrow Only)</option>
-                    </select>
-                  </label>
-
-                  {options.contentType === 'mtext' && (
                     <label className="space-y-1">
-                      <span className="text-[#94a3b8]">Text Frame</span>
+                      <span className="text-[#94a3b8]">Arrowhead Style</span>
                       <select
-                        value={options.frameStyle}
-                        onChange={(e) => patch({ frameStyle: e.target.value as LeaderFrameStyle })}
+                        value={options.arrowStyle}
+                        onChange={(e) => patch({ arrowStyle: e.target.value as DimensionArrowStyle })}
                         className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
                       >
-                        {FRAME_OPTIONS.map((f) => (
-                          <option key={f.value} value={f.value}>
-                            {f.label}
+                        {ARROW_OPTIONS.map((a) => (
+                          <option key={a.value} value={a.value}>
+                            {a.label}
                           </option>
                         ))}
                       </select>
                     </label>
-                  )}
-
-                  {options.contentType === 'block' && (
-                    <>
+                    <label className="space-y-1">
+                      <span className="text-[#94a3b8]">Arrow Size</span>
+                      <input
+                        type="number"
+                        min="0.1"
+                        step="10"
+                        value={options.arrowSize}
+                        onChange={(e) => patch({ arrowSize: Math.max(0.01, Number(e.target.value) || 1) })}
+                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#94a3b8]">Dogleg Length</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="25"
+                        disabled={!options.hasDogleg}
+                        value={options.doglegLength}
+                        onChange={(e) => patch({ doglegLength: Math.max(0, Number(e.target.value) || 0) })}
+                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white disabled:opacity-45"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#94a3b8]">Landing Gap</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="10"
+                        value={options.landingGap}
+                        onChange={(e) => patch({ landingGap: Math.max(0, Number(e.target.value) || 0) })}
+                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                      />
+                    </label>
+                    <div className="space-y-1">
+                      <span className="text-[#94a3b8] block">Leader Color</span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="color"
+                          value={options.leaderColor.startsWith('#') ? options.leaderColor : '#38bdf8'}
+                          onChange={(e) => patch({ leaderColor: e.target.value })}
+                          className="w-7 h-6 bg-[#0e1116] border border-[#333c4d] rounded p-0.5 cursor-pointer"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => patch({ leaderColor: 'BYLAYER' })}
+                          className={`px-2 py-1 rounded text-[10px] border ${
+                            options.leaderColor === 'BYLAYER'
+                              ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
+                              : 'border-[#333c4d] text-[#94a3b8] hover:text-white'
+                          }`}
+                        >
+                          ByLayer
+                        </button>
+                      </div>
+                    </div>
+                    <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1] pt-1">
+                      <input
+                        type="checkbox"
+                        checked={options.hasArrowhead}
+                        onChange={(e) => patch({ hasArrowhead: e.target.checked })}
+                      />
+                      <span>Show Arrowhead</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1] pt-1">
+                      <input
+                        type="checkbox"
+                        checked={options.hasDogleg}
+                        onChange={(e) => patch({ hasDogleg: e.target.checked })}
+                      />
+                      <span>Include Dogleg Landing</span>
+                    </label>
+                    {mode === 'create' && (
                       <label className="space-y-1">
-                        <span className="text-[#94a3b8]">Tag Shape</span>
+                        <span className="text-[#94a3b8]">Next Pick Order</span>
                         <select
-                          value={options.tagShape}
-                          onChange={(e) => patch({ tagShape: e.target.value as LeaderTagShape })}
+                          value={options.placementOrder}
+                          onChange={(e) => patch({ placementOrder: e.target.value as LeaderPlacementOrder })}
                           className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
                         >
-                          {TAG_SHAPE_OPTIONS.map((s) => (
-                            <option key={s.value} value={s.value}>
-                              {s.label}
+                          <option value="head_first">Arrowhead First</option>
+                          <option value="landing_first">Landing First</option>
+                          <option value="content_first">Content First</option>
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'content' && (
+                <div className="space-y-3 text-[11px]">
+                  {/* Custom Prefix / Suffix & Dynamic Fields */}
+                  {options.contentType !== 'none' && (
+                    <div className="bg-[#0c1017] border border-[#263040] rounded p-2.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[#cbd5e1] font-medium">Custom Prefix &amp; Suffix Fields</span>
+                        <div className="inline-flex rounded border border-[#2d3748] overflow-hidden bg-[#0e1116] text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => patch({ prefixSuffixMode: 'callout' })}
+                            className={`px-2 py-0.5 ${
+                              options.prefixSuffixMode === 'callout'
+                                ? 'bg-[#38bdf8] text-[#0f172a] font-semibold'
+                                : 'text-[#94a3b8] hover:text-white'
+                            }`}
+                          >
+                            Whole Callout
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => patch({ prefixSuffixMode: 'each_line' })}
+                            className={`px-2 py-0.5 ${
+                              options.prefixSuffixMode === 'each_line'
+                                ? 'bg-[#38bdf8] text-[#0f172a] font-semibold'
+                                : 'text-[#94a3b8] hover:text-white'
+                            }`}
+                          >
+                            Every Line
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="space-y-1">
+                          <span className="text-[#94a3b8] block">Prefix</span>
+                          <input
+                            ref={prefixInputRef}
+                            type="text"
+                            value={options.textPrefix}
+                            onFocus={() => setFocusedField('prefix')}
+                            onChange={(e) => patch({ textPrefix: e.target.value })}
+                            placeholder="e.g. NOTE: , TYP. , ("
+                            className="w-full bg-[#0e1116] border border-[#333c4d] focus:border-[#38bdf8] outline-none rounded px-2 py-1 font-mono-cad text-white"
+                          />
+                          <div className="flex flex-wrap gap-1">
+                            {PREFIX_PRESETS.map((p) => (
+                              <button
+                                key={p.label}
+                                type="button"
+                                onClick={() => patch({ textPrefix: p.value })}
+                                className={`px-1.5 py-0.5 rounded border text-[9.5px] font-mono-cad ${
+                                  options.textPrefix === p.value
+                                    ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
+                                    : 'border-[#2a3444] bg-[#141b26] text-[#94a3b8] hover:text-white'
+                                }`}
+                              >
+                                {p.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <span className="text-[#94a3b8] block">Suffix</span>
+                          <input
+                            ref={suffixInputRef}
+                            type="text"
+                            value={options.textSuffix}
+                            onFocus={() => setFocusedField('suffix')}
+                            onChange={(e) => patch({ textSuffix: e.target.value })}
+                            placeholder="e.g.  TYP.,  (VIF),  mm"
+                            className="w-full bg-[#0e1116] border border-[#333c4d] focus:border-[#38bdf8] outline-none rounded px-2 py-1 font-mono-cad text-white"
+                          />
+                          <div className="flex flex-wrap gap-1">
+                            {SUFFIX_PRESETS.map((s) => (
+                              <button
+                                key={s.label}
+                                type="button"
+                                onClick={() => patch({ textSuffix: s.value })}
+                                className={`px-1.5 py-0.5 rounded border text-[9.5px] font-mono-cad ${
+                                  options.textSuffix === s.value
+                                    ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
+                                    : 'border-[#2a3444] bg-[#141b26] text-[#94a3b8] hover:text-white'
+                                }`}
+                              >
+                                {s.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="pt-1 border-t border-[#1e2634] flex flex-wrap items-center gap-1">
+                        <span className="text-[10px] text-[#64748b] mr-1">
+                          Insert Field into {focusedField}:
+                        </span>
+                        {LEADER_FIELD_TOKENS.map((ft) => (
+                          <button
+                            key={ft.token}
+                            type="button"
+                            title={`${ft.desc} (${ft.token})`}
+                            onClick={() => insertTokenOrSymbol(ft.token)}
+                            className="px-1.5 py-0.5 rounded border border-[#2a3444] bg-[#141b26] hover:bg-[#1e293b] text-[9.5px] font-mono-cad text-[#7dd3fc]"
+                          >
+                            {ft.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <label className="space-y-1">
+                      <span className="text-[#94a3b8]">Content Type</span>
+                      <select
+                        value={options.contentType}
+                        onChange={(e) =>
+                          patch({ contentType: e.target.value as LeaderDraftOptions['contentType'] })
+                        }
+                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                      >
+                        <option value="mtext">Multiline Text (MText)</option>
+                        <option value="block">Tag Bubble / Block</option>
+                        <option value="none">None (Arrow Only)</option>
+                      </select>
+                    </label>
+
+                    {options.contentType === 'mtext' && (
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Text Frame</span>
+                        <select
+                          value={options.frameStyle}
+                          onChange={(e) => patch({ frameStyle: e.target.value as LeaderFrameStyle })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                        >
+                          {FRAME_OPTIONS.map((f) => (
+                            <option key={f.value} value={f.value}>
+                              {f.label}
                             </option>
                           ))}
                         </select>
                       </label>
-                      <label className="space-y-1">
-                        <span className="text-[#94a3b8]">Tag Radius / Size</span>
-                        <input
-                          type="number"
-                          min="0.1"
-                          step="20"
-                          value={options.tagSize}
-                          onChange={(e) => patch({ tagSize: Math.max(0.01, Number(e.target.value) || 1) })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
-                        />
-                      </label>
-                      {options.tagShape === 'block' && (
-                        <label className="space-y-1 sm:col-span-2">
-                          <span className="text-[#94a3b8]">Drawing Block Definition</span>
+                    )}
+
+                    {options.contentType === 'block' && (
+                      <>
+                        <label className="space-y-1">
+                          <span className="text-[#94a3b8]">Tag Shape</span>
                           <select
-                            value={options.blockName}
-                            onChange={(e) => patch({ blockName: e.target.value })}
+                            value={options.tagShape}
+                            onChange={(e) => patch({ tagShape: e.target.value as LeaderTagShape })}
                             className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
                           >
-                            <option value="">-- Select block --</option>
-                            {blockNames.map((name) => (
-                              <option key={name} value={name}>
-                                {name}
+                            {TAG_SHAPE_OPTIONS.map((s) => (
+                              <option key={s.value} value={s.value}>
+                                {s.label}
                               </option>
                             ))}
                           </select>
                         </label>
-                      )}
-                    </>
-                  )}
-
-                  {options.contentType !== 'none' && (
-                    <div className="space-y-1">
-                      <span className="text-[#94a3b8] block">Background Mask</span>
-                      <div className="flex items-center gap-2 pt-0.5">
-                        <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1]">
+                        <label className="space-y-1">
+                          <span className="text-[#94a3b8]">Tag Radius / Size</span>
                           <input
-                            type="checkbox"
-                            checked={options.backgroundMask}
-                            onChange={(e) => patch({ backgroundMask: e.target.checked })}
+                            type="number"
+                            min="0.1"
+                            step="20"
+                            value={options.tagSize}
+                            onChange={(e) => patch({ tagSize: Math.max(0.01, Number(e.target.value) || 1) })}
+                            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
                           />
-                          <span>Mask</span>
                         </label>
-                        {options.backgroundMask && (
-                          <>
-                            <input
-                              type="color"
-                              value={
-                                options.backgroundMaskColor.startsWith('#')
-                                  ? options.backgroundMaskColor
-                                  : '#0e1116'
-                              }
-                              onChange={(e) => patch({ backgroundMaskColor: e.target.value })}
-                              className="w-6 h-5 bg-transparent border border-[#333c4d] rounded cursor-pointer"
-                            />
-                            {options.backgroundMaskColor && (
-                              <button
-                                type="button"
-                                onClick={() => patch({ backgroundMaskColor: '' })}
-                                className="text-[10px] text-[#94a3b8] hover:text-white underline"
-                              >
-                                Canvas
-                              </button>
-                            )}
-                          </>
+                        {options.tagShape === 'block' && (
+                          <label className="space-y-1 sm:col-span-2">
+                            <span className="text-[#94a3b8]">Drawing Block Definition</span>
+                            <select
+                              value={options.blockName}
+                              onChange={(e) => patch({ blockName: e.target.value })}
+                              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                            >
+                              <option value="">-- Select block --</option>
+                              {blockNames.map((name) => (
+                                <option key={name} value={name}>
+                                  {name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
                         )}
+                      </>
+                    )}
+
+                    {options.contentType !== 'none' && (
+                      <div className="space-y-1">
+                        <span className="text-[#94a3b8] block">Background Mask</span>
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1]">
+                            <input
+                              type="checkbox"
+                              checked={options.backgroundMask}
+                              onChange={(e) => patch({ backgroundMask: e.target.checked })}
+                            />
+                            <span>Mask</span>
+                          </label>
+                          {options.backgroundMask && (
+                            <>
+                              <input
+                                type="color"
+                                value={
+                                  options.backgroundMaskColor.startsWith('#')
+                                    ? options.backgroundMaskColor
+                                    : '#0e1116'
+                                }
+                                onChange={(e) => patch({ backgroundMaskColor: e.target.value })}
+                                className="w-6 h-5 bg-transparent border border-[#333c4d] rounded cursor-pointer"
+                              />
+                              {options.backgroundMaskColor && (
+                                <button
+                                  type="button"
+                                  onClick={() => patch({ backgroundMaskColor: '' })}
+                                  className="text-[10px] text-[#94a3b8] hover:text-white underline"
+                                >
+                                  Canvas
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               )}
             </div>

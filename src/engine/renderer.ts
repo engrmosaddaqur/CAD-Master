@@ -75,6 +75,15 @@ export interface RenderTransientState {
   selectedViewportId?: string | null;
   hotViewportGrip?: { viewportId: string; gripIndex: number } | null;
   isPanning?: boolean;
+  hoveredLeaderArm?: {
+    entityId: string;
+    armIndex: number; // -1 = whole leader, 0 = primary, 1..N = branches
+    progress: number; // 0..1 eased hover transition
+    mode?: 'hover' | 'select' | 'add' | 'remove' | 'edit';
+  } | null;
+  editingLeaderId?: string | null;
+  animTimeMs?: number;
+  reducedMotion?: boolean;
 }
 
 export function getPaperSheetSizeMm(layout: Pick<LayoutTab, 'paperSize' | 'orientation'>): {
@@ -444,6 +453,13 @@ function makePaperContrastDoc(doc: DrawingDocument, paperEntities: CadEntity[]):
   };
 }
 
+interface LeaderAnimContext {
+  hoveredLeaderArm?: RenderTransientState['hoveredLeaderArm'];
+  editingLeaderId?: string | null;
+  animTimeMs: number;
+  reducedMotion: boolean;
+}
+
 function drawHighlightedOverlayEntities(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -456,17 +472,29 @@ function drawHighlightedOverlayEntities(
   const showPreview = doc.settings.selectionPreview !== false;
   const hoveredId = showPreview ? transient.hoveredId : null;
   const hlIds = transient.highlightIds;
-  if (!hoveredId && (!hlIds || hlIds.size === 0)) return;
+  const hoveredArmEntityId =
+    transient.hoveredLeaderArm && transient.hoveredLeaderArm.progress > 0.01
+      ? transient.hoveredLeaderArm.entityId
+      : null;
+  const editingLeaderId = transient.editingLeaderId || null;
+  if (!hoveredId && !hoveredArmEntityId && !editingLeaderId && (!hlIds || hlIds.size === 0)) return;
   const layerMap = new Map(doc.layers.map((l) => [l.id, l]));
   const dimMap = new Map(doc.dimStyles.map((s) => [s.id, s]));
   const textStyleMap = new Map(doc.textStyles.map((ts) => [ts.id, ts]));
   const allowGlow = !transient.isPanning && doc.entities.length <= 2000;
+  const leaderAnimCtx: LeaderAnimContext = {
+    hoveredLeaderArm: transient.hoveredLeaderArm,
+    editingLeaderId,
+    animTimeMs: transient.animTimeMs || 0,
+    reducedMotion: Boolean(transient.reducedMotion),
+  };
 
   const drawOverlayCandidate = (ent: CadEntity) => {
     if (hiddenLayerIds?.has(ent.layerId)) return;
     const layer = layerMap.get(ent.layerId);
     if (layer && (!layer.visible || layer.frozen)) return;
     const isSelected = transient.selectedIds.has(ent.id);
+    const isDirectHover = hoveredId === ent.id || Boolean(hlIds?.has(ent.id));
     drawEntity(
       ctx,
       ent,
@@ -475,7 +503,7 @@ function drawHighlightedOverlayEntities(
       dimMap,
       camera,
       isSelected,
-      true,
+      isDirectHover,
       width,
       height,
       0,
@@ -483,16 +511,23 @@ function drawHighlightedOverlayEntities(
       allowGlow,
       0,
       false,
-      textStyleMap
+      textStyleMap,
+      ent.type === 'leader' ? leaderAnimCtx : undefined
     );
   };
 
-  const targetCount = (hoveredId ? 1 : 0) + (hlIds?.size ?? 0);
+  const targetCount =
+    (hoveredId ? 1 : 0) +
+    (hoveredArmEntityId ? 1 : 0) +
+    (editingLeaderId ? 1 : 0) +
+    (hlIds?.size ?? 0);
   if (doc.entities.length > 300 && targetCount <= 800) {
     const byId = getEntityByIdMap(doc.entities);
     const drawn = new Set<string>();
-    if (hoveredId) {
-      const ent = byId.get(hoveredId);
+    const candidateIds = [hoveredId, hoveredArmEntityId, editingLeaderId];
+    for (const cid of candidateIds) {
+      if (!cid || drawn.has(cid)) continue;
+      const ent = byId.get(cid);
       if (ent) {
         drawn.add(ent.id);
         drawOverlayCandidate(ent);
@@ -512,7 +547,11 @@ function drawHighlightedOverlayEntities(
   }
 
   for (const ent of doc.entities) {
-    const isHovered = hoveredId === ent.id || Boolean(hlIds?.has(ent.id));
+    const isHovered =
+      hoveredId === ent.id ||
+      hoveredArmEntityId === ent.id ||
+      editingLeaderId === ent.id ||
+      Boolean(hlIds?.has(ent.id));
     if (!isHovered) continue;
     drawOverlayCandidate(ent);
   }
@@ -588,6 +627,9 @@ export function renderCadViewport(
         camera.panY.toFixed(2),
         doc.entities.length,
         activeLayout?.viewports.length ?? 0,
+        activeLayout?.viewports
+          .map((v) => `${v.id}:${v.mapMode || ''}:${v.showCoordGrid ? 1 : 0}:${v.clipPolygon?.length || 0}:${v.locked ? 1 : 0}:${v.hiddenLayerIds?.length || 0}`)
+          .join(';'),
         activeLayout?.paperEntities?.length ?? 0,
         selectedKey,
       ].join('|')
@@ -687,7 +729,11 @@ export function renderCadViewport(
       const offCtx = offscreen.getContext('2d');
       if (offCtx) {
         offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        renderStaticInto(offCtx, { ...transient, hoveredId: null, highlightIds: undefined }, true);
+        renderStaticInto(
+          offCtx,
+          { ...transient, hoveredId: null, highlightIds: undefined, hoveredLeaderArm: null, editingLeaderId: null },
+          true
+        );
         entry = {
           offscreen,
           key: staticKey,
@@ -724,6 +770,8 @@ export function renderCadViewport(
           ...transient,
           hoveredId: null,
           highlightIds: undefined,
+          hoveredLeaderArm: null,
+          editingLeaderId: null,
         });
         entry = {
           offscreen,
@@ -1425,7 +1473,8 @@ function drawEntity(
   allowSelectionGlow = true,
   fallbackTransparency = 0,
   fastLod = false,
-  textStyleMap?: Map<string, TextStyle>
+  textStyleMap?: Map<string, TextStyle>,
+  leaderAnimCtx?: LeaderAnimContext
 ) {
   if (ent.type === 'point' && ent.isDefpoint && !isSelected && !isHovered) {
     return;
@@ -2371,9 +2420,11 @@ function drawEntity(
       const rawTextPx = Math.max(0.5, ent.textHeight * annoMul * camera.zoom);
       const clampedPx = Math.min(72, rawTextPx);
       const fontScaleToWorld = camera.zoom > 1e-9 ? rawTextPx / (clampedPx * camera.zoom) : 1;
+      const isBold = Boolean(ent.fontBold);
+      const isItalic = Boolean(ent.fontItalic);
       const measureWidthWorld = (line: string, fontHeightWorld: number, fontFamily: string): number => {
         const px = Math.max(1, Math.min(72, fontHeightWorld * camera.zoom));
-        ctx.font = `400 ${px}px ${fontFamily}`;
+        ctx.font = `${isItalic ? 'italic ' : ''}${isBold ? 700 : 400} ${px}px ${fontFamily}`;
         return ctx.measureText(line).width * (camera.zoom > 1e-9 ? (fontHeightWorld * camera.zoom) / (px * camera.zoom) : fontScaleToWorld);
       };
       const layout = computeLeaderLayout(ent, doc, annoMul, measureWidthWorld);
@@ -2408,20 +2459,162 @@ function drawEntity(
         ctx.closePath();
       };
 
+      // Smooth branch hover / edit / selection highlight evaluation
+      const hoverArmRec =
+        leaderAnimCtx?.hoveredLeaderArm?.entityId === ent.id ? leaderAnimCtx.hoveredLeaderArm : null;
+      const isEditingThis = leaderAnimCtx?.editingLeaderId === ent.id;
+      const rawHoverP = hoverArmRec ? Math.max(0, Math.min(1, hoverArmRec.progress)) : isHovered ? 1 : 0;
+      const easeHoverT = 1 - Math.pow(1 - rawHoverP, 3);
+      const reducedMotion = Boolean(leaderAnimCtx?.reducedMotion);
+      const animTimeMs = leaderAnimCtx?.animTimeMs || 0;
+      const pulse = reducedMotion ? 0.78 : 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(animTimeMs * 0.0055));
+      const hoverMode = hoverArmRec?.mode || (isEditingThis ? 'edit' : isSelected ? 'select' : 'hover');
+      const targetArmIdx = hoverArmRec ? hoverArmRec.armIndex : isHovered ? -1 : -2;
+      const accentHex =
+        hoverMode === 'remove'
+          ? '#fb7185'
+          : hoverMode === 'add'
+            ? '#4ade80'
+            : '#38bdf8';
+      const accentBrightHex =
+        hoverMode === 'remove'
+          ? '#fda4af'
+          : hoverMode === 'add'
+            ? '#86efac'
+            : '#bae6fd';
+
       ctx.strokeStyle = strokeClr;
       ctx.fillStyle = strokeClr;
       const arrowPx = Math.max(1.8, Math.min(18, layout.arrowSize * camera.zoom));
-      for (const arm of layout.arms) {
-        if (arm.strokePts.length < 2) continue;
+      layout.arms.forEach((arm, armIdx) => {
+        if (arm.strokePts.length < 2) return;
         const scrPts = arm.strokePts.map((p) => worldToScreen(p, camera));
+        const isTargetArm = isEditingThis || targetArmIdx === -1 || targetArmIdx === armIdx;
+        const isSiblingHighlight = !isTargetArm && (easeHoverT > 0.02 || isSelected) && layout.arms.length > 1;
+        const armStrength = isEditingThis
+          ? Math.max(easeHoverT, 0.78 * pulse)
+          : isTargetArm
+            ? easeHoverT
+            : isSiblingHighlight
+              ? Math.max(easeHoverT * 0.34, isSelected ? 0.25 : 0)
+              : 0;
+
+        // 1. Animated luminous outer halo pass for hovered / active / selected branch arms
+        if (armStrength > 0.02) {
+          ctx.save();
+          ctx.setLineDash([]);
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = accentHex;
+          ctx.globalAlpha = (isTargetArm ? 0.34 : 0.16) * armStrength;
+          ctx.lineWidth = lineWidth + (isTargetArm ? 4.5 * armStrength : 2.2 * armStrength);
+          if (allowSelectionGlow && isTargetArm) {
+            ctx.shadowColor = accentHex;
+            ctx.shadowBlur = 10 * armStrength;
+          }
+          ctx.beginPath();
+          ctx.moveTo(scrPts[0].x, scrPts[0].y);
+          for (let i = 1; i < scrPts.length; i++) ctx.lineTo(scrPts[i].x, scrPts[i].y);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 2. Base arm stroke
+        ctx.save();
+        if (isTargetArm && easeHoverT > 0.25 && !isSelected) {
+          ctx.strokeStyle = accentBrightHex;
+          ctx.lineWidth = lineWidth + 1.1 * easeHoverT;
+        } else {
+          ctx.strokeStyle = strokeClr;
+        }
         ctx.beginPath();
         ctx.moveTo(scrPts[0].x, scrPts[0].y);
         for (let i = 1; i < scrPts.length; i++) ctx.lineTo(scrPts[i].x, scrPts[i].y);
         ctx.stroke();
+        ctx.restore();
+
+        // 3. Smooth flowing dash highlight along the active hovered / edited / remove-target branch
+        if (isTargetArm && armStrength > 0.18 && (hoverMode === 'remove' || hoverMode === 'add' || isEditingThis || layout.arms.length > 1 || easeHoverT > 0.2)) {
+          ctx.save();
+          ctx.strokeStyle = accentBrightHex;
+          ctx.globalAlpha = 0.78 * armStrength;
+          ctx.lineWidth = Math.max(1.2, lineWidth * 0.9);
+          ctx.setLineDash([7, 7]);
+          ctx.lineDashOffset = reducedMotion ? 0 : -(animTimeMs * 0.026);
+          ctx.beginPath();
+          ctx.moveTo(scrPts[0].x, scrPts[0].y);
+          for (let i = 1; i < scrPts.length; i++) ctx.lineTo(scrPts[i].x, scrPts[i].y);
+          ctx.stroke();
+          ctx.restore();
+        }
+
         if (layout.hasArrowhead && arrowPx >= 1.8) {
           const fromScr = worldToScreen(arm.arrowFrom, camera);
           const tipScr = worldToScreen(arm.arrowTip, camera);
-          drawArrowhead(ctx, fromScr, tipScr, arrowPx, strokeClr, layout.arrowStyle);
+          const arrClr = isTargetArm && armStrength > 0.35 ? accentBrightHex : strokeClr;
+          drawArrowhead(ctx, fromScr, tipScr, arrowPx, arrClr, layout.arrowStyle);
+
+          // Arrowhead focus halo ring when arm is hovered/active
+          if (isTargetArm && armStrength > 0.08) {
+            ctx.save();
+            ctx.setLineDash([]);
+            ctx.strokeStyle = accentHex;
+            ctx.globalAlpha = 0.65 * armStrength;
+            ctx.lineWidth = 1.4;
+            const ringR = Math.max(4, arrowPx * (0.55 + 0.35 * armStrength));
+            ctx.beginPath();
+            ctx.arc(tipScr.x, tipScr.y, ringR, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // Branch badge indicator (#1, #2...) on multileader branches during hover/edit/remove
+        if (
+          isTargetArm &&
+          armStrength > 0.25 &&
+          scrPts.length >= 2 &&
+          (layout.arms.length > 1 || isEditingThis || hoverMode === 'remove')
+        ) {
+          const midPt = scrPts[Math.floor(scrPts.length / 2)] || scrPts[0];
+          const prevPt = scrPts[0];
+          const bx = (prevPt.x + midPt.x) * 0.5;
+          const by = (prevPt.y + midPt.y) * 0.5;
+          ctx.save();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = Math.min(0.95, armStrength);
+          ctx.fillStyle = '#0c121a';
+          ctx.strokeStyle = accentHex;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(bx, by, 7.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = accentBrightHex;
+          ctx.font = '700 9px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${armIdx + 1}`, bx, by + 0.5);
+          ctx.restore();
+        }
+      });
+
+      // Selected or edited multileader junction node indicator at elbow/landing
+      if ((isSelected && ent.isMulti && layout.arms.length > 1) || isEditingThis || (easeHoverT > 0.2 && layout.arms.length > 1)) {
+        const elbowScr = worldToScreen(layout.elbowPoint, camera);
+        const jAlpha = isEditingThis ? 0.85 : Math.max(isSelected ? 0.55 : 0, easeHoverT * 0.85);
+        if (jAlpha > 0.05) {
+          ctx.save();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = jAlpha;
+          ctx.fillStyle = '#0b1118';
+          ctx.strokeStyle = accentHex;
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.arc(elbowScr.x, elbowScr.y, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
         }
       }
 
@@ -2486,7 +2679,7 @@ function drawEntity(
             const cScr = worldToScreen(layout.tagCenter, camera);
             const tagFontPx = Math.max(5, Math.min(48, rawTextPx * 0.86));
             ctx.save();
-            ctx.font = `600 ${tagFontPx}px ${layout.fontFamily}`;
+            ctx.font = `${layout.fontItalic ? 'italic ' : ''}600 ${tagFontPx}px ${layout.fontFamily}`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillStyle = textClr;
@@ -2495,6 +2688,14 @@ function drawEntity(
           }
         }
       } else if (layout.contentType === 'mtext' && layout.lines.length > 0 && rawTextPx >= 1.4) {
+        const pivotScr = worldToScreen(layout.landingPoint, camera);
+        const hasRot = Math.abs(layout.textRotation) > 1e-4;
+        ctx.save();
+        if (hasRot) {
+          ctx.translate(pivotScr.x, pivotScr.y);
+          ctx.rotate(-(layout.textRotation * Math.PI) / 180);
+          ctx.translate(-pivotScr.x, -pivotScr.y);
+        }
         if (layout.frameBox && (layout.backgroundMask || layout.frameStyle !== 'none')) {
           const tl = worldToScreen({ x: layout.frameBox.minX, y: layout.frameBox.maxY }, camera);
           const br = worldToScreen({ x: layout.frameBox.maxX, y: layout.frameBox.minY }, camera);
@@ -2519,16 +2720,45 @@ function drawEntity(
           }
           ctx.restore();
         }
-        const fontWeight = clampedPx < 10 ? 500 : 400;
+        const fontWeight = layout.fontBold ? 700 : clampedPx < 10 ? 500 : 400;
         ctx.save();
-        ctx.font = `${fontWeight} ${clampedPx}px ${layout.fontFamily}`;
+        ctx.font = `${layout.fontItalic ? 'italic ' : ''}${fontWeight} ${clampedPx}px ${layout.fontFamily}`;
         ctx.fillStyle = textClr;
         ctx.textAlign = layout.textAlign;
         ctx.textBaseline = 'middle';
         for (let li = 0; li < layout.lines.length; li++) {
+          const lineStr = layout.lines[li];
           const scr = worldToScreen({ x: layout.textAnchorX, y: layout.lineYs[li] }, camera);
-          ctx.fillText(layout.lines[li], scr.x, scr.y);
+          ctx.fillText(lineStr, scr.x, scr.y);
+          if ((layout.fontUnderline || layout.fontStrikethrough) && lineStr.trim().length > 0) {
+            const measuredW = ctx.measureText(lineStr).width;
+            const startX =
+              layout.textAlign === 'right'
+                ? scr.x - measuredW
+                : layout.textAlign === 'center'
+                  ? scr.x - measuredW / 2
+                  : scr.x;
+            ctx.save();
+            ctx.strokeStyle = textClr;
+            ctx.lineWidth = Math.max(1, clampedPx * 0.07);
+            ctx.setLineDash([]);
+            if (layout.fontUnderline) {
+              const uy = scr.y + clampedPx * 0.44;
+              ctx.beginPath();
+              ctx.moveTo(startX, uy);
+              ctx.lineTo(startX + measuredW, uy);
+              ctx.stroke();
+            }
+            if (layout.fontStrikethrough) {
+              ctx.beginPath();
+              ctx.moveTo(startX, scr.y);
+              ctx.lineTo(startX + measuredW, scr.y);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
         }
+        ctx.restore();
         ctx.restore();
       }
       break;
@@ -2951,13 +3181,69 @@ function drawPaperSpaceLayout(
     const rect = getViewportScreenRect(vp, sheetH, camera);
     const isActiveVp = activeVpId === vp.id;
     const isSelectedVp = !isActiveVp && selectedVpId === vp.id;
+    const clipPtsScreen =
+      vp.clipPolygon && vp.clipPolygon.length >= 3
+        ? vp.clipPolygon.map((pt) => worldToScreen(pt, camera))
+        : null;
+
+    const traceVpBoundary = () => {
+      ctx.beginPath();
+      if (clipPtsScreen) {
+        ctx.moveTo(clipPtsScreen[0].x, clipPtsScreen[0].y);
+        for (let ci = 1; ci < clipPtsScreen.length; ci++) {
+          ctx.lineTo(clipPtsScreen[ci].x, clipPtsScreen[ci].y);
+        }
+        ctx.closePath();
+      } else {
+        ctx.rect(rect.x, rect.y, rect.width, rect.height);
+      }
+    };
 
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(rect.x, rect.y, rect.width, rect.height);
+    traceVpBoundary();
     ctx.clip();
-    ctx.fillStyle = doc.settings.backgroundColor || '#0a0d12';
+    ctx.fillStyle =
+      vp.mapMode === 'aerial'
+        ? '#121d1a'
+        : vp.mapMode === 'roads'
+          ? '#18202c'
+          : vp.mapMode === 'hybrid'
+            ? '#132128'
+            : vp.mapMode === 'survey_grid'
+              ? '#0d1926'
+              : doc.settings.backgroundColor || '#0a0d12';
     ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
+
+    // Offline-safe procedural Map Viewport underlay when Display Maps is active
+    if (vp.mapMode && vp.mapMode !== 'off') {
+      ctx.save();
+      const mapStep = Math.max(22, Math.min(54, Math.min(rect.width, rect.height) / 5));
+      ctx.strokeStyle =
+        vp.mapMode === 'aerial'
+          ? 'rgba(74, 222, 128, 0.14)'
+          : vp.mapMode === 'roads'
+            ? 'rgba(250, 204, 21, 0.16)'
+            : 'rgba(56, 189, 248, 0.16)';
+      ctx.lineWidth = 0.8;
+      for (let gx = rect.x + mapStep; gx < rect.x + rect.width; gx += mapStep) {
+        ctx.beginPath();
+        ctx.moveTo(gx, rect.y);
+        ctx.lineTo(gx, rect.y + rect.height);
+        ctx.stroke();
+      }
+      for (let gy = rect.y + mapStep; gy < rect.y + rect.height; gy += mapStep) {
+        ctx.beginPath();
+        ctx.moveTo(rect.x, gy);
+        ctx.lineTo(rect.x + rect.width, gy);
+        ctx.stroke();
+      }
+      if (rect.width >= 96 && rect.height >= 40) {
+        ctx.font = '600 8.5px "JetBrains Mono", monospace';
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
+        ctx.fillText(`MAP: ${vp.mapMode.toUpperCase()}`, rect.x + 6, rect.y + 13);
+      }
+      ctx.restore();
+    }
 
     const vpCam = getViewportModelCamera(vp, sheetH, camera);
     const vpDoc: DrawingDocument =
@@ -2978,6 +3264,37 @@ function drawPaperSpaceLayout(
       },
       vp.hiddenLayerIds?.length ? new Set(vp.hiddenLayerIds) : undefined
     );
+
+    // Optional CRS Coordinate Reference Grid inside viewport
+    if (vp.showCoordGrid && rect.width >= 60 && rect.height >= 45) {
+      ctx.save();
+      const gridStepPx = Math.max(36, Math.min(72, Math.min(rect.width, rect.height) / 4));
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.3)';
+      ctx.lineWidth = 0.8;
+      ctx.setLineDash([3, 3]);
+      for (let gx = rect.x + gridStepPx; gx < rect.x + rect.width - 10; gx += gridStepPx) {
+        ctx.beginPath();
+        ctx.moveTo(gx, rect.y);
+        ctx.lineTo(gx, rect.y + rect.height);
+        ctx.stroke();
+        const wx = Math.round((gx - vpCam.panX) / Math.max(1e-9, vpCam.zoom));
+        ctx.font = '500 8px "JetBrains Mono", monospace';
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.8)';
+        ctx.fillText(`E${wx}`, gx + 2, rect.y + 10);
+      }
+      for (let gy = rect.y + gridStepPx; gy < rect.y + rect.height - 10; gy += gridStepPx) {
+        ctx.beginPath();
+        ctx.moveTo(rect.x, gy);
+        ctx.lineTo(rect.x + rect.width, gy);
+        ctx.stroke();
+        const wy = Math.round((vpCam.panY - gy) / Math.max(1e-9, vpCam.zoom));
+        ctx.font = '500 8px "JetBrains Mono", monospace';
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.8)';
+        ctx.fillText(`N${wy}`, rect.x + 3, gy - 2);
+      }
+      ctx.restore();
+    }
+
     ctx.restore();
 
     const scaleTag = formatViewportScaleLabel(vp.modelScale);
@@ -2987,7 +3304,8 @@ function drawPaperSpaceLayout(
       ctx.save();
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 2.4;
-      ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+      traceVpBoundary();
+      ctx.stroke();
       const badgeText = `${vpNameTag} · ${scaleTag} · ${vp.locked ? 'LOCKED' : 'MODEL ACTIVE'}`;
       ctx.font = '600 10px "Plus Jakarta Sans", sans-serif';
       const tw = ctx.measureText(badgeText).width;
@@ -3004,25 +3322,28 @@ function drawPaperSpaceLayout(
       ctx.strokeStyle = '#f59e0b';
       ctx.lineWidth = 1.8;
       ctx.setLineDash([6, 3]);
-      ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+      traceVpBoundary();
+      ctx.stroke();
       ctx.restore();
     } else if (vp.showBorder !== false) {
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 1;
-      ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+      traceVpBoundary();
+      ctx.stroke();
     } else {
       ctx.save();
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
       ctx.lineWidth = 0.8;
       ctx.setLineDash([4, 4]);
-      ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+      traceVpBoundary();
+      ctx.stroke();
       ctx.restore();
     }
 
     // Subtle non-intrusive per-viewport scale readout on multi/inactive viewports when large enough
     if (!isActiveVp && rect.width >= 96 && rect.height >= 48) {
       ctx.save();
-      const label = `${vpNameTag} · ${scaleTag}${vp.locked ? ' [LOCK]' : ''}`;
+      const label = `${vpNameTag} · ${scaleTag}${vp.locked ? ' [LOCK]' : ''}${vp.clipPolygon ? ' [CLIP]' : ''}`;
       ctx.font = '500 9.5px "JetBrains Mono", monospace';
       const tw = ctx.measureText(label).width;
       if (tw + 14 < rect.width) {
@@ -3081,6 +3402,37 @@ function drawPaperSpaceLayout(
         tbY + 20 * scale
       );
     }
+  }
+
+  // Classic AutoCAD Paper Space Blue Right-Triangle UCS Icon at bottom-left
+  if (!activeVpId) {
+    const ucsX = 28;
+    const ucsY = height - 24;
+    const triSize = 44;
+    ctx.save();
+    ctx.strokeStyle = '#3b82f6';
+    ctx.fillStyle = '#3b82f6';
+    ctx.lineWidth = 1.4;
+    // Outer triangle
+    ctx.beginPath();
+    ctx.moveTo(ucsX, ucsY);
+    ctx.lineTo(ucsX + triSize, ucsY);
+    ctx.lineTo(ucsX, ucsY - triSize);
+    ctx.closePath();
+    ctx.stroke();
+    // Inner triangle cutout
+    ctx.beginPath();
+    ctx.moveTo(ucsX + 10, ucsY - 6);
+    ctx.lineTo(ucsX + 26, ucsY - 6);
+    ctx.lineTo(ucsX + 10, ucsY - 22);
+    ctx.closePath();
+    ctx.stroke();
+    // Origin corner square
+    ctx.strokeRect(ucsX, ucsY - 5, 5, 5);
+    ctx.font = '600 9px "JetBrains Mono", monospace';
+    ctx.fillText('Y', ucsX + 2, ucsY - triSize - 4);
+    ctx.fillText('X', ucsX + triSize + 4, ucsY + 2);
+    ctx.restore();
   }
 
   ctx.restore();

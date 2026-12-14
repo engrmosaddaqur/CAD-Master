@@ -23,6 +23,7 @@ import { UniversalWindow } from './UniversalWindow';
 import type {
   AttDefEntity,
   BlockAttributeDef,
+  BlockCategory,
   BlockDefinition,
   BlockRefEntity,
   CadEntity,
@@ -36,11 +37,13 @@ import type {
   LeaderAttachmentMode,
   LeaderFrameStyle,
   LeaderLineType,
+  LeaderPrefixSuffixMode,
   LeaderTagShape,
   LinetypeDefinition,
   LinetypeName,
   MLeaderStyle,
   NamedView,
+  OleLinkEntry,
   Point2D,
   TableEntity,
   TextStyle,
@@ -54,13 +57,23 @@ import {
   parseTableCsv,
   STANDARD_LINETYPE_CATALOG,
 } from '../engine/drawingTools';
-import { DEFAULT_ANNO_SCALES } from '../engine/templates';
+import {
+  DEFAULT_ANNO_SCALES,
+  installUniversalPresetBlocks,
+  UNIVERSAL_BLOCK_CATEGORIES,
+} from '../engine/templates';
 import { createId } from '../engine/math';
 import { importFromDxf, parseNativeDocument, serializeNativeDocument, exportToDxf } from '../engine/dxf';
 import { importFromDwgAsync } from '../engine/dwg';
 import { importFromSvg } from '../engine/svgExchange';
 import { saveLocalFileWithPicker } from '../engine/localFile';
-import { applyStyleToLeaderEntity, leaderOptionsFromStyle, resolveEffectiveFrameStyle } from '../engine/leaderGeometry';
+import {
+  applyStyleToLeaderEntity,
+  LEADER_ANGLE_PRESETS,
+  LEADER_TEXT_ROTATION_PRESETS,
+  leaderOptionsFromStyle,
+  resolveEffectiveFrameStyle,
+} from '../engine/leaderGeometry';
 import { LeaderPreviewSvg } from './LeaderEditorModal';
 
 export type ActiveCadSystemModal =
@@ -80,13 +93,27 @@ export type ActiveCadSystemModal =
   | 'visualstyles'
   | 'cannoscale'
   | 'view'
+  | 'paste_special'
+  | 'ole_links'
   | null;
+
+export interface PasteSpecialPayload {
+  mode: 'entities' | 'block' | 'original' | 'mtext' | 'table' | 'hyperlink';
+  insertPt: Point2D;
+  scale: number;
+  rotationDeg: number;
+  blockName?: string;
+  textPayload?: string;
+}
 
 interface CadSystemModalsProps {
   modal: ActiveCadSystemModal;
   doc: DrawingDocument;
   camera: ViewportCamera;
   selectedIds: Set<string>;
+  clipboard?: CadEntity[];
+  clipboardBasePoint?: Point2D | null;
+  copiedLink?: string;
   attdefTargetPoint?: Point2D | null;
   targetEntityId?: string | null;
   targetBlockName?: string | null;
@@ -94,6 +121,8 @@ interface CadSystemModalsProps {
   onUpdateSpaceEntities: (updater: (entities: CadEntity[]) => CadEntity[], recordUndo?: boolean) => void;
   onSelectIds: (ids: Set<string>) => void;
   onApplyCamera: (cam: ViewportCamera) => void;
+  onPasteFromSpecial?: (payload: PasteSpecialPayload) => void;
+  onAttachHyperlink?: (url: string) => void;
   onNotify: (msg: string, kind?: 'success' | 'error') => void;
   onClose: () => void;
 }
@@ -145,6 +174,9 @@ export const CadSystemModals: React.FC<CadSystemModalsProps> = ({
   doc,
   camera,
   selectedIds,
+  clipboard = [],
+  clipboardBasePoint = null,
+  copiedLink = '',
   attdefTargetPoint,
   targetEntityId,
   targetBlockName,
@@ -152,6 +184,8 @@ export const CadSystemModals: React.FC<CadSystemModalsProps> = ({
   onUpdateSpaceEntities,
   onSelectIds,
   onApplyCamera,
+  onPasteFromSpecial,
+  onAttachHyperlink,
   onNotify,
   onClose,
 }) => {
@@ -277,6 +311,35 @@ export const CadSystemModals: React.FC<CadSystemModalsProps> = ({
           camera={camera}
           onUpdate={onUpdate}
           onApplyCamera={onApplyCamera}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
+    case 'paste_special':
+      return (
+        <PasteSpecialModal
+          doc={doc}
+          camera={camera}
+          selectedIds={selectedIds}
+          clipboard={clipboard}
+          clipboardBasePoint={clipboardBasePoint}
+          copiedLink={copiedLink}
+          onPasteFromSpecial={onPasteFromSpecial}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
+    case 'ole_links':
+      return (
+        <OleLinksModal
+          doc={doc}
+          camera={camera}
+          copiedLink={copiedLink}
+          onUpdate={onUpdate}
+          onUpdateSpaceEntities={onUpdateSpaceEntities}
+          onSelectIds={onSelectIds}
+          onApplyCamera={onApplyCamera}
+          onAttachHyperlink={onAttachHyperlink}
           onNotify={onNotify}
           onClose={onClose}
         />
@@ -1279,8 +1342,29 @@ const BlockEditorModal: React.FC<{
     >
       <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-3">
         <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-1 max-h-72 overflow-y-auto cad-scroll">
-          <div className="text-[11px] font-semibold text-[#94a3b8] mb-1 flex items-center gap-1">
-            <Box size={12} /> Block Definitions ({blockNames.length})
+          <div className="text-[11px] font-semibold text-[#94a3b8] mb-1 flex items-center justify-between gap-1">
+            <span className="flex items-center gap-1">
+              <Box size={12} /> Blocks ({blockNames.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                let added = 0;
+                onUpdate((prev) => {
+                  const res = installUniversalPresetBlocks(prev, false);
+                  added = res.addedCount;
+                  return res.nextDoc;
+                }, true);
+                onNotify(
+                  added > 0 ? `Installed ${added} universal preset block(s).` : 'Universal preset blocks already installed.',
+                  'success'
+                );
+              }}
+              className="px-1.5 py-0.5 rounded bg-[#0f2936] hover:bg-[#163a4d] border border-[#0284c7]/50 text-[#7dd3fc] text-[10px]"
+              title="Install missing universal preset blocks"
+            >
+              +Universal
+            </button>
           </div>
           {blockNames.length === 0 ? (
             <div className="text-[11px] text-[#64748b] p-2">No blocks defined in drawing yet.</div>
@@ -1318,7 +1402,7 @@ const BlockEditorModal: React.FC<{
               </label>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <label className="space-y-1">
                 <span className="text-[#94a3b8]">Base Point X</span>
                 <input
@@ -1336,6 +1420,20 @@ const BlockEditorModal: React.FC<{
                   onChange={(e) => patchBlock({ basePoint: { ...activeDef.basePoint, y: Number(e.target.value) || 0 } })}
                   className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
                 />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Category</span>
+                <select
+                  value={activeDef.category || 'General'}
+                  onChange={(e) => patchBlock({ category: e.target.value as BlockCategory })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  {UNIVERSAL_BLOCK_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label className="space-y-1">
                 <span className="text-[#94a3b8]">Description</span>
@@ -1810,6 +1908,51 @@ const MLeaderStyleModal: React.FC<{
                 />
               </label>
               <label className="space-y-1">
+                <span className="text-[#94a3b8]">Vertical Align</span>
+                <select
+                  value={active.textVerticalAlign || 'middle'}
+                  onChange={(e) => patch({ textVerticalAlign: e.target.value as 'top' | 'middle' | 'bottom' })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  <option value="top">Top</option>
+                  <option value="middle">Middle</option>
+                  <option value="bottom">Bottom</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Arm Angle Preset</span>
+                <select
+                  value={active.leaderAnglePreset == null ? 'free' : String(active.leaderAnglePreset)}
+                  onChange={(e) =>
+                    patch({ leaderAnglePreset: e.target.value === 'free' ? null : Number(e.target.value) })
+                  }
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  {LEADER_ANGLE_PRESETS.map((ang) => (
+                    <option key={ang === null ? 'free' : ang} value={ang === null ? 'free' : String(ang)}>
+                      {ang === null ? 'Free Angle' : `${ang}°`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Text Rotation (°)</span>
+                <select
+                  value={String(active.textRotation ?? 0)}
+                  onChange={(e) => patch({ textRotation: Number(e.target.value) || 0 })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                >
+                  {LEADER_TEXT_ROTATION_PRESETS.map((ang) => (
+                    <option key={ang} value={String(ang)}>
+                      {ang}°
+                    </option>
+                  ))}
+                  {!LEADER_TEXT_ROTATION_PRESETS.includes(active.textRotation ?? 0) && (
+                    <option value={String(active.textRotation ?? 0)}>{active.textRotation}°</option>
+                  )}
+                </select>
+              </label>
+              <label className="space-y-1">
                 <span className="text-[#94a3b8]">Default Text</span>
                 <input
                   type="text"
@@ -1818,6 +1961,37 @@ const MLeaderStyleModal: React.FC<{
                   onChange={(e) => patch({ defaultText: e.target.value })}
                   className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
                 />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Prefix Field</span>
+                <input
+                  type="text"
+                  value={active.textPrefix || ''}
+                  placeholder="e.g. NOTE: "
+                  onChange={(e) => patch({ textPrefix: e.target.value })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Suffix Field</span>
+                <input
+                  type="text"
+                  value={active.textSuffix || ''}
+                  placeholder="e.g.  (TYP.)"
+                  onChange={(e) => patch({ textSuffix: e.target.value })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Affix Scope</span>
+                <select
+                  value={active.prefixSuffixMode || 'callout'}
+                  onChange={(e) => patch({ prefixSuffixMode: e.target.value as LeaderPrefixSuffixMode })}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  <option value="callout">Whole Callout</option>
+                  <option value="each_line">Every Line</option>
+                </select>
               </label>
 
               {active.contentType === 'block' && (
@@ -1940,6 +2114,45 @@ const MLeaderStyleModal: React.FC<{
                   }`}
                 >
                   ByLayer
+                </button>
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="text-[#94a3b8] mr-0.5">Format:</span>
+                <button
+                  type="button"
+                  onClick={() => patch({ fontBold: !active.fontBold })}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                    active.fontBold ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
+                  }`}
+                >
+                  B
+                </button>
+                <button
+                  type="button"
+                  onClick={() => patch({ fontItalic: !active.fontItalic })}
+                  className={`px-1.5 py-0.5 rounded text-[10px] italic border ${
+                    active.fontItalic ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
+                  }`}
+                >
+                  I
+                </button>
+                <button
+                  type="button"
+                  onClick={() => patch({ fontUnderline: !active.fontUnderline })}
+                  className={`px-1.5 py-0.5 rounded text-[10px] underline border ${
+                    active.fontUnderline ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
+                  }`}
+                >
+                  U
+                </button>
+                <button
+                  type="button"
+                  onClick={() => patch({ fontStrikethrough: !active.fontStrikethrough })}
+                  className={`px-1.5 py-0.5 rounded text-[10px] line-through border ${
+                    active.fontStrikethrough ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
+                  }`}
+                >
+                  S
                 </button>
               </div>
               <div className="flex items-center gap-1">
@@ -3082,6 +3295,720 @@ const NamedViewsModal: React.FC<{
       </div>
       <div className="mt-3 flex justify-end">
         <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">Close</button>
+      </div>
+    </SysModalShell>
+  );
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 11. PASTE SPECIAL (PASTESPEC)
+// ─────────────────────────────────────────────────────────────────────────────
+const PasteSpecialModal: React.FC<{
+  doc: DrawingDocument;
+  camera: ViewportCamera;
+  selectedIds: Set<string>;
+  clipboard: CadEntity[];
+  clipboardBasePoint: Point2D | null;
+  copiedLink: string;
+  onPasteFromSpecial?: (payload: PasteSpecialPayload) => void;
+  onNotify: (msg: string, kind?: 'success' | 'error') => void;
+  onClose: () => void;
+}> = ({
+  doc,
+  camera,
+  selectedIds,
+  clipboard,
+  clipboardBasePoint,
+  copiedLink,
+  onPasteFromSpecial,
+  onNotify,
+  onClose,
+}) => {
+  const hasEntities = clipboard.length > 0;
+  const [format, setFormat] = useState<'entities' | 'block' | 'original' | 'mtext' | 'table' | 'hyperlink'>(
+    hasEntities ? 'entities' : copiedLink ? 'hyperlink' : 'mtext'
+  );
+  const [placement, setPlacement] = useState<'offset' | 'viewport_center' | 'custom'>('viewport_center');
+  const [customX, setCustomX] = useState<string>(clipboardBasePoint ? String(Math.round(clipboardBasePoint.x)) : '0');
+  const [customY, setCustomY] = useState<string>(clipboardBasePoint ? String(Math.round(clipboardBasePoint.y)) : '0');
+  const [scale, setScale] = useState<string>('1');
+  const [rotationDeg, setRotationDeg] = useState<string>('0');
+  const [blockName, setBlockName] = useState<string>(() => {
+    let n = 1;
+    while (doc.blocks[`PASTE_BLK_${n}`]) n++;
+    return `PASTE_BLK_${n}`;
+  });
+  const [textPayload, setTextPayload] = useState<string>(
+    copiedLink || (hasEntities ? `${clipboard.length} CAD entity/entities` : '')
+  );
+
+  const readSystemClipboard = async () => {
+    try {
+      const txt = await navigator.clipboard?.readText();
+      if (txt) {
+        setTextPayload(txt);
+        if (/^https?:\/\/|^cadmaster:\/\//i.test(txt.trim())) {
+          setFormat('hyperlink');
+        } else if (txt.includes('\t') || txt.includes(',')) {
+          setFormat('table');
+        } else {
+          setFormat('mtext');
+        }
+        onNotify('Loaded text from system clipboard.', 'success');
+      } else {
+        onNotify('System clipboard text is empty.', 'error');
+      }
+    } catch {
+      onNotify('Browser blocked clipboard read — paste text into the box below.', 'error');
+    }
+  };
+
+  const resolveInsertPoint = (): Point2D => {
+    if (placement === 'custom') {
+      return { x: Number(customX) || 0, y: Number(customY) || 0 };
+    }
+    if (placement === 'offset' && clipboardBasePoint) {
+      return { x: clipboardBasePoint.x + 400, y: clipboardBasePoint.y - 400 };
+    }
+    const w = typeof window !== 'undefined' ? window.innerWidth * 0.65 : 900;
+    const h = typeof window !== 'undefined' ? window.innerHeight * 0.65 : 600;
+    return {
+      x: (w / 2 - camera.panX) / Math.max(1e-5, camera.zoom),
+      y: -(h / 2 - camera.panY) / Math.max(1e-5, camera.zoom),
+    };
+  };
+
+  const handleApplyPaste = () => {
+    if ((format === 'entities' || format === 'block' || format === 'original') && !hasEntities) {
+      onNotify('CAD clipboard has no buffered objects. Copy or Cut objects first.', 'error');
+      return;
+    }
+    if ((format === 'mtext' || format === 'table' || format === 'hyperlink') && !textPayload.trim()) {
+      onNotify('Enter or paste text / CSV / URL payload first.', 'error');
+      return;
+    }
+    onPasteFromSpecial?.({
+      mode: format,
+      insertPt: resolveInsertPoint(),
+      scale: Math.max(0.01, Number(scale) || 1),
+      rotationDeg: Number(rotationDeg) || 0,
+      blockName: blockName.trim() || undefined,
+      textPayload,
+    });
+    onClose();
+  };
+
+  const formatOptions: Array<{
+    id: 'entities' | 'block' | 'original' | 'mtext' | 'table' | 'hyperlink';
+    label: string;
+    desc: string;
+    disabled?: boolean;
+  }> = [
+    {
+      id: 'entities',
+      label: 'CAD MASTER Entities (Native Geometry)',
+      desc: hasEntities ? `${clipboard.length} buffered object(s)` : 'Empty CAD clipboard',
+      disabled: !hasEntities,
+    },
+    {
+      id: 'block',
+      label: 'Block Reference (Normalized Block Definition)',
+      desc: hasEntities ? `Bundles ${clipboard.length} object(s) as reusable Block` : 'Empty CAD clipboard',
+      disabled: !hasEntities,
+    },
+    {
+      id: 'original',
+      label: 'Original Source Coordinates',
+      desc: hasEntities ? 'Restores exact X, Y coordinates without offset' : 'Empty CAD clipboard',
+      disabled: !hasEntities,
+    },
+    {
+      id: 'mtext',
+      label: 'Multiline Text (MText)',
+      desc: 'Converts clipboard or entered text into CAD MText',
+    },
+    {
+      id: 'table',
+      label: 'Schedule Table (CSV / Tab-Separated Text)',
+      desc: 'Parses spreadsheet rows/columns into a CAD Table entity',
+    },
+    {
+      id: 'hyperlink',
+      label: selectedIds.size > 0 ? `Hyperlink (Attach to ${selectedIds.size} Selected)` : 'Hyperlink Callout (URL / Drawing Link)',
+      desc: 'Attaches clickable hyperlink metadata or places URL annotation',
+    },
+  ];
+
+  return (
+    <SysModalShell
+      title="Paste Special (PASTESPEC)"
+      subtitle="Choose target CAD format, placement coordinates, scale, and rotation"
+      width="max-w-xl"
+      onClose={onClose}
+    >
+      <div className="space-y-3">
+        <div className="bg-[#12161c] border border-[#2a3240] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[11px] text-[#cbd5e1]">
+            <span className="text-[#94a3b8]">CAD Buffer: </span>
+            <span className="font-mono-cad text-[#38bdf8] font-semibold">{clipboard.length} object(s)</span>
+            {clipboardBasePoint && (
+              <span className="ml-2 text-[10px] font-mono-cad text-[#f59e0b]">
+                Base ({clipboardBasePoint.x.toFixed(1)}, {clipboardBasePoint.y.toFixed(1)})
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={readSystemClipboard}
+            className="px-2.5 py-1 rounded bg-[#1b2433] hover:bg-[#243247] border border-[#334155] text-[#7dd3fc] text-[10.5px] font-medium"
+          >
+            Read System Clipboard
+          </button>
+        </div>
+
+        <div className="space-y-1">
+          <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94a3b8]">As Format</div>
+          <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531]">
+            {formatOptions.map((opt) => (
+              <label
+                key={opt.id}
+                className={`flex items-start gap-2.5 px-3 py-1.5 cursor-pointer transition-colors ${
+                  format === opt.id ? 'bg-[#172638]' : 'hover:bg-[#181e27]'
+                } ${opt.disabled ? 'opacity-45 cursor-not-allowed' : ''}`}
+              >
+                <input
+                  type="radio"
+                  name="paste_special_format"
+                  disabled={opt.disabled}
+                  checked={format === opt.id}
+                  onChange={() => setFormat(opt.id)}
+                  className="mt-0.5 accent-[#38bdf8]"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11.5px] font-medium text-white">{opt.label}</div>
+                  <div className="text-[10px] text-[#94a3b8]">{opt.desc}</div>
+                </div>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        {format === 'block' && (
+          <div className="flex items-center gap-2 bg-[#12161c] border border-[#2a3240] rounded px-3 py-2">
+            <label className="text-[11px] text-[#94a3b8] w-24 shrink-0">Block Name</label>
+            <input
+              type="text"
+              value={blockName}
+              onChange={(e) => setBlockName(e.target.value)}
+              className="flex-1 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+            />
+          </div>
+        )}
+
+        {(format === 'mtext' || format === 'table' || format === 'hyperlink') && (
+          <div className="space-y-1">
+            <label className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94a3b8]">
+              {format === 'table'
+                ? 'CSV / Tab-Separated Rows (paste Excel or CSV rows)'
+                : format === 'hyperlink'
+                  ? 'Target URL or CAD Drawing Link'
+                  : 'Text Content'}
+            </label>
+            <textarea
+              rows={format === 'hyperlink' ? 2 : 4}
+              value={textPayload}
+              onChange={(e) => setTextPayload(e.target.value)}
+              placeholder={
+                format === 'table'
+                  ? 'ITEM,DESCRIPTION,QTY\n1,Structural Column,4\n2,Main Beam,8'
+                  : format === 'hyperlink'
+                    ? 'https://example.com/drawing-spec.pdf'
+                    : 'Enter or Ctrl+V multiline text here...'
+              }
+              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-1.5 text-[11px] font-mono-cad text-white focus:border-[#38bdf8] focus:outline-none"
+            />
+          </div>
+        )}
+
+        {format !== 'original' && format !== 'hyperlink' && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+            <div className="col-span-2">
+              <label className="block text-[10px] text-[#94a3b8] mb-0.5">Placement</label>
+              <select
+                value={placement}
+                onChange={(e) => setPlacement(e.target.value as 'offset' | 'viewport_center' | 'custom')}
+                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+              >
+                <option value="viewport_center">Current Viewport Center</option>
+                <option value="offset">Offset (+400, -400)</option>
+                <option value="custom">Exact Coordinates (X, Y)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] text-[#94a3b8] mb-0.5">Scale</label>
+              <input
+                type="number"
+                step="0.1"
+                min="0.01"
+                value={scale}
+                onChange={(e) => setScale(e.target.value)}
+                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] text-[#94a3b8] mb-0.5">Rotation (°)</label>
+              <input
+                type="number"
+                step="15"
+                value={rotationDeg}
+                onChange={(e) => setRotationDeg(e.target.value)}
+                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+              />
+            </div>
+            {placement === 'custom' && (
+              <>
+                <div className="col-span-2">
+                  <label className="block text-[10px] text-[#94a3b8] mb-0.5">Insert X</label>
+                  <input
+                    type="number"
+                    value={customX}
+                    onChange={(e) => setCustomX(e.target.value)}
+                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-[10px] text-[#94a3b8] mb-0.5">Insert Y</label>
+                  <input
+                    type="number"
+                    value={customY}
+                    onChange={(e) => setCustomY(e.target.value)}
+                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                  />
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="mt-3 flex justify-end gap-2">
+        <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded bg-[#2a313e] text-white">
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={handleApplyPaste}
+          className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#0ea5e9] text-[#0b1018] font-semibold"
+        >
+          Paste Now
+        </button>
+      </div>
+    </SysModalShell>
+  );
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 12. OLE LINKS & HYPERLINKS MANAGER (OLELINKS)
+// ─────────────────────────────────────────────────────────────────────────────
+const OleLinksModal: React.FC<{
+  doc: DrawingDocument;
+  camera: ViewportCamera;
+  copiedLink: string;
+  onUpdate: (updater: (prev: DrawingDocument) => DrawingDocument, recordUndo?: boolean) => void;
+  onUpdateSpaceEntities: (updater: (entities: CadEntity[]) => CadEntity[], recordUndo?: boolean) => void;
+  onSelectIds: (ids: Set<string>) => void;
+  onApplyCamera: (cam: ViewportCamera) => void;
+  onAttachHyperlink?: (url: string) => void;
+  onNotify: (msg: string, kind?: 'success' | 'error') => void;
+  onClose: () => void;
+}> = ({
+  doc,
+  camera,
+  copiedLink,
+  onUpdate,
+  onUpdateSpaceEntities,
+  onSelectIds,
+  onApplyCamera,
+  onAttachHyperlink,
+  onNotify,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<'ole' | 'hyperlinks' | 'xrefs'>('ole');
+  const [newName, setNewName] = useState('');
+  const [newSource, setNewSource] = useState(copiedLink || '');
+  const [newType, setNewType] = useState<OleLinkEntry['linkType']>('document');
+  const [newMode, setNewMode] = useState<OleLinkEntry['updateMode']>('automatic');
+
+  const oleLinks = doc.oleLinks || [];
+  const spaceEnts = getActiveSpaceEnts(doc);
+  const linkedEntities = useMemo(
+    () => spaceEnts.filter((e) => Boolean(e.hyperlink && e.hyperlink.trim().length > 0)),
+    [spaceEnts]
+  );
+  const xrefs = doc.xrefs || [];
+
+  const handleAddOleLink = () => {
+    const src = newSource.trim();
+    if (!src) {
+      onNotify('Enter a source file path, URL, or cadmaster:// link.', 'error');
+      return;
+    }
+    const cleanName = newName.trim() || src.split(/[/?#]/).filter(Boolean).pop() || 'Linked Object';
+    const entry: OleLinkEntry = {
+      id: createId('ole'),
+      name: cleanName,
+      source: src,
+      linkType: newType,
+      updateMode: newMode,
+      updatedAt: new Date().toISOString(),
+      status: 'linked',
+    };
+    onUpdate(
+      (prev) => ({ ...prev, oleLinks: [...(prev.oleLinks || []), entry] }),
+      true
+    );
+    setNewName('');
+    setNewSource('');
+    onNotify(`Added OLE link "${cleanName}".`, 'success');
+  };
+
+  const handleUpdateLink = (id: string) => {
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        oleLinks: (prev.oleLinks || []).map((l) =>
+          l.id === id ? { ...l, updatedAt: new Date().toISOString(), status: 'linked' } : l
+        ),
+      }),
+      true
+    );
+    onNotify('OLE link refreshed.', 'success');
+  };
+
+  const handleToggleUpdateMode = (id: string) => {
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        oleLinks: (prev.oleLinks || []).map((l) =>
+          l.id === id
+            ? { ...l, updateMode: l.updateMode === 'automatic' ? 'manual' : 'automatic' }
+            : l
+        ),
+      }),
+      true
+    );
+  };
+
+  const handleBreakLink = (id: string) => {
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        oleLinks: (prev.oleLinks || []).filter((l) => l.id !== id),
+      }),
+      true
+    );
+    onNotify('OLE link broken/removed.', 'success');
+  };
+
+  const handleCopyOrJumpLink = (src: string) => {
+    if (src.startsWith('cadmaster://')) {
+      const qIdx = src.indexOf('?');
+      if (qIdx >= 0) {
+        const params = new URLSearchParams(src.slice(qIdx + 1));
+        const x = Number(params.get('x'));
+        const y = Number(params.get('y'));
+        const zoom = Number(params.get('zoom')) || camera.zoom;
+        if (Number.isFinite(x) && Number.isFinite(y)) {
+          const w = typeof window !== 'undefined' ? window.innerWidth * 0.65 : 900;
+          const h = typeof window !== 'undefined' ? window.innerHeight * 0.65 : 600;
+          onApplyCamera({
+            zoom,
+            panX: w / 2 - x * zoom,
+            panY: h / 2 + y * zoom,
+          });
+          onNotify('Navigated camera to linked drawing view.', 'success');
+          return;
+        }
+      }
+    }
+    try {
+      void navigator.clipboard?.writeText(src);
+      onNotify(`Copied source link "${src}" to clipboard.`, 'success');
+    } catch {
+      onNotify(`Source: ${src}`, 'success');
+    }
+  };
+
+  return (
+    <SysModalShell
+      title="OLE Links & Linked Objects (OLELINKS)"
+      subtitle="Manage external document/spreadsheet/URL OLE links, entity hyperlinks, and XREF links"
+      width="max-w-2xl"
+      onClose={onClose}
+    >
+      <div className="space-y-3">
+        <div className="flex border-b border-[#2a3240] gap-1">
+          {[
+            { id: 'ole' as const, label: `OLE Links (${oleLinks.length})` },
+            { id: 'hyperlinks' as const, label: `Entity Hyperlinks (${linkedEntities.length})` },
+            { id: 'xrefs' as const, label: `XREF Links (${xrefs.length})` },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`px-3 py-1.5 text-[11px] font-medium border-b-2 transition-colors ${
+                tab === t.id
+                  ? 'border-[#38bdf8] text-[#38bdf8]'
+                  : 'border-transparent text-[#94a3b8] hover:text-white'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'ole' && (
+          <div className="space-y-2.5">
+            <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+              <div className="sm:col-span-3">
+                <label className="block text-[10px] text-[#94a3b8] mb-0.5">Link Name</label>
+                <input
+                  type="text"
+                  placeholder="Schedule / Spec"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <label className="block text-[10px] text-[#94a3b8] mb-0.5">Source Path or URL</label>
+                <input
+                  type="text"
+                  placeholder="https://... or /specs/schedule.xlsx"
+                  value={newSource}
+                  onChange={(e) => setNewSource(e.target.value)}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] text-[#94a3b8] mb-0.5">Type</label>
+                <select
+                  value={newType}
+                  onChange={(e) => setNewType(e.target.value as OleLinkEntry['linkType'])}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-1.5 py-1 text-white"
+                >
+                  <option value="document">Document</option>
+                  <option value="spreadsheet">Spreadsheet</option>
+                  <option value="image">Image</option>
+                  <option value="url">Web / CAD URI</option>
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] text-[#94a3b8] mb-0.5">Update</label>
+                <select
+                  value={newMode}
+                  onChange={(e) => setNewMode(e.target.value as OleLinkEntry['updateMode'])}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-1.5 py-1 text-white"
+                >
+                  <option value="automatic">Automatic</option>
+                  <option value="manual">Manual</option>
+                </select>
+              </div>
+              <div className="sm:col-span-1">
+                <button
+                  type="button"
+                  onClick={handleAddOleLink}
+                  title="Add OLE Link"
+                  className="w-full py-1 px-2 rounded bg-[#38bdf8] hover:bg-[#0ea5e9] text-[#0b1018] font-semibold flex items-center justify-center"
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-60 overflow-y-auto cad-scroll">
+              {oleLinks.length === 0 ? (
+                <div className="p-6 text-center text-[#64748b]">
+                  No OLE links defined in this drawing yet. Add a document, spreadsheet, image, or copied drawing link above.
+                </div>
+              ) : (
+                oleLinks.map((lnk) => (
+                  <div key={lnk.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <Link2 size={12} className="text-[#38bdf8] shrink-0" />
+                        <span className="font-semibold text-white truncate">{lnk.name}</span>
+                        <span className="text-[10px] font-mono-cad text-[#94a3b8] uppercase">{lnk.linkType}</span>
+                        <span className="text-[10px] font-mono-cad text-[#4ade80]">{lnk.status}</span>
+                      </div>
+                      <div className="text-[10.5px] font-mono-cad text-[#94a3b8] truncate mt-0.5">
+                        {lnk.source}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleUpdateMode(lnk.id)}
+                        className="px-2 py-1 rounded bg-[#1b2230] hover:bg-[#253042] text-[10px] text-[#cbd5e1] capitalize"
+                        title="Toggle Automatic / Manual update"
+                      >
+                        {lnk.updateMode}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateLink(lnk.id)}
+                        className="p-1.5 rounded bg-[#152836] hover:bg-[#1e3a4f] text-[#7dd3fc]"
+                        title="Update Link Now"
+                      >
+                        <RefreshCw size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyOrJumpLink(lnk.source)}
+                        className="px-2 py-1 rounded bg-[#152836] hover:bg-[#1e3a4f] text-[#7dd3fc] text-[10px]"
+                        title="Open / Copy Source"
+                      >
+                        Open
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleBreakLink(lnk.id)}
+                        className="p-1.5 rounded bg-[#2a1c22] hover:bg-[#3f222b] text-[#fca5a5]"
+                        title="Break Link"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'hyperlinks' && (
+          <div className="space-y-2.5">
+            {copiedLink && (
+              <div className="bg-[#12161c] border border-[#2a3240] rounded px-3 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1 text-[10.5px] font-mono-cad text-[#7dd3fc] truncate">
+                  Buffered Link: {copiedLink}
+                </div>
+                {onAttachHyperlink && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAttachHyperlink(copiedLink);
+                      onClose();
+                    }}
+                    className="px-2.5 py-1 rounded bg-[#38bdf8] text-[#0b1018] text-[10.5px] font-semibold shrink-0"
+                  >
+                    Attach / Place
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-60 overflow-y-auto cad-scroll">
+              {linkedEntities.length === 0 ? (
+                <div className="p-6 text-center text-[#64748b]">
+                  No objects in the active space have hyperlinks attached. Use Edit → Paste as Hyperlink or the Properties palette to attach URLs.
+                </div>
+              ) : (
+                linkedEntities.map((ent) => (
+                  <div key={ent.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-semibold text-white uppercase">
+                        {ent.type} <span className="font-mono-cad text-[10px] text-[#64748b]">#{ent.id.slice(-6)}</span>
+                      </div>
+                      <input
+                        type="text"
+                        value={ent.hyperlink || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          onUpdateSpaceEntities(
+                            (ents) => ents.map((x) => (x.id === ent.id ? { ...x, hyperlink: val } : x)),
+                            false
+                          );
+                        }}
+                        className="mt-1 w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-0.5 text-[10.5px] font-mono-cad text-[#7dd3fc]"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectIds(new Set([ent.id]));
+                          onClose();
+                        }}
+                        className="px-2 py-1 rounded bg-[#152836] hover:bg-[#1e3a4f] text-[#7dd3fc] text-[10px]"
+                      >
+                        Select
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateSpaceEntities(
+                            (ents) => ents.map((x) => (x.id === ent.id ? { ...x, hyperlink: undefined } : x)),
+                            true
+                          )
+                        }
+                        className="p-1.5 rounded bg-[#2a1c22] hover:bg-[#3f222b] text-[#fca5a5]"
+                        title="Remove Hyperlink"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'xrefs' && (
+          <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-60 overflow-y-auto cad-scroll">
+            {xrefs.length === 0 ? (
+              <div className="p-6 text-center text-[#64748b]">
+                No External References (XREFs) attached. Use Insert → External References (XREF) to attach drawings.
+              </div>
+            ) : (
+              xrefs.map((xr) => (
+                <div key={xr.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-white">{xr.name}</div>
+                    <div className="text-[10px] font-mono-cad text-[#94a3b8] truncate">
+                      {xr.fileName} • {xr.entities.length} objects • {xr.status === 'loaded' ? 'Loaded' : 'Unloaded'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdate(
+                        (prev) => ({
+                          ...prev,
+                          xrefs: (prev.xrefs || []).map((x) =>
+                            x.id === xr.id
+                              ? { ...x, status: x.status === 'loaded' ? 'unloaded' : 'loaded' }
+                              : x
+                          ),
+                        }),
+                        true
+                      );
+                    }}
+                    className="px-2.5 py-1 rounded bg-[#1b2230] hover:bg-[#253042] text-[10.5px] text-[#cbd5e1]"
+                  >
+                    {xr.status === 'loaded' ? 'Unload' : 'Reload'}
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+      <div className="mt-3 flex justify-end">
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">
+          Close
+        </button>
       </div>
     </SysModalShell>
   );

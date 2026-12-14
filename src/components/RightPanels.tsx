@@ -57,7 +57,10 @@ import {
   createGroupFromIds,
 } from '../engine/drawingTools';
 import {
+  applyLeaderAnglePresetToEntity,
   applyStyleToLeaderEntity,
+  LEADER_ANGLE_PRESETS,
+  LEADER_TEXT_ROTATION_PRESETS,
   resolveEffectiveFrameStyle,
   resolveLeaderLandingSide,
 } from '../engine/leaderGeometry';
@@ -79,6 +82,8 @@ import {
 } from '../engine/solid3d';
 import type {
   AngularUnitFormat,
+  BlockCategory,
+  BlockDefinition,
   Cad3DMaterialPreset,
   Cad3DViewPreset,
   CadEntity,
@@ -94,6 +99,7 @@ import type {
   LeaderEntity,
   LeaderFrameStyle,
   LeaderLineType,
+  LeaderPrefixSuffixMode,
   LeaderTagShape,
   LinearUnitFormat,
   LinetypeName,
@@ -109,6 +115,7 @@ import type {
   WorkspaceModuleMode,
 } from '../engine/types';
 import { getDocumentBBox } from '../engine/math';
+import { installUniversalPresetBlocks, UNIVERSAL_BLOCK_CATEGORIES } from '../engine/templates';
 
 export type RightPanelTab =
   | 'layers'
@@ -181,6 +188,130 @@ function normalizeHexColor(raw: string): string {
   return '#ffffff';
 }
 
+const BlockPreviewThumb: React.FC<{ block: BlockDefinition }> = ({ block }) => {
+  const pts: Point2D[] = [];
+  for (const e of block.entities) {
+    if (e.type === 'line' || e.type === 'rect') {
+      pts.push(e.p1, e.p2);
+    } else if (e.type === 'circle' || e.type === 'arc') {
+      pts.push(
+        { x: e.center.x - e.radius, y: e.center.y - e.radius },
+        { x: e.center.x + e.radius, y: e.center.y + e.radius }
+      );
+    } else if (e.type === 'polyline' || e.type === 'mline') {
+      pts.push(...e.points);
+    } else if (e.type === 'text') {
+      pts.push(e.position);
+    }
+  }
+  let minX = -100;
+  let minY = -100;
+  let maxX = 100;
+  let maxY = 100;
+  if (pts.length > 0) {
+    minX = Math.min(...pts.map((p) => p.x));
+    maxX = Math.max(...pts.map((p) => p.x));
+    minY = Math.min(...pts.map((p) => p.y));
+    maxY = Math.max(...pts.map((p) => p.y));
+  }
+  const spanX = Math.max(10, maxX - minX);
+  const spanY = Math.max(10, maxY - minY);
+  const pad = Math.max(spanX, spanY) * 0.14;
+  const vbX = minX - pad;
+  const vbW = spanX + pad * 2;
+  const vbH = spanY + pad * 2;
+  const mapY = (y: number) => maxY + pad - (y - (minY - pad));
+  const sw = Math.max(vbW, vbH) * 0.045;
+
+  return (
+    <svg
+      width={34}
+      height={34}
+      viewBox={`${vbX} ${minY - pad} ${vbW} ${vbH}`}
+      className="shrink-0 rounded bg-[#0f1318] border border-[#2a3240]"
+      aria-hidden="true"
+    >
+      {block.entities.map((e, i) => {
+        const stroke = e.linetype === 'Center' ? '#f87171' : e.linetype === 'Dashed' ? '#94a3b8' : '#7dd3fc';
+        const dash = e.linetype === 'Dashed' || e.linetype === 'Center' ? `${sw * 2} ${sw * 1.4}` : undefined;
+        if (e.type === 'line') {
+          return (
+            <line
+              key={e.id || i}
+              x1={e.p1.x}
+              y1={mapY(e.p1.y)}
+              x2={e.p2.x}
+              y2={mapY(e.p2.y)}
+              stroke={stroke}
+              strokeWidth={sw}
+              strokeDasharray={dash}
+            />
+          );
+        }
+        if (e.type === 'rect') {
+          const x = Math.min(e.p1.x, e.p2.x);
+          const yTop = Math.max(e.p1.y, e.p2.y);
+          return (
+            <rect
+              key={e.id || i}
+              x={x}
+              y={mapY(yTop)}
+              width={Math.max(1, Math.abs(e.p2.x - e.p1.x))}
+              height={Math.max(1, Math.abs(e.p2.y - e.p1.y))}
+              fill="none"
+              stroke={stroke}
+              strokeWidth={sw}
+              strokeDasharray={dash}
+            />
+          );
+        }
+        if (e.type === 'circle') {
+          return (
+            <circle
+              key={e.id || i}
+              cx={e.center.x}
+              cy={mapY(e.center.y)}
+              r={Math.max(1, e.radius)}
+              fill="none"
+              stroke={stroke}
+              strokeWidth={sw}
+              strokeDasharray={dash}
+            />
+          );
+        }
+        if (e.type === 'arc') {
+          const x1 = e.center.x + e.radius * Math.cos(e.startAngle);
+          const y1 = mapY(e.center.y + e.radius * Math.sin(e.startAngle));
+          const x2 = e.center.x + e.radius * Math.cos(e.endAngle);
+          const y2 = mapY(e.center.y + e.radius * Math.sin(e.endAngle));
+          let dAng = e.endAngle - e.startAngle;
+          while (dAng < 0) dAng += Math.PI * 2;
+          const largeArc = dAng > Math.PI ? 1 : 0;
+          return (
+            <path
+              key={e.id || i}
+              d={`M ${x1} ${y1} A ${e.radius} ${e.radius} 0 ${largeArc} 0 ${x2} ${y2}`}
+              fill="none"
+              stroke={stroke}
+              strokeWidth={sw}
+              strokeDasharray={dash}
+            />
+          );
+        }
+        if (e.type === 'polyline' && e.points.length > 1) {
+          const pStr = e.points.map((p) => `${p.x},${mapY(p.y)}`).join(' ');
+          return e.closed ? (
+            <polygon key={e.id || i} points={pStr} fill="none" stroke={stroke} strokeWidth={sw} />
+          ) : (
+            <polyline key={e.id || i} points={pStr} fill="none" stroke={stroke} strokeWidth={sw} />
+          );
+        }
+        return null;
+      })}
+    </svg>
+  );
+};
+
 export const RightPanels: React.FC<RightPanelsProps> = ({
   doc,
   activeTab,
@@ -225,6 +356,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   const [editingLayerName, setEditingLayerName] = useState('');
   const [blockScale, setBlockScale] = useState(1);
   const [blockRot, setBlockRot] = useState(0);
+  const [blockCategoryFilter, setBlockCategoryFilter] = useState<'ALL' | BlockCategory>('ALL');
+  const [blockSearch, setBlockSearch] = useState('');
   const [explorerFilter, setExplorerFilter] = useState('');
   const [explorerTypeFilter, setExplorerTypeFilter] = useState<string>('ALL');
   const [designVpIdx, setDesignVpIdx] = useState(0);
@@ -1892,6 +2025,20 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           </span>
                         </label>
                       </PropRow>
+                      <PropRow label="Hyperlink">
+                        <input
+                          type="text"
+                          placeholder="https:// or cadmaster://..."
+                          value={primaryEntity.hyperlink || ''}
+                          onChange={(e) =>
+                            updateSelectedEntities((ent) => ({
+                              ...ent,
+                              hyperlink: e.target.value || undefined,
+                            }))
+                          }
+                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-[10.5px] font-mono-cad text-[#7dd3fc] placeholder-[#64748b]"
+                        />
+                      </PropRow>
                       {primaryEntity.isMarkup && (
                         <>
                           <PropRow label="Markup">
@@ -2342,15 +2489,33 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   </>
                 )}
               </div>
-              {onImportBlockFromFile && (
+              <div className="grid grid-cols-2 gap-1">
+                {onImportBlockFromFile && (
+                  <button
+                    type="button"
+                    onClick={onImportBlockFromFile}
+                    className="py-1.5 px-2 bg-[#1c232f] hover:bg-[#38bdf8]/20 border border-[#38bdf8]/45 text-[#7dd3fc] rounded font-medium text-[10.5px] transition-colors"
+                  >
+                    Import (.DWG/.DXF)
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={onImportBlockFromFile}
-                  className="w-full py-1.5 px-2 bg-[#1c232f] hover:bg-[#38bdf8]/20 border border-[#38bdf8]/45 text-[#7dd3fc] rounded font-medium text-xs transition-colors"
+                  onClick={() => {
+                    if (onRunCommand) {
+                      onRunCommand('UNIVERSALBLOCKS');
+                    } else {
+                      onUpdateDocument((prev) => installUniversalPresetBlocks(prev, false).nextDoc, true);
+                    }
+                  }}
+                  className={`py-1.5 px-2 bg-[#112432] hover:bg-[#193549] border border-[#0284c7]/55 text-[#7dd3fc] rounded font-medium text-[10.5px] transition-colors ${
+                    onImportBlockFromFile ? '' : 'col-span-2'
+                  }`}
+                  title="Install all pre-set Architectural, Structural, Annotation, Electrical, Mechanical, and Civil blocks"
                 >
-                  Insert Block from Computer (.DWG / .DXF)...
+                  Install Universal Blocks
                 </button>
-              )}
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-1.5 bg-[#1b1f27] border border-[#2f3643] rounded p-2">
@@ -2378,36 +2543,90 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              {Object.values(doc.blocks).map((blk) => (
-                <div
-                  key={blk.name}
-                  className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-[#e2e8f0] truncate">{blk.name}</div>
-                    <div className="text-[10px] text-[#94a3b8] truncate">
-                      {blk.entities.length} obj{(blk.attributes?.length || 0) > 0 ? ` · ${blk.attributes!.length} attr` : ''} · {blk.description || 'Reusable block'}
+              <div className="relative">
+                <Search size={11} className="absolute left-2 top-1/2 -translate-y-1/2 text-[#64748b]" />
+                <input
+                  type="text"
+                  value={blockSearch}
+                  onChange={(e) => setBlockSearch(e.target.value)}
+                  placeholder="Search blocks..."
+                  className="w-full bg-[#13161c] border border-[#2f3643] rounded pl-6 pr-2 py-1 text-[11px] text-white placeholder:text-[#64748b]"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {(['ALL', ...UNIVERSAL_BLOCK_CATEGORIES] as const).map((cat) => {
+                  const active = blockCategoryFilter === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setBlockCategoryFilter(cat)}
+                      className={`px-1.5 py-0.5 rounded text-[9.5px] border transition-colors ${
+                        active
+                          ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-white font-medium'
+                          : 'bg-[#171b22] border-[#2c3340] text-[#94a3b8] hover:text-white'
+                      }`}
+                    >
+                      {cat === 'ALL' ? 'All' : cat}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              {Object.values(doc.blocks)
+                .filter((blk) => {
+                  const cat = blk.category || 'General';
+                  if (blockCategoryFilter !== 'ALL' && cat !== blockCategoryFilter) return false;
+                  const q = blockSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    blk.name.toLowerCase().includes(q) ||
+                    (blk.description || '').toLowerCase().includes(q) ||
+                    cat.toLowerCase().includes(q)
+                  );
+                })
+                .map((blk) => (
+                  <div
+                    key={blk.name}
+                    className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <BlockPreviewThumb block={blk} />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-[#e2e8f0] text-[11px] truncate">{blk.name}</span>
+                          {blk.category && (
+                            <span className="px-1 py-0 rounded border border-[#334155] bg-[#131820] text-[9px] text-[#94a3b8] shrink-0">
+                              {blk.category}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-[#94a3b8] truncate">
+                          {blk.entities.length} obj{(blk.attributes?.length || 0) > 0 ? ` · ${blk.attributes!.length} attr` : ''} · {blk.description || 'Reusable block'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {onOpenSystemModal && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenSystemModal('bedit', { blockName: blk.name })}
+                          className="px-1.5 py-1 bg-[#242b38] hover:bg-[#323c4e] text-[#cbd5e1] rounded text-[10px]"
+                        >
+                          Edit
+                        </button>
+                      )}
+                      <button
+                        onClick={() => onInsertBlock(blk.name, blockScale, blockRot)}
+                        className="px-2 py-1 bg-[#38bdf8]/15 hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0f172a] border border-[#38bdf8]/40 rounded text-[11px] font-medium shrink-0 transition-colors"
+                      >
+                        Insert
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {onOpenSystemModal && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenSystemModal('bedit', { blockName: blk.name })}
-                        className="px-1.5 py-1 bg-[#242b38] hover:bg-[#323c4e] text-[#cbd5e1] rounded text-[10px]"
-                      >
-                        Edit
-                      </button>
-                    )}
-                    <button
-                      onClick={() => onInsertBlock(blk.name, blockScale, blockRot)}
-                      className="px-2 py-1 bg-[#38bdf8]/15 hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0f172a] border border-[#38bdf8]/40 rounded text-[11px] font-medium shrink-0 transition-colors"
-                    >
-                      Insert
-                    </button>
-                  </div>
-                </div>
-              ))}
+                ))}
             </div>
           </div>
         )}
@@ -4597,8 +4816,106 @@ const GeometryInspector: React.FC<{
                         onCommit={(v) => onChange({ ...entity, lineSpacingFactor: Math.max(0.8, Math.min(3, v)) })}
                       />
                     </PropRow>
+                    <PropRow label="Text Format">
+                      <div className="flex items-center gap-1">
+                        {(
+                          [
+                            { key: 'fontBold', label: 'B', cls: 'font-bold' },
+                            { key: 'fontItalic', label: 'I', cls: 'italic' },
+                            { key: 'fontUnderline', label: 'U', cls: 'underline' },
+                            { key: 'fontStrikethrough', label: 'S', cls: 'line-through' },
+                          ] as const
+                        ).map((item) => {
+                          const activeFmt = Boolean(entity[item.key] ?? activeStyle?.[item.key]);
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => onChange({ ...entity, [item.key]: !activeFmt })}
+                              className={`px-1.5 py-0.5 rounded text-[10px] border ${item.cls} ${
+                                activeFmt
+                                  ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
+                                  : 'border-[#343b48] text-[#94a3b8] hover:text-white'
+                              }`}
+                            >
+                              {item.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </PropRow>
+                    <PropRow label="Text Rot (°)">
+                      <select
+                        value={String(entity.textRotation ?? activeStyle?.textRotation ?? 0)}
+                        onChange={(e) => onChange({ ...entity, textRotation: Number(e.target.value) || 0 })}
+                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white font-mono-cad"
+                      >
+                        {LEADER_TEXT_ROTATION_PRESETS.map((deg) => (
+                          <option key={deg} value={String(deg)}>
+                            {deg}°
+                          </option>
+                        ))}
+                      </select>
+                    </PropRow>
+                    <PropRow label="Prefix">
+                      <input
+                        type="text"
+                        value={entity.textPrefix ?? activeStyle?.textPrefix ?? ''}
+                        placeholder="e.g. NOTE: "
+                        onChange={(e) => onChange({ ...entity, textPrefix: e.target.value })}
+                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                      />
+                    </PropRow>
+                    <PropRow label="Suffix">
+                      <input
+                        type="text"
+                        value={entity.textSuffix ?? activeStyle?.textSuffix ?? ''}
+                        placeholder="e.g.  (TYP.)"
+                        onChange={(e) => onChange({ ...entity, textSuffix: e.target.value })}
+                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                      />
+                    </PropRow>
+                    <PropRow label="Affix Mode">
+                      <select
+                        value={entity.prefixSuffixMode ?? activeStyle?.prefixSuffixMode ?? 'callout'}
+                        onChange={(e) =>
+                          onChange({ ...entity, prefixSuffixMode: e.target.value as LeaderPrefixSuffixMode })
+                        }
+                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                      >
+                        <option value="callout">Whole Callout</option>
+                        <option value="each_line">Every Line</option>
+                      </select>
+                    </PropRow>
                   </>
                 )}
+                <PropRow label="Arm Angle">
+                  <select
+                    value={
+                      (entity.leaderAnglePreset ?? activeStyle?.leaderAnglePreset) == null
+                        ? 'free'
+                        : String(entity.leaderAnglePreset ?? activeStyle?.leaderAnglePreset)
+                    }
+                    onChange={(e) => {
+                      const nextPreset = e.target.value === 'free' ? null : Number(e.target.value);
+                      if (nextPreset === null) {
+                        onChange({ ...entity, leaderAnglePreset: null });
+                      } else {
+                        onChange({
+                          ...applyLeaderAnglePresetToEntity(entity, nextPreset),
+                          leaderAnglePreset: nextPreset,
+                        });
+                      }
+                    }}
+                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  >
+                    {LEADER_ANGLE_PRESETS.map((ang) => (
+                      <option key={ang === null ? 'free' : ang} value={ang === null ? 'free' : String(ang)}>
+                        {ang === null ? 'Free' : `${ang}°`}
+                      </option>
+                    ))}
+                  </select>
+                </PropRow>
                 <PropRow label="BG Mask">
                   <div className="flex items-center gap-1.5">
                     <input

@@ -130,7 +130,22 @@ export type AngularUnitFormat = 'DecimalDegrees' | 'DegMinSec' | 'Grads' | 'Radi
 
 export type AngleBaseDirection = 'east' | 'north' | 'west' | 'south';
 
-export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0';
+export type PaperSizeName =
+  | 'A4'
+  | 'A3'
+  | 'A2'
+  | 'A1'
+  | 'A0'
+  | 'Letter'
+  | 'Tabloid'
+  | 'ArchC'
+  | 'ArchD'
+  | 'ArchE';
+
+export type PlotterId = 'browser_print' | 'pdf_vector' | 'png_raster' | 'svg_vector' | 'none';
+export type PlotStyleTableId = 'none' | 'acad' | 'monochrome' | 'grayscale' | 'screening50';
+export type ShadePlotMode = 'as_displayed' | 'wireframe' | 'hidden' | 'rendered';
+export type PlotQuality = 'draft' | 'normal' | 'presentation' | 'maximum';
 
 export type OSnapMode =
   | 'endpoint'
@@ -195,6 +210,7 @@ export interface BaseEntity {
   markupAuthor?: string;
   markupNote?: string;
   markupTimestamp?: string;
+  hyperlink?: string;
 }
 
 export interface LineEntity extends BaseEntity {
@@ -444,6 +460,7 @@ export type LeaderLineType = 'straight' | 'spline' | 'none';
 export type LeaderAttachmentMode = 'top' | 'middle' | 'bottom' | 'underline_top' | 'underline_bottom';
 export type LeaderFrameStyle = 'none' | 'rect' | 'rounded' | 'capsule';
 export type LeaderTagShape = 'circle' | 'hexagon' | 'square' | 'triangle' | 'diamond' | 'slot' | 'block';
+export type LeaderPrefixSuffixMode = 'callout' | 'each_line';
 
 export interface LeaderEntity extends BaseEntity {
   type: 'leader';
@@ -468,8 +485,18 @@ export interface LeaderEntity extends BaseEntity {
   textSide?: 'auto' | 'left' | 'right';
   textAttachment?: LeaderAttachmentMode;
   textAlign?: 'auto' | 'left' | 'center' | 'right';
+  textVerticalAlign?: 'top' | 'middle' | 'bottom';
   textWidth?: number;
   lineSpacingFactor?: number;
+  textRotation?: number; // degrees
+  leaderAnglePreset?: number | null;
+  fontBold?: boolean;
+  fontItalic?: boolean;
+  fontUnderline?: boolean;
+  fontStrikethrough?: boolean;
+  textPrefix?: string;
+  textSuffix?: string;
+  prefixSuffixMode?: LeaderPrefixSuffixMode;
   frameStyle?: LeaderFrameStyle;
   boxed?: boolean;
   backgroundMask?: boolean;
@@ -620,8 +647,18 @@ export interface MLeaderStyle {
   tagSize?: number;
   textAttachment?: LeaderAttachmentMode;
   textAlign?: 'auto' | 'left' | 'center' | 'right';
+  textVerticalAlign?: 'top' | 'middle' | 'bottom';
   textWidth?: number;
   lineSpacingFactor?: number;
+  textRotation?: number;
+  leaderAnglePreset?: number | null;
+  fontBold?: boolean;
+  fontItalic?: boolean;
+  fontUnderline?: boolean;
+  fontStrikethrough?: boolean;
+  textPrefix?: string;
+  textSuffix?: string;
+  prefixSuffixMode?: LeaderPrefixSuffixMode;
   frameStyle?: LeaderFrameStyle;
   boxed?: boolean;
   backgroundMask?: boolean;
@@ -656,6 +693,15 @@ export interface BlockAttributeDef {
   styleId?: string;
 }
 
+export type BlockCategory =
+  | 'Architectural'
+  | 'Structural'
+  | 'Annotation'
+  | 'Electrical'
+  | 'Mechanical'
+  | 'Civil'
+  | 'General';
+
 export interface BlockDefinition {
   name: string;
   basePoint: Point2D;
@@ -663,6 +709,8 @@ export interface BlockDefinition {
   description?: string;
   attributes?: BlockAttributeDef[];
   annotative?: boolean;
+  category?: BlockCategory;
+  isUniversalPreset?: boolean;
 }
 
 export interface DimensionStyle {
@@ -729,6 +777,11 @@ export interface PaperViewport {
   twistAngle?: number;
   visualStyle?: VisualStyleId;
   hiddenLayerIds?: string[];
+  clipPolygon?: Point2D[]; // Paper Space sheet mm polygon boundary when clipped
+  mapMode?: 'off' | 'aerial' | 'roads' | 'hybrid' | 'survey_grid';
+  crsCode?: string;
+  showCoordGrid?: boolean;
+  viewType?: 'model' | 'base' | 'projected' | 'section' | 'detail';
 }
 
 export interface LayoutTab {
@@ -742,6 +795,9 @@ export interface LayoutTab {
   paperEntities?: CadEntity[];
   showTitleBlock?: boolean;
   camera?: ViewportCamera;
+  pageSetup?: PageSetup;
+  autoUpdateViews?: boolean;
+  standardScaleLabel?: string;
 }
 
 export interface DraftingSettings {
@@ -821,6 +877,33 @@ export interface DrawingMetadata {
   keywords?: string;
 }
 
+export type CadEditAction =
+  | 'undo'
+  | 'redo'
+  | 'cut_clip'
+  | 'cut_base'
+  | 'copy_clip'
+  | 'copy_base'
+  | 'copy_link'
+  | 'paste_clip'
+  | 'paste_block'
+  | 'paste_hyperlink'
+  | 'paste_orig'
+  | 'paste_special'
+  | 'ole_links'
+  | 'select_all'
+  | 'deselect';
+
+export interface OleLinkEntry {
+  id: string;
+  name: string;
+  source: string;
+  linkType: 'document' | 'spreadsheet' | 'image' | 'url';
+  updateMode: 'automatic' | 'manual';
+  updatedAt: string;
+  status: 'linked' | 'broken' | 'embedded';
+}
+
 export interface DrawingDocument {
   version: string;
   metadata: DrawingMetadata;
@@ -834,6 +917,7 @@ export interface DrawingDocument {
   blocks: Record<string, BlockDefinition>;
   groups?: EntityGroup[];
   xrefs?: ExternalReference[];
+  oleLinks?: OleLinkEntry[];
   dimStyles: DimensionStyle[];
   activeDimStyleId: string;
   textStyles: TextStyle[];
@@ -844,6 +928,7 @@ export interface DrawingDocument {
   annoScaleList?: Array<{ name: string; ratio: number }>;
   layouts: LayoutTab[];
   activeLayoutId: string;
+  savedPageSetups?: Record<string, PageSetup>;
   settings: DraftingSettings;
 }
 
@@ -871,11 +956,34 @@ export interface BBox {
 export interface PageSetup {
   paperSize: PaperSizeName;
   orientation: 'landscape' | 'portrait';
-  plotArea: 'extents' | 'display' | 'window';
+  plotArea: 'extents' | 'display' | 'window' | 'layout' | 'limits';
   windowMin?: Point2D;
   windowMax?: Point2D;
   scaleMode: 'fit' | 'custom';
-  customScale: number; // e.g. 0.01 for 1:100
+  customScale: number; // paper mm per model unit (e.g. 0.01 for 1:100)
   colorMode: 'color' | 'monochrome';
   useLineweights: boolean;
+  // Universal Plot / Page Setup properties
+  savedSetupName?: string;
+  plotterId?: PlotterId;
+  plotToFile?: boolean;
+  copies?: number;
+  offsetX?: number;
+  offsetY?: number;
+  centerPlot?: boolean;
+  scaleUnit?: 'mm' | 'inch';
+  scaleLineweights?: boolean;
+  plotStyleTable?: PlotStyleTableId;
+  shadePlot?: ShadePlotMode;
+  quality?: PlotQuality;
+  dpi?: number;
+  plotInBackground?: boolean;
+  plotTransparency?: boolean;
+  plotWithStyles?: boolean;
+  plotPaperspaceLast?: boolean;
+  hidePaperspaceObjects?: boolean;
+  plotStampOn?: boolean;
+  saveChangesToLayout?: boolean;
+  plotUpsideDown?: boolean;
+  batchAllLayouts?: boolean;
 }

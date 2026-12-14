@@ -22,6 +22,7 @@ import {
   PortalDropdown,
 } from './UniversalWindow';
 import type { CadCommandId, CommandDefinition } from '../engine/commands';
+import type { WorkspaceProfile } from '../engine/workspaceManager';
 import type { DraftingSettings, OSnapMode, Point2D, UnitName, VisualStyleId } from '../engine/types';
 
 export interface CommandLogEntry {
@@ -47,6 +48,7 @@ export interface StatusBarVisibility {
   units: boolean;
   space: boolean;
   zoom: boolean;
+  workspace: boolean;
 }
 
 const DEFAULT_STATUS_VIS: StatusBarVisibility = {
@@ -66,6 +68,7 @@ const DEFAULT_STATUS_VIS: StatusBarVisibility = {
   units: true,
   space: true,
   zoom: true,
+  workspace: true,
 };
 
 const STATUS_VIS_KEY = 'cadmaster_statusbar_vis_v1';
@@ -155,9 +158,16 @@ interface CommandAndStatusProps {
   onToggleCleanScreen?: () => void;
   onOpenSystemModal?: (modal: 'cannoscale' | 'visualstyles' | 'group') => void;
   onToggleExtendedSetting?: (key: 'pickStyleGroup' | 'showMarkups') => void;
+  workspaceProfiles?: WorkspaceProfile[];
+  activeWorkspaceId?: string;
+  workspaceMode?: 'edit' | 'fastview';
+  onSelectWorkspaceProfile?: (profileId: string) => void;
+  onOpenWorkspaceSaveAs?: () => void;
+  onOpenWorkspaceSettings?: () => void;
+  onOpenWorkspaceCustomize?: () => void;
 }
 
-type StatusMenuId = 'snap' | 'polar' | 'osnap' | 'anno' | 'visual' | 'units' | 'zoom' | 'customize';
+type StatusMenuId = 'snap' | 'polar' | 'osnap' | 'anno' | 'visual' | 'units' | 'zoom' | 'workspace' | 'customize';
 
 export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   logs,
@@ -197,6 +207,13 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   onToggleCleanScreen,
   onOpenSystemModal,
   onToggleExtendedSetting,
+  workspaceProfiles,
+  activeWorkspaceId = 'drafting',
+  workspaceMode = 'edit',
+  onSelectWorkspaceProfile,
+  onOpenWorkspaceSaveAs,
+  onOpenWorkspaceSettings,
+  onOpenWorkspaceCustomize,
 }) => {
   const [input, setInput] = useState('');
   const [historyIdx, setHistoryIdx] = useState(-1);
@@ -570,6 +587,52 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       );
     }
 
+    if (statusMenu.id === 'workspace') {
+      const profiles = workspaceProfiles || [];
+      return (
+        <>
+          <DropdownSection label="Workspace Switching" />
+          {profiles.map((ws) => (
+            <DropdownItem
+              key={ws.id}
+              label={ws.name}
+              hint={ws.builtIn ? undefined : 'Custom'}
+              checked={workspaceMode === 'edit' && activeWorkspaceId === ws.id}
+              onClick={() => {
+                onSelectWorkspaceProfile?.(ws.id);
+                close();
+              }}
+            />
+          ))}
+          <DropdownDivider />
+          <DropdownItem
+            label="Save Current As..."
+            onClick={() => {
+              close();
+              if (onOpenWorkspaceSaveAs) onOpenWorkspaceSaveAs();
+              else onExecuteCommand?.('WSSAVE');
+            }}
+          />
+          <DropdownItem
+            label="Workspace Settings..."
+            onClick={() => {
+              close();
+              if (onOpenWorkspaceSettings) onOpenWorkspaceSettings();
+              else onExecuteCommand?.('WSSETTINGS');
+            }}
+          />
+          <DropdownItem
+            label="Customize..."
+            onClick={() => {
+              close();
+              if (onOpenWorkspaceCustomize) onOpenWorkspaceCustomize();
+              else onExecuteCommand?.('CUI');
+            }}
+          />
+        </>
+      );
+    }
+
     // customize
     const toggleItems: Array<{ key: keyof StatusBarVisibility; label: string }> = [
       { key: 'coords', label: 'Coordinates (X, Y, Z)' },
@@ -588,6 +651,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       { key: 'units', label: 'Drawing Units' },
       { key: 'space', label: 'Model / Paper Space' },
       { key: 'zoom', label: 'Zoom Percentage' },
+      { key: 'workspace', label: 'Workspace Switching' },
     ];
     return (
       <>
@@ -788,6 +852,28 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               }`}
             >
               <Maximize size={13} />
+            </button>
+          )}
+          {vis.workspace && workspaceProfiles && workspaceProfiles.length > 0 && (
+            <button
+              type="button"
+              data-workspace-switcher="status"
+              aria-haspopup="menu"
+              aria-expanded={statusMenu?.id === 'workspace'}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                toggleStatusMenu('workspace', e.currentTarget);
+              }}
+              title="Workspace Switching"
+              className={`px-1.5 py-0.5 rounded flex items-center gap-1 transition-colors shrink-0 ${
+                statusMenu?.id === 'workspace'
+                  ? 'bg-[#38bdf8]/20 text-[#38bdf8]'
+                  : 'text-[#94a3b8] hover:text-white hover:bg-[#2c3340]'
+              }`}
+            >
+              <Settings size={12} />
+              <ChevronUp size={9} />
             </button>
           )}
           <button
@@ -1044,7 +1130,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
         open={Boolean(statusMenu)}
         anchorEl={statusMenu?.anchor || null}
         placement="top-end"
-        minWidth={statusMenu?.id === 'customize' ? 210 : 168}
+        minWidth={statusMenu?.id === 'customize' || statusMenu?.id === 'workspace' ? 220 : 168}
         maxHeight={340}
         onClose={() => setStatusMenu(null)}
       >

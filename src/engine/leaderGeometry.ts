@@ -6,6 +6,7 @@ import type {
   LeaderEntity,
   LeaderFrameStyle,
   LeaderLineType,
+  LeaderPrefixSuffixMode,
   LeaderTagShape,
   MLeaderStyle,
   Point2D,
@@ -13,6 +14,18 @@ import type {
 
 export type LeaderPlacementOrder = 'head_first' | 'landing_first' | 'content_first';
 export type LeaderCollectSeparator = 'newline' | 'comma' | 'space';
+
+export const LEADER_ANGLE_PRESETS: ReadonlyArray<number | null> = [null, 15, 30, 45, 60, 90, 120, 135];
+export const LEADER_TEXT_ROTATION_PRESETS: ReadonlyArray<number> = [0, 15, 30, 45, 90];
+export const LEADER_FIELD_TOKENS: ReadonlyArray<{ token: string; label: string; desc: string }> = [
+  { token: '%LAYER%', label: 'Layer', desc: 'Current entity layer name' },
+  { token: '%SCALE%', label: 'Scale', desc: 'Drawing annotation scale' },
+  { token: '%SHEET%', label: 'Sheet', desc: 'Active Model/Layout tab' },
+  { token: '%DATE%', label: 'Date', desc: 'Current YYYY-MM-DD date' },
+  { token: '%STYLE%', label: 'Style', desc: 'Multileader style name' },
+  { token: '%BRANCHES%', label: 'Arms', desc: 'Total arrow branch count' },
+  { token: '%ANGLE%', label: 'Angle', desc: 'Primary leader approach angle' },
+];
 
 export interface LeaderDraftOptions {
   styleId: string;
@@ -34,8 +47,18 @@ export interface LeaderDraftOptions {
   textSide: 'auto' | 'left' | 'right';
   textAttachment: LeaderAttachmentMode;
   textAlign: 'auto' | 'left' | 'center' | 'right';
+  textVerticalAlign: 'top' | 'middle' | 'bottom';
   textWidth: number;
   lineSpacingFactor: number;
+  textRotation: number;
+  leaderAnglePreset: number | null;
+  fontBold: boolean;
+  fontItalic: boolean;
+  fontUnderline: boolean;
+  fontStrikethrough: boolean;
+  textPrefix: string;
+  textSuffix: string;
+  prefixSuffixMode: LeaderPrefixSuffixMode;
   frameStyle: LeaderFrameStyle;
   backgroundMask: boolean;
   backgroundMaskColor: string;
@@ -64,6 +87,9 @@ export function leaderOptionsFromStyle(
   const doglegLength = Math.max(0, style?.doglegLength ?? th * 1.25);
   const landingGap = Math.max(0, style?.landingGap ?? th * 0.38);
   const frameStyle = resolveEffectiveFrameStyle(style?.frameStyle, style?.boxed);
+  const att = style?.textAttachment || 'middle';
+  const vAlign: 'top' | 'middle' | 'bottom' =
+    style?.textVerticalAlign || (att === 'top' || att === 'underline_top' ? 'top' : att === 'bottom' || att === 'underline_bottom' ? 'bottom' : 'middle');
   return {
     styleId: style?.id || 'ml_standard',
     placementOrder: 'head_first',
@@ -82,10 +108,20 @@ export function leaderOptionsFromStyle(
     textHeight: th,
     textStyleId: style?.textStyleId || defaultTextStyleId,
     textSide: 'auto',
-    textAttachment: style?.textAttachment || 'middle',
+    textAttachment: att,
     textAlign: style?.textAlign || 'auto',
+    textVerticalAlign: vAlign,
     textWidth: Math.max(0, style?.textWidth ?? 0),
     lineSpacingFactor: Math.max(0.8, Math.min(3, style?.lineSpacingFactor ?? 1.25)),
+    textRotation: Number.isFinite(style?.textRotation) ? Number(style?.textRotation) : 0,
+    leaderAnglePreset: style?.leaderAnglePreset ?? null,
+    fontBold: Boolean(style?.fontBold),
+    fontItalic: Boolean(style?.fontItalic),
+    fontUnderline: Boolean(style?.fontUnderline),
+    fontStrikethrough: Boolean(style?.fontStrikethrough),
+    textPrefix: style?.textPrefix || '',
+    textSuffix: style?.textSuffix || '',
+    prefixSuffixMode: style?.prefixSuffixMode || 'callout',
     frameStyle,
     backgroundMask: Boolean(style?.backgroundMask),
     backgroundMaskColor: style?.backgroundMaskColor || '',
@@ -110,6 +146,9 @@ export function leaderOptionsFromEntity(
           ? 'rect'
           : 'none'
         : base.frameStyle;
+  const att = ent.textAttachment ?? base.textAttachment;
+  const vAlign: 'top' | 'middle' | 'bottom' =
+    ent.textVerticalAlign || (att === 'top' || att === 'underline_top' ? 'top' : att === 'bottom' || att === 'underline_bottom' ? 'bottom' : base.textVerticalAlign);
   return {
     ...base,
     styleId: ent.styleId || base.styleId,
@@ -127,10 +166,20 @@ export function leaderOptionsFromEntity(
     textHeight: ent.textHeight || base.textHeight,
     textStyleId: ent.textStyleId || base.textStyleId,
     textSide: ent.textSide || 'auto',
-    textAttachment: ent.textAttachment ?? base.textAttachment,
+    textAttachment: att,
     textAlign: ent.textAlign ?? base.textAlign,
+    textVerticalAlign: vAlign,
     textWidth: ent.textWidth ?? base.textWidth,
     lineSpacingFactor: ent.lineSpacingFactor ?? base.lineSpacingFactor,
+    textRotation: ent.textRotation ?? base.textRotation,
+    leaderAnglePreset: ent.leaderAnglePreset !== undefined ? ent.leaderAnglePreset : base.leaderAnglePreset,
+    fontBold: ent.fontBold !== undefined ? ent.fontBold : base.fontBold,
+    fontItalic: ent.fontItalic !== undefined ? ent.fontItalic : base.fontItalic,
+    fontUnderline: ent.fontUnderline !== undefined ? ent.fontUnderline : base.fontUnderline,
+    fontStrikethrough: ent.fontStrikethrough !== undefined ? ent.fontStrikethrough : base.fontStrikethrough,
+    textPrefix: ent.textPrefix !== undefined ? ent.textPrefix : base.textPrefix,
+    textSuffix: ent.textSuffix !== undefined ? ent.textSuffix : base.textSuffix,
+    prefixSuffixMode: ent.prefixSuffixMode ?? base.prefixSuffixMode,
     frameStyle,
     backgroundMask: ent.backgroundMask !== undefined ? ent.backgroundMask : base.backgroundMask,
     backgroundMaskColor: ent.backgroundMaskColor ?? base.backgroundMaskColor,
@@ -160,8 +209,18 @@ export function applyOptionsToLeaderFields(opts: LeaderDraftOptions): Partial<Le
     textSide: opts.textSide,
     textAttachment: opts.textAttachment,
     textAlign: opts.textAlign,
+    textVerticalAlign: opts.textVerticalAlign,
     textWidth: opts.textWidth > 0 ? opts.textWidth : undefined,
     lineSpacingFactor: Math.max(0.8, Math.min(3, opts.lineSpacingFactor)),
+    textRotation: Math.abs(opts.textRotation || 0) > 1e-4 ? opts.textRotation : undefined,
+    leaderAnglePreset: opts.leaderAnglePreset ?? undefined,
+    fontBold: opts.fontBold || undefined,
+    fontItalic: opts.fontItalic || undefined,
+    fontUnderline: opts.fontUnderline || undefined,
+    fontStrikethrough: opts.fontStrikethrough || undefined,
+    textPrefix: opts.textPrefix ? opts.textPrefix : undefined,
+    textSuffix: opts.textSuffix ? opts.textSuffix : undefined,
+    prefixSuffixMode: opts.prefixSuffixMode === 'each_line' ? 'each_line' : undefined,
     frameStyle: opts.frameStyle,
     boxed: opts.frameStyle !== 'none',
     backgroundMask: opts.backgroundMask,
@@ -194,14 +253,177 @@ export function applyStyleToLeaderEntity(leader: LeaderEntity, style: MLeaderSty
     tagSize: style.tagSize,
     textAttachment: style.textAttachment || 'middle',
     textAlign: style.textAlign || 'auto',
+    textVerticalAlign: style.textVerticalAlign || leader.textVerticalAlign,
     textWidth: style.textWidth && style.textWidth > 0 ? style.textWidth : undefined,
     lineSpacingFactor: style.lineSpacingFactor ?? 1.25,
+    textRotation: style.textRotation,
+    leaderAnglePreset: style.leaderAnglePreset ?? undefined,
+    fontBold: style.fontBold || undefined,
+    fontItalic: style.fontItalic || undefined,
+    fontUnderline: style.fontUnderline || undefined,
+    fontStrikethrough: style.fontStrikethrough || undefined,
+    textPrefix: style.textPrefix || undefined,
+    textSuffix: style.textSuffix || undefined,
+    prefixSuffixMode: style.prefixSuffixMode || undefined,
     frameStyle,
     boxed: frameStyle !== 'none',
     backgroundMask: Boolean(style.backgroundMask),
     backgroundMaskColor: style.backgroundMaskColor || undefined,
     annotative: Boolean(style.annotative),
   };
+}
+
+/**
+ * Snaps a candidate point relative to an origin along the nearest quadrant-symmetric ray
+ * matching an angle preset (degrees). Returns target unchanged when preset is null/invalid.
+ */
+export function snapPointToAnglePreset(
+  origin: Point2D,
+  target: Point2D,
+  angleDeg: number | null | undefined
+): Point2D {
+  if (angleDeg === null || angleDeg === undefined || !Number.isFinite(angleDeg)) {
+    return target;
+  }
+  const dx = target.x - origin.x;
+  const dy = target.y - origin.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return target;
+
+  const normDeg = ((angleDeg % 360) + 360) % 360;
+  const rad = (normDeg * Math.PI) / 180;
+  let ux: number;
+  let uy: number;
+  if (Math.abs(normDeg - 90) < 1e-4 || Math.abs(normDeg - 270) < 1e-4) {
+    ux = 0;
+    uy = dy >= 0 ? 1 : -1;
+  } else if (normDeg > 90 && normDeg < 270) {
+    const sy = dy >= 0 ? 1 : -1;
+    ux = Math.cos(rad);
+    uy = sy * Math.abs(Math.sin(rad));
+  } else {
+    const sx = dx >= 0 ? 1 : -1;
+    const sy = dy >= 0 ? 1 : -1;
+    ux = sx * Math.abs(Math.cos(rad));
+    uy = sy * Math.abs(Math.sin(rad));
+  }
+  return {
+    x: origin.x + ux * len,
+    y: origin.y + uy * len,
+  };
+}
+
+/**
+ * Re-angles the primary leader arm (keeping the arrowhead tip fixed) to match a preset angle
+ * and shifts the landing/dogleg and attached secondary branch tails cleanly.
+ */
+export function applyLeaderAnglePresetToEntity(
+  leader: LeaderEntity,
+  angleDeg: number | null | undefined
+): LeaderEntity {
+  if (angleDeg === null || angleDeg === undefined || !Number.isFinite(angleDeg) || leader.points.length < 2) {
+    return {
+      ...leader,
+      leaderAnglePreset: angleDeg ?? undefined,
+    };
+  }
+  const tip = leader.points[0];
+  const oldElbow = leader.points[1];
+  const oldLand = leader.points[leader.points.length - 1];
+  const newElbow = snapPointToAnglePreset(tip, oldElbow, angleDeg);
+  const dx = newElbow.x - oldElbow.x;
+  const dy = newElbow.y - oldElbow.y;
+  const nextPoints = leader.points.map((p, idx) =>
+    idx === 0 ? p : idx === 1 ? newElbow : { x: p.x + dx, y: p.y + dy }
+  );
+  const nextBranches = leader.branches?.map((br) =>
+    br.map((bp, bi) => {
+      if (bi === 0) return bp;
+      const nearElbow = Math.hypot(bp.x - oldElbow.x, bp.y - oldElbow.y) < 1e-2;
+      const nearLand = Math.hypot(bp.x - oldLand.x, bp.y - oldLand.y) < 1e-2;
+      return nearElbow || nearLand || bi === br.length - 1
+        ? { x: bp.x + dx, y: bp.y + dy }
+        : bp;
+    })
+  );
+  return {
+    ...leader,
+    leaderAnglePreset: angleDeg,
+    points: nextPoints,
+    ...(nextBranches ? { branches: nextBranches } : {}),
+  };
+}
+
+/**
+ * Resolves dynamic CAD field tokens inside leader text, prefix, or suffix strings.
+ */
+export function resolveLeaderFieldTokens(
+  raw: string,
+  ent: Partial<LeaderEntity>,
+  doc?: Partial<Pick<DrawingDocument, 'layers' | 'layouts' | 'activeLayoutId' | 'mleaderStyles' | 'settings'>>
+): string {
+  if (!raw || raw.indexOf('%') === -1) return raw;
+  const layerName =
+    doc?.layers?.find((l) => l.id === ent.layerId || l.name === ent.layerId)?.name ||
+    ent.layerId ||
+    '0';
+  const scale = doc?.settings?.annoScale || '1:1';
+  const sheet =
+    doc?.layouts?.find((l) => l.id === doc.activeLayoutId)?.name ||
+    'Model';
+  const today = new Date().toISOString().slice(0, 10);
+  const styleName =
+    doc?.mleaderStyles?.find((s) => s.id === ent.styleId)?.name ||
+    'Standard';
+  const branchTotal = String(1 + (ent.branches?.length || 0));
+  let angleStr = '0°';
+  if (ent.points && ent.points.length >= 2) {
+    const a = ent.points[0];
+    const b = ent.points[1];
+    const deg = Math.round(((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI + 360) % 360);
+    angleStr = `${deg}°`;
+  } else if (ent.leaderAnglePreset !== null && ent.leaderAnglePreset !== undefined) {
+    angleStr = `${ent.leaderAnglePreset}°`;
+  }
+  return raw
+    .replace(/%LAYER%/gi, layerName)
+    .replace(/%SCALE%/gi, scale)
+    .replace(/%SHEET%/gi, sheet)
+    .replace(/%DATE%/gi, today)
+    .replace(/%STYLE%/gi, styleName)
+    .replace(/%BRANCHES%/gi, branchTotal)
+    .replace(/%ANGLE%/gi, angleStr);
+}
+
+/**
+ * Applies custom prefix, suffix, and dynamic fields to a leader's display string.
+ */
+export function formatLeaderDisplayText(
+  ent: Pick<
+    LeaderEntity,
+    | 'text'
+    | 'textPrefix'
+    | 'textSuffix'
+    | 'prefixSuffixMode'
+    | 'layerId'
+    | 'styleId'
+    | 'branches'
+    | 'points'
+    | 'leaderAnglePreset'
+  >,
+  doc?: Partial<Pick<DrawingDocument, 'layers' | 'layouts' | 'activeLayoutId' | 'mleaderStyles' | 'settings'>>
+): string {
+  const baseText = resolveLeaderFieldTokens(ent.text || '', ent, doc);
+  const prefix = resolveLeaderFieldTokens(ent.textPrefix || '', ent, doc);
+  const suffix = resolveLeaderFieldTokens(ent.textSuffix || '', ent, doc);
+  if (!prefix && !suffix) return baseText;
+  if (ent.prefixSuffixMode === 'each_line') {
+    const lines = baseText.split('\n');
+    return lines
+      .map((ln) => (ln.trim().length > 0 || lines.length === 1 ? `${prefix}${ln}${suffix}` : ln))
+      .join('\n');
+  }
+  return `${prefix}${baseText}${suffix}`;
 }
 
 /**
@@ -483,10 +705,18 @@ export interface ResolvedLeaderLayout {
   lineStep: number;
   lines: string[];
   fontFamily: string;
+  fontBold: boolean;
+  fontItalic: boolean;
+  fontUnderline: boolean;
+  fontStrikethrough: boolean;
+  textRotation: number;
+  leaderAnglePreset: number | null;
   textAttachment: LeaderAttachmentMode;
+  textVerticalAlign: 'top' | 'middle' | 'bottom';
   textAlign: 'left' | 'center' | 'right';
   textAnchorX: number;
   lineYs: number[];
+  lineWidths: number[];
   underlineSeg: [Point2D, Point2D] | null;
   frameStyle: LeaderFrameStyle;
   frameBox: { minX: number; minY: number; maxX: number; maxY: number } | null;
@@ -516,7 +746,7 @@ export function resolveLeaderLandingSide(ent: Pick<LeaderEntity, 'points' | 'tex
 
 export function computeLeaderLayout(
   ent: LeaderEntity,
-  doc?: Pick<DrawingDocument, 'mleaderStyles' | 'textStyles' | 'blocks' | 'settings'>,
+  doc?: Partial<Pick<DrawingDocument, 'mleaderStyles' | 'textStyles' | 'blocks' | 'settings' | 'layers' | 'layouts' | 'activeLayoutId'>>,
   annoMulOverride?: number,
   measureTextWidthWorld?: (line: string, fontHeight: number, fontFamily: string) => number
 ): ResolvedLeaderLayout {
@@ -541,6 +771,25 @@ export function computeLeaderLayout(
   const lineSpacingFactor = Math.max(0.8, Math.min(3, ent.lineSpacingFactor ?? style?.lineSpacingFactor ?? 1.25));
   const lineStep = effectiveTextHeight * lineSpacingFactor;
   const textAttachment: LeaderAttachmentMode = ent.textAttachment ?? style?.textAttachment ?? 'middle';
+  const textVerticalAlign: 'top' | 'middle' | 'bottom' =
+    ent.textVerticalAlign ??
+    style?.textVerticalAlign ??
+    (textAttachment === 'top' || textAttachment === 'underline_top'
+      ? 'top'
+      : textAttachment === 'bottom' || textAttachment === 'underline_bottom'
+        ? 'bottom'
+        : 'middle');
+  const fontBold = ent.fontBold !== undefined ? ent.fontBold : Boolean(style?.fontBold);
+  const fontItalic = ent.fontItalic !== undefined ? ent.fontItalic : Boolean(style?.fontItalic);
+  const fontUnderline = ent.fontUnderline !== undefined ? ent.fontUnderline : Boolean(style?.fontUnderline);
+  const fontStrikethrough = ent.fontStrikethrough !== undefined ? ent.fontStrikethrough : Boolean(style?.fontStrikethrough);
+  const textRotation = Number.isFinite(ent.textRotation)
+    ? Number(ent.textRotation)
+    : Number.isFinite(style?.textRotation)
+      ? Number(style?.textRotation)
+      : 0;
+  const leaderAnglePreset =
+    ent.leaderAnglePreset !== undefined ? ent.leaderAnglePreset : (style?.leaderAnglePreset ?? null);
   const frameStyle =
     ent.frameStyle !== undefined
       ? ent.frameStyle
@@ -593,7 +842,16 @@ export function computeLeaderLayout(
     });
   }
 
+  const effectiveEntForText: LeaderEntity = {
+    ...ent,
+    textPrefix: ent.textPrefix !== undefined ? ent.textPrefix : style?.textPrefix,
+    textSuffix: ent.textSuffix !== undefined ? ent.textSuffix : style?.textSuffix,
+    prefixSuffixMode: ent.prefixSuffixMode ?? style?.prefixSuffixMode,
+  };
+  const displayText = contentType === 'none' ? '' : formatLeaderDisplayText(effectiveEntForText, doc);
+
   let lines: string[] = [];
+  let lineWidths: number[] = [];
   let textAlign: 'left' | 'center' | 'right' = side === 'right' ? 'left' : 'right';
   let textAnchorX = landingPoint.x + dirX * landingGap;
   let lineYs: number[] = [];
@@ -605,14 +863,15 @@ export function computeLeaderLayout(
   let oppositeAnchor: Point2D = { x: elbowPoint.x, y: elbowPoint.y };
 
   if (contentType === 'block') {
-    const label = (ent.text || '').trim();
+    const label = displayText.trim();
     lines = label ? [label] : [];
     const baseR = Math.max(effectiveTextHeight * 0.72, (ent.tagSize ?? style?.tagSize ?? (ent.textHeight || 180) * 1.1) * annoMul);
     const estW = label
       ? measureTextWidthWorld
         ? measureTextWidthWorld(label, effectiveTextHeight * 0.86, fontFamily)
-        : label.length * effectiveTextHeight * 0.56
+        : label.length * effectiveTextHeight * (fontBold ? 0.6 : 0.56)
       : 0;
+    lineWidths = label ? [estW] : [];
     tagRy = baseR;
     tagRx = tagShape === 'slot' ? Math.max(baseR * 1.5, estW * 0.5 + baseR * 0.65) : Math.max(baseR, estW * 0.5 + effectiveTextHeight * 0.35);
     if (tagShape === 'circle' || tagShape === 'hexagon' || tagShape === 'triangle') {
@@ -635,15 +894,15 @@ export function computeLeaderLayout(
       x: tagCenter.x + dirX * (edgeOffset + landingGap + (ent.doglegLength ?? style?.doglegLength ?? effectiveTextHeight * 0.9) * annoMul),
       y: landingPoint.y,
     };
-  } else if (contentType === 'mtext' && ent.text.length > 0) {
-    lines = wrapLeaderTextLines(ent.text, ent.textWidth ?? style?.textWidth, effectiveTextHeight);
+  } else if (contentType === 'mtext' && displayText.length > 0) {
+    lines = wrapLeaderTextLines(displayText, ent.textWidth ?? style?.textWidth, effectiveTextHeight);
     const widths = lines.map((ln) =>
       measureTextWidthWorld
-        ? measureTextWidthWorld(ln, effectiveTextHeight, fontFamily)
-        : Math.max(0.4, ln.length) * effectiveTextHeight * 0.6
+        ? measureTextWidthWorld(ln, effectiveTextHeight, fontFamily) * (fontBold ? 1.05 : 1)
+        : Math.max(0.4, ln.length) * effectiveTextHeight * (fontBold ? 0.64 : 0.6)
     );
+    lineWidths = widths;
     const contentW = Math.max(effectiveTextHeight * 0.8, ...widths);
-    const totalTextH = Math.max(effectiveTextHeight, (lines.length - 1) * lineStep + effectiveTextHeight);
     const padX = frameStyle === 'capsule' ? effectiveTextHeight * 0.55 : effectiveTextHeight * 0.32;
     const padY = effectiveTextHeight * 0.28;
     const padShift = frameStyle !== 'none' ? padX : 0;
@@ -715,8 +974,26 @@ export function computeLeaderLayout(
     expand(underlineSeg[1]);
   }
   if (frameBox) {
-    expand({ x: frameBox.minX, y: frameBox.minY });
-    expand({ x: frameBox.maxX, y: frameBox.maxY });
+    if (Math.abs(textRotation) > 1e-4 && contentType === 'mtext') {
+      const rad = (textRotation * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const pivot = { x: landingPoint.x, y: landingPoint.y };
+      const corners: Point2D[] = [
+        { x: frameBox.minX, y: frameBox.minY },
+        { x: frameBox.maxX, y: frameBox.minY },
+        { x: frameBox.maxX, y: frameBox.maxY },
+        { x: frameBox.minX, y: frameBox.maxY },
+      ];
+      for (const c of corners) {
+        const dx = c.x - pivot.x;
+        const dy = c.y - pivot.y;
+        expand({ x: pivot.x + dx * cos - dy * sin, y: pivot.y + dx * sin + dy * cos });
+      }
+    } else {
+      expand({ x: frameBox.minX, y: frameBox.minY });
+      expand({ x: frameBox.maxX, y: frameBox.maxY });
+    }
   }
   if (!Number.isFinite(minX)) {
     minX = 0;
@@ -742,10 +1019,18 @@ export function computeLeaderLayout(
     lineStep,
     lines,
     fontFamily,
+    fontBold,
+    fontItalic,
+    fontUnderline,
+    fontStrikethrough,
+    textRotation,
+    leaderAnglePreset,
     textAttachment,
+    textVerticalAlign,
     textAlign,
     textAnchorX,
     lineYs,
+    lineWidths,
     underlineSeg,
     frameStyle,
     frameBox,
@@ -809,7 +1094,7 @@ function pointToSegDist(p: Point2D, a: Point2D, b: Point2D): number {
 export function findClosestLeaderBranch(
   leader: LeaderEntity,
   pickWorld: Point2D,
-  doc?: Pick<DrawingDocument, 'mleaderStyles' | 'textStyles' | 'blocks' | 'settings'>
+  doc?: Partial<Pick<DrawingDocument, 'mleaderStyles' | 'textStyles' | 'blocks' | 'settings' | 'layers' | 'layouts' | 'activeLayoutId'>>
 ): { branchIndex: number; distance: number } | null {
   if (!leader.branches || leader.branches.length === 0) return null;
   const layout = computeLeaderLayout(leader, doc);
@@ -826,6 +1111,52 @@ export function findClosestLeaderBranch(
     }
   }
   return bestIdx >= 0 ? { branchIndex: bestIdx, distance: bestDist } : null;
+}
+
+/**
+ * Finds the closest leader arm (primary or secondary branch) to a world point.
+ * armIndex matches layout.arms index; branchIndex is -1 for primary and 0..N-1 for secondary branches.
+ */
+export function findClosestLeaderArm(
+  leader: LeaderEntity,
+  pickWorld: Point2D,
+  doc?: Partial<Pick<DrawingDocument, 'mleaderStyles' | 'textStyles' | 'blocks' | 'settings' | 'layers' | 'layouts' | 'activeLayoutId'>>
+): { armIndex: number; branchIndex: number; isPrimary: boolean; distance: number } | null {
+  const layout = computeLeaderLayout(leader, doc);
+  let bestArmIdx = -1;
+  let bestBranchIdx = -1;
+  let bestPrimary = true;
+  let bestDist = Infinity;
+  layout.arms.forEach((arm, armIdx) => {
+    for (let i = 0; i < arm.strokePts.length - 1; i++) {
+      const d = pointToSegDist(pickWorld, arm.strokePts[i], arm.strokePts[i + 1]);
+      if (d < bestDist) {
+        bestDist = d;
+        bestArmIdx = armIdx;
+        bestBranchIdx = arm.branchIndex;
+        bestPrimary = arm.isPrimary;
+      }
+    }
+  });
+  return bestArmIdx >= 0
+    ? { armIndex: bestArmIdx, branchIndex: bestBranchIdx, isPrimary: bestPrimary, distance: bestDist }
+    : null;
+}
+
+/**
+ * Maps a leader grip index (from getEntityGrips) to its arm index in layout.arms.
+ */
+export function getLeaderArmIndexForGrip(leader: LeaderEntity, gripIndex: number): number {
+  if (gripIndex < 0) return -1;
+  if (gripIndex < leader.points.length) return 0;
+  let offset = leader.points.length;
+  const branches = leader.branches || [];
+  for (let bi = 0; bi < branches.length; bi++) {
+    const len = branches[bi].length;
+    if (gripIndex < offset + len) return bi + 1;
+    offset += len;
+  }
+  return -1;
 }
 
 /**

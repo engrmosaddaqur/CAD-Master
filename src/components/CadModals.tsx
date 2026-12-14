@@ -1,8 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft, Trash2, ArrowUp, ArrowDown, RotateCcw, SlidersHorizontal, Share2, Clock, HardDrive, FolderOpen, FileText, Monitor, Save } from 'lucide-react';
-import { generateVectorPdf, PAPER_DIMENSIONS_MM } from '../engine/pdfPrint';
+import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft, Trash2, ArrowUp, ArrowDown, RotateCcw, SlidersHorizontal, Share2, Clock, HardDrive, FolderOpen, FileText, Monitor, Save, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Eye } from 'lucide-react';
+import {
+  generateVectorPdf,
+  PAPER_DIMENSIONS_MM,
+  PAPER_SIZE_OPTIONS,
+  PLOTTER_CONFIGS,
+  PLOT_SCALE_PRESETS,
+  PLOT_STYLE_TABLE_OPTIONS,
+} from '../engine/pdfPrint';
+import {
+  renderPlotSheetToCanvas,
+  renderPlotSheetToPngBlob,
+  triggerIframeSystemPrint,
+} from '../engine/plotEngine';
+import { exportToSvg } from '../engine/svgExchange';
 import { saveLocalFileWithPicker, shareLocalFile } from '../engine/localFile';
-import { getPaperSheetFitCamera, renderCadViewport } from '../engine/renderer';
+import { renderCadViewport } from '../engine/renderer';
 import { filterEntitiesForQuickSelect, formatDimensionText, getDocumentBBox } from '../engine/math';
 import {
   UNIT_LIST,
@@ -24,12 +37,24 @@ import {
   getDefaultSingleToolbarConfig,
   getDefaultToolbarConfig,
   getOrderedToolbarTools,
+  type PanelDockSide,
   type SingleToolbarConfig,
   type ToolbarDockSide,
   type ToolbarIconSize,
   type ToolbarId,
+  type WorkspacePanelDockConfig,
   type WorkspaceToolbarConfig,
 } from '../engine/toolbarConfig';
+import {
+  BUILT_IN_WORKSPACE_META,
+  deleteCustomWorkspaceProfile,
+  moveCustomWorkspaceProfile,
+  renameCustomWorkspaceProfile,
+  resetBuiltInWorkspaceProfile,
+  type BuiltInWorkspaceId,
+  type WorkspaceProfile,
+  type WorkspaceSystemState,
+} from '../engine/workspaceManager';
 import { CadToolIcon } from './CadIcons';
 import { UniversalWindow } from './UniversalWindow';
 import type { RecentFileEntry } from '../engine/storage';
@@ -45,6 +70,10 @@ import type {
   OSnapMode,
   PageSetup,
   PaperSizeName,
+  PlotQuality,
+  PlotStyleTableId,
+  PlotterId,
+  ShadePlotMode,
   UnitName,
 } from '../engine/types';
 
@@ -53,6 +82,7 @@ export type ActiveModalType =
   | 'dimstyle'
   | 'units'
   | 'print'
+  | 'pagesetup'
   | 'settings'
   | 'templates'
   | 'dwg_notice'
@@ -60,6 +90,8 @@ export type ActiveModalType =
   | 'save_as'
   | 'tool_guide'
   | 'toolbar_customize'
+  | 'workspace_save_as'
+  | 'workspace_settings'
   | 'qselect'
   | 'multi_viewport'
   | 'text_prompt'
@@ -789,129 +821,222 @@ export const DrawingUnitsModal: React.FC<{
 
 export const PrintPlotModal: React.FC<{
   doc: DrawingDocument;
+  onUpdate?: (updater: (prev: DrawingDocument) => DrawingDocument) => void;
+  initialMode?: 'plot' | 'pagesetup';
   onClose: () => void;
-}> = ({ doc, onClose }) => {
-  const [setup, setSetup] = useState<PageSetup>({
-    paperSize: 'A3',
-    orientation: 'landscape',
-    plotArea: 'extents',
-    scaleMode: 'fit',
-    customScale: 0.02,
-    colorMode: 'color',
-    useLineweights: true,
+}> = ({ doc, onUpdate, initialMode = 'plot', onClose }) => {
+  const activeLayout = useMemo(
+    () => doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0],
+    [doc.layouts, doc.activeLayoutId]
+  );
+  const isPaperLayout = Boolean(activeLayout && !activeLayout.isModel);
+
+  const [setup, setSetup] = useState<PageSetup>(() => {
+    const saved = activeLayout?.pageSetup;
+    const basePaper: PaperSizeName =
+      saved?.paperSize || (!activeLayout?.isModel && activeLayout?.paperSize) || 'A4';
+    const baseOrient: 'landscape' | 'portrait' =
+      saved?.orientation || (!activeLayout?.isModel && activeLayout?.orientation) || 'landscape';
+    return {
+      paperSize: basePaper,
+      orientation: baseOrient,
+      plotArea: saved?.plotArea || (isPaperLayout ? 'layout' : 'extents'),
+      windowMin: saved?.windowMin || { x: 0, y: 0 },
+      windowMax: saved?.windowMax || { x: 1000, y: 1000 },
+      scaleMode: saved?.scaleMode || (isPaperLayout ? 'custom' : 'fit'),
+      customScale: saved?.customScale || (isPaperLayout ? 1 : 0.01),
+      colorMode: saved?.colorMode || 'color',
+      useLineweights: saved?.useLineweights !== false,
+      savedSetupName: saved?.savedSetupName || '<None>',
+      plotterId: saved?.plotterId || 'pdf_vector',
+      plotToFile: saved?.plotToFile ?? false,
+      copies: saved?.copies ?? 1,
+      offsetX: saved?.offsetX ?? 0,
+      offsetY: saved?.offsetY ?? 0,
+      centerPlot: saved?.centerPlot ?? !isPaperLayout,
+      scaleUnit: saved?.scaleUnit || 'mm',
+      scaleLineweights: saved?.scaleLineweights ?? false,
+      plotStyleTable: saved?.plotStyleTable || 'acad',
+      shadePlot: saved?.shadePlot || 'as_displayed',
+      quality: saved?.quality || 'normal',
+      dpi: saved?.dpi ?? 300,
+      plotInBackground: saved?.plotInBackground ?? false,
+      plotTransparency: saved?.plotTransparency ?? false,
+      plotWithStyles: saved?.plotWithStyles ?? true,
+      plotPaperspaceLast: saved?.plotPaperspaceLast ?? true,
+      hidePaperspaceObjects: saved?.hidePaperspaceObjects ?? false,
+      plotStampOn: saved?.plotStampOn ?? false,
+      saveChangesToLayout: saved?.saveChangesToLayout ?? false,
+      plotUpsideDown: saved?.plotUpsideDown ?? false,
+      batchAllLayouts: saved?.batchAllLayouts ?? false,
+    };
   });
+
+  const [showRightPane, setShowRightPane] = useState(true);
+  const [showPropertiesNote, setShowPropertiesNote] = useState(false);
+  const [showAddSetup, setShowAddSetup] = useState(false);
+  const [newSetupName, setNewSetupName] = useState('');
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewZoom, setPreviewZoom] = useState(1);
+  const [pdfStatus, setPdfStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const previewRef = useRef<HTMLCanvasElement | null>(null);
+
+  const plotterInfo = useMemo(
+    () => PLOTTER_CONFIGS.find((p) => p.id === (setup.plotterId || 'pdf_vector')) || PLOTTER_CONFIGS[0],
+    [setup.plotterId]
+  );
+
+  const dimsMm = useMemo(() => {
+    const base = PAPER_DIMENSIONS_MM[setup.paperSize] || PAPER_DIMENSIONS_MM.A4;
+    return setup.orientation === 'landscape'
+      ? { w: base.height, h: base.width }
+      : { w: base.width, h: base.height };
+  }, [setup.paperSize, setup.orientation]);
 
   useEffect(() => {
     const canvas = previewRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const w = 360;
-    const h = 250;
-    canvas.width = w;
-    canvas.height = h;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, w, h);
+    const baseW = previewOpen ? 760 : 320;
+    const aspect = dimsMm.w / Math.max(1, dimsMm.h);
+    const w = aspect >= 1 ? baseW : Math.round(baseW * aspect);
+    const h = aspect >= 1 ? Math.round(baseW / aspect) : baseW;
+    renderPlotSheetToCanvas(doc, setup, canvas, w, h);
+  }, [doc, setup, previewOpen, dimsMm.w, dimsMm.h]);
 
-    const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
-    const isPaperPreview = Boolean(activeLayout && !activeLayout.isModel);
+  const savedSetups = doc.savedPageSetups || {};
+  const savedSetupNames = Object.keys(savedSetups).sort();
 
-    const monoDoc: DrawingDocument = {
-      ...doc,
-      activeLayoutId: isPaperPreview ? activeLayout.id : 'model',
-      layers: doc.layers.map((l) => ({
-        ...l,
-        color:
-          setup.colorMode === 'monochrome'
-            ? '#111827'
-            : l.color.toLowerCase() === '#ffffff'
-              ? isPaperPreview
-                ? '#ffffff'
-                : '#0f172a'
-              : l.color,
-      })),
-      entities: doc.entities.map((e) => ({
-        ...e,
-        color:
-          setup.colorMode === 'monochrome'
-            ? '#111827'
-            : e.color.toLowerCase() === '#ffffff'
-              ? isPaperPreview
-                ? '#ffffff'
-                : '#0f172a'
-              : e.color,
-      })),
-      settings: {
-        ...doc.settings,
-        backgroundColor: isPaperPreview ? '#0a0d12' : '#ffffff',
-        grid: false,
-        lineweightDisplay: setup.useLineweights,
-      },
-    };
-
-    const previewCam = isPaperPreview
-      ? getPaperSheetFitCamera(activeLayout, w, h, 14)
-      : (() => {
-          const bbox = getDocumentBBox(doc.entities, doc.blocks) || { minX: 0, minY: 0, maxX: 1000, maxY: 1000 };
-          const worldW = Math.max(1, bbox.maxX - bbox.minX);
-          const worldH = Math.max(1, bbox.maxY - bbox.minY);
-          const zoom = Math.min((w - 36) / worldW, (h - 46) / worldH) * 0.9;
-          const cx = (bbox.minX + bbox.maxX) / 2;
-          const cy = (bbox.minY + bbox.maxY) / 2;
-          return { panX: w / 2 - cx * zoom, panY: h / 2 + cy * zoom, zoom };
-        })();
-
-    renderCadViewport(
-      ctx,
-      w,
-      h,
-      1,
-      monoDoc,
-      previewCam,
-      {
-        selectedIds: new Set(),
-        hoveredId: null,
-        cursorWorld: null,
-        cursorScreen: null,
-        snapResult: null,
-        selectionBox: null,
-        previewEntities: [],
-        showCrosshair: false,
-      }
-    );
-
-    if (!isPaperPreview) {
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(10, 10, w - 20, h - 20);
+  const applyChangesToLayout = (silent = false) => {
+    if (!onUpdate) {
+      if (!silent) setPdfStatus('Applied setup for current plot session.');
+      return;
     }
-  }, [doc, setup]);
-
-  const [pdfStatus, setPdfStatus] = useState<string | null>(null);
-
-  const buildPdfFilename = () =>
-    `${doc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing'}_${setup.paperSize}.pdf`;
-
-  const handleExportPdf = async () => {
-    const bytes = generateVectorPdf(doc, setup);
-    const filename = buildPdfFilename();
-    const res = await saveLocalFileWithPicker(filename, 'pdf', () => ({
-      bytes,
-      mimeType: 'application/pdf',
+    onUpdate((prev) => ({
+      ...prev,
+      layouts: prev.layouts.map((l) =>
+        l.id === prev.activeLayoutId
+          ? {
+              ...l,
+              paperSize: setup.paperSize,
+              orientation: setup.orientation,
+              pageSetup: { ...setup },
+            }
+          : l
+      ),
     }));
-    if (res.status === 'saved') {
-      setPdfStatus(res.uri ? `Saved to Documents/CAD MASTER/${filename}` : `Saved "${res.fileName}"`);
-    } else if (res.status === 'downloaded') {
-      setPdfStatus(`Downloaded "${res.fileName}"`);
-    } else if (res.status === 'error') {
-      setPdfStatus(res.error);
+    if (!silent) {
+      setPdfStatus(`Applied Page Setup (${setup.paperSize} ${setup.orientation}) to "${activeLayout?.name || 'Layout'}".`);
+    }
+  };
+
+  const handleSaveNamedSetup = () => {
+    const clean = newSetupName.trim();
+    if (!clean) return;
+    const nextSetup: PageSetup = { ...setup, savedSetupName: clean };
+    setSetup(nextSetup);
+    if (onUpdate) {
+      onUpdate((prev) => ({
+        ...prev,
+        savedPageSetups: {
+          ...(prev.savedPageSetups || {}),
+          [clean]: nextSetup,
+        },
+      }));
+    }
+    setNewSetupName('');
+    setShowAddSetup(false);
+    setPdfStatus(`Saved Page Setup preset "${clean}".`);
+  };
+
+  const handleSelectNamedSetup = (name: string) => {
+    if (name === '<None>') {
+      setSetup((prev) => ({ ...prev, savedSetupName: '<None>' }));
+      return;
+    }
+    const found = savedSetups[name];
+    if (found) {
+      setSetup({ ...found, savedSetupName: name });
+      setPdfStatus(`Loaded Page Setup "${name}".`);
+    }
+  };
+
+  const buildPlotFilename = (ext: string) =>
+    `${doc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing'}_${activeLayout?.name || 'Sheet'}_${setup.paperSize}.${ext}`;
+
+  const executePlot = async () => {
+    if (setup.plotterId === 'none') {
+      setPdfStatus('Select a printer/plotter configuration (PDF, System Printer, PNG, or SVG) before plotting.');
+      return;
+    }
+    if (setup.saveChangesToLayout) {
+      applyChangesToLayout(true);
+    }
+    setBusy(true);
+    try {
+      const effectivePlotter = setup.plotterId || 'pdf_vector';
+      if (effectivePlotter === 'browser_print') {
+        const res = await triggerIframeSystemPrint(doc, setup);
+        setPdfStatus(`Sent ${res.printedPages} sheet(s) to System Printer.`);
+        return;
+      }
+      if (effectivePlotter === 'png_raster') {
+        const filename = buildPlotFilename('png');
+        const blob = await renderPlotSheetToPngBlob(doc, setup);
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const res = await saveLocalFileWithPicker(filename, 'png', () => ({
+          bytes,
+          mimeType: 'image/png',
+        }));
+        if (res.status === 'saved' || res.status === 'downloaded') {
+          setPdfStatus(`Plotted High-Res PNG "${res.fileName}".`);
+        } else if (res.status === 'error') {
+          setPdfStatus(res.error);
+        }
+        return;
+      }
+      if (effectivePlotter === 'svg_vector') {
+        const filename = buildPlotFilename('svg');
+        const res = await saveLocalFileWithPicker(filename, 'svg', () => {
+          const { svgText } = exportToSvg(doc, { background: 'light' });
+          return { text: svgText, mimeType: 'image/svg+xml' };
+        });
+        if (res.status === 'saved' || res.status === 'downloaded') {
+          setPdfStatus(`Plotted Vector SVG "${res.fileName}".`);
+        } else if (res.status === 'error') {
+          setPdfStatus(res.error);
+        }
+        return;
+      }
+
+      // Default: CAD MASTER Vector PDF
+      const bytes = generateVectorPdf(doc, setup);
+      const filename = buildPlotFilename('pdf');
+      const res = await saveLocalFileWithPicker(filename, 'pdf', () => ({
+        bytes,
+        mimeType: 'application/pdf',
+      }));
+      if (res.status === 'saved') {
+        setPdfStatus(
+          res.uri
+            ? `Plotted PDF to Documents/CAD MASTER/${filename}`
+            : `Plotted Vector PDF "${res.fileName}".`
+        );
+      } else if (res.status === 'downloaded') {
+        setPdfStatus(`Plotted & downloaded "${res.fileName}".`);
+      } else if (res.status === 'error') {
+        setPdfStatus(res.error);
+      }
+    } catch (err) {
+      setPdfStatus(err instanceof Error ? err.message : 'Plot operation failed.');
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleSharePdf = async () => {
     const bytes = generateVectorPdf(doc, setup);
-    const filename = buildPdfFilename();
+    const filename = buildPlotFilename('pdf');
     const res = await shareLocalFile(filename, { bytes, mimeType: 'application/pdf' });
     if (res.shared) {
       setPdfStatus(`Shared "${filename}"`);
@@ -920,136 +1045,721 @@ export const PrintPlotModal: React.FC<{
     }
   };
 
-  return (
-    <ModalShell title="Plot / Page Setup & Vector PDF Export" onClose={onClose} width="max-w-2xl">
-      <div className="grid grid-cols-1 md:grid-cols-[1fr_360px] gap-4">
-        <div className="space-y-2.5 text-xs">
-          <Field label="Paper Size">
-            <select
-              value={setup.paperSize}
-              onChange={(e) => setSetup({ ...setup, paperSize: e.target.value as PaperSizeName })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1.5 text-white"
-            >
-              {(Object.keys(PAPER_DIMENSIONS_MM) as PaperSizeName[]).map((sz) => (
-                <option key={sz} value={sz}>
-                  {sz} ({PAPER_DIMENSIONS_MM[sz].width} × {PAPER_DIMENSIONS_MM[sz].height} mm)
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Orientation">
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['landscape', 'portrait'] as const).map((o) => (
-                <button
-                  key={o}
-                  onClick={() => setSetup({ ...setup, orientation: o })}
-                  className={`py-1.5 rounded border capitalize ${
-                    setup.orientation === o
-                      ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
-                      : 'bg-[#15181e] border-[#343b48] text-[#94a3b8]'
-                  }`}
-                >
-                  {o}
-                </button>
-              ))}
-            </div>
-          </Field>
-          <Field label="Plot Scale">
-            <select
-              value={setup.scaleMode}
-              onChange={(e) => setSetup({ ...setup, scaleMode: e.target.value as 'fit' | 'custom' })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1.5 text-white"
-            >
-              <option value="fit">Fit to Paper</option>
-              <option value="custom">Custom Scale Factor</option>
-            </select>
-          </Field>
-          {setup.scaleMode === 'custom' && (
-            <Field label="Scale Ratio (mm/unit)">
-              <input
-                type="number"
-                step="0.005"
-                value={setup.customScale}
-                onChange={(e) => setSetup({ ...setup, customScale: Math.max(0.0001, parseFloat(e.target.value) || 0.01) })}
-                className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
-              />
-            </Field>
-          )}
-          <Field label="Plot Style">
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                onClick={() => setSetup({ ...setup, colorMode: 'color' })}
-                className={`py-1.5 rounded border ${
-                  setup.colorMode === 'color'
-                    ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
-                    : 'bg-[#15181e] border-[#343b48] text-[#94a3b8]'
-                }`}
-              >
-                Color Plot
-              </button>
-              <button
-                onClick={() => setSetup({ ...setup, colorMode: 'monochrome' })}
-                className={`py-1.5 rounded border ${
-                  setup.colorMode === 'monochrome'
-                    ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
-                    : 'bg-[#15181e] border-[#343b48] text-[#94a3b8]'
-                }`}
-              >
-                Monochrome
-              </button>
-            </div>
-          </Field>
-          <label className="flex items-center gap-2 pt-1 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={setup.useLineweights}
-              onChange={(e) => setSetup({ ...setup, useLineweights: e.target.checked })}
-            />
-            <span>Plot Object Lineweights</span>
-          </label>
+  // Scale ratio helpers: customScale is paper-mm per model unit (e.g. 1:100 => 0.01 => 1 mm = 100 unit)
+  const scaleFactorMultiplier = setup.scaleUnit === 'inch' ? 25.4 : 1;
+  const unitsPerPaperUnit =
+    setup.customScale > 0
+      ? Number((scaleFactorMultiplier / setup.customScale).toFixed(4))
+      : 1;
+  const matchedPreset = PLOT_SCALE_PRESETS.find(
+    (p) => Math.abs(p.mmPerUnit - setup.customScale) < 1e-6
+  );
 
-          <div className="pt-3 flex gap-2">
+  const modalTitle =
+    previewOpen
+      ? `Plot Preview - ${activeLayout?.name || 'Model'} (${setup.paperSize})`
+      : initialMode === 'pagesetup'
+        ? `Page Setup - ${activeLayout?.name || 'Model'}`
+        : `Plot - ${activeLayout?.name || 'Model'}`;
+
+  if (previewOpen) {
+    return (
+      <ModalShell title={modalTitle} onClose={onClose} width="max-w-4xl">
+        <div className="space-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#161a22] border border-[#2f3644] rounded px-2.5 py-1.5">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPreviewZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                className="px-2 py-1 rounded bg-[#242b38] hover:bg-[#323b4d] text-[#e2e8f0] border border-[#3a4354] flex items-center gap-1"
+              >
+                <ZoomOut size={13} />
+                Zoom Out
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
+                className="px-2 py-1 rounded bg-[#242b38] hover:bg-[#323b4d] text-[#e2e8f0] border border-[#3a4354] flex items-center gap-1"
+              >
+                <ZoomIn size={13} />
+                Zoom In
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewZoom(1)}
+                className="px-2 py-1 rounded bg-[#242b38] hover:bg-[#323b4d] text-[#cbd5e1] border border-[#3a4354]"
+              >
+                Fit ({Math.round(previewZoom * 100)}%)
+              </button>
+            </div>
+            <div className="text-[11px] text-[#94a3b8] tabular-nums">
+              {setup.paperSize} ({Math.round(dimsMm.w)} × {Math.round(dimsMm.h)} MM) ·{' '}
+              {setup.orientation.toUpperCase()} ·{' '}
+              {PLOT_STYLE_TABLE_OPTIONS.find((t) => t.id === (setup.plotStyleTable || 'acad'))?.label}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewOpen(false);
+                  void executePlot();
+                }}
+                className="px-3 py-1 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold flex items-center gap-1.5"
+              >
+                <Printer size={13} />
+                Plot
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewOpen(false)}
+                className="px-3 py-1 rounded bg-[#2c3442] hover:bg-[#3a4456] text-white border border-[#424c5f]"
+              >
+                Close Preview
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-[#4b5563] border border-[#343b48] rounded p-4 max-h-[62vh] overflow-auto flex items-center justify-center">
+            <canvas
+              ref={previewRef}
+              style={{ transform: `scale(${previewZoom})`, transformOrigin: 'center center' }}
+              className="bg-white shadow-2xl border border-[#0f172a] transition-transform"
+            />
+          </div>
+        </div>
+      </ModalShell>
+    );
+  }
+
+  return (
+    <ModalShell
+      title={modalTitle}
+      subtitle={`${doc.metadata.filename || 'Drawing1.dwg'} · ${isPaperLayout ? 'Paper Space' : 'Model Space'}`}
+      onClose={onClose}
+      width={showRightPane ? 'max-w-3xl' : 'max-w-lg'}
+    >
+      <div className="space-y-3 text-xs text-[#dce3ed]">
+        <div className={`grid gap-3 ${showRightPane ? 'grid-cols-1 md:grid-cols-[1.28fr_0.92fr]' : 'grid-cols-1'}`}>
+          {/* LEFT PANE: Page setup, Printer/plotter, Paper size, Copies, Plot area, Offset, Scale */}
+          <div className="space-y-2.5">
+            {/* 1. Page setup */}
+            <fieldset className="border border-[#343b48] rounded px-2.5 pt-1.5 pb-2 bg-[#161a22]">
+              <legend className="px-1 text-[11px] font-semibold text-[#cbd5e1]">Page setup</legend>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-[#94a3b8] w-11 shrink-0">Name:</span>
+                <select
+                  value={setup.savedSetupName || '<None>'}
+                  onChange={(e) => handleSelectNamedSetup(e.target.value)}
+                  className="flex-1 bg-[#11141a] border border-[#343b48] rounded px-2 py-1 text-white"
+                >
+                  <option value="<None>">&lt;None&gt;</option>
+                  {savedSetupNames.map((nm) => (
+                    <option key={nm} value={nm}>
+                      {nm}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setShowAddSetup((v) => !v)}
+                  className="px-2.5 py-1 rounded bg-[#252c38] hover:bg-[#313a4a] border border-[#3a4354] text-[#e2e8f0] shrink-0"
+                >
+                  Add...
+                </button>
+              </div>
+              {showAddSetup && (
+                <div className="mt-2 flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newSetupName}
+                    onChange={(e) => setNewSetupName(e.target.value)}
+                    placeholder="Preset name (e.g. A3-PDF-Mono)"
+                    className="flex-1 bg-[#11141a] border border-[#38bdf8]/60 rounded px-2 py-1 text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveNamedSetup}
+                    className="px-2.5 py-1 rounded bg-[#38bdf8] text-[#0f172a] font-semibold"
+                  >
+                    Save
+                  </button>
+                </div>
+              )}
+            </fieldset>
+
+            {/* 2. Printer/plotter */}
+            <fieldset className="border border-[#343b48] rounded px-2.5 pt-1.5 pb-2 bg-[#161a22] space-y-1.5">
+              <legend className="px-1 text-[11px] font-semibold text-[#cbd5e1]">Printer/plotter</legend>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-[#94a3b8] w-11 shrink-0">Name:</span>
+                <select
+                  value={setup.plotterId || 'pdf_vector'}
+                  onChange={(e) =>
+                    setSetup((prev) => ({
+                      ...prev,
+                      plotterId: e.target.value as PlotterId,
+                    }))
+                  }
+                  className="flex-1 bg-[#11141a] border border-[#343b48] rounded px-2 py-1 text-white"
+                >
+                  {PLOTTER_CONFIGS.map((cfg) => (
+                    <option key={cfg.id} value={cfg.id}>
+                      {cfg.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setShowPropertiesNote((v) => !v)}
+                  className="px-2.5 py-1 rounded bg-[#252c38] hover:bg-[#313a4a] border border-[#3a4354] text-[#e2e8f0] shrink-0"
+                >
+                  Properties...
+                </button>
+              </div>
+
+              <div className="grid grid-cols-[1fr_86px] gap-2 items-center pt-0.5">
+                <div className="space-y-0.5 text-[11px] leading-snug">
+                  <div className="flex gap-2">
+                    <span className="text-[#94a3b8] w-16 shrink-0">Plotter:</span>
+                    <span className="text-[#e2e8f0] truncate">{plotterInfo.plotter}</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <span className="text-[#94a3b8] w-16 shrink-0">Where:</span>
+                    <span className="text-[#cbd5e1] truncate">{plotterInfo.where}</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <span className="text-[#94a3b8] w-16 shrink-0">Description:</span>
+                    <span className="text-[#94a3b8] line-clamp-2">{plotterInfo.description}</span>
+                  </div>
+                  <label className="flex items-center gap-1.5 pt-1 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      disabled={!plotterInfo.supportsPlotToFile}
+                      checked={Boolean(setup.plotToFile && plotterInfo.supportsPlotToFile)}
+                      onChange={(e) => setSetup((prev) => ({ ...prev, plotToFile: e.target.checked }))}
+                    />
+                    <span className={!plotterInfo.supportsPlotToFile ? 'text-[#64748b]' : 'text-[#e2e8f0]'}>
+                      Plot to file
+                    </span>
+                  </label>
+                </div>
+
+                {/* Live Paper Dimension Schematic matching AutoCAD Plot thumbnail */}
+                <div
+                  className="flex flex-col items-center justify-center bg-[#11141a] border border-[#2d3442] rounded p-1.5 h-[84px]"
+                  title={`Effective paper size: ${Math.round(dimsMm.w)} × ${Math.round(dimsMm.h)} mm`}
+                >
+                  <div className="text-[9.5px] font-mono-cad text-[#cbd5e1] tabular-nums mb-0.5">
+                    {Math.round(dimsMm.w)} MM
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <div
+                      className="border border-[#94a3b8] bg-[#1e293b]"
+                      style={{
+                        width: setup.orientation === 'landscape' ? 38 : 26,
+                        height: setup.orientation === 'landscape' ? 26 : 38,
+                        backgroundImage:
+                          'repeating-linear-gradient(45deg, rgba(148,163,184,0.28) 0, rgba(148,163,184,0.28) 1px, transparent 1px, transparent 4px)',
+                      }}
+                    />
+                    <span
+                      className="text-[9px] font-mono-cad text-[#cbd5e1] tabular-nums"
+                      style={{ writingMode: 'vertical-rl' }}
+                    >
+                      {Math.round(dimsMm.h)} MM
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {showPropertiesNote && (
+                <div className="px-2 py-1 rounded bg-[#10141c] border border-[#38bdf8]/30 text-[10.5px] text-[#7dd3fc]">
+                  Driver: {plotterInfo.name} · Printable margins: 10 mm · Vector Precision: 0.01 pt · Transparency & Alpha ExtGState ready.
+                </div>
+              )}
+            </fieldset>
+
+            {/* 3. Paper size & Number of copies */}
+            <div className="grid grid-cols-[1fr_110px] gap-2">
+              <fieldset className="border border-[#343b48] rounded px-2.5 pt-1 pb-2 bg-[#161a22]">
+                <legend className="px-1 text-[11px] font-semibold text-[#cbd5e1]">Paper size</legend>
+                <select
+                  value={setup.paperSize}
+                  onChange={(e) =>
+                    setSetup((prev) => ({ ...prev, paperSize: e.target.value as PaperSizeName }))
+                  }
+                  className="w-full bg-[#11141a] border border-[#343b48] rounded px-2 py-1 text-white"
+                >
+                  {PAPER_SIZE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </fieldset>
+              <fieldset className="border border-[#343b48] rounded px-2.5 pt-1 pb-2 bg-[#161a22]">
+                <legend className="px-1 text-[11px] font-semibold text-[#cbd5e1]">Number of copies</legend>
+                <input
+                  type="number"
+                  min={1}
+                  max={99}
+                  value={setup.copies ?? 1}
+                  onChange={(e) =>
+                    setSetup((prev) => ({
+                      ...prev,
+                      copies: Math.max(1, Math.min(99, parseInt(e.target.value, 10) || 1)),
+                    }))
+                  }
+                  className="w-full bg-[#11141a] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
+                />
+              </fieldset>
+            </div>
+
+            {/* 4. Plot area & Offset vs Plot scale */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="space-y-2">
+                <fieldset className="border border-[#343b48] rounded px-2.5 pt-1 pb-2 bg-[#161a22] space-y-1.5">
+                  <legend className="px-1 text-[11px] font-semibold text-[#cbd5e1]">Plot area</legend>
+                  <span className="text-[10.5px] text-[#94a3b8] block">What to plot:</span>
+                  <select
+                    value={setup.plotArea}
+                    onChange={(e) =>
+                      setSetup((prev) => ({
+                        ...prev,
+                        plotArea: e.target.value as PageSetup['plotArea'],
+                      }))
+                    }
+                    className="w-full bg-[#11141a] border border-[#343b48] rounded px-2 py-1 text-white"
+                  >
+                    {isPaperLayout && <option value="layout">Layout</option>}
+                    <option value="display">Display</option>
+                    <option value="extents">Extents</option>
+                    <option value="limits">Limits</option>
+                    <option value="window">Window</option>
+                  </select>
+                  {setup.plotArea === 'window' && (
+                    <div className="grid grid-cols-2 gap-1 pt-1 text-[10px]">
+                      <input
+                        type="number"
+                        placeholder="Min X"
+                        value={setup.windowMin?.x ?? 0}
+                        onChange={(e) =>
+                          setSetup((prev) => ({
+                            ...prev,
+                            windowMin: { x: parseFloat(e.target.value) || 0, y: prev.windowMin?.y ?? 0 },
+                          }))
+                        }
+                        className="bg-[#11141a] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                      />
+                      <input
+                        type="number"
+                        placeholder="Min Y"
+                        value={setup.windowMin?.y ?? 0}
+                        onChange={(e) =>
+                          setSetup((prev) => ({
+                            ...prev,
+                            windowMin: { x: prev.windowMin?.x ?? 0, y: parseFloat(e.target.value) || 0 },
+                          }))
+                        }
+                        className="bg-[#11141a] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                      />
+                      <input
+                        type="number"
+                        placeholder="Max X"
+                        value={setup.windowMax?.x ?? 1000}
+                        onChange={(e) =>
+                          setSetup((prev) => ({
+                            ...prev,
+                            windowMax: { x: parseFloat(e.target.value) || 0, y: prev.windowMax?.y ?? 1000 },
+                          }))
+                        }
+                        className="bg-[#11141a] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                      />
+                      <input
+                        type="number"
+                        placeholder="Max Y"
+                        value={setup.windowMax?.y ?? 1000}
+                        onChange={(e) =>
+                          setSetup((prev) => ({
+                            ...prev,
+                            windowMax: { x: prev.windowMax?.x ?? 1000, y: parseFloat(e.target.value) || 0 },
+                          }))
+                        }
+                        className="bg-[#11141a] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                      />
+                    </div>
+                  )}
+                </fieldset>
+
+                <fieldset className="border border-[#343b48] rounded px-2.5 pt-1 pb-2 bg-[#161a22] space-y-1.5">
+                  <legend className="px-1 text-[11px] font-semibold text-[#cbd5e1]">
+                    Plot offset (origin set to printable area)
+                  </legend>
+                  <div className="grid grid-cols-[16px_1fr_24px_1fr] items-center gap-1">
+                    <span className="text-[#94a3b8]">X:</span>
+                    <input
+                      type="number"
+                      step="1"
+                      disabled={Boolean(setup.centerPlot)}
+                      value={setup.offsetX ?? 0}
+                      onChange={(e) =>
+                        setSetup((prev) => ({ ...prev, offsetX: parseFloat(e.target.value) || 0 }))
+                      }
+                      className="w-full bg-[#11141a] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums disabled:opacity-45"
+                    />
+                    <span className="text-[#94a3b8] text-[10.5px]">mm</span>
+                    <label className="flex items-center gap-1 text-[10.5px] cursor-pointer whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(setup.centerPlot)}
+                        onChange={(e) =>
+                          setSetup((prev) => ({ ...prev, centerPlot: e.target.checked }))
+                        }
+                      />
+                      <span>Center the plot</span>
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-[16px_96px_24px] items-center gap-1">
+                    <span className="text-[#94a3b8]">Y:</span>
+                    <input
+                      type="number"
+                      step="1"
+                      disabled={Boolean(setup.centerPlot)}
+                      value={setup.offsetY ?? 0}
+                      onChange={(e) =>
+                        setSetup((prev) => ({ ...prev, offsetY: parseFloat(e.target.value) || 0 }))
+                      }
+                      className="w-full bg-[#11141a] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums disabled:opacity-45"
+                    />
+                    <span className="text-[#94a3b8] text-[10.5px]">mm</span>
+                  </div>
+                </fieldset>
+              </div>
+
+              <fieldset className="border border-[#343b48] rounded px-2.5 pt-1 pb-2 bg-[#161a22] space-y-1.5">
+                <legend className="px-1 text-[11px] font-semibold text-[#cbd5e1]">Plot scale</legend>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={setup.scaleMode === 'fit'}
+                    onChange={(e) =>
+                      setSetup((prev) => ({
+                        ...prev,
+                        scaleMode: e.target.checked ? 'fit' : 'custom',
+                      }))
+                    }
+                  />
+                  <span>Fit to paper</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-[#94a3b8] w-10 shrink-0">Scale:</span>
+                  <select
+                    disabled={setup.scaleMode === 'fit'}
+                    value={matchedPreset ? matchedPreset.label : 'Custom'}
+                    onChange={(e) => {
+                      const found = PLOT_SCALE_PRESETS.find((p) => p.label === e.target.value);
+                      if (found) {
+                        setSetup((prev) => ({
+                          ...prev,
+                          scaleMode: 'custom',
+                          customScale: found.mmPerUnit,
+                        }));
+                      }
+                    }}
+                    className="flex-1 bg-[#11141a] border border-[#343b48] rounded px-2 py-1 text-white disabled:opacity-45"
+                  >
+                    {PLOT_SCALE_PRESETS.map((p) => (
+                      <option key={p.label} value={p.label}>
+                        {p.label}
+                      </option>
+                    ))}
+                    {!matchedPreset && <option value="Custom">Custom</option>}
+                  </select>
+                </div>
+                <div className="grid grid-cols-[1fr_70px] gap-1.5 items-center">
+                  <input
+                    type="number"
+                    disabled
+                    value={1}
+                    className="bg-[#11141a] border border-[#343b48] rounded px-2 py-0.5 text-[#cbd5e1] tabular-nums opacity-75"
+                  />
+                  <select
+                    disabled={setup.scaleMode === 'fit'}
+                    value={setup.scaleUnit || 'mm'}
+                    onChange={(e) =>
+                      setSetup((prev) => ({
+                        ...prev,
+                        scaleUnit: e.target.value as 'mm' | 'inch',
+                      }))
+                    }
+                    className="bg-[#11141a] border border-[#343b48] rounded px-1.5 py-0.5 text-white disabled:opacity-45"
+                  >
+                    <option value="mm">mm</option>
+                    <option value="inch">inch</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-[1fr_70px] gap-1.5 items-center">
+                  <input
+                    type="number"
+                    step="1"
+                    min={0.001}
+                    disabled={setup.scaleMode === 'fit'}
+                    value={unitsPerPaperUnit}
+                    onChange={(e) => {
+                      const unitsVal = Math.max(0.001, parseFloat(e.target.value) || 1);
+                      setSetup((prev) => ({
+                        ...prev,
+                        scaleMode: 'custom',
+                        customScale: scaleFactorMultiplier / unitsVal,
+                      }));
+                    }}
+                    className="bg-[#11141a] border border-[#343b48] rounded px-2 py-0.5 text-white tabular-nums disabled:opacity-45"
+                  />
+                  <span className="text-[11px] text-[#94a3b8]">unit</span>
+                </div>
+                <label className="flex items-center gap-1.5 pt-0.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(setup.scaleLineweights)}
+                    onChange={(e) =>
+                      setSetup((prev) => ({ ...prev, scaleLineweights: e.target.checked }))
+                    }
+                  />
+                  <span>Scale lineweights</span>
+                </label>
+              </fieldset>
+            </div>
+          </div>
+
+          {/* RIGHT PANE: Plot style table, Shaded viewport options, Plot options, Drawing orientation + Mini Preview */}
+          {showRightPane && (
+            <div className="space-y-2">
+              <fieldset className="border border-[#343b48] rounded px-2.5 pt-1 pb-2 bg-[#161a22]">
+                <legend className="px-1 text-[11px] font-semibold text-[#cbd5e1]">
+                  Plot style table (pen assignments)
+                </legend>
+                <select
+                  value={setup.plotStyleTable || 'acad'}
+                  onChange={(e) => {
+                    const nextTable = e.target.value as PlotStyleTableId;
+                    setSetup((prev) => ({
+                      ...prev,
+                      plotStyleTable: nextTable,
+                      colorMode: nextTable === 'monochrome' ? 'monochrome' : 'color',
+                    }));
+                  }}
+                  className="w-full bg-[#11141a] border border-[#343b48] rounded px-2 py-1 text-white"
+                >
+                  {PLOT_STYLE_TABLE_OPTIONS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </fieldset>
+
+              <fieldset className="border border-[#343b48] rounded px-2.5 pt-1 pb-2 bg-[#161a22] space-y-1.5">
+                <legend className="px-1 text-[11px] font-semibold text-[#cbd5e1]">
+                  Shaded viewport options
+                </legend>
+                <div className="grid grid-cols-[72px_1fr] items-center gap-1.5">
+                  <span className="text-[11px] text-[#94a3b8]">Shade plot:</span>
+                  <select
+                    value={setup.shadePlot || 'as_displayed'}
+                    onChange={(e) =>
+                      setSetup((prev) => ({ ...prev, shadePlot: e.target.value as ShadePlotMode }))
+                    }
+                    className="bg-[#11141a] border border-[#343b48] rounded px-2 py-0.5 text-white"
+                  >
+                    <option value="as_displayed">As displayed</option>
+                    <option value="wireframe">Wireframe</option>
+                    <option value="hidden">Hidden</option>
+                    <option value="rendered">Rendered</option>
+                  </select>
+                  <span className="text-[11px] text-[#94a3b8]">Quality:</span>
+                  <select
+                    value={setup.quality || 'normal'}
+                    onChange={(e) =>
+                      setSetup((prev) => ({ ...prev, quality: e.target.value as PlotQuality }))
+                    }
+                    className="bg-[#11141a] border border-[#343b48] rounded px-2 py-0.5 text-white"
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="normal">Normal</option>
+                    <option value="presentation">Presentation</option>
+                    <option value="maximum">Maximum</option>
+                  </select>
+                  <span className="text-[11px] text-[#94a3b8]">DPI:</span>
+                  <input
+                    type="number"
+                    min={72}
+                    max={1200}
+                    step={50}
+                    value={setup.dpi ?? 300}
+                    onChange={(e) =>
+                      setSetup((prev) => ({
+                        ...prev,
+                        dpi: Math.max(72, Math.min(1200, parseInt(e.target.value, 10) || 300)),
+                      }))
+                    }
+                    className="bg-[#11141a] border border-[#343b48] rounded px-2 py-0.5 text-white tabular-nums"
+                  />
+                </div>
+              </fieldset>
+
+              <fieldset className="border border-[#343b48] rounded px-2.5 pt-1 pb-2 bg-[#161a22] space-y-1 text-[11px]">
+                <legend className="px-1 text-[11px] font-semibold text-[#cbd5e1]">Plot options</legend>
+                {[
+                  { key: 'plotInBackground' as const, label: 'Plot in background' },
+                  { key: 'useLineweights' as const, label: 'Plot object lineweights' },
+                  { key: 'plotTransparency' as const, label: 'Plot transparency' },
+                  { key: 'plotWithStyles' as const, label: 'Plot with plot styles' },
+                  { key: 'plotPaperspaceLast' as const, label: 'Plot paperspace last' },
+                  { key: 'hidePaperspaceObjects' as const, label: 'Hide paperspace objects' },
+                  { key: 'plotStampOn' as const, label: 'Plot stamp on' },
+                  { key: 'saveChangesToLayout' as const, label: 'Save changes to layout' },
+                  { key: 'batchAllLayouts' as const, label: 'Batch plot all Paper Layouts' },
+                ].map((opt) => (
+                  <label key={opt.key} className="flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(setup[opt.key])}
+                      onChange={(e) =>
+                        setSetup((prev) => ({ ...prev, [opt.key]: e.target.checked }))
+                      }
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                ))}
+              </fieldset>
+
+              <fieldset className="border border-[#343b48] rounded px-2.5 pt-1 pb-2 bg-[#161a22]">
+                <legend className="px-1 text-[11px] font-semibold text-[#cbd5e1]">Drawing orientation</legend>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="space-y-1">
+                    {(['portrait', 'landscape'] as const).map((o) => (
+                      <label key={o} className="flex items-center gap-1.5 cursor-pointer capitalize">
+                        <input
+                          type="radio"
+                          name="cad_plot_orientation"
+                          checked={setup.orientation === o}
+                          onChange={() => setSetup((prev) => ({ ...prev, orientation: o }))}
+                        />
+                        <span>{o}</span>
+                      </label>
+                    ))}
+                    <label className="flex items-center gap-1.5 cursor-pointer pt-0.5">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(setup.plotUpsideDown)}
+                        onChange={(e) =>
+                          setSetup((prev) => ({ ...prev, plotUpsideDown: e.target.checked }))
+                        }
+                      />
+                      <span>Plot upside-down</span>
+                    </label>
+                  </div>
+
+                  {/* Classic AutoCAD 'A' Orientation Schematic */}
+                  <div
+                    className="w-14 h-12 bg-[#11141a] border border-[#2d3442] rounded flex items-center justify-center shrink-0"
+                    title="Orientation preview"
+                  >
+                    <div
+                      className="border border-[#60a5fa] bg-white flex items-center justify-center text-[#2563eb] font-bold text-sm leading-none transition-transform"
+                      style={{
+                        width: setup.orientation === 'landscape' ? 32 : 22,
+                        height: setup.orientation === 'landscape' ? 22 : 32,
+                        transform: setup.plotUpsideDown ? 'rotate(180deg)' : undefined,
+                      }}
+                    >
+                      A
+                    </div>
+                  </div>
+                </div>
+              </fieldset>
+
+              {/* Compact Live Sheet Thumbnail Preview */}
+              <div className="flex items-center gap-2 bg-[#11141a] border border-[#2d3442] rounded p-1.5">
+                <canvas
+                  ref={previewRef}
+                  className="w-[104px] h-[72px] rounded-xs border border-[#343b48] bg-white shrink-0 object-contain"
+                />
+                <div className="text-[10.5px] text-[#94a3b8] leading-snug">
+                  <div className="font-semibold text-[#e2e8f0]">{activeLayout?.name || 'Model'}</div>
+                  <div>{setup.paperSize} · {setup.orientation}</div>
+                  <div>{setup.scaleMode === 'fit' ? 'Fit to paper' : `1:${Math.round(1 / Math.max(1e-6, setup.customScale))}`}</div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {!showRightPane && (
+          <canvas ref={previewRef} className="hidden" />
+        )}
+
+        {pdfStatus && (
+          <div className="px-2.5 py-1.5 rounded bg-[#0f2936] border border-[#0284c7]/40 text-[11px] text-[#7dd3fc]">
+            {pdfStatus}
+          </div>
+        )}
+
+        {/* Footer Action Bar matching AutoCAD Plot Dialog */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#2f3644]">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={handleExportPdf}
-              className="flex-1 py-2 px-3 bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold rounded flex items-center justify-center gap-1.5 transition-colors"
+              onClick={() => setPreviewOpen(true)}
+              className="px-3 py-1.5 rounded bg-[#252c38] hover:bg-[#313a4a] text-[#e2e8f0] border border-[#3a4354] flex items-center gap-1.5"
             >
-              <Download size={14} />
-              Save PDF
+              <Eye size={13} />
+              Preview...
             </button>
             <button
               type="button"
               onClick={handleSharePdf}
               title="Share Vector PDF"
-              className="py-2 px-3 bg-[#242b38] hover:bg-[#323b4d] text-[#7dd3fc] rounded flex items-center justify-center gap-1.5 border border-[#38bdf8]/35"
+              className="px-2.5 py-1.5 rounded bg-[#252c38] hover:bg-[#313a4a] text-[#7dd3fc] border border-[#38bdf8]/35 flex items-center gap-1"
             >
-              <Share2 size={14} />
+              <Share2 size={13} />
               Share
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => applyChangesToLayout(false)}
+              className="px-3 py-1.5 rounded bg-[#252c38] hover:bg-[#313a4a] text-[#e2e8f0] border border-[#3a4354]"
+            >
+              Apply to Layout
             </button>
             <button
               type="button"
-              onClick={() => window.print()}
-              className="py-2 px-3 bg-[#2c3442] hover:bg-[#3b4556] text-white rounded flex items-center justify-center gap-1.5 border border-[#424c5f]"
+              disabled={busy}
+              onClick={() => void executePlot()}
+              className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] disabled:opacity-50 text-[#0f172a] font-semibold flex items-center gap-1.5 transition-colors"
             >
-              <Printer size={14} />
-              Print
+              {setup.plotterId === 'browser_print' ? <Printer size={13} /> : <Download size={13} />}
+              {busy ? 'Plotting...' : 'OK'}
             </button>
-          </div>
-          {pdfStatus && (
-            <div className="px-2.5 py-1.5 rounded bg-[#0f2936] border border-[#0284c7]/40 text-[11px] text-[#7dd3fc]">
-              {pdfStatus}
-            </div>
-          )}
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold text-[#94a3b8]">PRINT PREVIEW ({setup.paperSize})</div>
-          <canvas
-            ref={previewRef}
-            className="w-full rounded border border-[#343b48] bg-white"
-          />
-          <div className="text-[11px] text-[#94a3b8]">
-            Vector PDF 1.4 output preserves crisp geometry, hatch fills, wipeout masks, layer transparency, lineweights, and title block border.
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-1.5 rounded bg-[#252c38] hover:bg-[#313a4a] text-[#cbd5e1] border border-[#3a4354]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowRightPane((v) => !v)}
+              title={showRightPane ? 'Collapse More Options' : 'Expand More Options'}
+              aria-label={showRightPane ? 'Collapse More Options' : 'Expand More Options'}
+              className="w-7 h-7 rounded bg-[#252c38] hover:bg-[#313a4a] text-[#cbd5e1] border border-[#3a4354] flex items-center justify-center"
+            >
+              {showRightPane ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
+            </button>
           </div>
         </div>
       </div>
@@ -2915,7 +3625,22 @@ export const ToolbarCustomizeModal: React.FC<{
   initialTab?: ToolbarId;
   onChange: (next: WorkspaceToolbarConfig) => void;
   onClose: () => void;
-}> = ({ config, initialTab = 'draw', onChange, onClose }) => {
+  activeWorkspaceName?: string;
+  panelDockConfig?: WorkspacePanelDockConfig;
+  onChangePanelDockConfig?: (next: WorkspacePanelDockConfig) => void;
+  onResetToWorkspaceDefault?: () => void;
+  onSaveWorkspaceAs?: () => void;
+}> = ({
+  config,
+  initialTab = 'draw',
+  onChange,
+  onClose,
+  activeWorkspaceName,
+  panelDockConfig,
+  onChangePanelDockConfig,
+  onResetToWorkspaceDefault,
+  onSaveWorkspaceAs,
+}) => {
   const [activeTab, setActiveTab] = useState<ToolbarId>(initialTab);
   const current = config[activeTab];
   const master = TOOLBAR_MASTER_TOOLS[activeTab];
@@ -2974,8 +3699,69 @@ export const ToolbarCustomizeModal: React.FC<{
   };
 
   return (
-    <ModalShell title="Customize Toolbars & Docking Bars" onClose={onClose} width="max-w-3xl">
+    <ModalShell
+      title="Customize Workspace, Toolbars & Palettes"
+      subtitle={activeWorkspaceName ? `Active Workspace: ${activeWorkspaceName}` : undefined}
+      onClose={onClose}
+      width="max-w-3xl"
+    >
       <div className="space-y-3 text-xs">
+        {(panelDockConfig || onSaveWorkspaceAs) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded bg-[#141820] border border-[#2c3442]">
+            {panelDockConfig && onChangePanelDockConfig ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94a3b8]">
+                  Layer &amp; Property Palettes:
+                </span>
+                <label className="flex items-center gap-1.5 cursor-pointer text-[#e2e8f0]">
+                  <input
+                    type="checkbox"
+                    checked={panelDockConfig.visible}
+                    onChange={(e) =>
+                      onChangePanelDockConfig({
+                        ...panelDockConfig,
+                        visible: e.target.checked,
+                      })
+                    }
+                    className="accent-[#38bdf8]"
+                  />
+                  <span>Show Palettes</span>
+                </label>
+                <select
+                  value={panelDockConfig.dock}
+                  disabled={!panelDockConfig.visible}
+                  onChange={(e) =>
+                    onChangePanelDockConfig({
+                      ...panelDockConfig,
+                      visible: true,
+                      dock: e.target.value as PanelDockSide,
+                    })
+                  }
+                  className="bg-[#11141a] border border-[#343b48] rounded px-1.5 py-0.5 text-[11px] text-white disabled:opacity-45"
+                >
+                  <option value="right">Dock Right</option>
+                  <option value="left">Dock Left</option>
+                  <option value="floating">Floating Window</option>
+                </select>
+              </div>
+            ) : (
+              <span className="text-[11px] text-[#94a3b8]">
+                Customize visible toolbars, dock sides, and command buttons
+              </span>
+            )}
+            {onSaveWorkspaceAs && (
+              <button
+                type="button"
+                onClick={onSaveWorkspaceAs}
+                className="px-2.5 py-1 rounded bg-[#1c2938] hover:bg-[#26384d] border border-[#38bdf8]/50 text-[#38bdf8] text-[11px] font-semibold flex items-center gap-1.5"
+              >
+                <Save size={11} />
+                Save Current As...
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#323947] pb-2">
           <div className="flex flex-wrap items-center gap-1">
             {tabs.map((t) => (
@@ -3015,6 +3801,13 @@ export const ToolbarCustomizeModal: React.FC<{
             </button>
             <button
               type="button"
+              onClick={() => setAllVisible(false)}
+              className="px-2 py-1 rounded bg-[#1b222c] hover:bg-[#283342] border border-[#344052] text-[#cbd5e1] text-[10.5px]"
+            >
+              Hide All
+            </button>
+            <button
+              type="button"
               onClick={() => setAllCollapsed(false)}
               className="px-2 py-1 rounded bg-[#1b222c] hover:bg-[#283342] border border-[#344052] text-[#cbd5e1] text-[10.5px]"
             >
@@ -3029,7 +3822,11 @@ export const ToolbarCustomizeModal: React.FC<{
             </button>
             <button
               type="button"
-              onClick={() => onChange(getDefaultToolbarConfig())}
+              onClick={() =>
+                onResetToWorkspaceDefault
+                  ? onResetToWorkspaceDefault()
+                  : onChange(getDefaultToolbarConfig())
+              }
               className="px-2.5 py-1 rounded bg-[#252c38] hover:bg-[#323b4b] border border-[#3c4658] text-[#cbd5e1] flex items-center gap-1 text-[10.5px]"
             >
               <RotateCcw size={11} />
@@ -3424,6 +4221,455 @@ export const QSelectModal: React.FC<{
             className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] disabled:opacity-40 text-[#0f172a] font-semibold"
           >
             OK ({matched.length})
+          </button>
+        </div>
+      </div>
+    </ModalShell>
+  );
+};
+
+export const SaveWorkspaceModal: React.FC<{
+  profiles: WorkspaceProfile[];
+  activeProfile: WorkspaceProfile;
+  currentToolbarConfig: WorkspaceToolbarConfig;
+  currentPanelDockConfig: WorkspacePanelDockConfig;
+  currentBasePreset: 'drafting' | 'classic' | 'modeling3d';
+  currentModuleMode: '2d' | '3d' | 'split';
+  onSave: (name: string, overwriteId?: string) => void;
+  onClose: () => void;
+}> = ({
+  profiles,
+  activeProfile,
+  currentToolbarConfig,
+  currentPanelDockConfig,
+  currentBasePreset,
+  currentModuleMode,
+  onSave,
+  onClose,
+}) => {
+  const customProfiles = profiles.filter((p) => !p.builtIn);
+  const [name, setName] = useState<string>(
+    activeProfile.builtIn ? `${activeProfile.name} Custom` : activeProfile.name
+  );
+  const [overwriteId, setOverwriteId] = useState<string | undefined>(
+    activeProfile.builtIn ? undefined : activeProfile.id
+  );
+
+  const visibleToolbars = ALL_TOOLBAR_IDS.filter((id) => currentToolbarConfig[id].visible);
+  const matchedExisting = profiles.find(
+    (p) => !p.builtIn && p.name.toLowerCase() === name.trim().toLowerCase()
+  );
+  const resolvedOverwriteId = overwriteId || matchedExisting?.id;
+
+  const submit = () => {
+    const clean = name.trim();
+    if (!clean) return;
+    onSave(clean, resolvedOverwriteId);
+    onClose();
+  };
+
+  return (
+    <ModalShell
+      title="Save Workspace"
+      subtitle="Save your customized toolbars, palettes & layout (WSSAVE)"
+      onClose={onClose}
+      width="max-w-md"
+    >
+      <div className="space-y-3 text-xs text-[#cbd5e1]">
+        <Field label="Workspace Name">
+          <input
+            type="text"
+            autoFocus
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              setOverwriteId(undefined);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                submit();
+              }
+            }}
+            placeholder="e.g. My Architectural Classic"
+            className="w-full px-2.5 py-1.5 rounded bg-[#13161c] border border-[#343b48] focus:border-[#38bdf8] text-white focus:outline-none"
+          />
+        </Field>
+
+        {customProfiles.length > 0 && (
+          <div className="space-y-1">
+            <div className="text-[11px] text-[#94a3b8]">Or overwrite an existing custom workspace:</div>
+            <div className="flex flex-wrap gap-1.5">
+              {customProfiles.map((cp) => {
+                const selected = resolvedOverwriteId === cp.id;
+                return (
+                  <button
+                    key={cp.id}
+                    type="button"
+                    onClick={() => {
+                      setName(cp.name);
+                      setOverwriteId(cp.id);
+                    }}
+                    className={`px-2 py-1 rounded border text-[11px] transition-colors ${
+                      selected
+                        ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                        : 'bg-[#171b22] border-[#313846] text-[#cbd5e1] hover:text-white'
+                    }`}
+                  >
+                    {cp.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="rounded bg-[#151820] border border-[#2d3544] p-2.5 space-y-1.5 text-[11px]">
+          <div className="font-semibold text-[#94a3b8] uppercase text-[10px]">
+            Current Layout Snapshot
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-[#94a3b8]">Interface Mode</span>
+            <span className="text-white font-medium">
+              {currentBasePreset === 'classic'
+                ? 'CAD Classic (Menu + Toolbars)'
+                : currentBasePreset === 'modeling3d'
+                  ? '3D Modeling'
+                  : 'Drafting & Annotation (Ribbon)'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-[#94a3b8]">Viewport Module</span>
+            <span className="text-[#38bdf8] font-mono-cad uppercase">{currentModuleMode}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[#94a3b8] shrink-0">Open Toolbars</span>
+            <span className="text-[#e2e8f0] text-right truncate">
+              {visibleToolbars.length === 0
+                ? 'None (Clean)'
+                : visibleToolbars
+                    .map((id) => `${TOOLBAR_DISPLAY_LABELS[id]} (${currentToolbarConfig[id].dock})`)
+                    .join(', ')}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-[#94a3b8]">Layers &amp; Palettes</span>
+            <span className="text-[#e2e8f0]">
+              {currentPanelDockConfig.visible
+                ? `Visible · Docked ${currentPanelDockConfig.dock}`
+                : 'Hidden (Off)'}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3.5 py-1.5 rounded bg-[#232833] border border-[#384050] text-[#cbd5e1] hover:text-white"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={!name.trim()}
+            onClick={submit}
+            className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] disabled:opacity-40 text-[#0f172a] font-semibold"
+          >
+            {resolvedOverwriteId ? 'Replace Workspace' : 'Save Workspace'}
+          </button>
+        </div>
+      </div>
+    </ModalShell>
+  );
+};
+
+export const WorkspaceSettingsDialog: React.FC<{
+  workspaceSystem: WorkspaceSystemState;
+  onUpdateWorkspaceSystem: (next: WorkspaceSystemState) => void;
+  onSelectWorkspace: (profileId: string) => void;
+  onResetBuiltIn: (id: BuiltInWorkspaceId) => void;
+  onOpenSaveAs: () => void;
+  onOpenCustomize: () => void;
+  onClose: () => void;
+}> = ({
+  workspaceSystem,
+  onUpdateWorkspaceSystem,
+  onSelectWorkspace,
+  onResetBuiltIn,
+  onOpenSaveAs,
+  onOpenCustomize,
+  onClose,
+}) => {
+  const [draftState, setDraftState] = useState<WorkspaceSystemState>(workspaceSystem);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState('');
+
+  useEffect(() => {
+    setDraftState(workspaceSystem);
+  }, [workspaceSystem]);
+
+  const applyAndClose = () => {
+    onUpdateWorkspaceSystem(draftState);
+    onClose();
+  };
+
+  return (
+    <ModalShell
+      title="Workspace Settings"
+      subtitle="Configure startup workspace, custom profiles & auto-save (WSSETTINGS)"
+      onClose={onClose}
+      width="max-w-xl"
+    >
+      <div className="space-y-3.5 text-xs text-[#cbd5e1]">
+        {/* My Workspace Startup Selector */}
+        <div className="rounded bg-[#151820] border border-[#2d3544] p-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="font-semibold text-white">My Workspace</div>
+            <div className="text-[11px] text-[#94a3b8]">
+              Default workspace profile ({BUILT_IN_WORKSPACE_META.drafting.name} by default)
+            </div>
+          </div>
+          <select
+            value={draftState.myWorkspaceId}
+            onChange={(e) => setDraftState((prev) => ({ ...prev, myWorkspaceId: e.target.value }))}
+            className="bg-[#11141a] border border-[#343b48] rounded px-2.5 py-1 text-white min-w-[190px]"
+          >
+            {draftState.profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Workspace List */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#94a3b8]">
+              Menu Display &amp; Saved Workspaces
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSaveAs();
+                }}
+                className="px-2 py-1 rounded bg-[#1b2430] hover:bg-[#263445] border border-[#38bdf8]/50 text-[#38bdf8] text-[10.5px] font-medium"
+              >
+                + Save Current As...
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenCustomize();
+                }}
+                className="px-2 py-1 rounded bg-[#222833] hover:bg-[#2d3544] border border-[#374050] text-[#cbd5e1] text-[10.5px]"
+              >
+                Customize...
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-60 overflow-y-auto cad-scroll border border-[#2f3643] rounded bg-[#14171d] divide-y divide-[#252b36]">
+            {draftState.profiles.map((p) => {
+              const isActive = draftState.activeWorkspaceId === p.id;
+              const openToolbars = ALL_TOOLBAR_IDS.filter((tb) => p.toolbarConfig[tb]?.visible);
+              const customList = draftState.profiles.filter((x) => !x.builtIn);
+              const customIdx = customList.findIndex((x) => x.id === p.id);
+
+              return (
+                <div
+                  key={p.id}
+                  className={`px-3 py-2 flex items-center justify-between gap-2 ${
+                    isActive ? 'bg-[#38bdf8]/10' : 'hover:bg-[#1a1f28]'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      {isActive ? (
+                        <Check size={12} className="text-[#38bdf8] stroke-[2.6] shrink-0" />
+                      ) : (
+                        <span className="w-3 shrink-0" />
+                      )}
+                      {editingId === p.id ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={editingName}
+                          onChange={(e) => setEditingName(e.target.value)}
+                          onBlur={() => {
+                            if (editingName.trim()) {
+                              setDraftState((prev) =>
+                                renameCustomWorkspaceProfile(prev, p.id, editingName)
+                              );
+                            }
+                            setEditingId(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              if (editingName.trim()) {
+                                setDraftState((prev) =>
+                                  renameCustomWorkspaceProfile(prev, p.id, editingName)
+                                );
+                              }
+                              setEditingId(null);
+                            } else if (e.key === 'Escape') {
+                              setEditingId(null);
+                            }
+                          }}
+                          className="px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#38bdf8] text-white text-xs focus:outline-none"
+                        />
+                      ) : (
+                        <span className="font-semibold text-white truncate">{p.name}</span>
+                      )}
+                      <span
+                        className={`px-1.5 py-0.2 rounded text-[9.5px] font-medium border ${
+                          p.builtIn
+                            ? 'bg-[#202734] border-[#333d4f] text-[#94a3b8]'
+                            : 'bg-[#1a2e22] border-[#22c55e]/40 text-[#4ade80]'
+                        }`}
+                      >
+                        {p.builtIn ? 'Built-in' : 'Custom'}
+                      </span>
+                    </div>
+                    <div className="pl-5 text-[10.5px] text-[#94a3b8] truncate">
+                      {openToolbars.length === 0
+                        ? 'Toolbars: None'
+                        : `Toolbars: ${openToolbars.map((id) => TOOLBAR_DISPLAY_LABELS[id]).join(', ')}`}
+                      {' · '}
+                      {p.panelDockConfig.visible
+                        ? `Palettes: ${p.panelDockConfig.dock}`
+                        : 'Palettes: Off'}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    {!isActive && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftState((prev) => ({ ...prev, activeWorkspaceId: p.id }));
+                          onSelectWorkspace(p.id);
+                        }}
+                        className="px-2 py-1 rounded bg-[#212834] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#364152] text-[10.5px] font-medium text-[#e2e8f0]"
+                      >
+                        Set Current
+                      </button>
+                    )}
+                    {p.builtIn ? (
+                      <button
+                        type="button"
+                        title="Reset built-in preset back to factory defaults"
+                        onClick={() => {
+                          const { nextState } = resetBuiltInWorkspaceProfile(
+                            draftState,
+                            p.id as BuiltInWorkspaceId
+                          );
+                          setDraftState(nextState);
+                          onResetBuiltIn(p.id as BuiltInWorkspaceId);
+                        }}
+                        className="p-1 rounded bg-[#212834] hover:bg-[#313948] text-[#94a3b8] hover:text-[#fde68a]"
+                      >
+                        <RotateCcw size={12} />
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          disabled={customIdx <= 0}
+                          title="Move Up"
+                          onClick={() =>
+                            setDraftState((prev) => moveCustomWorkspaceProfile(prev, p.id, -1))
+                          }
+                          className="p-1 rounded bg-[#212834] hover:bg-[#313948] disabled:opacity-30 text-[#cbd5e1]"
+                        >
+                          <ArrowUp size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={customIdx >= customList.length - 1}
+                          title="Move Down"
+                          onClick={() =>
+                            setDraftState((prev) => moveCustomWorkspaceProfile(prev, p.id, 1))
+                          }
+                          className="p-1 rounded bg-[#212834] hover:bg-[#313948] disabled:opacity-30 text-[#cbd5e1]"
+                        >
+                          <ArrowDown size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          title="Rename custom workspace"
+                          onClick={() => {
+                            setEditingId(p.id);
+                            setEditingName(p.name);
+                          }}
+                          className="px-1.5 py-0.5 rounded bg-[#212834] hover:bg-[#313948] text-[#cbd5e1] text-[10.5px]"
+                        >
+                          Rename
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete custom workspace"
+                          onClick={() =>
+                            setDraftState((prev) => deleteCustomWorkspaceProfile(prev, p.id))
+                          }
+                          className="p-1 rounded bg-[#212834] hover:bg-[#3b1c22] text-[#94a3b8] hover:text-[#f87171]"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* When Switching Workspaces */}
+        <div className="rounded bg-[#151820] border border-[#2d3544] p-3 space-y-2">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-[#94a3b8]">
+            When Switching Workspaces
+          </div>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="radio"
+              name="ws_save_mode"
+              checked={!draftState.autoSaveChanges}
+              onChange={() => setDraftState((prev) => ({ ...prev, autoSaveChanges: false }))}
+              className="accent-[#38bdf8]"
+            />
+            <span>Do not save changes to workspace (keep built-in &amp; saved layouts clean)</span>
+          </label>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="radio"
+              name="ws_save_mode"
+              checked={draftState.autoSaveChanges}
+              onChange={() => setDraftState((prev) => ({ ...prev, autoSaveChanges: true }))}
+              className="accent-[#38bdf8]"
+            />
+            <span>Automatically save workspace changes</span>
+          </label>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3.5 py-1.5 rounded bg-[#232833] border border-[#384050] text-[#cbd5e1] hover:text-white"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={applyAndClose}
+            className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold"
+          >
+            OK
           </button>
         </div>
       </div>

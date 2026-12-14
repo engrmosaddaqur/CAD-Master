@@ -236,9 +236,6 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
             ? 'w-[28px]'
             : 'w-[32px]';
 
-  const ExpandChevron = side === 'left' ? ChevronRight : ChevronLeft;
-  const CollapseChevron = side === 'left' ? ChevronLeft : ChevronRight;
-
   return (
     <div
       ref={rootRef}
@@ -288,21 +285,6 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
             <GripHorizontal size={11} className="shrink-0" />
           </button>
         </div>
-
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            toggleCollapsed();
-          }}
-          aria-label={collapsed ? `Expand ${displayLabel} toolbar` : `Collapse ${displayLabel} toolbar`}
-          aria-expanded={!collapsed}
-          title={collapsed ? `Expand ${displayLabel} Toolbar` : `Collapse ${displayLabel} Toolbar`}
-          className="flex items-center justify-center w-full h-5 border-t border-[#282e3b] text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#232935] transition-colors"
-        >
-          {collapsed ? <ExpandChevron size={12} /> : <CollapseChevron size={12} />}
-        </button>
       </div>
 
       {collapsed ? (

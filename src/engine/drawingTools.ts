@@ -494,7 +494,7 @@ export function purgeUnusedDocumentItems(doc: DrawingDocument): {
   const nextBlocks: typeof doc.blocks = {};
   let purgedBlocks = 0;
   for (const [name, blk] of Object.entries(doc.blocks)) {
-    if (usedBlockNames.has(name)) {
+    if (usedBlockNames.has(name) || blk.isUniversalPreset) {
       nextBlocks[name] = blk;
     } else {
       purgedBlocks++;

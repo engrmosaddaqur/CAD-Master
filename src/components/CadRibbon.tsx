@@ -25,6 +25,7 @@ import {
 import { DEFAULT_ANNO_SCALES } from '../engine/templates';
 import type {
   Cad3DViewPreset,
+  CadEditAction,
   DrawingDocument,
   LinetypeName,
   VisualStyleId,
@@ -33,7 +34,33 @@ import type {
 import type { RightPanelTab } from './RightPanels';
 import type { ActiveCadSystemModal } from './CadSystemModals';
 
-export type RibbonTabId = 'Home' | 'Insert' | 'Annotate' | 'View' | 'Manage' | '3D Modeling' | 'Express Tools';
+export type RibbonTabId =
+  | 'Home'
+  | 'Insert'
+  | 'Annotate'
+  | 'View'
+  | 'Manage'
+  | '3D Modeling'
+  | 'Express Tools'
+  | 'Layout'
+  | 'Layout Tools';
+
+export type LayoutRibbonAction =
+  | { type: 'new_layout' }
+  | { type: 'page_setup' }
+  | { type: 'insert_view' }
+  | { type: 'clip_viewport'; shape?: 'octagonal' | 'chamfer' | 'clear' }
+  | { type: 'lock_viewport'; mode: 'toggle' | 'lock_all' | 'unlock_all' }
+  | { type: 'create_view'; kind: 'base' | 'projected' | 'section' | 'detail' }
+  | { type: 'edit_view' }
+  | { type: 'toggle_auto_update' }
+  | { type: 'update_views' }
+  | { type: 'set_map_mode'; mode: 'off' | 'aerial' | 'roads' | 'hybrid' | 'survey_grid' }
+  | { type: 'toggle_coord_grid' }
+  | { type: 'insert_legend'; mode: 'layers' | 'blocks' }
+  | { type: 'insert_north_arrow'; style: 'classic' | 'architectural' | 'compass' }
+  | { type: 'insert_scale_bar'; style: 'metric_alt' | 'metric_stepped' | 'dual' }
+  | { type: 'set_layout_standard'; standard: string };
 
 export interface CommandLaunchOptions {
   textParam?: string;
@@ -48,6 +75,8 @@ interface CadRibbonProps {
   onToggleCollapsed: () => void;
   activeCommand: CadCommandId | null;
   selectedCount: number;
+  clipboardCount?: number;
+  hasCopiedLink?: boolean;
   showRightPanels: boolean;
   activeRightTab: RightPanelTab;
   showFileTabs: boolean;
@@ -57,7 +86,7 @@ interface CadRibbonProps {
   onFileAction: (
     action: 'new_dwg' | 'open' | 'save' | 'saveas' | 'dwg_info' | 'print'
   ) => void;
-  onEditAction: (action: 'cut_clip' | 'copy_clip' | 'paste_clip' | 'select_all') => void;
+  onEditAction: (action: CadEditAction) => void;
   onSetActiveLayer: (layerId: string) => void;
   onToggleActiveLayerProp: (prop: 'visible' | 'frozen' | 'locked') => void;
   onToggleLayerPropById?: (layerId: string, prop: 'visible' | 'frozen' | 'locked') => void;
@@ -69,7 +98,7 @@ interface CadRibbonProps {
   onSetVisualStyle?: (style: VisualStyleId) => void;
   onTogglePanelTab: (tab: RightPanelTab) => void;
   onOpenModal: (
-    modal: 'dimstyle' | 'units' | 'print' | 'settings' | 'templates' | 'dwg_notice' | 'tool_guide' | 'toolbar_customize'
+    modal: 'dimstyle' | 'units' | 'print' | 'pagesetup' | 'settings' | 'templates' | 'dwg_notice' | 'tool_guide' | 'toolbar_customize'
   ) => void;
   onOpenFind: () => void;
   onCycleBgColor: () => void;
@@ -83,6 +112,7 @@ interface CadRibbonProps {
   moduleMode?: WorkspaceModuleMode;
   onChangeModuleMode?: (mode: WorkspaceModuleMode) => void;
   onRequestView3dPreset?: (preset: Cad3DViewPreset) => void;
+  onLayoutAction?: (action: LayoutRibbonAction) => void;
 }
 
 interface RibbonPanelDef {
@@ -94,7 +124,7 @@ interface RibbonPanelDef {
   renderContent: () => React.ReactNode;
 }
 
-const RIBBON_TABS: RibbonTabId[] = [
+const BASE_RIBBON_TABS: RibbonTabId[] = [
   'Home',
   'Insert',
   'Annotate',
@@ -103,6 +133,8 @@ const RIBBON_TABS: RibbonTabId[] = [
   '3D Modeling',
   'Express Tools',
 ];
+
+const CONTEXTUAL_LAYOUT_TABS: RibbonTabId[] = ['Layout', 'Layout Tools'];
 
 const QUICK_COLORS: Array<{ name: string; hex: string }> = [
   { name: 'White', hex: '#f8fafc' },
@@ -144,6 +176,8 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
   onToggleCollapsed,
   activeCommand,
   selectedCount,
+  clipboardCount = 0,
+  hasCopiedLink = false,
   showRightPanels,
   activeRightTab,
   showFileTabs,
@@ -175,12 +209,19 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
   moduleMode = '2d',
   onChangeModuleMode,
   onRequestView3dPreset,
+  onLayoutAction,
 }) => {
   const activeLayer = doc.layers.find((l) => l.id === doc.activeLayerId) || doc.layers[0];
+  const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
+  const primaryVp = activeLayout && !activeLayout.isModel ? activeLayout.viewports[0] || null : null;
   const activeDimStyle = doc.dimStyles.find((d) => d.id === doc.activeDimStyleId) || doc.dimStyles[0];
   const activeTextStyle = doc.textStyles.find((t) => t.id === doc.activeTextStyleId) || doc.textStyles[0];
   const activeMLeaderStyle =
     doc.mleaderStyles?.find((s) => s.id === doc.activeMLeaderStyleId) || doc.mleaderStyles?.[0];
+  const visibleRibbonTabs = useMemo(
+    () => (isModelSpace ? BASE_RIBBON_TABS : [...BASE_RIBBON_TABS, ...CONTEXTUAL_LAYOUT_TABS]),
+    [isModelSpace]
+  );
   const blockNames = useMemo(() => Object.keys(doc.blocks || {}).sort(), [doc.blocks]);
   const annoScales = useMemo(
     () => (doc.annoScaleList && doc.annoScaleList.length > 0 ? doc.annoScaleList : DEFAULT_ANNO_SCALES),
@@ -1198,28 +1239,168 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
         {
           id: 'home-clipboard',
           title: 'Clipboard',
-          expandedWidth: 112,
+          expandedWidth: 132,
           collapsedWidth: 62,
-          collapsedIcon: <CadToolIcon command="PASTE" size={22} />,
+          collapsedIcon: <CadToolIcon command="PASTECLIP" size={22} />,
           renderContent: () => (
             <div className="flex items-stretch gap-0.5 h-full">
-              <LargeBtn
-                icon={<CadToolIcon command="PASTE" size={22} />}
+              <SplitLargeBtn
+                icon={<CadToolIcon command="PASTECLIP" size={22} />}
                 label="Paste"
+                active={activeCommand === 'PASTECLIP' || activeCommand === 'PASTEBLOCK'}
+                menuOpen={openMenu?.id === 'home-paste'}
                 onClick={() => onEditAction('paste_clip')}
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    'home-paste',
+                    el,
+                    (close) => (
+                      <>
+                        <DropdownSection label="Clipboard Paste" />
+                        <DropdownItem
+                          icon={<CadToolIcon command="PASTECLIP" size={13} />}
+                          label="Paste"
+                          hint="Ctrl+V"
+                          disabled={clipboardCount === 0}
+                          onClick={() => {
+                            onEditAction('paste_clip');
+                            close();
+                          }}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="PASTEBLOCK" size={13} />}
+                          label="Paste as Block"
+                          hint="Ctrl+Shift+V"
+                          disabled={clipboardCount === 0}
+                          onClick={() => {
+                            onEditAction('paste_block');
+                            close();
+                          }}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="PASTEASHYPERLINK" size={13} />}
+                          label="Paste as Hyperlink"
+                          onClick={() => {
+                            onEditAction('paste_hyperlink');
+                            close();
+                          }}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="PASTEORIG" size={13} />}
+                          label="Paste to Original Coords"
+                          disabled={clipboardCount === 0}
+                          onClick={() => {
+                            onEditAction('paste_orig');
+                            close();
+                          }}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="PASTESPEC" size={13} />}
+                          label="Paste Special..."
+                          onClick={() => {
+                            onEditAction('paste_special');
+                            close();
+                          }}
+                        />
+                        <DropdownDivider />
+                        <DropdownItem
+                          icon={<CadToolIcon command="OLELINKS" size={13} />}
+                          label="OLE Links..."
+                          onClick={() => {
+                            onEditAction('ole_links');
+                            close();
+                          }}
+                        />
+                      </>
+                    ),
+                    220
+                  )
+                }
               />
-              <div className="flex flex-col justify-between py-0.5">
-                <MiniBtn
-                  icon={<CadToolIcon command="CUT" size={12} />}
+              <div className="flex flex-col justify-between py-0.5 flex-1 min-w-0">
+                <SplitMiniBtn
+                  icon={<CadToolIcon command="CUTCLIP" size={12} />}
                   label="Cut"
-                  disabled={selectedCount === 0}
+                  active={activeCommand === 'CUTBASE'}
+                  menuOpen={openMenu?.id === 'home-cut'}
                   onClick={() => onEditAction('cut_clip')}
+                  onToggleMenu={(el) =>
+                    toggleMenu(
+                      'home-cut',
+                      el,
+                      (close) => (
+                        <>
+                          <DropdownItem
+                            icon={<CadToolIcon command="CUTCLIP" size={13} />}
+                            label="Cut"
+                            hint="Ctrl+X"
+                            disabled={selectedCount === 0}
+                            onClick={() => {
+                              onEditAction('cut_clip');
+                              close();
+                            }}
+                          />
+                          <DropdownItem
+                            icon={<CadToolIcon command="CUTBASE" size={13} />}
+                            label="Cut with Base Point"
+                            hint="Ctrl+Shift+X"
+                            disabled={selectedCount === 0}
+                            onClick={() => {
+                              onEditAction('cut_base');
+                              close();
+                            }}
+                          />
+                        </>
+                      ),
+                      215
+                    )
+                  }
                 />
-                <MiniBtn
-                  icon={<CadToolIcon command="COPY_CLIP" size={12} />}
+                <SplitMiniBtn
+                  icon={<CadToolIcon command="COPYCLIP" size={12} />}
                   label="Copy"
-                  disabled={selectedCount === 0}
+                  active={activeCommand === 'COPYBASE'}
+                  menuOpen={openMenu?.id === 'home-copy'}
                   onClick={() => onEditAction('copy_clip')}
+                  onToggleMenu={(el) =>
+                    toggleMenu(
+                      'home-copy',
+                      el,
+                      (close) => (
+                        <>
+                          <DropdownItem
+                            icon={<CadToolIcon command="COPYCLIP" size={13} />}
+                            label="Copy"
+                            hint="Ctrl+C"
+                            disabled={selectedCount === 0}
+                            onClick={() => {
+                              onEditAction('copy_clip');
+                              close();
+                            }}
+                          />
+                          <DropdownItem
+                            icon={<CadToolIcon command="COPYBASE" size={13} />}
+                            label="Copy with Base Point"
+                            hint="Ctrl+Shift+C"
+                            disabled={selectedCount === 0}
+                            onClick={() => {
+                              onEditAction('copy_base');
+                              close();
+                            }}
+                          />
+                          <DropdownItem
+                            icon={<CadToolIcon command="COPYLINK" size={13} />}
+                            label={hasCopiedLink ? 'Copy Link (Refresh)' : 'Copy Link'}
+                            onClick={() => {
+                              onEditAction('copy_link');
+                              close();
+                            }}
+                          />
+                        </>
+                      ),
+                      220
+                    )
+                  }
                 />
                 <MiniBtn
                   icon={<CadToolIcon command="SELECTALL" size={12} />}
@@ -1967,8 +2148,8 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
       ];
     }
 
-    // Express Tools
-    return [
+    if (activeTab === 'Express Tools') {
+      return [
       {
         id: 'exp-blocks',
         title: 'Blocks',
@@ -2068,20 +2249,701 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           </div>
         ),
       },
-    ];
+      ];
+    }
+
+    if (activeTab === 'Layout') {
+      const fireLay = (a: LayoutRibbonAction, fallbackCmd?: CadCommandId) => {
+        if (onLayoutAction) onLayoutAction(a);
+        else if (fallbackCmd) runCmd(fallbackCmd);
+        closeAllMenus();
+      };
+      const anyLocked = Boolean(activeLayout?.viewports.some((v) => v.locked));
+      const anyClipped = Boolean(activeLayout?.viewports.some((v) => v.clipPolygon && v.clipPolygon.length >= 3));
+      const autoUpdateOn = activeLayout?.autoUpdateViews !== false;
+      const layoutStandard = activeLayout?.standardScaleLabel || doc.settings.annoScale || 'Metric50';
+
+      const renderViewportSharedPanel = (idPrefix: string): RibbonPanelDef => ({
+        id: `${idPrefix}-viewports`,
+        title: 'Layout Viewports',
+        expandedWidth: 162,
+        collapsedWidth: 66,
+        collapsedIcon: <CadToolIcon command="VPORTS" size={22} />,
+        renderContent: () => (
+          <div className="flex items-stretch gap-0.5 h-full">
+            <LargeBtn
+              icon={<CadToolIcon command="VPORTS" size={23} />}
+              label="Insert View"
+              onClick={() => fireLay({ type: 'insert_view' }, 'VPORTS')}
+            />
+            <div className="flex flex-col justify-between py-0.5">
+              <SplitMiniBtn
+                icon={<CadToolIcon command="MVIEW" size={12} />}
+                label="Rectangular"
+                active={activeCommand === 'MVIEW'}
+                menuOpen={openMenu?.id === `${idPrefix}-vp-rect`}
+                onClick={() => runCmd('MVIEW')}
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    `${idPrefix}-vp-rect`,
+                    el,
+                    () => (
+                      <>
+                        <DropdownSection label="Create Viewport" />
+                        <DropdownItem
+                          icon={<CadToolIcon command="MVIEW" size={12} />}
+                          label="Rectangular (Pick 2 Corners)"
+                          hint="MV"
+                          onClick={() => runCmd('MVIEW')}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="VPORTS" size={12} />}
+                          label="Multi-Viewport Arrangements..."
+                          hint="VPORTS"
+                          onClick={() => fireLay({ type: 'insert_view' }, 'VPORTS')}
+                        />
+                        <DropdownDivider />
+                        <DropdownItem
+                          icon={<CadToolIcon command="MSPACE" size={12} />}
+                          label="Enter Active Viewport (MSPACE)"
+                          onClick={() => runCmd('MSPACE')}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="PSPACE" size={12} />}
+                          label="Return to Paper Space (PSPACE)"
+                          onClick={() => runCmd('PSPACE')}
+                        />
+                      </>
+                    ),
+                    220
+                  )
+                }
+              />
+              <SplitMiniBtn
+                icon={<CadToolIcon command="VPCLIP" size={12} />}
+                label="Clip"
+                active={anyClipped}
+                menuOpen={openMenu?.id === `${idPrefix}-vp-clip`}
+                onClick={() => fireLay({ type: 'clip_viewport', shape: anyClipped ? 'clear' : 'octagonal' }, 'VPCLIP')}
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    `${idPrefix}-vp-clip`,
+                    el,
+                    () => (
+                      <>
+                        <DropdownSection label="Viewport Clip Boundary" />
+                        <DropdownItem
+                          icon={<CadToolIcon command="VPCLIP" size={12} />}
+                          label="Circular / Elliptical Clip"
+                          onClick={() => fireLay({ type: 'clip_viewport', shape: 'octagonal' })}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="VPCLIP" size={12} />}
+                          label="Chamfered Polygon Clip"
+                          onClick={() => fireLay({ type: 'clip_viewport', shape: 'chamfer' })}
+                        />
+                        <DropdownDivider />
+                        <DropdownItem
+                          label="Delete Clip Boundary (Reset)"
+                          onClick={() => fireLay({ type: 'clip_viewport', shape: 'clear' })}
+                        />
+                      </>
+                    ),
+                    210
+                  )
+                }
+              />
+              <SplitMiniBtn
+                icon={<CadToolIcon command="VPLOCK" size={12} />}
+                label="Lock"
+                active={anyLocked}
+                menuOpen={openMenu?.id === `${idPrefix}-vp-lock`}
+                onClick={() => fireLay({ type: 'lock_viewport', mode: 'toggle' }, 'VPLOCK')}
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    `${idPrefix}-vp-lock`,
+                    el,
+                    () => (
+                      <>
+                        <DropdownSection label="Viewport Display Lock" />
+                        <DropdownItem
+                          icon={<CadToolIcon command="VPLOCK" size={12} />}
+                          label="Toggle Selected Viewport Lock"
+                          hint="VPLOCK"
+                          onClick={() => fireLay({ type: 'lock_viewport', mode: 'toggle' })}
+                        />
+                        <DropdownItem
+                          label="Lock All Viewports"
+                          onClick={() => fireLay({ type: 'lock_viewport', mode: 'lock_all' })}
+                        />
+                        <DropdownItem
+                          label="Unlock All Viewports"
+                          onClick={() => fireLay({ type: 'lock_viewport', mode: 'unlock_all' })}
+                        />
+                      </>
+                    ),
+                    205
+                  )
+                }
+              />
+            </div>
+          </div>
+        ),
+      });
+
+      return [
+        {
+          id: 'lay-layout',
+          title: 'Layout',
+          expandedWidth: 112,
+          collapsedWidth: 54,
+          collapsedIcon: <CadToolIcon command="NEWLAYOUT" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <SplitLargeBtn
+                icon={<CadToolIcon command="NEWLAYOUT" size={23} />}
+                label="New"
+                menuOpen={openMenu?.id === 'lay-new-menu'}
+                onClick={() => fireLay({ type: 'new_layout' }, 'NEWLAYOUT')}
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    'lay-new-menu',
+                    el,
+                    () => (
+                      <>
+                        <DropdownSection label="Layout Management" />
+                        <DropdownItem
+                          icon={<CadToolIcon command="NEWLAYOUT" size={12} />}
+                          label="New Paper Layout"
+                          onClick={() => fireLay({ type: 'new_layout' }, 'NEWLAYOUT')}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="PAGESETUP" size={12} />}
+                          label="Page Setup Manager..."
+                          onClick={() => fireLay({ type: 'page_setup' }, 'PAGESETUP')}
+                        />
+                        <DropdownDivider />
+                        <DropdownItem
+                          icon={<CadToolIcon command="UI_MODEL_PAPER" size={12} />}
+                          label="Switch to Model Space"
+                          onClick={onToggleModelPaper}
+                        />
+                      </>
+                    ),
+                    195
+                  )
+                }
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="PAGESETUP" size={23} />}
+                label="Page Setup"
+                onClick={() => fireLay({ type: 'page_setup' }, 'PAGESETUP')}
+              />
+            </div>
+          ),
+        },
+        renderViewportSharedPanel('lay'),
+        {
+          id: 'lay-create-view',
+          title: 'Create View',
+          expandedWidth: 196,
+          collapsedWidth: 64,
+          collapsedIcon: <CadToolIcon command="VIEWBASE" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <SplitLargeBtn
+                icon={<CadToolIcon command="VIEWBASE" size={23} />}
+                label="Base"
+                menuOpen={openMenu?.id === 'lay-base-menu'}
+                onClick={() => fireLay({ type: 'create_view', kind: 'base' }, 'VIEWBASE')}
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    'lay-base-menu',
+                    el,
+                    () => (
+                      <>
+                        <DropdownSection label="Base Drawing View" />
+                        <DropdownItem
+                          icon={<CadToolIcon command="VIEWBASE" size={12} />}
+                          label="From Model Space"
+                          hint="VIEWBASE"
+                          onClick={() => fireLay({ type: 'create_view', kind: 'base' }, 'VIEWBASE')}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="3DPLAN" size={12} />}
+                          label="Switch to 3D Modeling"
+                          onClick={() => {
+                            onChangeModuleMode?.('3d');
+                            onChangeTab('3D Modeling');
+                          }}
+                        />
+                      </>
+                    ),
+                    195
+                  )
+                }
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="VIEWPROJ" size={23} />}
+                label="Projected"
+                onClick={() => fireLay({ type: 'create_view', kind: 'projected' }, 'VIEWPROJ')}
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="VIEWSECTION" size={23} />}
+                label="Section"
+                onClick={() => fireLay({ type: 'create_view', kind: 'section' }, 'VIEWSECTION')}
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="VIEWDETAIL" size={23} />}
+                label="Detail"
+                onClick={() => fireLay({ type: 'create_view', kind: 'detail' }, 'VIEWDETAIL')}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'lay-modify-view',
+          title: 'Modify View',
+          expandedWidth: 186,
+          collapsedWidth: 60,
+          collapsedIcon: <CadToolIcon command="UI_EDIT_VIEW" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn
+                icon={<CadToolIcon command="UI_EDIT_VIEW" size={23} />}
+                label="Edit View"
+                onClick={() => fireLay({ type: 'edit_view' }, 'MSPACE')}
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="UI_EDIT_COMPONENTS" size={23} />}
+                label="Components"
+                onClick={() => onTogglePanelTab('properties')}
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="UI_SYMBOL_SKETCH" size={23} />}
+                label="Symbol Sketch"
+                active={activeCommand === 'REVCLOUD'}
+                onClick={() => runCmd('REVCLOUD')}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'lay-update',
+          title: 'Update',
+          expandedWidth: 118,
+          collapsedWidth: 56,
+          collapsedIcon: <CadToolIcon command="VIEWUPDATE" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn
+                icon={<CadToolIcon command="UI_AUTO_UPDATE" size={23} />}
+                label="Auto Update"
+                active={autoUpdateOn}
+                onClick={() => fireLay({ type: 'toggle_auto_update' })}
+              />
+              <SplitLargeBtn
+                icon={<CadToolIcon command="VIEWUPDATE" size={23} />}
+                label="Update View"
+                menuOpen={openMenu?.id === 'lay-update-menu'}
+                onClick={() => fireLay({ type: 'update_views' }, 'VIEWUPDATE')}
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    'lay-update-menu',
+                    el,
+                    () => (
+                      <>
+                        <DropdownSection label="Refresh Layout Views" />
+                        <DropdownItem
+                          icon={<CadToolIcon command="VIEWUPDATE" size={12} />}
+                          label="Update All Views"
+                          hint="VIEWUPDATE"
+                          onClick={() => fireLay({ type: 'update_views' }, 'VIEWUPDATE')}
+                        />
+                        <DropdownItem
+                          label={autoUpdateOn ? 'Disable Auto Update' : 'Enable Auto Update'}
+                          checked={autoUpdateOn}
+                          onClick={() => fireLay({ type: 'toggle_auto_update' })}
+                        />
+                      </>
+                    ),
+                    190
+                  )
+                }
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'lay-styles',
+          title: 'Styles and Standards',
+          expandedWidth: 138,
+          collapsedWidth: 66,
+          collapsedIcon: <CadToolIcon command="DIMSTYLE" size={22} />,
+          renderContent: () => (
+            <div className="flex flex-col justify-center gap-1 px-0.5 h-full min-w-[122px]">
+              <button
+                type="button"
+                data-keep-popover="true"
+                onClick={(e) => toggleMenu('lay-std-1', e.currentTarget, renderAnnoScaleMenu, 170)}
+                className="flex items-center justify-between gap-1 px-1.5 h-[22px] rounded-xs border border-[#4a5464] bg-[#252b35] hover:bg-[#313846] text-[10.5px] text-[#e2e8f0]"
+              >
+                <span className="truncate">{layoutStandard}</span>
+                <ChevronDown size={10} className="text-[#94a3b8] shrink-0" />
+              </button>
+              <button
+                type="button"
+                data-keep-popover="true"
+                onClick={(e) =>
+                  toggleMenu(
+                    'lay-std-2',
+                    e.currentTarget,
+                    () => (
+                      <>
+                        <DropdownSection label="Drafting Standard" />
+                        {['Metric50', 'Metric100', 'ISO-25', 'Architectural'].map((std) => (
+                          <DropdownItem
+                            key={std}
+                            label={std}
+                            checked={layoutStandard === std}
+                            onClick={() => fireLay({ type: 'set_layout_standard', standard: std })}
+                          />
+                        ))}
+                        <DropdownDivider />
+                        <DropdownItem
+                          icon={<CadToolIcon command="DIMSTYLE" size={12} />}
+                          label="Dimension Style Manager..."
+                          onClick={() => {
+                            onOpenModal('dimstyle');
+                            closeAllMenus();
+                          }}
+                        />
+                      </>
+                    ),
+                    185
+                  )
+                }
+                className="flex items-center justify-between gap-1 px-1.5 h-[22px] rounded-xs border border-[#4a5464] bg-[#252b35] hover:bg-[#313846] text-[10.5px] text-[#e2e8f0]"
+              >
+                <span className="truncate">{activeDimStyle?.name || 'Metric50'}</span>
+                <ChevronDown size={10} className="text-[#94a3b8] shrink-0" />
+              </button>
+            </div>
+          ),
+        },
+      ];
+    }
+
+    if (activeTab === 'Layout Tools') {
+      const fireLay = (a: LayoutRibbonAction, fallbackCmd?: CadCommandId) => {
+        if (onLayoutAction) onLayoutAction(a);
+        else if (fallbackCmd) runCmd(fallbackCmd);
+        closeAllMenus();
+      };
+      const anyLocked = Boolean(activeLayout?.viewports.some((v) => v.locked));
+      const anyClipped = Boolean(activeLayout?.viewports.some((v) => v.clipPolygon && v.clipPolygon.length >= 3));
+      const mapActive = Boolean(primaryVp && primaryVp.mapMode && primaryVp.mapMode !== 'off');
+      const refGridActive = Boolean(primaryVp?.showCoordGrid);
+
+      return [
+        {
+          id: 'lt-viewports',
+          title: 'Layout Viewports',
+          expandedWidth: 162,
+          collapsedWidth: 66,
+          collapsedIcon: <CadToolIcon command="VPORTS" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn
+                icon={<CadToolIcon command="VPORTS" size={23} />}
+                label="Insert View"
+                onClick={() => fireLay({ type: 'insert_view' }, 'VPORTS')}
+              />
+              <div className="flex flex-col justify-between py-0.5">
+                <SplitMiniBtn
+                  icon={<CadToolIcon command="MVIEW" size={12} />}
+                  label="Rectangular"
+                  active={activeCommand === 'MVIEW'}
+                  menuOpen={openMenu?.id === 'lt-vp-rect'}
+                  onClick={() => runCmd('MVIEW')}
+                  onToggleMenu={(el) =>
+                    toggleMenu(
+                      'lt-vp-rect',
+                      el,
+                      () => (
+                        <>
+                          <DropdownSection label="Create Viewport" />
+                          <DropdownItem
+                            icon={<CadToolIcon command="MVIEW" size={12} />}
+                            label="Rectangular (Pick 2 Corners)"
+                            onClick={() => runCmd('MVIEW')}
+                          />
+                          <DropdownItem
+                            icon={<CadToolIcon command="VPORTS" size={12} />}
+                            label="Multi-Viewport Builder..."
+                            onClick={() => fireLay({ type: 'insert_view' }, 'VPORTS')}
+                          />
+                        </>
+                      ),
+                      205
+                    )
+                  }
+                />
+                <SplitMiniBtn
+                  icon={<CadToolIcon command="VPCLIP" size={12} />}
+                  label="Clip"
+                  active={anyClipped}
+                  menuOpen={openMenu?.id === 'lt-vp-clip'}
+                  onClick={() => fireLay({ type: 'clip_viewport', shape: anyClipped ? 'clear' : 'octagonal' })}
+                  onToggleMenu={(el) =>
+                    toggleMenu(
+                      'lt-vp-clip',
+                      el,
+                      () => (
+                        <>
+                          <DropdownSection label="Clip Viewport" />
+                          <DropdownItem
+                            label="Circular / Elliptical Clip"
+                            onClick={() => fireLay({ type: 'clip_viewport', shape: 'octagonal' })}
+                          />
+                          <DropdownItem
+                            label="Chamfered Clip"
+                            onClick={() => fireLay({ type: 'clip_viewport', shape: 'chamfer' })}
+                          />
+                          <DropdownDivider />
+                          <DropdownItem
+                            label="Reset Clip Boundary"
+                            onClick={() => fireLay({ type: 'clip_viewport', shape: 'clear' })}
+                          />
+                        </>
+                      ),
+                      190
+                    )
+                  }
+                />
+                <SplitMiniBtn
+                  icon={<CadToolIcon command="VPLOCK" size={12} />}
+                  label="Lock"
+                  active={anyLocked}
+                  menuOpen={openMenu?.id === 'lt-vp-lock'}
+                  onClick={() => fireLay({ type: 'lock_viewport', mode: 'toggle' })}
+                  onToggleMenu={(el) =>
+                    toggleMenu(
+                      'lt-vp-lock',
+                      el,
+                      () => (
+                        <>
+                          <DropdownSection label="Viewport Lock" />
+                          <DropdownItem
+                            label="Toggle Active / Primary Lock"
+                            onClick={() => fireLay({ type: 'lock_viewport', mode: 'toggle' })}
+                          />
+                          <DropdownItem
+                            label="Lock All Viewports"
+                            onClick={() => fireLay({ type: 'lock_viewport', mode: 'lock_all' })}
+                          />
+                          <DropdownItem
+                            label="Unlock All Viewports"
+                            onClick={() => fireLay({ type: 'lock_viewport', mode: 'unlock_all' })}
+                          />
+                        </>
+                      ),
+                      195
+                    )
+                  }
+                />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'lt-map-viewport',
+          title: 'Map Viewport',
+          expandedWidth: 186,
+          collapsedWidth: 64,
+          collapsedIcon: <CadToolIcon command="UI_DISPLAY_MAPS" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <SplitLargeBtn
+                icon={<CadToolIcon command="UI_DISPLAY_MAPS" size={23} />}
+                label="Display Maps"
+                active={mapActive}
+                menuOpen={openMenu?.id === 'lt-maps-menu'}
+                onClick={() =>
+                  fireLay({
+                    type: 'set_map_mode',
+                    mode: mapActive ? 'off' : 'survey_grid',
+                  })
+                }
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    'lt-maps-menu',
+                    el,
+                    () => (
+                      <>
+                        <DropdownSection label="Viewport Map Underlay" />
+                        {(
+                          [
+                            { id: 'aerial' as const, label: 'Map Aerial Grid' },
+                            { id: 'roads' as const, label: 'Map Road Grid' },
+                            { id: 'hybrid' as const, label: 'Map Hybrid Grid' },
+                            { id: 'survey_grid' as const, label: 'Survey Coordinate Grid' },
+                            { id: 'off' as const, label: 'Map Off' },
+                          ]
+                        ).map((m) => (
+                          <DropdownItem
+                            key={m.id}
+                            label={m.label}
+                            checked={(primaryVp?.mapMode || 'off') === m.id}
+                            onClick={() => fireLay({ type: 'set_map_mode', mode: m.id })}
+                          />
+                        ))}
+                      </>
+                    ),
+                    195
+                  )
+                }
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="UI_LAYER_VISIBILITY" size={23} />}
+                label="Layer Vis"
+                onClick={() => onTogglePanelTab('layers')}
+              />
+              <LargeBtn
+                icon={<CadToolIcon command="UI_REFERENCE_SYSTEM" size={23} />}
+                label="Ref System"
+                active={refGridActive}
+                onClick={() => fireLay({ type: 'toggle_coord_grid' })}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'lt-layout-elements',
+          title: 'Layout Elements',
+          expandedWidth: 186,
+          collapsedWidth: 64,
+          collapsedIcon: <CadToolIcon command="NORTHARROW" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <SplitLargeBtn
+                icon={<CadToolIcon command="LEGEND" size={23} />}
+                label="Legend"
+                menuOpen={openMenu?.id === 'lt-legend-menu'}
+                onClick={() => fireLay({ type: 'insert_legend', mode: 'layers' }, 'LEGEND')}
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    'lt-legend-menu',
+                    el,
+                    () => (
+                      <>
+                        <DropdownSection label="Insert CAD Legend Table" />
+                        <DropdownItem
+                          icon={<CadToolIcon command="LEGEND" size={12} />}
+                          label="Layer Legend Table"
+                          onClick={() => fireLay({ type: 'insert_legend', mode: 'layers' }, 'LEGEND')}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="TABLE" size={12} />}
+                          label="Block Schedule Table"
+                          onClick={() => fireLay({ type: 'insert_legend', mode: 'blocks' }, 'LEGEND')}
+                        />
+                      </>
+                    ),
+                    195
+                  )
+                }
+              />
+              <SplitLargeBtn
+                icon={<CadToolIcon command="NORTHARROW" size={23} />}
+                label="North Arrow"
+                menuOpen={openMenu?.id === 'lt-north-menu'}
+                onClick={() => fireLay({ type: 'insert_north_arrow', style: 'classic' }, 'NORTHARROW')}
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    'lt-north-menu',
+                    el,
+                    () => (
+                      <>
+                        <DropdownSection label="North Arrow Styles" />
+                        <DropdownItem
+                          icon={<CadToolIcon command="NORTHARROW" size={12} />}
+                          label="Classic Split North Arrow"
+                          onClick={() => fireLay({ type: 'insert_north_arrow', style: 'classic' }, 'NORTHARROW')}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="NORTHARROW" size={12} />}
+                          label="Architectural Ring Arrow"
+                          onClick={() => fireLay({ type: 'insert_north_arrow', style: 'architectural' }, 'NORTHARROW')}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="NORTHARROW" size={12} />}
+                          label="Survey Compass Rose"
+                          onClick={() => fireLay({ type: 'insert_north_arrow', style: 'compass' }, 'NORTHARROW')}
+                        />
+                      </>
+                    ),
+                    205
+                  )
+                }
+              />
+              <SplitLargeBtn
+                icon={<CadToolIcon command="SCALEBAR" size={23} />}
+                label="Scale Bar"
+                menuOpen={openMenu?.id === 'lt-scalebar-menu'}
+                onClick={() => fireLay({ type: 'insert_scale_bar', style: 'metric_alt' }, 'SCALEBAR')}
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    'lt-scalebar-menu',
+                    el,
+                    () => (
+                      <>
+                        <DropdownSection label="Calibrated Scale Bar" />
+                        <DropdownItem
+                          icon={<CadToolIcon command="SCALEBAR" size={12} />}
+                          label="Alternating Bar (Active Scale)"
+                          onClick={() => fireLay({ type: 'insert_scale_bar', style: 'metric_alt' }, 'SCALEBAR')}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="SCALEBAR" size={12} />}
+                          label="Stepped Survey Bar"
+                          onClick={() => fireLay({ type: 'insert_scale_bar', style: 'metric_stepped' }, 'SCALEBAR')}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="SCALEBAR" size={12} />}
+                          label="Dual Unit / Paper Bar"
+                          onClick={() => fireLay({ type: 'insert_scale_bar', style: 'dual' }, 'SCALEBAR')}
+                        />
+                      </>
+                    ),
+                    210
+                  )
+                }
+              />
+            </div>
+          ),
+        },
+      ];
+    }
+
+    return [];
   }, [
     activeTab,
     activeCommand,
     activeLayer,
+    activeLayout,
+    primaryVp,
     activeRightTab,
     activeDimStyle,
     activeTextStyle,
     activeMLeaderStyle,
     doc.activeLayerId,
+    doc.activeLayoutId,
     doc.activeDimStyleId,
     doc.activeTextStyleId,
     doc.activeMLeaderStyleId,
     doc.layers,
+    doc.layouts,
     doc.textStyles,
     doc.dimStyles,
     doc.mleaderStyles,
@@ -2097,6 +2959,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
     showLayoutTabs,
     showRightPanels,
     closeAllMenus,
+    onChangeTab,
     onFileAction,
     onEditAction,
     onSetActiveLayer,
@@ -2117,6 +2980,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
     onOpenMultiViewport,
     onChangeModuleMode,
     onRequestView3dPreset,
+    onLayoutAction,
     openSys,
     renderAnnoScaleMenu,
     renderInsertBlockMenu,
@@ -2192,10 +3056,11 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
 
   return (
     <div className="bg-[#2a2f38] border-b border-[#1c2026] select-none shrink-0 relative">
-      {/* Ribbon Tab Strip (Single Horizontal Row like AutoCAD) */}
+      {/* Ribbon Tab Strip (Single Horizontal Row like AutoCAD, with contextual Layout tabs) */}
       <div className="flex flex-nowrap items-center gap-0.5 px-2 h-[24px] bg-[#20242c] border-b border-[#3b4351] text-[11px] overflow-x-auto no-scrollbar">
-        {RIBBON_TABS.map((tab) => {
+        {visibleRibbonTabs.map((tab) => {
           const isActive = !collapsed && activeTab === tab;
+          const isContextualLayout = tab === 'Layout' || tab === 'Layout Tools';
           return (
             <button
               key={tab}
@@ -2210,9 +3075,13 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 }
               }}
               className={`px-2.5 h-5 rounded-t-xs border-x border-t transition-colors whitespace-nowrap shrink-0 ${
-                isActive
-                  ? 'bg-[#343b46] border-[#4b5464] text-white font-medium relative top-px z-10'
-                  : 'border-transparent text-[#c8d0dc] hover:text-white hover:bg-[#2a303b]'
+                isContextualLayout
+                  ? isActive
+                    ? 'bg-[#0284c7] border-[#38bdf8] text-white font-semibold relative top-px z-10 shadow-xs'
+                    : 'bg-[#0c4a6e]/45 border-[#0284c7]/50 text-[#7dd3fc] hover:text-white hover:bg-[#0369a1]/70'
+                  : isActive
+                    ? 'bg-[#343b46] border-[#4b5464] text-white font-medium relative top-px z-10'
+                    : 'border-transparent text-[#c8d0dc] hover:text-white hover:bg-[#2a303b]'
               }`}
             >
               {tab}

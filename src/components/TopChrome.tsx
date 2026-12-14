@@ -8,11 +8,15 @@ import {
   X,
   Menu,
   ChevronRight,
+  ChevronDown,
+  Settings,
   Check,
   Search,
 } from 'lucide-react';
 import { CadBrandLogo, CadToolIcon } from './CadIcons';
-import { CadRibbon, type CommandLaunchOptions, type RibbonTabId } from './CadRibbon';
+import { CadRibbon, type CommandLaunchOptions, type LayoutRibbonAction, type RibbonTabId } from './CadRibbon';
+import { DropdownDivider, DropdownItem, DropdownSection, PortalDropdown } from './UniversalWindow';
+import type { WorkspaceProfile } from '../engine/workspaceManager';
 import { getCommandSuggestions, type CadCommandId } from '../engine/commands';
 import {
   ALL_TOOLBAR_IDS,
@@ -22,6 +26,7 @@ import {
 import type { RecentFileEntry } from '../engine/storage';
 import type {
   Cad3DViewPreset,
+  CadEditAction,
   DrawingDocument,
   LinetypeName,
   VisualStyleId,
@@ -94,10 +99,12 @@ interface TopChromeProps {
   ) => void;
   recentFiles?: RecentFileEntry[];
   onOpenRecentFile?: (filename: string) => void;
-  onEditAction: (action: 'undo' | 'redo' | 'cut_clip' | 'copy_clip' | 'paste_clip' | 'select_all' | 'deselect') => void;
+  clipboardCount?: number;
+  hasCopiedLink?: boolean;
+  onEditAction: (action: CadEditAction) => void;
   onSetActiveLayer: (layerId: string) => void;
   onToggleActiveLayerProp?: (prop: 'visible' | 'frozen' | 'locked') => void;
-  onOpenModal: (modal: 'dimstyle' | 'units' | 'print' | 'settings' | 'templates' | 'dwg_notice' | 'tool_guide' | 'about' | 'toolbar_customize') => void;
+  onOpenModal: (modal: 'dimstyle' | 'units' | 'print' | 'pagesetup' | 'settings' | 'templates' | 'dwg_notice' | 'tool_guide' | 'about' | 'toolbar_customize') => void;
   onTogglePanelTab: (tab: RightPanelTab) => void;
   onCreateBlock: () => void;
   showRightPanels: boolean;
@@ -108,6 +115,11 @@ interface TopChromeProps {
   onSetWorkspaceMode?: (mode: 'edit' | 'fastview') => void;
   workspacePreset?: WorkspacePreset;
   onChangeWorkspacePreset?: (preset: WorkspacePreset) => void;
+  workspaceProfiles?: WorkspaceProfile[];
+  activeWorkspaceId?: string;
+  onSelectWorkspaceProfile?: (profileId: string) => void;
+  onOpenWorkspaceSaveAs?: () => void;
+  onOpenWorkspaceSettings?: () => void;
   ribbonTab?: RibbonTabId;
   onChangeRibbonTab?: (tab: RibbonTabId) => void;
   ribbonCollapsed?: boolean;
@@ -152,6 +164,7 @@ interface TopChromeProps {
   moduleMode?: WorkspaceModuleMode;
   onChangeModuleMode?: (mode: WorkspaceModuleMode) => void;
   onRequestView3dPreset?: (preset: Cad3DViewPreset) => void;
+  onLayoutAction?: (action: LayoutRibbonAction) => void;
 }
 
 const renderLightMenuIcon = (item: MenuItemDef) => {
@@ -185,6 +198,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   onFileAction,
   recentFiles = [],
   onOpenRecentFile,
+  clipboardCount = 0,
+  hasCopiedLink = false,
   onEditAction,
   onSetActiveLayer,
   onToggleActiveLayerProp,
@@ -199,6 +214,11 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   onSetWorkspaceMode,
   workspacePreset = 'drafting',
   onChangeWorkspacePreset,
+  workspaceProfiles,
+  activeWorkspaceId,
+  onSelectWorkspaceProfile,
+  onOpenWorkspaceSaveAs,
+  onOpenWorkspaceSettings,
   ribbonTab = 'Home',
   onChangeRibbonTab,
   ribbonCollapsed = false,
@@ -243,6 +263,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   moduleMode = '2d',
   onChangeModuleMode,
   onRequestView3dPreset,
+  onLayoutAction,
 }) => {
   const [openMenu, setOpenMenu] = useState<{ name: string; left: number; top: number } | null>(null);
   const [openSubIdx, setOpenSubIdx] = useState<number | null>(null);
@@ -250,6 +271,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   const [toolSearch, setToolSearch] = useState('');
   const [toolSearchFocused, setToolSearchFocused] = useState(false);
   const [toolSearchIdx, setToolSearchIdx] = useState(0);
+  const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
+  const wsBtnRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const searchWrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -347,7 +370,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Export Layout to Model...', isCadIcon: true, icon: <CadToolIcon command="UI_MODEL_PAPER" size={12} />, action: () => onFileAction('export_layout_model') },
       { label: 'DWG Converter & Formats...', isCadIcon: true, icon: <CadToolIcon command="UI_DWG_INFO" size={12} />, action: () => onFileAction('dwg_info') },
       { label: 'eTransmit / Share...', divider: true, isCadIcon: true, icon: <CadToolIcon command="UI_EXPORT" size={12} />, action: () => onFileAction('share_transmit') },
-      { label: 'Page Setup Manager...', divider: true, isCadIcon: true, icon: <CadToolIcon command="PRINT" size={12} />, action: () => onFileAction('print') },
+      { label: 'Page Setup Manager...', divider: true, isCadIcon: true, icon: <CadToolIcon command="PAGESETUP" size={12} />, action: () => onOpenModal('pagesetup') },
       { label: 'Plot Preview', isCadIcon: true, icon: <CadToolIcon command="ZOOM_EXTENTS" size={12} />, action: () => onFileAction('print') },
       { label: 'Plot...', shortcut: 'Ctrl+P', isCadIcon: true, icon: <CadToolIcon command="PRINT" size={12} />, action: () => onFileAction('print') },
       { label: 'Publish (Quick Vector PDF)...', isCadIcon: true, icon: <CadToolIcon command="UI_EXPORT" size={12} />, action: () => onFileAction('export_pdf') },
@@ -371,28 +394,20 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     Edit: [
       { label: 'Undo', shortcut: 'Ctrl+Z', disabled: !canUndo, isCadIcon: true, icon: <CadToolIcon command="UNDO" size={12} />, action: () => onEditAction('undo') },
       { label: 'Redo', shortcut: 'Ctrl+Y', disabled: !canRedo, isCadIcon: true, icon: <CadToolIcon command="REDO" size={12} />, action: () => onEditAction('redo') },
-      { label: 'Cut', shortcut: 'Ctrl+X', divider: true, disabled: selectedCount === 0, isCadIcon: true, icon: <CadToolIcon command="CUT" size={12} />, action: () => onEditAction('cut_clip') },
-      { label: 'Copy', shortcut: 'Ctrl+C', disabled: selectedCount === 0, isCadIcon: true, icon: <CadToolIcon command="COPY_CLIP" size={12} />, action: () => onEditAction('copy_clip') },
-      { label: 'Paste', shortcut: 'Ctrl+V', isCadIcon: true, icon: <CadToolIcon command="PASTE" size={12} />, action: () => onEditAction('paste_clip') },
-      { label: 'Erase Selected', shortcut: 'Del', disabled: selectedCount === 0, isCadIcon: true, icon: <CadToolIcon command="ERASE" size={12} />, action: () => onExecuteCommand('ERASE') },
-      { label: 'Match Properties', shortcut: 'MA', divider: true, isCadIcon: true, icon: <CadToolIcon command="MATCHPROP" size={12} />, action: () => onExecuteCommand('MATCHPROP') },
-      { label: 'Spot Edit Text / Object', shortcut: 'ED', isCadIcon: true, icon: <CadToolIcon command="TEXTEDIT" size={12} />, action: () => onExecuteCommand('TEXTEDIT') },
-      { label: 'Select All', shortcut: 'Ctrl+A', divider: true, isCadIcon: true, icon: <CadToolIcon command="SELECTALL" size={12} />, action: () => onEditAction('select_all') },
-      { label: 'Select Similar', shortcut: 'SS', isCadIcon: true, icon: <CadToolIcon command="SELECTSIMILAR" size={12} />, action: () => onExecuteCommand('SELECTSIMILAR') },
-      { label: 'Select Previous', shortcut: 'PREV', isCadIcon: true, icon: <CadToolIcon command="SELECTPREV" size={12} />, action: () => onExecuteCommand('SELECTPREV') },
-      { label: 'Invert Selection', shortcut: 'INVERT', isCadIcon: true, icon: <CadToolIcon command="INVERTSELECT" size={12} />, action: () => onExecuteCommand('INVERTSELECT') },
-      { label: 'Fence Select', shortcut: 'FS', isCadIcon: true, icon: <CadToolIcon command="FENCE" size={12} />, action: () => onExecuteCommand('FENCE') },
-      { label: 'Quick Select...', shortcut: 'QS', isCadIcon: true, icon: <CadToolIcon command="QSELECT" size={12} />, action: () => onExecuteCommand('QSELECT') },
-      { label: 'Deselect All', shortcut: 'Esc', isCadIcon: true, icon: <CadToolIcon command="SELECT" size={12} />, action: () => onEditAction('deselect') },
-      {
-        label: 'Auto Multi-Select',
-        divider: true,
-        checked: multiSelectMode,
-        isCadIcon: true,
-        icon: <CadToolIcon command="SELECTALL" size={12} />,
-        action: onToggleMultiSelect,
-      },
-      { label: 'Find & Replace...', shortcut: 'Ctrl+F', isCadIcon: true, icon: <CadToolIcon command="FIND" size={12} />, action: onOpenFind },
+      { label: 'Cut', shortcut: 'Ctrl+X', divider: true, disabled: selectedCount === 0, isCadIcon: true, icon: <CadToolIcon command="CUTCLIP" size={12} />, action: () => onEditAction('cut_clip') },
+      { label: 'Cut with Base Point', shortcut: 'Ctrl+Shift+X', disabled: selectedCount === 0, isCadIcon: true, icon: <CadToolIcon command="CUTBASE" size={12} />, action: () => onEditAction('cut_base') },
+      { label: 'Copy', shortcut: 'Ctrl+C', disabled: selectedCount === 0, isCadIcon: true, icon: <CadToolIcon command="COPYCLIP" size={12} />, action: () => onEditAction('copy_clip') },
+      { label: 'Copy with Base Point', shortcut: 'Ctrl+Shift+C', disabled: selectedCount === 0, isCadIcon: true, icon: <CadToolIcon command="COPYBASE" size={12} />, action: () => onEditAction('copy_base') },
+      { label: 'Copy Link', isCadIcon: true, icon: <CadToolIcon command="COPYLINK" size={12} />, action: () => onEditAction('copy_link') },
+      { label: 'Paste', shortcut: 'Ctrl+V', disabled: clipboardCount === 0, isCadIcon: true, icon: <CadToolIcon command="PASTECLIP" size={12} />, action: () => onEditAction('paste_clip') },
+      { label: 'Paste as Block', shortcut: 'Ctrl+Shift+V', disabled: clipboardCount === 0, isCadIcon: true, icon: <CadToolIcon command="PASTEBLOCK" size={12} />, action: () => onEditAction('paste_block') },
+      { label: 'Paste as Hyperlink', isCadIcon: true, icon: <CadToolIcon command="PASTEASHYPERLINK" size={12} />, action: () => onEditAction('paste_hyperlink') },
+      { label: 'Paste to Original Coordinates', disabled: clipboardCount === 0, isCadIcon: true, icon: <CadToolIcon command="PASTEORIG" size={12} />, action: () => onEditAction('paste_orig') },
+      { label: 'Paste Special...', isCadIcon: true, icon: <CadToolIcon command="PASTESPEC" size={12} />, action: () => onEditAction('paste_special') },
+      { label: 'Delete', shortcut: 'Del', divider: true, disabled: selectedCount === 0, isCadIcon: true, icon: <CadToolIcon command="ERASE" size={12} />, action: () => onExecuteCommand('ERASE') },
+      { label: 'Select All', shortcut: 'Ctrl+A', isCadIcon: true, icon: <CadToolIcon command="SELECTALL" size={12} />, action: () => onEditAction('select_all') },
+      { label: 'OLE Links...', divider: true, isCadIcon: true, icon: <CadToolIcon command="OLELINKS" size={12} />, action: () => onEditAction('ole_links') },
+      { label: 'Find...', shortcut: 'Ctrl+F', divider: true, isCadIcon: true, icon: <CadToolIcon command="FIND" size={12} />, action: onOpenFind },
     ],
     View: [
       { label: 'Regen / Fit Extents', shortcut: 'ZE', isCadIcon: true, icon: <CadToolIcon command="ZOOM_EXTENTS" size={12} />, action: () => onExecuteCommand('ZOOM_EXTENTS') },
@@ -573,34 +588,82 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       {
         label: 'Workspaces',
         isCadIcon: true,
-        icon: <CadToolIcon command="UI_MODEL_PAPER" size={12} />,
+        icon: <CadToolIcon command="WSSETTINGS" size={12} />,
         submenu: [
+          ...(workspaceProfiles && workspaceProfiles.length > 0
+            ? workspaceProfiles.map((wp) => ({
+                label: wp.name,
+                shortcut: wp.builtIn
+                  ? wp.basePreset === 'modeling3d'
+                    ? '3D'
+                    : wp.basePreset === 'classic'
+                      ? 'Classic'
+                      : 'Ribbon'
+                  : 'Custom',
+                checked: workspaceMode === 'edit' && (activeWorkspaceId || workspacePreset) === wp.id,
+                action: () => {
+                  onSetWorkspaceMode?.('edit');
+                  if (onSelectWorkspaceProfile) {
+                    onSelectWorkspaceProfile(wp.id);
+                  } else {
+                    onChangeWorkspacePreset?.(wp.basePreset);
+                  }
+                },
+              }))
+            : [
+                {
+                  label: 'Drafting & Annotation',
+                  checked: workspacePreset === 'drafting' && workspaceMode === 'edit',
+                  action: () => {
+                    onSetWorkspaceMode?.('edit');
+                    onChangeWorkspacePreset?.('drafting');
+                  },
+                },
+                {
+                  label: 'CAD Classic',
+                  checked: workspacePreset === 'classic' && workspaceMode === 'edit',
+                  action: () => {
+                    onSetWorkspaceMode?.('edit');
+                    onChangeWorkspacePreset?.('classic');
+                  },
+                },
+                {
+                  label: '3D Modeling',
+                  checked: workspacePreset === 'modeling3d' && workspaceMode === 'edit',
+                  action: () => {
+                    onSetWorkspaceMode?.('edit');
+                    onChangeWorkspacePreset?.('modeling3d');
+                  },
+                },
+              ]),
           {
-            label: 'Drafting & Annotation (Ribbon)',
-            checked: workspacePreset === 'drafting' && workspaceMode === 'edit',
-            action: () => {
-              onSetWorkspaceMode?.('edit');
-              onChangeWorkspacePreset?.('drafting');
-            },
+            label: 'Save Current As...',
+            shortcut: 'WSSAVE',
+            divider: true,
+            isCadIcon: true,
+            icon: <CadToolIcon command="WSSAVE" size={12} />,
+            action: () =>
+              onOpenWorkspaceSaveAs ? onOpenWorkspaceSaveAs() : onExecuteCommand('WSSAVE'),
           },
           {
-            label: '3D Modeling (Solid + Orbit)',
-            checked: workspacePreset === 'modeling3d' && workspaceMode === 'edit',
-            action: () => {
-              onSetWorkspaceMode?.('edit');
-              onChangeWorkspacePreset?.('modeling3d');
-            },
+            label: 'Workspace Settings...',
+            shortcut: 'WSSETTINGS',
+            isCadIcon: true,
+            icon: <CadToolIcon command="WSSETTINGS" size={12} />,
+            action: () =>
+              onOpenWorkspaceSettings ? onOpenWorkspaceSettings() : onExecuteCommand('WSSETTINGS'),
           },
           {
-            label: 'CAD Classic (Menu + Toolbars)',
-            checked: workspacePreset === 'classic' && workspaceMode === 'edit',
-            action: () => {
-              onSetWorkspaceMode?.('edit');
-              onChangeWorkspacePreset?.('classic');
-            },
+            label: 'Customize...',
+            shortcut: 'CUI',
+            isCadIcon: true,
+            icon: <CadToolIcon command="CUI" size={12} />,
+            action: () =>
+              onCustomizeToolbar ? onCustomizeToolbar('draw') : onOpenModal('toolbar_customize'),
           },
           {
             label: 'DWG FastView (Inspect)',
+            divider: true,
             checked: workspaceMode === 'fastview',
             action: () => onSetWorkspaceMode?.('fastview'),
           },
@@ -786,6 +849,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           { label: '3D Mirror Across YZ', shortcut: '3MI', isCadIcon: true, icon: <CadToolIcon command="3DMIRROR" size={13} />, action: () => onExecuteCommand('3DMIRROR') },
         ],
       },
+      { label: 'Match Properties', shortcut: 'MA', divider: true, isCadIcon: true, icon: <CadToolIcon command="MATCHPROP" size={13} />, action: () => onExecuteCommand('MATCHPROP') },
       { label: 'Explode', shortcut: 'X', isCadIcon: true, icon: <CadToolIcon command="EXPLODE" size={13} />, action: () => onExecuteCommand('EXPLODE') },
     ],
     Window: [
@@ -1267,14 +1331,17 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     );
   }
 
-  const workspaceSelectValue =
+  const resolvedActiveWsId = activeWorkspaceId || workspacePreset;
+  const fallbackWsList: Array<{ id: string; name: string; basePreset: WorkspacePreset; builtIn: boolean }> = [
+    { id: 'drafting', name: 'Drafting & Annotation', basePreset: 'drafting', builtIn: true },
+    { id: 'classic', name: 'CAD Classic', basePreset: 'classic', builtIn: true },
+    { id: 'modeling3d', name: '3D Modeling', basePreset: 'modeling3d', builtIn: true },
+  ];
+  const wsList = workspaceProfiles && workspaceProfiles.length > 0 ? workspaceProfiles : fallbackWsList;
+  const activeWsLabel =
     workspaceMode === 'fastview'
-      ? 'fastview'
-      : workspacePreset === 'classic'
-        ? 'classic'
-        : workspacePreset === 'modeling3d'
-          ? 'modeling3d'
-          : 'drafting';
+      ? 'DWG FastView'
+      : wsList.find((w) => w.id === resolvedActiveWsId)?.name || 'Drafting & Annotation';
 
   const runToolSearch = (cmdId: CadCommandId) => {
     setToolSearch('');
@@ -1307,27 +1374,104 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             <QatBtn icon={<CadToolIcon command="REDO" size={14} />} title="Redo (Ctrl+Y)" disabled={!canRedo} onClick={() => onEditAction('redo')} />
           </div>
 
-          <select
-            value={workspaceSelectValue}
-            onChange={(e) => {
-              const val = e.target.value;
-              if (val === 'fastview') {
-                onSetWorkspaceMode?.('fastview');
-              } else {
-                onSetWorkspaceMode?.('edit');
-                onChangeWorkspacePreset?.(
-                  val === 'classic' ? 'classic' : val === 'modeling3d' ? 'modeling3d' : 'drafting'
-                );
-              }
+          <button
+            ref={wsBtnRef}
+            type="button"
+            data-workspace-switcher="qat"
+            aria-haspopup="menu"
+            aria-expanded={wsDropdownOpen}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              setOpenMenu(null);
+              setWsDropdownOpen((v) => !v);
             }}
-            title="Switch CAD Workspace (Drafting & Annotation, 3D Modeling, CAD Classic, or DWG FastView)"
-            className="h-5.5 px-1.5 rounded-xs bg-[#242a35] border border-[#394252] text-[11px] text-[#e2e8f0] focus:outline-none hover:border-[#4c586d] max-w-[165px]"
+            title="Workspace Switching (Drafting & Annotation, CAD Classic, 3D Modeling, or Custom)"
+            className={`h-5.5 px-2 rounded-xs border text-[11px] flex items-center gap-1.5 max-w-[195px] transition-colors ${
+              wsDropdownOpen
+                ? 'bg-[#2e3747] border-[#38bdf8] text-white'
+                : 'bg-[#242a35] border-[#394252] text-[#e2e8f0] hover:border-[#4c586d] hover:text-white'
+            }`}
           >
-            <option value="drafting" className="bg-[#1b1f27] text-white">Drafting &amp; Annotation</option>
-            <option value="modeling3d" className="bg-[#1b1f27] text-white">3D Modeling</option>
-            <option value="classic" className="bg-[#1b1f27] text-white">CAD Classic</option>
-            <option value="fastview" className="bg-[#1b1f27] text-white">DWG FastView</option>
-          </select>
+            <Settings size={11} className="text-[#94a3b8] shrink-0" />
+            <span className="truncate">{activeWsLabel}</span>
+            <ChevronDown size={11} className="text-[#94a3b8] shrink-0" />
+          </button>
+
+          <PortalDropdown
+            open={wsDropdownOpen}
+            anchorEl={wsBtnRef.current}
+            placement="bottom-start"
+            minWidth={236}
+            maxHeight={420}
+            onClose={() => setWsDropdownOpen(false)}
+          >
+            <DropdownSection label="Workspaces" />
+            {wsList.map((ws) => {
+              const isActive = workspaceMode === 'edit' && resolvedActiveWsId === ws.id;
+              const hint = ws.builtIn
+                ? ws.basePreset === 'modeling3d'
+                  ? '3D'
+                  : ws.basePreset === 'classic'
+                    ? 'Classic'
+                    : 'Ribbon'
+                : 'Custom';
+              return (
+                <DropdownItem
+                  key={ws.id}
+                  label={ws.name}
+                  hint={hint}
+                  checked={isActive}
+                  onClick={() => {
+                    onSetWorkspaceMode?.('edit');
+                    if (onSelectWorkspaceProfile) {
+                      onSelectWorkspaceProfile(ws.id);
+                    } else {
+                      onChangeWorkspacePreset?.(ws.basePreset);
+                    }
+                    setWsDropdownOpen(false);
+                  }}
+                />
+              );
+            })}
+            <DropdownDivider />
+            <DropdownItem
+              icon={<CadToolIcon command="WSSAVE" size={12} />}
+              label="Save Current As..."
+              onClick={() => {
+                setWsDropdownOpen(false);
+                if (onOpenWorkspaceSaveAs) onOpenWorkspaceSaveAs();
+                else onExecuteCommand('WSSAVE');
+              }}
+            />
+            <DropdownItem
+              icon={<CadToolIcon command="WSSETTINGS" size={12} />}
+              label="Workspace Settings..."
+              onClick={() => {
+                setWsDropdownOpen(false);
+                if (onOpenWorkspaceSettings) onOpenWorkspaceSettings();
+                else onExecuteCommand('WSSETTINGS');
+              }}
+            />
+            <DropdownItem
+              icon={<CadToolIcon command="CUI" size={12} />}
+              label="Customize..."
+              onClick={() => {
+                setWsDropdownOpen(false);
+                if (onCustomizeToolbar) onCustomizeToolbar('draw');
+                else onOpenModal('toolbar_customize');
+              }}
+            />
+            <DropdownDivider />
+            <DropdownItem
+              label="DWG FastView (Inspect)"
+              checked={workspaceMode === 'fastview'}
+              onClick={() => {
+                onSetWorkspaceMode?.('fastview');
+                setWsDropdownOpen(false);
+              }}
+            />
+          </PortalDropdown>
         </div>
 
         {/* Center: Active Drawing Filename */}
@@ -1496,6 +1640,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           onToggleCollapsed={() => onToggleRibbonCollapsed?.()}
           activeCommand={activeCommand}
           selectedCount={selectedCount}
+          clipboardCount={clipboardCount}
+          hasCopiedLink={hasCopiedLink}
           showRightPanels={showRightPanels}
           activeRightTab={activeRightTab}
           showFileTabs={showFileTabs}
@@ -1527,6 +1673,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           moduleMode={moduleMode}
           onChangeModuleMode={onChangeModuleMode}
           onRequestView3dPreset={onRequestView3dPreset}
+          onLayoutAction={onLayoutAction}
         />
       ) : !cleanScreen ? (
         <div className="flex flex-wrap items-center gap-1 px-2 py-1 bg-[#262b34] border-b border-[#1c2026]">

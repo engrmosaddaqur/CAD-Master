@@ -30,6 +30,7 @@ export type CadCommandId =
   | 'EATTEDIT'
   | 'BEDIT'
   | 'WBLOCK'
+  | 'UNIVERSALBLOCKS'
   // Modify (21)
   | 'MOVE'
   | 'COPY'
@@ -110,8 +111,31 @@ export type CadCommandId =
   | 'VPORTS'
   | 'MSPACE'
   | 'PSPACE'
+  | 'PAGESETUP'
+  | 'NEWLAYOUT'
+  | 'VPCLIP'
+  | 'VPLOCK'
+  | 'NORTHARROW'
+  | 'SCALEBAR'
+  | 'LEGEND'
+  | 'VIEWBASE'
+  | 'VIEWPROJ'
+  | 'VIEWSECTION'
+  | 'VIEWDETAIL'
+  | 'VIEWUPDATE'
   | 'UNDO'
   | 'REDO'
+  | 'CUTCLIP'
+  | 'CUTBASE'
+  | 'COPYCLIP'
+  | 'COPYBASE'
+  | 'COPYLINK'
+  | 'PASTECLIP'
+  | 'PASTEBLOCK'
+  | 'PASTEASHYPERLINK'
+  | 'PASTEORIG'
+  | 'PASTESPEC'
+  | 'OLELINKS'
   | 'LAYER'
   | 'LAYERSTATE'
   | 'LTYPE'
@@ -163,7 +187,11 @@ export type CadCommandId =
   | '3DPLAN'
   | 'STLOUT'
   | 'OBJOUT'
-  | 'VPOINT3D';
+  | 'VPOINT3D'
+  // Workspaces & UI Customization
+  | 'WSSAVE'
+  | 'WSSETTINGS'
+  | 'CUI';
 
 export interface CommandDefinition {
   id: CadCommandId;
@@ -1267,6 +1295,14 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     steps: ['Choose a block definition and export format to save as a standalone file.'],
   },
   {
+    id: 'UNIVERSALBLOCKS',
+    aliases: ['UBLOCKS', 'BLOCKLIB'],
+    category: 'manage',
+    label: 'Install Universal Blocks',
+    description: 'Installs categorized Architectural, Structural, Annotation, Electrical, Mechanical, and Civil preset blocks',
+    steps: ['Installs all missing universal preset block definitions into the current drawing.'],
+  },
+  {
     id: 'STYLE',
     aliases: ['ST', 'TEXTSTYLE'],
     category: 'dimension',
@@ -1691,6 +1727,223 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     description: 'Snaps the 3D camera smoothly to SW Isometric CAD projection',
     steps: ['Focuses the 3D viewport camera on an SW Isometric view of the model.'],
   },
+  // Edit & Clipboard Operations
+  {
+    id: 'CUTCLIP',
+    aliases: ['CUT'],
+    category: 'modify',
+    label: 'Cut',
+    description: 'Cuts selected objects from the drawing and places them on the clipboard',
+    steps: ['Select objects to cut (or pre-select and run CUTCLIP / Ctrl+X).'],
+  },
+  {
+    id: 'CUTBASE',
+    aliases: ['CUTWITHBASE'],
+    category: 'modify',
+    label: 'Cut with Base Point',
+    description: 'Cuts selected objects with an exact reference base point for precision pasting',
+    steps: [
+      'Select objects to cut.',
+      'Click a base point on the canvas (Ctrl+Shift+X).',
+    ],
+  },
+  {
+    id: 'COPYCLIP',
+    aliases: ['COPYC'],
+    category: 'modify',
+    label: 'Copy to Clipboard',
+    description: 'Copies selected objects to the clipboard',
+    steps: ['Select objects to copy (or pre-select and run COPYCLIP / Ctrl+C).'],
+  },
+  {
+    id: 'COPYBASE',
+    aliases: ['CB', 'COPYWITHBASE'],
+    category: 'modify',
+    label: 'Copy with Base Point',
+    description: 'Copies selected objects along with a user-picked base point for precision placement',
+    steps: [
+      'Select objects to copy.',
+      'Click a base point on the canvas (Ctrl+Shift+C).',
+    ],
+  },
+  {
+    id: 'COPYLINK',
+    aliases: ['CLINK'],
+    category: 'modify',
+    label: 'Copy Link',
+    description: 'Copies a structured drawing/selection reference link to the clipboard',
+    steps: ['Copies the active drawing view and selection link URI for OLE/Hyperlink linking.'],
+  },
+  {
+    id: 'PASTECLIP',
+    aliases: ['PASTE'],
+    category: 'modify',
+    label: 'Paste',
+    description: 'Pastes objects from the clipboard (interactively at base point if copied with Base Point)',
+    steps: ['Click insertion point if pasted from a Base Point copy, or pastes immediately (Ctrl+V).'],
+  },
+  {
+    id: 'PASTEBLOCK',
+    aliases: ['PB', 'PASTEASBLOCK'],
+    category: 'modify',
+    label: 'Paste as Block',
+    description: 'Bundles clipboard objects into a new normalized Block definition and inserts a block reference',
+    steps: ['Inserts clipboard objects as a reusable Block Reference (Ctrl+Shift+V).'],
+  },
+  {
+    id: 'PASTEASHYPERLINK',
+    aliases: ['PASTEHL', 'PASTEHYPERLINK'],
+    category: 'modify',
+    label: 'Paste as Hyperlink',
+    description: 'Attaches copied link or URL as an entity hyperlink on selected objects or inserts a hyperlink callout',
+    steps: ['Attaches hyperlink metadata to selected objects or places a clickable hyperlink callout.'],
+  },
+  {
+    id: 'PASTEORIG',
+    aliases: ['PASTEORIGIN', 'PASTEORIGINAL'],
+    category: 'modify',
+    label: 'Paste to Original Coordinates',
+    description: 'Pastes clipboard objects at their exact original X, Y coordinates without offset',
+    steps: ['Places clipboard objects back at their exact source coordinates.'],
+  },
+  {
+    id: 'PASTESPEC',
+    aliases: ['PASTESPECIAL'],
+    category: 'modify',
+    label: 'Paste Special',
+    description: 'Opens Paste Special dialog to paste as Entities, Block Reference, MText, Table, or Hyperlink',
+    steps: ['Choose output format, placement coordinates, scale, and rotation in Paste Special.'],
+  },
+  {
+    id: 'OLELINKS',
+    aliases: ['OLE', 'LINKS'],
+    category: 'manage',
+    label: 'OLE Links',
+    description: 'Manages linked external files, URLs, entity hyperlinks, and XREF links in the drawing',
+    steps: ['Add, update, launch, or break external OLE links and inspect entity hyperlinks.'],
+  },
+  // Layout & Universal Page Setup
+  {
+    id: 'PAGESETUP',
+    aliases: ['PAGESETUPMANAGER', 'PLOTSETUP'],
+    category: 'file',
+    label: 'Page Setup',
+    description: 'Configures paper size, plotter, scale, plot style table, and orientation for the active layout',
+    steps: ['Configure Page Setup parameters and click Apply to Layout or OK.'],
+  },
+  {
+    id: 'NEWLAYOUT',
+    aliases: ['LAYOUTNEW', 'CREATELAYOUT'],
+    category: 'view',
+    label: 'New Layout',
+    description: 'Creates a new Paper Space layout sheet with a default scaled Model Space viewport',
+    steps: ['Run NEWLAYOUT to add and switch to a new Paper Space layout tab.'],
+  },
+  {
+    id: 'VPCLIP',
+    aliases: ['CLIPVP'],
+    category: 'view',
+    label: 'Clip Viewport',
+    description: 'Applies or resets an octagonal/polygonal clipping boundary on the selected Paper Space viewport',
+    steps: ['Select a viewport and run VPCLIP to toggle clipped boundary framing.'],
+  },
+  {
+    id: 'VPLOCK',
+    aliases: ['LOCKVP'],
+    category: 'view',
+    label: 'Lock Viewport',
+    description: 'Locks or unlocks display panning and scale zoom inside the selected Paper Space viewport',
+    steps: ['Select a viewport and run VPLOCK to toggle its display lock.'],
+  },
+  {
+    id: 'NORTHARROW',
+    aliases: ['NORTH'],
+    category: 'draw',
+    label: 'Insert North Arrow',
+    description: 'Places a precision vector North Arrow symbol into the active Paper Space sheet',
+    steps: ['Click a point on the Paper Space sheet (or auto-place at sheet corner).'],
+  },
+  {
+    id: 'SCALEBAR',
+    aliases: ['SCBAR'],
+    category: 'draw',
+    label: 'Insert Scale Bar',
+    description: 'Places an accurate graphical Scale Bar calibrated to the active viewport scale on the sheet',
+    steps: ['Click a point on the Paper Space sheet to insert the scaled bar.'],
+  },
+  {
+    id: 'LEGEND',
+    aliases: ['LAYLEGEND', 'TABLELEGEND'],
+    category: 'draw',
+    label: 'Insert Legend',
+    description: 'Generates and inserts a formatted Layer / Block CAD Legend table onto the active Layout sheet',
+    steps: ['Generates a CAD Legend table summarizing active drawing layers and symbols.'],
+  },
+  {
+    id: 'VIEWBASE',
+    aliases: ['BASEVIEW'],
+    category: 'view',
+    label: 'Create Base View',
+    description: 'Creates a scaled Base orthographic/plan viewport from Model Space onto the active Layout sheet',
+    steps: ['Places a Base Model Space viewport cleanly framed inside the active sheet.'],
+  },
+  {
+    id: 'VIEWPROJ',
+    aliases: ['PROJVIEW'],
+    category: 'view',
+    label: 'Create Projected View',
+    description: 'Creates an aligned projected orthographic viewport beside the current base viewport',
+    steps: ['Generates an aligned projected viewport next to the existing base view.'],
+  },
+  {
+    id: 'VIEWSECTION',
+    aliases: ['SECTIONVIEW'],
+    category: 'view',
+    label: 'Create Section View',
+    description: 'Creates a section-focused viewport on the active Paper Space layout sheet',
+    steps: ['Places a section viewport with cross-section annotation tag.'],
+  },
+  {
+    id: 'VIEWDETAIL',
+    aliases: ['DETAILVIEW'],
+    category: 'view',
+    label: 'Create Detail View',
+    description: 'Creates an enlarged detail callout viewport (e.g. 2× scale) on the active Layout sheet',
+    steps: ['Places an enlarged detail viewport framed on the sheet.'],
+  },
+  {
+    id: 'VIEWUPDATE',
+    aliases: ['UPDATEVIEW'],
+    category: 'view',
+    label: 'Update Views',
+    description: 'Refreshes and re-syncs all Paper Space layout viewports and scales with current Model geometry',
+    steps: ['Updates viewport extents, annotations, and layout title scales immediately.'],
+  },
+  // Workspaces & UI Customization
+  {
+    id: 'WSSAVE',
+    aliases: ['SAVEWS'],
+    category: 'manage',
+    label: 'Save Current Workspace As',
+    description: 'Saves the current customized toolbars, palettes, and 2D/3D layout as a reusable Workspace',
+    steps: ['Enter a custom workspace name or overwrite an existing workspace, then click Save.'],
+  },
+  {
+    id: 'WSSETTINGS',
+    aliases: ['WORKSPACES', 'WS'],
+    category: 'manage',
+    label: 'Workspace Settings',
+    description: 'Manages saved workspaces, sets the startup workspace, and toggles automatic workspace saving',
+    steps: ['Select your startup workspace, reorder/delete custom workspaces, or choose save mode.'],
+  },
+  {
+    id: 'CUI',
+    aliases: ['CUSTOMIZE'],
+    category: 'manage',
+    label: 'Customize Workspace & Toolbars',
+    description: 'Customizes toolbars, docking positions, icon sizes, visible tools, and palette docking',
+    steps: ['Configure toolbar visibility, docking side, tool order, and palette visibility.'],
+  },
 ];
 
 export function getCommandDefinition(id: CadCommandId): CommandDefinition | undefined {
@@ -1909,6 +2162,7 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   EATTEDIT: 'ATE',
   BEDIT: 'BEDIT',
   WBLOCK: 'WBLOCK',
+  UNIVERSALBLOCKS: 'U-BLOCKS',
   STYLE: 'STYLE',
   LTYPE: 'LTYPE',
   LWEIGHT: 'LWEIGHT',
@@ -1961,6 +2215,20 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   STLOUT: 'STL OUT',
   OBJOUT: 'OBJ OUT',
   VPOINT3D: 'ISO VIEW',
+  CUTCLIP: 'CUT',
+  CUTBASE: 'CUT BASE',
+  COPYCLIP: 'COPY',
+  COPYBASE: 'COPY BASE',
+  COPYLINK: 'COPY LINK',
+  PASTECLIP: 'PASTE',
+  PASTEBLOCK: 'PASTE BLK',
+  PASTEASHYPERLINK: 'HYPERLINK',
+  PASTEORIG: 'PASTE ORIG',
+  PASTESPEC: 'PASTE SPEC',
+  OLELINKS: 'OLE LINKS',
+  WSSAVE: 'WS SAVE',
+  WSSETTINGS: 'WS SETTINGS',
+  CUI: 'CUSTOMIZE',
 };
 
 /**
@@ -2577,6 +2845,18 @@ export function getCommandStepPrompt(
             ...(c.pointsCount >= 2 ? [{ label: 'Finish', value: '' }] : []),
             { label: 'Undo', value: 'U' },
           ]);
+    case 'CUTBASE':
+      return c.step === 0
+        ? withHud(c.id, 'Select objects to cut with Base Point, then press Enter:', [{ label: 'Confirm Selection', value: '' }])
+        : withHud(c.id, 'Specify base point for Cut:');
+    case 'COPYBASE':
+      return c.step === 0
+        ? withHud(c.id, 'Select objects to copy with Base Point, then press Enter:', [{ label: 'Confirm Selection', value: '' }])
+        : withHud(c.id, 'Specify base point for Copy:');
+    case 'PASTECLIP':
+      return withHud(c.id, 'Specify insertion point for pasted objects:');
+    case 'PASTEBLOCK':
+      return withHud(c.id, 'Specify insertion point for pasted Block:');
     default:
       return withHud(c.id, 'Specify point:');
   }

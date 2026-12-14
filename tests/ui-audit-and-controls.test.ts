@@ -78,3 +78,316 @@ test('SpotTextEditor and SpotObjectEditor are wired into App viewport with Escap
   assert.match(appSrc, /setSpotTextEdit\(null\)/);
   assert.match(appSrc, /setSystemModalState\(null\)/);
 });
+
+test('AutoCAD Edit menu commands resolve unambiguously and Edit menu includes all 16 standard entries', () => {
+  const editCmds = [
+    'CUTCLIP',
+    'CUTBASE',
+    'COPYCLIP',
+    'COPYBASE',
+    'COPYLINK',
+    'PASTECLIP',
+    'PASTEBLOCK',
+    'PASTEASHYPERLINK',
+    'PASTEORIG',
+    'PASTESPEC',
+    'OLELINKS',
+  ];
+  for (const id of editCmds) {
+    const def = resolveCommandInput(id);
+    assert.equal(def?.id, id, `Edit command ${id} should resolve cleanly`);
+  }
+
+  const topChromeSrc = readSrc('src/components/TopChrome.tsx');
+  const expectedLabels = [
+    'Undo',
+    'Redo',
+    'Cut',
+    'Cut with Base Point',
+    'Copy',
+    'Copy with Base Point',
+    'Copy Link',
+    'Paste',
+    'Paste as Block',
+    'Paste as Hyperlink',
+    'Paste to Original Coordinates',
+    'Paste Special...',
+    'Delete',
+    'Select All',
+    'OLE Links...',
+    'Find...',
+  ];
+  const editStart = topChromeSrc.indexOf('Edit: [');
+  const editEnd = topChromeSrc.indexOf('View: [', editStart);
+  assert.ok(editStart > -1 && editEnd > editStart, 'TopChrome should define Edit menu array');
+  const editBlock = topChromeSrc.slice(editStart, editEnd);
+  let lastPos = -1;
+  for (const label of expectedLabels) {
+    const pos = editBlock.indexOf(`label: '${label}'`);
+    assert.ok(pos > lastPos, `Edit menu should contain "${label}" in AutoCAD order`);
+    lastPos = pos;
+  }
+
+  const sysModalsSrc = readSrc('src/components/CadSystemModals.tsx');
+  assert.match(sysModalsSrc, /const PasteSpecialModal:/);
+  assert.match(sysModalsSrc, /const OleLinksModal:/);
+
+  const ribbonSrc = readSrc('src/components/CadRibbon.tsx');
+  assert.match(ribbonSrc, /Paste to Original Coords/);
+  assert.match(ribbonSrc, /Cut with Base Point/);
+  assert.match(ribbonSrc, /Copy with Base Point/);
+});
+
+test('Contextual Layout and Layout Tools tabs, commands, and universal Plot UI are wired cleanly', async () => {
+  const layoutCmds = [
+    'PAGESETUP',
+    'NEWLAYOUT',
+    'VPCLIP',
+    'VPLOCK',
+    'NORTHARROW',
+    'SCALEBAR',
+    'LEGEND',
+    'VIEWBASE',
+    'VIEWPROJ',
+    'VIEWSECTION',
+    'VIEWDETAIL',
+    'VIEWUPDATE',
+  ];
+  for (const id of layoutCmds) {
+    const def = resolveCommandInput(id);
+    assert.equal(def?.id, id, `Layout command ${id} should resolve cleanly`);
+  }
+
+  const ribbonSrc = readSrc('src/components/CadRibbon.tsx');
+  assert.match(ribbonSrc, /CONTEXTUAL_LAYOUT_TABS.*=.*\['Layout', 'Layout Tools'\]/);
+  assert.match(ribbonSrc, /isModelSpace \? BASE_RIBBON_TABS : \[\.\.\.BASE_RIBBON_TABS, \.\.\.CONTEXTUAL_LAYOUT_TABS\]/);
+  for (const panelTitle of [
+    'Layout Viewports',
+    'Create View',
+    'Modify View',
+    'Styles and Standards',
+    'Map Viewport',
+    'Layout Elements',
+  ]) {
+    assert.ok(ribbonSrc.includes(panelTitle), `CadRibbon should render "${panelTitle}" panel`);
+  }
+
+  const modalsSrc = readSrc('src/components/CadModals.tsx');
+  const plotEngineSrc = readSrc('src/engine/plotEngine.ts');
+  assert.doesNotMatch(modalsSrc, /window\.open\(/);
+  assert.doesNotMatch(plotEngineSrc, /window\.open\(/);
+  assert.match(modalsSrc, /Apply to Layout/);
+  assert.match(modalsSrc, /Plot style table \(pen assignments\)/);
+  assert.match(modalsSrc, /Shaded viewport options/);
+  assert.match(modalsSrc, /Drawing orientation/);
+  assert.match(plotEngineSrc, /createElement\('iframe'\)/);
+
+  const {
+    buildNorthArrowEntities,
+    buildScaleBarEntities,
+    buildLegendTableEntity,
+    buildCreatedLayoutViewport,
+    buildViewportClipPolygon,
+  } = await import('../src/engine/layoutTools.ts');
+  const { createBuildingPlanDocument } = await import('../src/engine/templates.ts');
+
+  const doc = createBuildingPlanDocument();
+  const north = buildNorthArrowEntities({ x: 380, y: 260 }, 'classic', '0');
+  assert.ok(north.some((e) => e.type === 'text' && e.text === 'N'));
+  assert.ok(north.some((e) => e.type === 'polyline'));
+
+  const scaleBar = buildScaleBarEntities({ x: 24, y: 20 }, 0.02, 'metric_alt', 'mm', '0');
+  assert.ok(scaleBar.some((e) => e.type === 'text' && e.text.includes('GRAPHIC SCALE')));
+
+  const legend = buildLegendTableEntity({ x: 22, y: 240 }, 'layers', doc, '0');
+  assert.equal(legend.type, 'table');
+  assert.deepEqual(legend.cells[0], ['LAYER', 'LINETYPE', 'LWT (mm)']);
+
+  const paperLay = doc.layouts.find((l) => !l.isModel)!;
+  const createdBase = buildCreatedLayoutViewport('base', paperLay, doc);
+  assert.equal(createdBase.viewType, 'base');
+  const clipOct = buildViewportClipPolygon(createdBase, 297, 'octagonal');
+  assert.ok(clipOct && clipOct.length === 24);
+  const clipChamfer = buildViewportClipPolygon(createdBase, 297, 'chamfer');
+  assert.ok(clipChamfer && clipChamfer.length === 8);
+  assert.equal(buildViewportClipPolygon(createdBase, 297, 'clear'), undefined);
+});
+
+test('Workspace Manager enforces Drafting & Annotation, CAD Classic, 3D Modeling defaults and custom save workflow', async () => {
+  const {
+    BUILT_IN_WORKSPACE_IDS,
+    getBuiltInWorkspaceProfile,
+    getDefaultWorkspaceSystemState,
+    loadWorkspaceSystemState,
+    saveWorkspaceSystemState,
+    getActiveWorkspaceProfile,
+    switchWorkspaceInState,
+    saveCurrentAsWorkspaceProfile,
+    renameCustomWorkspaceProfile,
+    deleteCustomWorkspaceProfile,
+    moveCustomWorkspaceProfile,
+    resetBuiltInWorkspaceProfile,
+    cloneWorkspaceSnapshot,
+  } = await import('../src/engine/workspaceManager.ts');
+  const { ALL_TOOLBAR_IDS } = await import('../src/engine/toolbarConfig.ts');
+  const { hasCadToolIcon } = await import('../src/components/CadIcons.tsx');
+
+  // 1. Default startup workspace is Drafting & Annotation with NO toolbars and NO palettes
+  const defaultState = getDefaultWorkspaceSystemState();
+  assert.equal(defaultState.activeWorkspaceId, 'drafting');
+  assert.deepEqual(BUILT_IN_WORKSPACE_IDS, ['drafting', 'classic', 'modeling3d']);
+
+  const drafting = getBuiltInWorkspaceProfile('drafting');
+  assert.equal(drafting.name, 'Drafting & Annotation');
+  assert.equal(drafting.basePreset, 'drafting');
+  assert.equal(drafting.moduleMode, '2d');
+  assert.equal(drafting.panelDockConfig.visible, false);
+  for (const id of ALL_TOOLBAR_IDS) {
+    assert.equal(drafting.toolbarConfig[id].visible, false, `Drafting should hide toolbar ${id}`);
+  }
+
+  // 2. CAD Classic has Draw, Modify, Dimension vertical on left (in order) and palettes on right
+  const classic = getBuiltInWorkspaceProfile('classic');
+  assert.equal(classic.name, 'CAD Classic');
+  assert.equal(classic.basePreset, 'classic');
+  assert.equal(classic.moduleMode, '2d');
+  assert.equal(classic.panelDockConfig.visible, true);
+  assert.equal(classic.panelDockConfig.collapsed, false);
+  assert.equal(classic.panelDockConfig.dock, 'right');
+  assert.equal(classic.panelDockConfig.activeTab, 'layers');
+  const classicVisibleLeft = ALL_TOOLBAR_IDS.filter(
+    (id) => classic.toolbarConfig[id].visible && classic.toolbarConfig[id].dock === 'left'
+  );
+  assert.deepEqual(classicVisibleLeft, ['draw', 'modify', 'dimension']);
+  for (const id of ['annotation', 'view', 'layers', 'inquiry', 'solid3d'] as const) {
+    assert.equal(classic.toolbarConfig[id].visible, false, `CAD Classic should hide ${id}`);
+  }
+
+  // 3. 3D Modeling has ONLY 3D toolbar vertical on left and NO palettes
+  const modeling3d = getBuiltInWorkspaceProfile('modeling3d');
+  assert.equal(modeling3d.name, '3D Modeling');
+  assert.equal(modeling3d.basePreset, 'modeling3d');
+  assert.equal(modeling3d.moduleMode, '3d');
+  assert.equal(modeling3d.panelDockConfig.visible, false);
+  const m3dVisibleLeft = ALL_TOOLBAR_IDS.filter(
+    (id) => modeling3d.toolbarConfig[id].visible && modeling3d.toolbarConfig[id].dock === 'left'
+  );
+  assert.deepEqual(m3dVisibleLeft, ['solid3d']);
+  for (const id of ALL_TOOLBAR_IDS) {
+    if (id !== 'solid3d') {
+      assert.equal(modeling3d.toolbarConfig[id].visible, false, `3D Modeling should hide ${id}`);
+    }
+  }
+
+  // 4. Switching without autoSaveChanges preserves destination defaults, while Save Current As creates custom profile
+  const customSnap = cloneWorkspaceSnapshot(classic);
+  customSnap.toolbarConfig.annotation.visible = true;
+  customSnap.toolbarConfig.annotation.dock = 'right';
+  customSnap.panelDockConfig.activeTab = 'properties';
+
+  let state = saveCurrentAsWorkspaceProfile(defaultState, 'My Custom CAD', customSnap).nextState;
+  const customProfile = getActiveWorkspaceProfile(state);
+  assert.equal(customProfile.builtIn, false);
+  assert.equal(customProfile.name, 'My Custom CAD');
+  assert.equal(customProfile.toolbarConfig.annotation.visible, true);
+  assert.equal(customProfile.panelDockConfig.activeTab, 'properties');
+
+  // Adding a second custom profile and reordering/renaming/deleting
+  state = saveCurrentAsWorkspaceProfile(state, 'Site Plan Layout', drafting).nextState;
+  const secondCustomId = state.activeWorkspaceId;
+  state = renameCustomWorkspaceProfile(state, secondCustomId, 'Site Plan Pro');
+  assert.equal(state.profiles.find((p) => p.id === secondCustomId)?.name, 'Site Plan Pro');
+  state = moveCustomWorkspaceProfile(state, secondCustomId, -1);
+  const customIdsOrder = state.profiles.filter((p) => !p.builtIn).map((p) => p.id);
+  assert.equal(customIdsOrder[0], secondCustomId);
+
+  // Switching back to classic cleanly without autoSaveChanges
+  const switchedClassic = switchWorkspaceInState(state, 'classic', customSnap);
+  state = switchedClassic.nextState;
+  assert.equal(state.activeWorkspaceId, 'classic');
+  assert.equal(switchedClassic.targetProfile.id, 'classic');
+
+  // Resetting a built-in profile restores exact defaults
+  const modifiedClassic = {
+    ...state,
+    profiles: state.profiles.map((p) =>
+      p.id === 'classic'
+        ? { ...p, panelDockConfig: { ...p.panelDockConfig, visible: false } }
+        : p
+    ),
+  };
+  const resetResult = resetBuiltInWorkspaceProfile(modifiedClassic, 'classic');
+  assert.equal(resetResult.resetProfile.panelDockConfig.visible, true);
+  assert.equal(resetResult.nextState.profiles.find((p) => p.id === 'classic')?.panelDockConfig.visible, true);
+
+  // Deleting custom profile falls back safely if active
+  const afterDelete = deleteCustomWorkspaceProfile(resetResult.nextState, secondCustomId);
+  assert.ok(!afterDelete.profiles.some((p) => p.id === secondCustomId));
+
+  // Persistence check using mock window.localStorage
+  const store = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(k: string) {
+      return store.has(k) ? store.get(k)! : null;
+    },
+    key(i: number) {
+      return Array.from(store.keys())[i] ?? null;
+    },
+    removeItem(k: string) {
+      store.delete(k);
+    },
+    setItem(k: string, v: string) {
+      store.set(k, v);
+    },
+  };
+  const origWin = (globalThis as { window?: unknown }).window;
+  (globalThis as { window: { localStorage: Storage } }).window = { localStorage: mockStorage };
+  try {
+    const saveRes = saveWorkspaceSystemState(afterDelete);
+    assert.equal(saveRes.ok, true);
+    const reloaded = loadWorkspaceSystemState();
+    assert.equal(reloaded.activeWorkspaceId, afterDelete.activeWorkspaceId);
+    assert.equal(reloaded.profiles.length, afterDelete.profiles.length);
+  } finally {
+    if (origWin !== undefined) {
+      (globalThis as { window?: unknown }).window = origWin;
+    } else {
+      delete (globalThis as { window?: unknown }).window;
+    }
+  }
+
+  // 5. Commands & icons & UI audit
+  assert.equal(resolveCommandInput('WSSAVE')?.id, 'WSSAVE');
+  assert.equal(resolveCommandInput('SAVEWS')?.id, 'WSSAVE');
+  assert.equal(resolveCommandInput('WSSETTINGS')?.id, 'WSSETTINGS');
+  assert.equal(resolveCommandInput('WORKSPACES')?.id, 'WSSETTINGS');
+  assert.equal(resolveCommandInput('WS')?.id, 'WSSETTINGS');
+  assert.equal(resolveCommandInput('CUI')?.id, 'CUI');
+  assert.equal(resolveCommandInput('CUSTOMIZE')?.id, 'CUI');
+  assert.ok(hasCadToolIcon('WSSAVE'));
+  assert.ok(hasCadToolIcon('WSSETTINGS'));
+  assert.ok(hasCadToolIcon('CUI'));
+
+  const topChromeSrc = readSrc('src/components/TopChrome.tsx');
+  assert.match(topChromeSrc, /data-workspace-switcher="qat"/);
+  assert.match(topChromeSrc, /Save Current As\.\.\./);
+  assert.match(topChromeSrc, /Workspace Settings\.\.\./);
+  assert.match(topChromeSrc, /Customize\.\.\./);
+
+  const statusSrc = readSrc('src/components/CommandAndStatus.tsx');
+  assert.match(statusSrc, /data-workspace-switcher="status"/);
+  assert.match(statusSrc, /Save Current As\.\.\./);
+  assert.match(statusSrc, /Workspace Settings\.\.\./);
+
+  const modalsSrc = readSrc('src/components/CadModals.tsx');
+  assert.match(modalsSrc, /export const SaveWorkspaceModal/);
+  assert.match(modalsSrc, /export const WorkspaceSettingsDialog/);
+});
+
+

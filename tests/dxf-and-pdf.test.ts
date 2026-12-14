@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBuildingPlanDocument } from '../src/engine/templates';
+import {
+  createBuildingPlanDocument,
+  createUniversalPresetBlocks,
+  installUniversalPresetBlocks,
+} from '../src/engine/templates';
 import { exportToDxf, importFromDxf, parseNativeDocument, serializeNativeDocument } from '../src/engine/dxf';
 import { auditDocumentEntities, purgeUnusedDocumentItems } from '../src/engine/drawingTools';
-import { generateVectorPdf } from '../src/engine/pdfPrint';
+import { generateMultiLayoutVectorPdf, generateVectorPdf } from '../src/engine/pdfPrint';
 
 test('Native .cadmaster serialization and deserialization preserves full document integrity', () => {
   const doc = createBuildingPlanDocument();
@@ -180,4 +184,90 @@ test('PURGE removes unused layers/blocks and AUDIT cleans degenerate geometry an
   assert.equal(auditRes.nextDoc.entities.some((e) => e.id === 'bad_zero_line'), false);
   const repaired = auditRes.nextDoc.entities.find((e) => e.id === 'orphan_line');
   assert.ok(repaired && repaired.layerId === '0');
+});
+
+test('Universal preset blocks are pre-installed across categories and can be restored cleanly', () => {
+  const presets = createUniversalPresetBlocks();
+  const names = Object.keys(presets);
+  assert.ok(names.length >= 20, 'Expected comprehensive universal preset block library');
+
+  const categories = new Set(Object.values(presets).map((b) => b.category));
+  for (const required of ['Architectural', 'Structural', 'Annotation', 'Electrical', 'Mechanical', 'Civil'] as const) {
+    assert.ok(categories.has(required), `Expected category ${required} in universal preset blocks`);
+  }
+
+  const doc = createBuildingPlanDocument();
+  assert.ok(doc.blocks['DOOR_900']?.isUniversalPreset);
+  assert.ok(doc.blocks['DETAIL_CALLOUT']?.isUniversalPreset);
+  assert.ok(doc.blocks['VALVE_GATE']?.isUniversalPreset);
+
+  delete doc.blocks['WC_TOILET'];
+  delete doc.blocks['BENCHMARK_BM'];
+  doc.blocks['DOOR_900'] = { ...doc.blocks['DOOR_900'], isUniversalPreset: false, category: undefined };
+
+  const installRes = installUniversalPresetBlocks(doc, false);
+  assert.equal(installRes.addedCount, 2);
+  assert.equal(installRes.updatedCount, 1);
+  assert.ok(installRes.nextDoc.blocks['WC_TOILET']);
+  assert.ok(installRes.nextDoc.blocks['BENCHMARK_BM']);
+  assert.equal(installRes.nextDoc.blocks['DOOR_900'].isUniversalPreset, true);
+  assert.equal(installRes.nextDoc.blocks['DOOR_900'].category, 'Architectural');
+});
+
+test('Universal PDF engine supports expanded paper sizes, plot styles, plot stamp, and batch multi-layout PDF', () => {
+  const doc = createBuildingPlanDocument();
+  const basePaper = doc.layouts.find((l) => !l.isModel)!;
+  doc.layouts.push({
+    ...basePaper,
+    id: 'layout2_test',
+    name: 'Layout2',
+    paperSize: 'ArchD',
+    orientation: 'landscape',
+    viewports: basePaper.viewports.map((v) => ({
+      ...v,
+      id: 'vp_clipped',
+      clipPolygon: [
+        { x: v.x, y: 297 - v.y },
+        { x: v.x + v.width, y: 297 - v.y },
+        { x: v.x + v.width, y: 297 - (v.y + v.height) },
+        { x: v.x, y: 297 - (v.y + v.height) },
+      ],
+    })),
+  });
+
+  const singleLetter = generateVectorPdf(doc, {
+    paperSize: 'Letter',
+    orientation: 'portrait',
+    plotArea: 'extents',
+    scaleMode: 'fit',
+    customScale: 0.02,
+    colorMode: 'color',
+    useLineweights: true,
+    plotStyleTable: 'grayscale',
+    plotStampOn: true,
+    plotUpsideDown: true,
+    offsetX: 5,
+    offsetY: 5,
+    centerPlot: false,
+  });
+  const singleText = new TextDecoder().decode(singleLetter);
+  assert.ok(singleText.includes('/MediaBox [0 0 612'));
+  assert.ok(singleText.includes('Letter'));
+
+  const batchPdf = generateMultiLayoutVectorPdf(doc, {
+    paperSize: 'A3',
+    orientation: 'landscape',
+    plotArea: 'layout',
+    scaleMode: 'fit',
+    customScale: 1,
+    colorMode: 'color',
+    useLineweights: true,
+    batchAllLayouts: true,
+    plotStampOn: true,
+  });
+  const paperCount = doc.layouts.filter((l) => !l.isModel).length;
+  const batchText = new TextDecoder().decode(batchPdf);
+  assert.ok(batchText.startsWith('%PDF-1.4\n'));
+  assert.ok(batchText.includes(`/Count ${paperCount}`));
+  assert.ok(batchText.trimEnd().endsWith('%%EOF'));
 });

@@ -29,7 +29,108 @@ export const PAPER_DIMENSIONS_MM: Record<PaperSizeName, { width: number; height:
   A2: { width: 420, height: 594 },
   A1: { width: 594, height: 841 },
   A0: { width: 841, height: 1189 },
+  Letter: { width: 215.9, height: 279.4 },
+  Tabloid: { width: 279.4, height: 431.8 },
+  ArchC: { width: 457.2, height: 609.6 },
+  ArchD: { width: 609.6, height: 914.4 },
+  ArchE: { width: 914.4, height: 1219.2 },
 };
+
+export const PAPER_SIZE_OPTIONS: Array<{
+  id: PaperSizeName;
+  label: string;
+  widthMm: number;
+  heightMm: number;
+}> = [
+  { id: 'A4', label: 'ISO A4 (210.00 × 297.00 MM)', widthMm: 210, heightMm: 297 },
+  { id: 'A3', label: 'ISO A3 (297.00 × 420.00 MM)', widthMm: 297, heightMm: 420 },
+  { id: 'A2', label: 'ISO A2 (420.00 × 594.00 MM)', widthMm: 420, heightMm: 594 },
+  { id: 'A1', label: 'ISO A1 (594.00 × 841.00 MM)', widthMm: 594, heightMm: 841 },
+  { id: 'A0', label: 'ISO A0 (841.00 × 1189.00 MM)', widthMm: 841, heightMm: 1189 },
+  { id: 'Letter', label: 'ANSI A Letter (215.90 × 279.40 MM)', widthMm: 215.9, heightMm: 279.4 },
+  { id: 'Tabloid', label: 'ANSI B Tabloid (279.40 × 431.80 MM)', widthMm: 279.4, heightMm: 431.8 },
+  { id: 'ArchC', label: 'ARCH C (457.20 × 609.60 MM)', widthMm: 457.2, heightMm: 609.6 },
+  { id: 'ArchD', label: 'ARCH D (609.60 × 914.40 MM)', widthMm: 609.6, heightMm: 914.4 },
+  { id: 'ArchE', label: 'ARCH E (914.40 × 1219.20 MM)', widthMm: 914.4, heightMm: 1219.2 },
+];
+
+export interface PlotterConfigInfo {
+  id: NonNullable<PageSetup['plotterId']>;
+  name: string;
+  plotter: string;
+  where: string;
+  description: string;
+  supportsPlotToFile: boolean;
+}
+
+export const PLOTTER_CONFIGS: PlotterConfigInfo[] = [
+  {
+    id: 'pdf_vector',
+    name: 'CAD MASTER Vector PDF (.pdf)',
+    plotter: 'Vector PDF 1.4 Engine - Built-in',
+    where: 'Local File / PDF Document',
+    description: 'High-precision vector PDF plotter with layers, lineweights, transparency, and hatches.',
+    supportsPlotToFile: true,
+  },
+  {
+    id: 'browser_print',
+    name: 'System Printer (Universal Print)',
+    plotter: 'OS Print Spooler / Physical Printer',
+    where: 'System Print Dialog',
+    description: 'Sends high-DPI rendered engineering sheets directly to your local or network printer.',
+    supportsPlotToFile: false,
+  },
+  {
+    id: 'png_raster',
+    name: 'High-Res PNG Plotter (.png)',
+    plotter: '300 DPI Raster Image Plotter',
+    where: 'Local File / Image Output',
+    description: 'Produces crisp anti-aliased raster sheets calibrated to paper size and plot style.',
+    supportsPlotToFile: true,
+  },
+  {
+    id: 'svg_vector',
+    name: 'Vector SVG Plotter (.svg)',
+    plotter: 'Scalable Vector Graphics 1.1',
+    where: 'Local File / SVG Document',
+    description: 'Exports crisp infinitely scalable vector drawings with preserved layer colors.',
+    supportsPlotToFile: true,
+  },
+  {
+    id: 'none',
+    name: 'None',
+    plotter: 'None',
+    where: 'Not applicable',
+    description: 'The layout will not be plotted unless a plotter configuration name is selected.',
+    supportsPlotToFile: false,
+  },
+];
+
+export const PLOT_STYLE_TABLE_OPTIONS: Array<{
+  id: NonNullable<PageSetup['plotStyleTable']>;
+  label: string;
+}> = [
+  { id: 'none', label: 'None' },
+  { id: 'acad', label: 'acad.ctb (Color Plot)' },
+  { id: 'monochrome', label: 'monochrome.ctb (Black & White)' },
+  { id: 'grayscale', label: 'grayscale.ctb (Grayscale)' },
+  { id: 'screening50', label: 'Screening 50%.ctb' },
+];
+
+export const PLOT_SCALE_PRESETS: Array<{ label: string; mmPerUnit: number }> = [
+  { label: '1:1', mmPerUnit: 1 },
+  { label: '1:2', mmPerUnit: 0.5 },
+  { label: '1:5', mmPerUnit: 0.2 },
+  { label: '1:10', mmPerUnit: 0.1 },
+  { label: '1:20', mmPerUnit: 0.05 },
+  { label: '1:25', mmPerUnit: 0.04 },
+  { label: '1:50', mmPerUnit: 0.02 },
+  { label: '1:100', mmPerUnit: 0.01 },
+  { label: '1:200', mmPerUnit: 0.005 },
+  { label: '1:500', mmPerUnit: 0.002 },
+  { label: '1:1000', mmPerUnit: 0.001 },
+  { label: '2:1', mmPerUnit: 2 },
+];
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -46,29 +147,72 @@ function escapePdfText(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 }
 
-function resolveEntityColor(ent: CadEntity, layerMap: Map<string, Layer>, monochrome: boolean): [number, number, number] {
-  if (monochrome) return [0, 0, 0];
-  const hex = ent.color === 'BYLAYER' ? layerMap.get(ent.layerId)?.color || '#000000' : ent.color;
-  // White entities in dark Model Space plot as dark ink on white PDF paper
-  if (hex.toLowerCase() === '#ffffff' || hex.toLowerCase() === '#f8fafc') return [0.05, 0.05, 0.05];
-  const [r, g, b] = hexToRgbNorm(hex);
-  // Darken very bright yellow/cyan slightly for crisp paper contrast
-  return [r * 0.85, g * 0.85, b * 0.85];
+function resolvePlotStyleColor(
+  rawRgb: [number, number, number],
+  setup: PageSetup
+): [number, number, number] {
+  const effectiveTable =
+    setup.plotWithStyles === false
+      ? 'none'
+      : setup.plotStyleTable || (setup.colorMode === 'monochrome' ? 'monochrome' : 'acad');
+  if (effectiveTable === 'monochrome' || (setup.colorMode === 'monochrome' && !setup.plotStyleTable)) {
+    return [0, 0, 0];
+  }
+  if (effectiveTable === 'grayscale') {
+    const lum = Math.min(0.62, 0.299 * rawRgb[0] + 0.587 * rawRgb[1] + 0.114 * rawRgb[2]);
+    return [lum, lum, lum];
+  }
+  if (effectiveTable === 'screening50') {
+    return [0.5 + rawRgb[0] * 0.45, 0.5 + rawRgb[1] * 0.45, 0.5 + rawRgb[2] * 0.45];
+  }
+  return rawRgb;
 }
 
-function resolveEntityAlpha(ent: CadEntity, layerMap: Map<string, Layer>): number {
+function resolveEntityColor(
+  ent: CadEntity,
+  layerMap: Map<string, Layer>,
+  setup: PageSetup
+): [number, number, number] {
+  const hex = ent.color === 'BYLAYER' ? layerMap.get(ent.layerId)?.color || '#000000' : ent.color;
+  // White entities in dark Model Space plot as dark ink on white PDF paper
+  const base: [number, number, number] =
+    hex.toLowerCase() === '#ffffff' || hex.toLowerCase() === '#f8fafc'
+      ? [0.05, 0.05, 0.05]
+      : (() => {
+          const [r, g, b] = hexToRgbNorm(hex);
+          return [r * 0.85, g * 0.85, b * 0.85];
+        })();
+  return resolvePlotStyleColor(base, setup);
+}
+
+function resolveEntityAlpha(
+  ent: CadEntity,
+  layerMap: Map<string, Layer>,
+  plotTransparency = true
+): number {
+  if (!plotTransparency) return 1;
   const layerTrans = layerMap.get(ent.layerId)?.transparency ?? 0;
   const effectiveTrans = ent.transparency > 0 ? ent.transparency : layerTrans;
   const clamped = Math.max(0, Math.min(90, effectiveTrans));
   return Math.max(0.1, Number((1 - clamped / 100).toFixed(2)));
 }
 
-export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8Array {
-  const basePaper = PAPER_DIMENSIONS_MM[setup.paperSize];
+function buildPdfPageContent(
+  doc: DrawingDocument,
+  activeLayout: DrawingDocument['layouts'][number] | undefined,
+  setup: PageSetup,
+  usedAlphaStates: Map<string, number>
+): { contentStream: string; pageWpt: number; pageHpt: number } {
+  const basePaper = PAPER_DIMENSIONS_MM[setup.paperSize] || PAPER_DIMENSIONS_MM.A3;
   const pageWmm = setup.orientation === 'landscape' ? basePaper.height : basePaper.width;
   const pageHmm = setup.orientation === 'landscape' ? basePaper.width : basePaper.height;
   const pageWpt = pageWmm * MM_TO_PT;
   const pageHpt = pageHmm * MM_TO_PT;
+
+  const offsetXmm = setup.centerPlot ? 0 : (setup.offsetX ?? 0);
+  const offsetYmm = setup.centerPlot ? 0 : (setup.offsetY ?? 0);
+  const offsetXpt = offsetXmm * MM_TO_PT;
+  const offsetYpt = offsetYmm * MM_TO_PT;
 
   const marginMm = 12;
   const titleBlockH = 22;
@@ -90,11 +234,12 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
     return !l || (l.visible && !l.frozen && l.plot !== false);
   });
 
-  const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
   const ops: string[] = [];
 
-  // Track ExtGState alpha entries so transparent layers/entities plot accurately
-  const usedAlphaStates = new Map<string, number>();
+  if (setup.plotUpsideDown) {
+    ops.push(`q -1 0 0 -1 ${pageWpt.toFixed(2)} ${pageHpt.toFixed(2)} cm`);
+  }
+
   const ensureAlphaState = (alpha: number): string => {
     const pct = Math.max(10, Math.min(100, Math.round(alpha * 100)));
     const key = `GS${String(pct).padStart(3, '0')}`;
@@ -104,6 +249,15 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
     return key;
   };
   ensureAlphaState(1);
+
+  const lwScaleFactor =
+    setup.scaleLineweights && setup.scaleMode === 'custom' && setup.customScale > 0
+      ? Math.max(0.35, Math.min(2.5, setup.customScale / 0.02))
+      : 1;
+  const plotTrans = setup.plotTransparency !== false;
+  const isMono =
+    setup.colorMode === 'monochrome' ||
+    (setup.plotWithStyles !== false && setup.plotStyleTable === 'monochrome');
 
   const emitPdfEntities = (
     entities: CadEntity[],
@@ -128,11 +282,11 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
     };
 
     const renderEntity = (ent: CadEntity) => {
-      const [r, g, b] = resolveEntityColor(ent, layerMap, setup.colorMode === 'monochrome');
-      const alpha = resolveEntityAlpha(ent, layerMap);
+      const [r, g, b] = resolveEntityColor(ent, layerMap, setup);
+      const alpha = resolveEntityAlpha(ent, layerMap, plotTrans);
       const gsKey = ensureAlphaState(alpha);
       const lwMm = ent.lineweight > 0 ? ent.lineweight : layerMap.get(ent.layerId)?.lineweight ?? 0.25;
-      const lwPt = setup.useLineweights ? Math.max(0.35, lwMm * MM_TO_PT * 0.9) : 0.6;
+      const lwPt = setup.useLineweights ? Math.max(0.35, lwMm * lwScaleFactor * MM_TO_PT * 0.9) : 0.6;
       ops.push(`/${gsKey} gs ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${lwPt.toFixed(2)} w`);
 
       const lt = ent.linetype === 'BYLAYER' ? layerMap.get(ent.layerId)?.linetype || 'Continuous' : ent.linetype;
@@ -171,7 +325,7 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
         const geom = getTableGridAndTextGeometry(ent);
         for (const cp of geom.cellPolys) {
           if (cp.fill && cp.corners.length >= 3) {
-            const [fr, fg, fb] = setup.colorMode === 'monochrome' ? [0.9, 0.9, 0.9] : hexToRgbNorm(cp.fill);
+            const [fr, fg, fb] = isMono ? [0.9, 0.9, 0.9] : hexToRgbNorm(cp.fill);
             ops.push(`q ${fr.toFixed(3)} ${fg.toFixed(3)} ${fb.toFixed(3)} rg /GS030 gs`);
             tracePolygonPath(cp.corners);
             ops.push('f Q');
@@ -199,18 +353,16 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
 
       if (ent.type === 'leader') {
         const layout = computeLeaderLayout(ent, doc);
-        const [lr, lg, lb] =
-          setup.colorMode === 'monochrome'
-            ? [0, 0, 0]
-            : layout.leaderColor
-              ? hexToRgbNorm(layout.leaderColor)
-              : [r, g, b];
-        const [tr, tg, tb] =
-          setup.colorMode === 'monochrome'
-            ? [0, 0, 0]
-            : layout.textColor
-              ? hexToRgbNorm(layout.textColor)
-              : [r, g, b];
+        const [lr, lg, lb] = isMono
+          ? [0, 0, 0]
+          : layout.leaderColor
+            ? resolvePlotStyleColor(hexToRgbNorm(layout.leaderColor), setup)
+            : [r, g, b];
+        const [tr, tg, tb] = isMono
+          ? [0, 0, 0]
+          : layout.textColor
+            ? resolvePlotStyleColor(hexToRgbNorm(layout.textColor), setup)
+            : [r, g, b];
         ops.push(`q /${gsKey} gs ${lr.toFixed(3)} ${lg.toFixed(3)} ${lb.toFixed(3)} RG ${lr.toFixed(3)} ${lg.toFixed(3)} ${lb.toFixed(3)} rg`);
         for (const arm of layout.arms) {
           for (let i = 0; i < arm.strokePts.length - 1; i++) {
@@ -259,12 +411,21 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
             ops.push(`${tr.toFixed(3)} ${tg.toFixed(3)} ${tb.toFixed(3)} rg BT /F1 ${fontPt.toFixed(2)} Tf ${(cx - approxW / 2).toFixed(2)} ${(cy - fontPt * 0.34).toFixed(2)} Td (${escapePdfText(layout.lines[0])}) Tj ET`);
           }
         } else if (layout.contentType === 'mtext' && layout.lines.length > 0) {
+          const rotRad = (layout.textRotation * Math.PI) / 180;
+          const rotP = (p: Point2D): Point2D => {
+            if (Math.abs(rotRad) <= 1e-4) return p;
+            const cos = Math.cos(rotRad);
+            const sin = Math.sin(rotRad);
+            const dx = p.x - layout.landingPoint.x;
+            const dy = p.y - layout.landingPoint.y;
+            return { x: layout.landingPoint.x + dx * cos - dy * sin, y: layout.landingPoint.y + dx * sin + dy * cos };
+          };
           if (layout.frameBox && (layout.backgroundMask || layout.frameStyle !== 'none')) {
             const boxPoly: Point2D[] = [
-              { x: layout.frameBox.minX, y: layout.frameBox.minY },
-              { x: layout.frameBox.maxX, y: layout.frameBox.minY },
-              { x: layout.frameBox.maxX, y: layout.frameBox.maxY },
-              { x: layout.frameBox.minX, y: layout.frameBox.maxY },
+              rotP({ x: layout.frameBox.minX, y: layout.frameBox.minY }),
+              rotP({ x: layout.frameBox.maxX, y: layout.frameBox.minY }),
+              rotP({ x: layout.frameBox.maxX, y: layout.frameBox.maxY }),
+              rotP({ x: layout.frameBox.minX, y: layout.frameBox.maxY }),
             ];
             if (layout.backgroundMask) {
               ops.push(`q ${mr.toFixed(3)} ${mg.toFixed(3)} ${mb.toFixed(3)} rg`);
@@ -277,13 +438,41 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
             }
           }
           const fontPt = Math.max(5, Math.min(22, layout.effectiveTextHeight * scalePtPerUnit));
+          const cosR = Math.cos(rotRad);
+          const sinR = Math.sin(rotRad);
           ops.push(`${tr.toFixed(3)} ${tg.toFixed(3)} ${tb.toFixed(3)} rg`);
           for (let li = 0; li < layout.lines.length; li++) {
             const txt = layout.lines[li];
-            const [ax, ay] = toPdf({ x: layout.textAnchorX, y: layout.lineYs[li] });
-            const approxW = txt.length * fontPt * 0.56;
+            const anchorWorld = rotP({ x: layout.textAnchorX, y: layout.lineYs[li] });
+            const [ax, ay] = toPdf(anchorWorld);
+            const approxW = txt.length * fontPt * (layout.fontBold ? 0.6 : 0.56);
             const dx = layout.textAlign === 'right' ? -approxW : layout.textAlign === 'center' ? -approxW / 2 : 0;
-            ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${(ax + dx).toFixed(2)} ${(ay - fontPt * 0.34).toFixed(2)} Td (${escapePdfText(txt)}) Tj ET`);
+            if (Math.abs(rotRad) <= 1e-4) {
+              ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${(ax + dx).toFixed(2)} ${(ay - fontPt * 0.34).toFixed(2)} Td (${escapePdfText(txt)}) Tj ET`);
+            } else {
+              ops.push(
+                `BT /F1 ${fontPt.toFixed(2)} Tf ${cosR.toFixed(4)} ${sinR.toFixed(4)} ${(-sinR).toFixed(4)} ${cosR.toFixed(4)} ${(ax + dx * cosR).toFixed(2)} ${(ay + dx * sinR - fontPt * 0.34).toFixed(2)} Tm (${escapePdfText(txt)}) Tj ET`
+              );
+            }
+            const lineWorldW = layout.lineWidths[li] ?? txt.length * layout.effectiveTextHeight * 0.58;
+            const startX =
+              layout.textAlign === 'right'
+                ? layout.textAnchorX - lineWorldW
+                : layout.textAlign === 'center'
+                  ? layout.textAnchorX - lineWorldW / 2
+                  : layout.textAnchorX;
+            if (layout.fontUnderline) {
+              const uy = layout.lineYs[li] - layout.effectiveTextHeight * 0.52;
+              ops.push(`q ${tr.toFixed(3)} ${tg.toFixed(3)} ${tb.toFixed(3)} RG`);
+              drawSegment(rotP({ x: startX, y: uy }), rotP({ x: startX + lineWorldW, y: uy }));
+              ops.push('Q');
+            }
+            if (layout.fontStrikethrough) {
+              const sy = layout.lineYs[li];
+              ops.push(`q ${tr.toFixed(3)} ${tg.toFixed(3)} ${tb.toFixed(3)} RG`);
+              drawSegment(rotP({ x: startX, y: sy }), rotP({ x: startX + lineWorldW, y: sy }));
+              ops.push('Q');
+            }
           }
         }
         ops.push('Q');
@@ -516,24 +705,46 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
     }
   };
 
-  if (activeLayout && !activeLayout.isModel && setup.plotArea !== 'window') {
+  const drawPaperOverlayEntities = () => {
+    if (!activeLayout || setup.hidePaperspaceObjects) return;
     const layBase = PAPER_DIMENSIONS_MM[activeLayout.paperSize] || basePaper;
     const sheetWmm = activeLayout.orientation === 'landscape' ? layBase.height : layBase.width;
     const sheetHmm = activeLayout.orientation === 'landscape' ? layBase.width : layBase.height;
     const sheetFit = Math.min(pageWmm / sheetWmm, pageHmm / sheetHmm);
-    const sheetOffX = (pageWmm - sheetWmm * sheetFit) / 2;
-    const sheetOffY = (pageHmm - sheetHmm * sheetFit) / 2;
+    const sheetOffX = (pageWmm - sheetWmm * sheetFit) / 2 + offsetXmm;
+    const sheetOffY = (pageHmm - sheetHmm * sheetFit) / 2 + offsetYmm;
     const mmScalePt = sheetFit * MM_TO_PT;
     const sheetToPdf = (p: Point2D): [number, number] => [
       (sheetOffX + p.x * sheetFit) * MM_TO_PT,
       (sheetOffY + p.y * sheetFit) * MM_TO_PT,
     ];
+    const visiblePaperEnts = (activeLayout.paperEntities || []).filter((e) => {
+      const l = layerMap.get(e.layerId);
+      return !l || (l.visible && !l.frozen && l.plot !== false);
+    });
+    if (visiblePaperEnts.length > 0) {
+      emitPdfEntities(visiblePaperEnts, sheetToPdf, mmScalePt);
+    }
+  };
+
+  if (activeLayout && !activeLayout.isModel && setup.plotArea !== 'window') {
+    const layBase = PAPER_DIMENSIONS_MM[activeLayout.paperSize] || basePaper;
+    const sheetWmm = activeLayout.orientation === 'landscape' ? layBase.height : layBase.width;
+    const sheetHmm = activeLayout.orientation === 'landscape' ? layBase.width : layBase.height;
+    const sheetFit = Math.min(pageWmm / sheetWmm, pageHmm / sheetHmm);
+    const sheetOffX = (pageWmm - sheetWmm * sheetFit) / 2 + offsetXmm;
+    const sheetOffY = (pageHmm - sheetHmm * sheetFit) / 2 + offsetYmm;
+    const mmScalePt = sheetFit * MM_TO_PT;
 
     // Printable sheet frame
     ops.push('0.2 0.2 0.2 RG 0.75 w');
     ops.push(
       `${((sheetOffX + 10 * sheetFit) * MM_TO_PT).toFixed(2)} ${((sheetOffY + 10 * sheetFit) * MM_TO_PT).toFixed(2)} ${((sheetWmm - 20) * mmScalePt).toFixed(2)} ${((sheetHmm - 20) * mmScalePt).toFixed(2)} re S`
     );
+
+    if (setup.plotPaperspaceLast === false) {
+      drawPaperOverlayEntities();
+    }
 
     // Clipped Model Space viewports
     for (const vp of activeLayout.viewports) {
@@ -547,8 +758,24 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
       const hiddenSet = vp.hiddenLayerIds && vp.hiddenLayerIds.length > 0 ? new Set(vp.hiddenLayerIds) : null;
       const vpEntities = hiddenSet ? visibleEntities.filter((e) => !hiddenSet.has(e.layerId)) : visibleEntities;
 
+      const clipPolyPt: [number, number][] | null =
+        vp.clipPolygon && vp.clipPolygon.length >= 3
+          ? vp.clipPolygon.map((pt) => [
+              (sheetOffX + pt.x * sheetFit) * MM_TO_PT,
+              (sheetOffY + pt.y * sheetFit) * MM_TO_PT,
+            ])
+          : null;
+
       ops.push('q');
-      ops.push(`${vxPt.toFixed(2)} ${vyPt.toFixed(2)} ${vwPt.toFixed(2)} ${vhPt.toFixed(2)} re W n`);
+      if (clipPolyPt) {
+        ops.push(`${clipPolyPt[0][0].toFixed(2)} ${clipPolyPt[0][1].toFixed(2)} m`);
+        for (let ci = 1; ci < clipPolyPt.length; ci++) {
+          ops.push(`${clipPolyPt[ci][0].toFixed(2)} ${clipPolyPt[ci][1].toFixed(2)} l`);
+        }
+        ops.push('h W n');
+      } else {
+        ops.push(`${vxPt.toFixed(2)} ${vyPt.toFixed(2)} ${vwPt.toFixed(2)} ${vhPt.toFixed(2)} re W n`);
+      }
       emitPdfEntities(
         vpEntities,
         (p) => [
@@ -561,17 +788,21 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
 
       if (vp.showBorder !== false) {
         ops.push('0.25 0.3 0.38 RG 0.65 w [] 0 d /GS100 gs');
-        ops.push(`${vxPt.toFixed(2)} ${vyPt.toFixed(2)} ${vwPt.toFixed(2)} ${vhPt.toFixed(2)} re S`);
+        if (clipPolyPt) {
+          ops.push(`${clipPolyPt[0][0].toFixed(2)} ${clipPolyPt[0][1].toFixed(2)} m`);
+          for (let ci = 1; ci < clipPolyPt.length; ci++) {
+            ops.push(`${clipPolyPt[ci][0].toFixed(2)} ${clipPolyPt[ci][1].toFixed(2)} l`);
+          }
+          ops.push('h S');
+        } else {
+          ops.push(`${vxPt.toFixed(2)} ${vyPt.toFixed(2)} ${vwPt.toFixed(2)} ${vhPt.toFixed(2)} re S`);
+        }
       }
     }
 
-    // Paper Space annotations & frames
-    const visiblePaperEnts = (activeLayout.paperEntities || []).filter((e) => {
-      const l = layerMap.get(e.layerId);
-      return !l || (l.visible && !l.frozen);
-    });
-    if (visiblePaperEnts.length > 0) {
-      emitPdfEntities(visiblePaperEnts, sheetToPdf, mmScalePt);
+    // Paper Space annotations & frames (default: plotted last on top)
+    if (setup.plotPaperspaceLast !== false) {
+      drawPaperOverlayEntities();
     }
 
     // Title block (unless disabled)
@@ -608,12 +839,12 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
     const scalePtPerUnit =
       setup.scaleMode === 'fit'
         ? Math.min(availW / worldW, availH / worldH) * 0.94
-        : setup.customScale * MM_TO_PT;
+        : Math.max(1e-6, setup.customScale) * MM_TO_PT;
 
     const cxWorld = (bbox.minX + bbox.maxX) / 2;
     const cyWorld = (bbox.minY + bbox.maxY) / 2;
-    const cxPt = (drawLeftPt + drawRightPt) / 2;
-    const cyPt = (drawBottomPt + drawTopPt) / 2;
+    const cxPt = (drawLeftPt + drawRightPt) / 2 + offsetXpt;
+    const cyPt = (drawBottomPt + drawTopPt) / 2 + offsetYpt;
 
     const toPdf = (p: Point2D): [number, number] => [
       cxPt + (p.x - cxWorld) * scalePtPerUnit,
@@ -623,38 +854,138 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
     // Border & Title Block
     ops.push('0.15 0.15 0.15 RG 0.8 w');
     ops.push(
-      `${(marginMm * MM_TO_PT).toFixed(2)} ${(marginMm * MM_TO_PT).toFixed(2)} ${((pageWmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} ${((pageHmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} re S`
+      `${(marginMm * MM_TO_PT + offsetXpt).toFixed(2)} ${(marginMm * MM_TO_PT + offsetYpt).toFixed(2)} ${((pageWmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} ${((pageHmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} re S`
     );
-    const tbY = marginMm * MM_TO_PT;
+    const tbY = marginMm * MM_TO_PT + offsetYpt;
     const tbH = titleBlockH * MM_TO_PT;
     ops.push(
-      `${(marginMm * MM_TO_PT).toFixed(2)} ${tbY.toFixed(2)} ${((pageWmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} ${tbH.toFixed(2)} re S`
+      `${(marginMm * MM_TO_PT + offsetXpt).toFixed(2)} ${tbY.toFixed(2)} ${((pageWmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} ${tbH.toFixed(2)} re S`
     );
 
     const tb = activeLayout?.titleBlock;
     ops.push('0.1 0.1 0.1 rg');
     ops.push(
-      `BT /F1 10 Tf ${((marginMm + 5) * MM_TO_PT).toFixed(2)} ${(tbY + tbH - 16).toFixed(2)} Td (${escapePdfText(tb?.projectTitle || 'CAD MASTER')}) Tj ET`
+      `BT /F1 10 Tf ${((marginMm + 5) * MM_TO_PT + offsetXpt).toFixed(2)} ${(tbY + tbH - 16).toFixed(2)} Td (${escapePdfText(tb?.projectTitle || 'CAD MASTER')}) Tj ET`
     );
     ops.push(
-      `BT /F1 8 Tf ${((marginMm + 5) * MM_TO_PT).toFixed(2)} ${(tbY + 12).toFixed(2)} Td (${escapePdfText(`DWG: ${doc.metadata.filename} | ${tb?.drawingTitle || ''} | Units: ${doc.settings.units} | Paper: ${setup.paperSize} ${setup.orientation.toUpperCase()}`)}) Tj ET`
+      `BT /F1 8 Tf ${((marginMm + 5) * MM_TO_PT + offsetXpt).toFixed(2)} ${(tbY + 12).toFixed(2)} Td (${escapePdfText(`DWG: ${doc.metadata.filename} | ${tb?.drawingTitle || ''} | Units: ${doc.settings.units} | Paper: ${setup.paperSize} ${setup.orientation.toUpperCase()}`)}) Tj ET`
     );
 
     // Clip drawing area
     ops.push('q');
     ops.push(
-      `${drawLeftPt.toFixed(2)} ${drawBottomPt.toFixed(2)} ${availW.toFixed(2)} ${availH.toFixed(2)} re W n`
+      `${(drawLeftPt + offsetXpt).toFixed(2)} ${(drawBottomPt + offsetYpt).toFixed(2)} ${availW.toFixed(2)} ${availH.toFixed(2)} re W n`
     );
 
     emitPdfEntities(visibleEntities, toPdf, scalePtPerUnit);
     ops.push('Q');
   }
 
+  // Optional CAD Plot Stamp (bottom-left outside/margin line)
+  if (setup.plotStampOn) {
+    const stampScale = setup.scaleMode === 'fit' ? 'Fit' : `1:${Math.round(1 / Math.max(1e-6, setup.customScale))}`;
+    const stampDate = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    const stampTxt = `PLOT STAMP: ${doc.metadata.filename || 'Drawing.dwg'} | Layout: ${activeLayout?.name || 'Model'} | Paper: ${setup.paperSize} | Scale: ${stampScale} | ${stampDate}`;
+    ops.push('/GS100 gs 0.35 0.35 0.35 rg');
+    ops.push(`BT /F1 6.5 Tf ${(10 * MM_TO_PT).toFixed(2)} ${(5 * MM_TO_PT).toFixed(2)} Td (${escapePdfText(stampTxt)}) Tj ET`);
+  }
+
+  if (setup.plotUpsideDown) {
+    ops.push('Q');
+  }
+
+  return {
+    contentStream: ops.join('\n'),
+    pageWpt,
+    pageHpt,
+  };
+}
+
+export function generateMultiLayoutVectorPdf(
+  doc: DrawingDocument,
+  setup: PageSetup,
+  layoutIds?: string[]
+): Uint8Array {
+  const targetLayouts =
+    layoutIds && layoutIds.length > 0
+      ? doc.layouts.filter((l) => layoutIds.includes(l.id))
+      : doc.layouts.filter((l) => !l.isModel);
+  const layoutsToPlot =
+    targetLayouts.length > 0
+      ? targetLayouts
+      : [doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0]];
+
+  const usedAlphaStates = new Map<string, number>();
+  usedAlphaStates.set('GS100', 1);
+
+  const builtPages = layoutsToPlot.map((lay) => {
+    const effectiveSetup: PageSetup = lay?.pageSetup
+      ? { ...setup, paperSize: lay.pageSetup.paperSize || lay.paperSize, orientation: lay.pageSetup.orientation || lay.orientation }
+      : lay && !lay.isModel
+        ? { ...setup, paperSize: lay.paperSize, orientation: lay.orientation }
+        : setup;
+    return buildPdfPageContent(doc, lay, effectiveSetup, usedAlphaStates);
+  });
+
   const extGStateEntries = Array.from(usedAlphaStates.entries())
     .map(([key, alpha]) => `/${key} << /Type /ExtGState /ca ${alpha.toFixed(2)} /CA ${alpha.toFixed(2)} >>`)
     .join(' ');
 
-  const contentStream = ops.join('\n');
+  const encoder = new TextEncoder();
+  const fontObjId = 3;
+  const firstPageObjId = 4;
+  const pageObjIds: number[] = [];
+  const pageObjects: string[] = [];
+
+  builtPages.forEach((pg, idx) => {
+    const pageId = firstPageObjId + idx * 2;
+    const contentId = pageId + 1;
+    pageObjIds.push(pageId);
+    const streamBytes = encoder.encode(pg.contentStream);
+    pageObjects.push(
+      `${pageId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pg.pageWpt.toFixed(2)} ${pg.pageHpt.toFixed(2)}] /Resources << /Font << /F1 ${fontObjId} 0 R >> /ExtGState << ${extGStateEntries} >> >> /Contents ${contentId} 0 R >>\nendobj\n`
+    );
+    pageObjects.push(
+      `${contentId} 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n${pg.contentStream}\nendstream\nendobj\n`
+    );
+  });
+
+  const objects: string[] = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    `2 0 obj\n<< /Type /Pages /Kids [${pageObjIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageObjIds.length} >>\nendobj\n`,
+    '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    ...pageObjects,
+  ];
+
+  let body = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(encoder.encode(body).length);
+    body += obj;
+  }
+  const xrefOffset = encoder.encode(body).length;
+  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i++) {
+    xref += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  xref += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+
+  return encoder.encode(body + xref);
+}
+
+export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8Array {
+  if (setup.batchAllLayouts) {
+    return generateMultiLayoutVectorPdf(doc, setup);
+  }
+  const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
+  const usedAlphaStates = new Map<string, number>();
+  usedAlphaStates.set('GS100', 1);
+  const { contentStream, pageWpt, pageHpt } = buildPdfPageContent(doc, activeLayout, setup, usedAlphaStates);
+
+  const extGStateEntries = Array.from(usedAlphaStates.entries())
+    .map(([key, alpha]) => `/${key} << /Type /ExtGState /ca ${alpha.toFixed(2)} /CA ${alpha.toFixed(2)} >>`)
+    .join(' ');
+
   const encoder = new TextEncoder();
   const streamBytes = encoder.encode(contentStream);
 

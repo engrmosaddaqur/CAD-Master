@@ -321,6 +321,11 @@ export function exportToSvg(
             out.push(`<text x="${layout.tagCenter.x.toFixed(3)}" y="${(-layout.tagCenter.y).toFixed(3)}" font-size="${(layout.effectiveTextHeight * 0.86).toFixed(2)}" font-family="sans-serif" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="${escapeXml(textClr)}">${escapeXml(layout.lines[0])}</text>`);
           }
         } else if (layout.contentType === 'mtext' && layout.lines.length > 0) {
+          const rotAttr =
+            Math.abs(layout.textRotation) > 1e-4
+              ? ` transform="rotate(${(-layout.textRotation).toFixed(3)} ${layout.landingPoint.x.toFixed(3)} ${(-layout.landingPoint.y).toFixed(3)})"`
+              : '';
+          if (rotAttr) out.push(`<g${rotAttr}>`);
           if (layout.frameBox && (layout.backgroundMask || layout.frameStyle !== 'none')) {
             const fw = layout.frameBox.maxX - layout.frameBox.minX;
             const fh = layout.frameBox.maxY - layout.frameBox.minY;
@@ -330,11 +335,18 @@ export function exportToSvg(
             out.push(`<rect x="${layout.frameBox.minX.toFixed(3)}" y="${(-layout.frameBox.maxY).toFixed(3)}" width="${fw.toFixed(3)}" height="${fh.toFixed(3)}" rx="${rx.toFixed(3)}" fill="${fillAttr}" stroke="${strokeAttr}" stroke-width="${sw}" />`);
           }
           const anchor = layout.textAlign === 'center' ? 'middle' : layout.textAlign === 'right' ? 'end' : 'start';
+          const fwAttr = layout.fontBold ? ' font-weight="700"' : '';
+          const fsAttr = layout.fontItalic ? ' font-style="italic"' : '';
+          const decoParts: string[] = [];
+          if (layout.fontUnderline) decoParts.push('underline');
+          if (layout.fontStrikethrough) decoParts.push('line-through');
+          const tdAttr = decoParts.length > 0 ? ` text-decoration="${decoParts.join(' ')}"` : '';
           for (let li = 0; li < layout.lines.length; li++) {
             out.push(
-              `<text x="${layout.textAnchorX.toFixed(3)}" y="${(-layout.lineYs[li]).toFixed(3)}" font-size="${layout.effectiveTextHeight.toFixed(2)}" font-family="sans-serif" text-anchor="${anchor}" dominant-baseline="central" fill="${escapeXml(textClr)}">${escapeXml(layout.lines[li])}</text>`
+              `<text x="${layout.textAnchorX.toFixed(3)}" y="${(-layout.lineYs[li]).toFixed(3)}" font-size="${layout.effectiveTextHeight.toFixed(2)}" font-family="sans-serif"${fwAttr}${fsAttr}${tdAttr} text-anchor="${anchor}" dominant-baseline="central" fill="${escapeXml(textClr)}">${escapeXml(layout.lines[li])}</text>`
             );
           }
+          if (rotAttr) out.push('</g>');
         }
         break;
       }

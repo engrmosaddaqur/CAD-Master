@@ -9,12 +9,17 @@ import { generateVectorPdf } from '../src/engine/pdfPrint';
 import {
   addSmartBranchToLeader,
   alignLeaderEntities,
+  applyLeaderAnglePresetToEntity,
   applyStyleToLeaderEntity,
   buildLeaderPointsFromPicks,
   collectLeaderEntities,
   computeLeaderLayout,
+  findClosestLeaderArm,
   findClosestLeaderBranch,
+  formatLeaderDisplayText,
+  getLeaderArmIndexForGrip,
   leaderOptionsFromStyle,
+  snapPointToAnglePreset,
 } from '../src/engine/leaderGeometry';
 import type { LeaderEntity } from '../src/engine/types';
 
@@ -333,3 +338,107 @@ test('DXF round-trip, SVG export, and vector PDF export support styled spline mu
   assert.ok(pdfAscii.startsWith('%PDF-'));
   assert.ok(pdfAscii.includes('REBAR'));
 });
+
+test('leader prefix/suffix, dynamic field tokens, formatting, text rotation, and angle presets behave accurately', () => {
+  const doc = createBlankMetricDocument('LeaderFmtTest.cadmaster');
+  doc.activeLayerId = 'A-WALL';
+  doc.settings.annoScale = '1:50';
+
+  const base = makeLeader({
+    layerId: 'A-WALL',
+    text: 'LINE A\nLINE B',
+    textPrefix: '[%LAYER%] ',
+    textSuffix: ' (%SCALE% · %BRANCHES%x)',
+    prefixSuffixMode: 'callout',
+    fontBold: true,
+    fontItalic: true,
+    fontUnderline: true,
+    fontStrikethrough: true,
+    textRotation: 45,
+    leaderAnglePreset: 45,
+    branches: [
+      [
+        { x: -100, y: 200 },
+        { x: 400, y: 400 },
+      ],
+    ],
+  });
+
+  const calloutFormatted = formatLeaderDisplayText(base, doc);
+  assert.equal(calloutFormatted, '[A-WALL] LINE A\nLINE B (1:50 · 2x)');
+
+  const perLineFormatted = formatLeaderDisplayText(
+    { ...base, textPrefix: '• ', textSuffix: ' (TYP)', prefixSuffixMode: 'each_line' },
+    doc
+  );
+  assert.equal(perLineFormatted, '• LINE A (TYP)\n• LINE B (TYP)');
+
+  const rot0 = computeLeaderLayout({ ...base, textRotation: 0 });
+  const rot45 = computeLeaderLayout(base);
+  assert.equal(rot45.fontBold, true);
+  assert.equal(rot45.fontItalic, true);
+  assert.equal(rot45.fontUnderline, true);
+  assert.equal(rot45.fontStrikethrough, true);
+  assert.equal(rot45.textRotation, 45);
+  assert.ok(rot45.frameBox && rot0.frameBox);
+  assert.ok(
+    rot45.bbox.maxY - rot45.bbox.minY > rot0.bbox.maxY - rot0.bbox.minY,
+    '45 deg rotation should expand vertical bounding height'
+  );
+
+  // Snap & re-angle arm while fixing tip point
+  const snapped = snapPointToAnglePreset({ x: 0, y: 0 }, { x: 350, y: 500 }, 45);
+  const dx = snapped.x;
+  const dy = snapped.y;
+  assert.ok(Math.abs(Math.atan2(dy, dx) * (180 / Math.PI) - 45) < 1e-4);
+
+  const reangled = applyLeaderAnglePresetToEntity(base, 60);
+  assert.deepEqual(reangled.points[0], base.points[0]);
+  const armDx = reangled.points[1].x - reangled.points[0].x;
+  const armDy = reangled.points[1].y - reangled.points[0].y;
+  assert.ok(Math.abs(Math.atan2(armDy, armDx) * (180 / Math.PI) - 60) < 1e-4);
+  assert.deepEqual(reangled.branches![0][1], reangled.points[1]);
+
+  // Arm hover detection & grip mapping
+  const primaryHit = findClosestLeaderArm(base, { x: 200, y: 200 });
+  assert.ok(primaryHit && primaryHit.armIndex === 0 && primaryHit.distance < 1e-3);
+  const secondaryHit = findClosestLeaderArm(base, { x: 150, y: 300 });
+  assert.ok(secondaryHit && secondaryHit.armIndex === 1 && secondaryHit.distance < 1e-3);
+  assert.equal(getLeaderArmIndexForGrip(base, 0), 0);
+  assert.equal(getLeaderArmIndexForGrip(base, base.points.length), 1);
+
+  // Round-trip DXF / SVG / PDF with formatting + angle preset
+  doc.entities.push(base);
+  const dxf = exportToDxf(doc, { acadVer: 'AC1027' });
+  assert.ok(dxf.dxfText);
+  const parsed = importFromDxf(dxf.dxfText, 'Fmt.dxf');
+  const rt = parsed.document?.entities.find((e): e is LeaderEntity => e.type === 'leader');
+  assert.ok(rt);
+  assert.equal(rt.fontBold, true);
+  assert.equal(rt.fontItalic, true);
+  assert.equal(rt.fontUnderline, true);
+  assert.equal(rt.fontStrikethrough, true);
+  assert.equal(rt.textRotation, 45);
+  assert.equal(rt.leaderAnglePreset, 45);
+  assert.equal(rt.textPrefix, '[%LAYER%] ');
+  assert.equal(rt.textSuffix, ' (%SCALE% · %BRANCHES%x)');
+  assert.equal(rt.prefixSuffixMode, 'callout');
+
+  const svg = exportToSvg(doc).svgText;
+  assert.ok(svg.includes('font-weight="700"'));
+  assert.ok(svg.includes('font-style="italic"'));
+  assert.ok(svg.includes('underline line-through'));
+  assert.ok(svg.includes('rotate('));
+
+  const pdfBytes = generateVectorPdf(doc, {
+    paperSize: 'A3',
+    orientation: 'landscape',
+    plotArea: 'extents',
+    scaleMode: 'fit',
+    customScale: 0.02,
+    colorMode: 'color',
+    useLineweights: true,
+  });
+  assert.ok(pdfBytes.byteLength > 200);
+});
+

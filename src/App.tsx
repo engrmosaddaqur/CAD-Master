@@ -76,6 +76,7 @@ import {
   buildCenterMarkEntities,
   buildRevisionCloudEntity,
   buildTableEntity,
+  parseTableCsv,
   purgeUnusedDocumentItems,
   runOverkillCleanup,
 } from './engine/drawingTools';
@@ -120,6 +121,7 @@ import {
   createBuildingPlanDocument,
   createMechanicalFlangeDocument,
   createRailwayLayoutDocument,
+  installUniversalPresetBlocks,
 } from './engine/templates';
 import {
   exportToDxf,
@@ -142,7 +144,14 @@ import {
   importFromSvg,
   renderDocumentToPngBlob,
 } from './engine/svgExchange';
-import { generateVectorPdf } from './engine/pdfPrint';
+import { generateVectorPdf, PAPER_DIMENSIONS_MM } from './engine/pdfPrint';
+import {
+  buildCreatedLayoutViewport,
+  buildLegendTableEntity,
+  buildNorthArrowEntities,
+  buildScaleBarEntities,
+  buildViewportClipPolygon,
+} from './engine/layoutTools';
 import {
   deleteRecentFile,
   listRecentFiles,
@@ -191,13 +200,18 @@ import type { CadCommandId } from './engine/commands';
 import {
   addSmartBranchToLeader,
   alignLeaderEntities,
+  applyLeaderAnglePresetToEntity,
   applyOptionsToLeaderFields,
   buildLeaderPointsFromPicks,
   collectLeaderEntities,
+  findClosestLeaderArm,
   findClosestLeaderBranch,
+  getLeaderArmIndexForGrip,
+  LEADER_ANGLE_PRESETS,
   leaderOptionsFromEntity,
   leaderOptionsFromStyle,
   resolveLeaderLandingSide,
+  snapPointToAnglePreset,
   type LeaderCollectSeparator,
   type LeaderDraftOptions,
   type LeaderPlacementOrder,
@@ -205,6 +219,7 @@ import {
 import type {
   AssociativeRef,
   BBox,
+  BlockDefinition,
   CadEntity,
   DimensionArrowStyle,
   DimensionEntity,
@@ -244,7 +259,7 @@ import {
 } from './engine/solid3d';
 import { Viewport3D } from './components/Viewport3D';
 import { TopChrome, type WorkspacePlatformMode, type WorkspacePreset } from './components/TopChrome';
-import type { CommandLaunchOptions, RibbonTabId } from './components/CadRibbon';
+import type { CommandLaunchOptions, LayoutRibbonAction, RibbonTabId } from './components/CadRibbon';
 import { UniversalWindow } from './components/UniversalWindow';
 import {
   SpotObjectEditor,
@@ -262,7 +277,6 @@ import {
   ALL_TOOLBAR_IDS,
   TOOLBAR_DISPLAY_LABELS,
   TOOLBAR_MASTER_TOOLS,
-  getDefaultToolbarConfig,
   loadPanelDockConfig,
   loadToolbarConfig,
   savePanelDockConfig,
@@ -274,6 +288,22 @@ import {
   type WorkspacePanelDockConfig,
   type WorkspaceToolbarConfig,
 } from './engine/toolbarConfig';
+import {
+  clonePanelDockConfig,
+  cloneToolbarConfig,
+  getActiveWorkspaceProfile,
+  getBuiltInWorkspaceProfile,
+  loadWorkspaceSystemState,
+  resetBuiltInWorkspaceProfile,
+  saveCurrentAsWorkspaceProfile,
+  saveWorkspaceSystemState,
+  switchWorkspaceInState,
+  updateProfileSnapshotInState,
+  type BuiltInWorkspaceId,
+  type WorkspaceProfile,
+  type WorkspaceSnapshot,
+  type WorkspaceSystemState,
+} from './engine/workspaceManager';
 import { RightPanels, type RightPanelTab } from './components/RightPanels';
 import { MultiViewportModal } from './components/MultiViewportModal';
 import { CadSystemModals, type ActiveCadSystemModal } from './components/CadSystemModals';
@@ -289,9 +319,11 @@ import {
   PrintPlotModal,
   QSelectModal,
   SaveAsModal,
+  SaveWorkspaceModal,
   TemplatesModal,
   ToolGuideModal,
   ToolbarCustomizeModal,
+  WorkspaceSettingsDialog,
   WorkspaceSettingsModal,
   type ActiveModalType,
   type ApplyUnitSystemPayload,
@@ -353,6 +385,8 @@ const SELECTION_STEP_COMMANDS: ReadonlySet<CadCommandId> = new Set([
   'ARRAY',
   'MLEADER_ALIGN',
   'MLEADER_COLLECT',
+  'CUTBASE',
+  'COPYBASE',
 ]);
 
 const PICK_TARGET_COMMANDS: ReadonlySet<CadCommandId> = new Set([
@@ -464,6 +498,19 @@ export default function App() {
   );
 }
 
+function computeEntitiesOrigin(ents: CadEntity[], blocks: Record<string, BlockDefinition>): Point2D {
+  let minX = Infinity;
+  let minY = Infinity;
+  for (const e of ents) {
+    const b = getEntityBBox(e, blocks);
+    if (b) {
+      if (b.minX < minX) minX = b.minX;
+      if (b.minY < minY) minY = b.minY;
+    }
+  }
+  return Number.isFinite(minX) && Number.isFinite(minY) ? { x: minX, y: minY } : { x: 0, y: 0 };
+}
+
 function computePreviewData(
   activeCommand: ActiveCommandSession | null,
   snapResult: SnapResult | null,
@@ -475,7 +522,8 @@ function computePreviewData(
   isLayerLockedFn: (layerId: string) => boolean,
   spaceEntities: CadEntity[],
   shiftKey = false,
-  leaderDraft?: LeaderDraftOptions
+  leaderDraft?: LeaderDraftOptions,
+  clipboardPreview?: { entities: CadEntity[]; basePoint: Point2D | null }
 ): { previewEntities: CadEntity[]; previewHighlightIds: Set<string> } {
   const empty = { previewEntities: [] as CadEntity[], previewHighlightIds: new Set<string>() };
   if (!activeCommand) return empty;
@@ -538,7 +586,11 @@ function computePreviewData(
       doc.textStyles[0]?.height ||
       180;
     const opts = leaderDraft || leaderOptionsFromStyle(fallbackStyle, fallbackH, isMulti, doc.activeTextStyleId || 'txt_standard');
-    const previewPts = buildLeaderPointsFromPicks([...c.points, targetPt], opts);
+    const angledTarget =
+      c.points.length === 1 && opts.leaderAnglePreset !== null && opts.leaderAnglePreset !== undefined
+        ? snapPointToAnglePreset(c.points[0], targetPt, opts.leaderAnglePreset)
+        : targetPt;
+    const previewPts = buildLeaderPointsFromPicks([...c.points, angledTarget], opts);
     const previewText =
       opts.contentType === 'none'
         ? ''
@@ -1230,6 +1282,18 @@ function computePreviewData(
       previewHighlightIds: highlights,
     };
   }
+  if ((c.id === 'PASTECLIP' || c.id === 'PASTEBLOCK') && clipboardPreview && clipboardPreview.entities.length > 0) {
+    const origin = clipboardPreview.basePoint ?? computeEntitiesOrigin(clipboardPreview.entities, doc.blocks);
+    const delta = sub(targetPt, origin);
+    return {
+      previewEntities: clipboardPreview.entities.map((e, idx) => ({
+        ...translateEntity(e, delta),
+        id: `__paste_prev_${idx}`,
+        color: '#38bdf8',
+      })),
+      previewHighlightIds: highlights,
+    };
+  }
   if ((c.id === 'DIMLINEAR' || c.id === 'DIMALIGNED') && c.points.length === 0 && c.dimSelectObj) {
     const hit = hitTestEntities(cursorWorld, visibleEntities, pickTol, doc.blocks);
     if (hit) {
@@ -1460,6 +1524,11 @@ function computePreviewData(
 function CadMasterApp() {
   const initialSampleDoc = useMemo(() => createBuildingPlanDocument(), []);
   const bootWorkspace = useMemo(() => loadWorkspaceState(), []);
+  const bootWorkspaceSystem = useMemo(() => loadWorkspaceSystemState(), []);
+  const bootWorkspaceProfile = useMemo(
+    () => getActiveWorkspaceProfile(bootWorkspaceSystem),
+    [bootWorkspaceSystem]
+  );
   const initialTabs: DrawingTab[] = useMemo(() => {
     if (bootWorkspace && bootWorkspace.tabs.length > 0) {
       return bootWorkspace.tabs.map((t) => ({
@@ -1512,6 +1581,12 @@ function CadMasterApp() {
   const [lastCommandId, setLastCommandId] = useState<CadCommandId>('LINE');
   const [lastLinearDim, setLastLinearDim] = useState<DimensionEntity | null>(null);
   const [clipboard, setClipboard] = useState<CadEntity[]>([]);
+  const [clipboardBasePoint, setClipboardBasePoint] = useState<Point2D | null>(null);
+  const [copiedLink, setCopiedLink] = useState<string>('');
+  const clipboardRef = useRef<CadEntity[]>([]);
+  const clipboardBasePointRef = useRef<Point2D | null>(null);
+  clipboardRef.current = clipboard;
+  clipboardBasePointRef.current = clipboardBasePoint;
 
   const [isPointerOverCanvas, setIsPointerOverCanvas] = useState<boolean>(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
@@ -1519,8 +1594,16 @@ function CadMasterApp() {
   const [editingLayoutId, setEditingLayoutId] = useState<string | null>(null);
   const [editingLayoutName, setEditingLayoutName] = useState<string>('');
 
+  const [workspaceSystem, setWorkspaceSystem] = useState<WorkspaceSystemState>(bootWorkspaceSystem);
+  const workspaceSystemRef = useRef<WorkspaceSystemState>(workspaceSystem);
+  workspaceSystemRef.current = workspaceSystem;
+  const activeWorkspaceProfile = useMemo(
+    () => getActiveWorkspaceProfile(workspaceSystem),
+    [workspaceSystem]
+  );
+
   const [panelDockConfig, setPanelDockConfig] = useState<WorkspacePanelDockConfig>(() =>
-    loadPanelDockConfig(typeof window !== 'undefined' ? window.innerWidth >= 900 : true)
+    clonePanelDockConfig(bootWorkspaceProfile.panelDockConfig)
   );
   const rightTab = panelDockConfig.activeTab;
   const showRightPanels = panelDockConfig.visible;
@@ -1545,16 +1628,26 @@ function CadMasterApp() {
     grabOffsetY: number;
   } | null>(null);
   const [workspaceMode, setWorkspaceMode] = useState<'edit' | 'fastview'>('edit');
-  const [workspacePreset, setWorkspacePreset] = useState<WorkspacePreset>('drafting');
-  const [moduleMode, setModuleMode] = useState<WorkspaceModuleMode>('2d');
+  const [workspacePreset, setWorkspacePreset] = useState<WorkspacePreset>(
+    bootWorkspaceProfile.basePreset
+  );
+  const [moduleMode, setModuleMode] = useState<WorkspaceModuleMode>(
+    bootWorkspaceProfile.moduleMode
+  );
   const [selectedSolidIds, setSelectedSolidIds] = useState<Set<string>>(new Set());
   const [transform3dMode, setTransform3dMode] = useState<'translate' | 'rotate' | 'scale'>('translate');
   const [view3dPresetRequest, setView3dPresetRequest] = useState<{ preset: Cad3DViewPreset; seq: number } | null>(null);
-  const [ribbonTab, setRibbonTab] = useState<RibbonTabId>('Home');
-  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
-  const [showFileTabs, setShowFileTabs] = useState(true);
-  const [showLayoutTabs, setShowLayoutTabs] = useState(true);
-  const [showCommandLine, setShowCommandLine] = useState(true);
+  const [ribbonTab, setRibbonTab] = useState<RibbonTabId>(() => {
+    const startLay =
+      initialActiveTab.doc.layouts.find((l) => l.id === initialActiveTab.doc.activeLayoutId) ||
+      initialActiveTab.doc.layouts[0];
+    if (startLay && !startLay.isModel) return 'Layout';
+    return bootWorkspaceProfile.moduleMode === '3d' ? '3D Modeling' : 'Home';
+  });
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(bootWorkspaceProfile.ribbonCollapsed);
+  const [showFileTabs, setShowFileTabs] = useState(bootWorkspaceProfile.showFileTabs);
+  const [showLayoutTabs, setShowLayoutTabs] = useState(bootWorkspaceProfile.showLayoutTabs);
+  const [showCommandLine, setShowCommandLine] = useState(bootWorkspaceProfile.showCommandLine);
   const [cleanScreen, setCleanScreen] = useState(false);
   const [findBarOpen, setFindBarOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
@@ -1582,7 +1675,9 @@ function CadMasterApp() {
     setViewHistory((h) => [...h.slice(-24), { ...prevCam }]);
     setViewFuture([]);
   }, []);
-  const [toolbarConfig, setToolbarConfig] = useState<WorkspaceToolbarConfig>(() => loadToolbarConfig());
+  const [toolbarConfig, setToolbarConfig] = useState<WorkspaceToolbarConfig>(() =>
+    cloneToolbarConfig(bootWorkspaceProfile.toolbarConfig)
+  );
   const [toolbarCustomizeTab, setToolbarCustomizeTab] = useState<ToolbarId>('draw');
   const [textModalPrompt, setTextModalPrompt] = useState<{
     title: string;
@@ -1711,6 +1806,26 @@ function CadMasterApp() {
   const shiftKeyPressedRef = useRef<boolean>(false);
   const hotGripRef = useRef<{ entityId: string; gripIndex: number } | null>(null);
   const hotViewportGripRef = useRef<{ viewportId: string; gripIndex: number } | null>(null);
+  const leaderEditorEntityIdRef = useRef<string | null>(null);
+  leaderEditorEntityIdRef.current =
+    leaderEditorState?.mode === 'edit'
+      ? leaderEditorState.entityId || null
+      : spotTextEdit?.entityId || null;
+  const reducedMotionRef = useRef<boolean>(false);
+  const scheduleCanvasRenderRef = useRef<(() => void) | null>(null);
+  const leaderHoverAnimRef = useRef<{
+    entityId: string;
+    armIndex: number;
+    progress: number;
+    mode: 'hover' | 'select' | 'add' | 'remove' | 'edit';
+    lastTs: number;
+  }>({
+    entityId: '',
+    armIndex: -1,
+    progress: 0,
+    mode: 'hover',
+    lastTs: 0,
+  });
   const selectionBoxRef = useRef<{ startScreen: Point2D; currentScreen: Point2D; subtract?: boolean } | null>(null);
   const selectionLassoRef = useRef<{
     startScreen: Point2D;
@@ -1908,6 +2023,143 @@ function CadMasterApp() {
   useEffect(() => {
     savePanelDockConfig(panelDockConfig);
   }, [panelDockConfig]);
+
+  useEffect(() => {
+    saveWorkspaceSystemState(workspaceSystem);
+  }, [workspaceSystem]);
+
+  const toolbarConfigRef = useRef(toolbarConfig);
+  toolbarConfigRef.current = toolbarConfig;
+  const panelDockConfigRef = useRef(panelDockConfig);
+  panelDockConfigRef.current = panelDockConfig;
+  const workspacePresetRef = useRef(workspacePreset);
+  workspacePresetRef.current = workspacePreset;
+  const moduleModeRef = useRef(moduleMode);
+  moduleModeRef.current = moduleMode;
+  const ribbonCollapsedRef = useRef(ribbonCollapsed);
+  ribbonCollapsedRef.current = ribbonCollapsed;
+  const showFileTabsRef = useRef(showFileTabs);
+  showFileTabsRef.current = showFileTabs;
+  const showLayoutTabsRef = useRef(showLayoutTabs);
+  showLayoutTabsRef.current = showLayoutTabs;
+  const showCommandLineRef = useRef(showCommandLine);
+  showCommandLineRef.current = showCommandLine;
+  const skipNextWorkspaceAutoSaveRef = useRef(true);
+
+  const captureCurrentWorkspaceSnapshot = useCallback((): WorkspaceSnapshot => ({
+    basePreset: workspacePresetRef.current,
+    moduleMode: moduleModeRef.current,
+    ribbonCollapsed: ribbonCollapsedRef.current,
+    showFileTabs: showFileTabsRef.current,
+    showLayoutTabs: showLayoutTabsRef.current,
+    showCommandLine: showCommandLineRef.current,
+    toolbarConfig: cloneToolbarConfig(toolbarConfigRef.current),
+    panelDockConfig: clonePanelDockConfig(panelDockConfigRef.current),
+  }), []);
+
+  useEffect(() => {
+    if (skipNextWorkspaceAutoSaveRef.current) {
+      skipNextWorkspaceAutoSaveRef.current = false;
+      return;
+    }
+    if (!workspaceSystemRef.current.autoSaveChanges) return;
+    const snap = captureCurrentWorkspaceSnapshot();
+    setWorkspaceSystem((prev) =>
+      updateProfileSnapshotInState(prev, prev.activeWorkspaceId, snap)
+    );
+  }, [
+    toolbarConfig,
+    panelDockConfig,
+    workspacePreset,
+    moduleMode,
+    ribbonCollapsed,
+    showFileTabs,
+    showLayoutTabs,
+    showCommandLine,
+    captureCurrentWorkspaceSnapshot,
+  ]);
+
+  const applyResolvedProfileToUi = useCallback(
+    (profile: WorkspaceProfile) => {
+      skipNextWorkspaceAutoSaveRef.current = true;
+      setWorkspaceMode('edit');
+      setWorkspacePreset(profile.basePreset);
+      setToolbarConfig(cloneToolbarConfig(profile.toolbarConfig));
+      setPanelDockConfig(clonePanelDockConfig(profile.panelDockConfig));
+      setRibbonCollapsed(profile.ribbonCollapsed);
+      setShowFileTabs(profile.showFileTabs);
+      setShowLayoutTabs(profile.showLayoutTabs);
+      setShowCommandLine(profile.showCommandLine);
+
+      const curDoc = docRef.current;
+      const curLay = curDoc.layouts.find((l) => l.id === curDoc.activeLayoutId);
+      setModuleMode(profile.moduleMode);
+      if (profile.moduleMode !== '2d') {
+        if (curLay && !curLay.isModel) {
+          // Switch back to Model Space when activating 3D Modeling / Split workspace
+          const modelLay = curDoc.layouts.find((l) => l.isModel);
+          if (modelLay) {
+            setDoc((d) => ({ ...d, activeLayoutId: modelLay.id }));
+          }
+        }
+        setRibbonTab(profile.moduleMode === '3d' ? '3D Modeling' : 'Home');
+      } else {
+        if (curLay && !curLay.isModel) {
+          setRibbonTab((prev) => (prev === 'Layout' || prev === 'Layout Tools' ? prev : 'Layout'));
+        } else {
+          setRibbonTab((prev) => (prev === '3D Modeling' || prev === 'Layout' || prev === 'Layout Tools' ? 'Home' : prev));
+        }
+      }
+    },
+    []
+  );
+
+  const applyWorkspaceProfileById = useCallback(
+    (targetId: string) => {
+      const snap = captureCurrentWorkspaceSnapshot();
+      const { nextState, targetProfile } = switchWorkspaceInState(
+        workspaceSystemRef.current,
+        targetId,
+        snap
+      );
+      setWorkspaceSystem(nextState);
+      applyResolvedProfileToUi(targetProfile);
+      appendLog(`Workspace switched to "${targetProfile.name}".`, 'info');
+    },
+    [appendLog, applyResolvedProfileToUi, captureCurrentWorkspaceSnapshot]
+  );
+
+  const handleSaveCurrentWorkspaceAs = useCallback(
+    (name: string, overwriteId?: string) => {
+      const snap = captureCurrentWorkspaceSnapshot();
+      const { nextState, savedProfile } = saveCurrentAsWorkspaceProfile(
+        workspaceSystemRef.current,
+        name,
+        snap,
+        overwriteId
+      );
+      setWorkspaceSystem(nextState);
+      showSaveToast(`Saved workspace "${savedProfile.name}".`, 'success');
+      appendLog(`WSSAVE: Saved workspace "${savedProfile.name}".`, 'command');
+    },
+    [appendLog, captureCurrentWorkspaceSnapshot, showSaveToast]
+  );
+
+  const handleResetBuiltInWorkspace = useCallback(
+    (id: BuiltInWorkspaceId) => {
+      const { nextState, resetProfile } = resetBuiltInWorkspaceProfile(
+        workspaceSystemRef.current,
+        id
+      );
+      setWorkspaceSystem(nextState);
+      if (nextState.activeWorkspaceId === id) {
+        applyResolvedProfileToUi(resetProfile);
+      }
+      showSaveToast(`Reset "${resetProfile.name}" to defaults.`, 'success');
+      appendLog(`Reset built-in workspace "${resetProfile.name}" to factory defaults.`, 'info');
+    },
+    [appendLog, applyResolvedProfileToUi, showSaveToast]
+  );
 
   const openCustomizeToolbar = useCallback((id: ToolbarId) => {
     setToolbarCustomizeTab(id);
@@ -2365,6 +2617,11 @@ function CadMasterApp() {
       setActiveViewportId(null);
       setSelectedViewportId(null);
       setSelectedIds(new Set());
+      if (!targetLayout.isModel) {
+        setRibbonTab((prev) => (prev === 'Layout' || prev === 'Layout Tools' ? prev : 'Layout'));
+      } else {
+        setRibbonTab((prev) => (prev === 'Layout' || prev === 'Layout Tools' ? 'Home' : prev));
+      }
     },
     [computeModelFitCamera]
   );
@@ -2432,6 +2689,342 @@ function CadMasterApp() {
     switchLayout(newLayout.id, nextDoc);
     appendLog(`Created Paper Space layout "${layName}".`, 'info');
   }, [appendLog, switchLayout]);
+
+  const handleLayoutRibbonAction = useCallback(
+    (action: LayoutRibbonAction) => {
+      const ensurePaperLayout = (): LayoutTab | null => {
+        const cur = docRef.current;
+        const curLay = cur.layouts.find((l) => l.id === cur.activeLayoutId) || cur.layouts[0];
+        if (curLay && !curLay.isModel) return curLay;
+        const firstPaper = cur.layouts.find((l) => !l.isModel);
+        if (firstPaper) {
+          switchLayout(firstPaper.id);
+          return firstPaper;
+        }
+        createNewPaperLayout();
+        return docRef.current.layouts.find((l) => !l.isModel) || null;
+      };
+
+      if (action.type === 'new_layout') {
+        createNewPaperLayout();
+        return;
+      }
+      if (action.type === 'page_setup') {
+        setActiveModal('pagesetup');
+        return;
+      }
+      if (action.type === 'insert_view') {
+        setActiveModal('multi_viewport');
+        return;
+      }
+
+      const lay = ensurePaperLayout();
+      if (!lay) return;
+
+      const exitActiveVpToPaper = () => {
+        if (activeViewportIdRef.current) {
+          activeViewportIdRef.current = null;
+          setActiveViewportId(null);
+        }
+      };
+
+      const targetVpId = selectedViewportIdRef.current || activeViewportIdRef.current || lay.viewports[0]?.id || null;
+      const targetVp = targetVpId ? lay.viewports.find((v) => v.id === targetVpId) || null : null;
+
+      if (action.type === 'clip_viewport') {
+        if (!targetVp) {
+          appendLog('VPCLIP: No layout viewport on this sheet. Use Insert View or Rectangular first.', 'error');
+          return;
+        }
+        const dims = PAPER_DIMENSIONS_MM[lay.paperSize] || PAPER_DIMENSIONS_MM.A3;
+        const sheetH = lay.orientation === 'landscape' ? dims.width : dims.height;
+        const shape = action.shape || (targetVp.clipPolygon ? 'clear' : 'octagonal');
+        const clipPolygon = buildViewportClipPolygon(targetVp, sheetH, shape);
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            layouts: prev.layouts.map((l) =>
+              l.id === lay.id
+                ? {
+                    ...l,
+                    viewports: l.viewports.map((v) =>
+                      v.id === targetVp.id ? { ...v, clipPolygon } : v
+                    ),
+                  }
+                : l
+            ),
+          }),
+          true
+        );
+        appendLog(
+          shape === 'clear'
+            ? `VPCLIP: Cleared clipping boundary on "${targetVp.name}".`
+            : `VPCLIP: Applied ${shape} clip boundary to "${targetVp.name}".`,
+          'info'
+        );
+        return;
+      }
+
+      if (action.type === 'lock_viewport') {
+        if (lay.viewports.length === 0) {
+          appendLog('VPLOCK: No viewports on active layout.', 'error');
+          return;
+        }
+        if (action.mode === 'lock_all' || action.mode === 'unlock_all') {
+          const locked = action.mode === 'lock_all';
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              layouts: prev.layouts.map((l) =>
+                l.id === lay.id
+                  ? { ...l, viewports: l.viewports.map((v) => ({ ...v, locked })) }
+                  : l
+              ),
+            }),
+            true
+          );
+          appendLog(`VPLOCK: ${locked ? 'Locked' : 'Unlocked'} all viewports on "${lay.name}".`, 'info');
+          return;
+        }
+        if (!targetVp) return;
+        const nextLocked = !targetVp.locked;
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            layouts: prev.layouts.map((l) =>
+              l.id === lay.id
+                ? {
+                    ...l,
+                    viewports: l.viewports.map((v) =>
+                      v.id === targetVp.id ? { ...v, locked: nextLocked } : v
+                    ),
+                  }
+                : l
+            ),
+          }),
+          true
+        );
+        appendLog(`VPLOCK: "${targetVp.name}" ${nextLocked ? 'locked' : 'unlocked'}.`, 'info');
+        return;
+      }
+
+      if (action.type === 'create_view') {
+        exitActiveVpToPaper();
+        const newVp = buildCreatedLayoutViewport(action.kind, lay, docRef.current);
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            layouts: prev.layouts.map((l) =>
+              l.id === lay.id ? { ...l, viewports: [...l.viewports, newVp] } : l
+            ),
+          }),
+          true
+        );
+        selectedViewportIdRef.current = newVp.id;
+        setSelectedViewportId(newVp.id);
+        setSelectedIds(new Set());
+        appendLog(`Created ${newVp.name} viewport on "${lay.name}".`, 'info');
+        return;
+      }
+
+      if (action.type === 'edit_view') {
+        if (activeViewportIdRef.current) {
+          activeViewportIdRef.current = null;
+          setActiveViewportId(null);
+          setSelectedIds(new Set());
+          appendLog('Returned to Paper Space.', 'info');
+          return;
+        }
+        if (!targetVp) {
+          appendLog('Select or create a viewport first to edit inside Model Space.', 'error');
+          return;
+        }
+        activeViewportIdRef.current = targetVp.id;
+        selectedViewportIdRef.current = null;
+        setActiveViewportId(targetVp.id);
+        setSelectedViewportId(null);
+        setSelectedIds(new Set());
+        appendLog(`Editing inside viewport "${targetVp.name}".`, 'info');
+        return;
+      }
+
+      if (action.type === 'toggle_auto_update') {
+        const nextAuto = !(lay.autoUpdateViews ?? true);
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            layouts: prev.layouts.map((l) =>
+              l.id === lay.id ? { ...l, autoUpdateViews: nextAuto } : l
+            ),
+          }),
+          false
+        );
+        appendLog(`Layout Auto Update Views: ${nextAuto ? 'ON' : 'OFF'}.`, 'info');
+        return;
+      }
+
+      if (action.type === 'update_views') {
+        const curDoc = docRef.current;
+        const bbox = getDocumentBBox(curDoc.entities, curDoc.blocks);
+        if (bbox && lay.viewports.length > 0) {
+          const cx = (bbox.minX + bbox.maxX) / 2;
+          const cy = (bbox.minY + bbox.maxY) / 2;
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              layouts: prev.layouts.map((l) =>
+                l.id === lay.id
+                  ? {
+                      ...l,
+                      viewports: l.viewports.map((v) =>
+                        v.locked ? v : { ...v, modelCenter: { x: cx, y: cy } }
+                      ),
+                    }
+                  : l
+              ),
+            }),
+            true
+          );
+        }
+        appendLog(`VIEWUPDATE: Synchronized ${lay.viewports.length} view(s) on "${lay.name}".`, 'info');
+        return;
+      }
+
+      if (action.type === 'set_map_mode') {
+        if (!targetVp) {
+          appendLog('No viewport found on active layout for Map Display.', 'error');
+          return;
+        }
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            layouts: prev.layouts.map((l) =>
+              l.id === lay.id
+                ? {
+                    ...l,
+                    viewports: l.viewports.map((v) =>
+                      v.id === targetVp.id
+                        ? { ...v, mapMode: action.mode === 'off' ? undefined : action.mode }
+                        : v
+                    ),
+                  }
+                : l
+            ),
+          }),
+          true
+        );
+        appendLog(`Map Viewport underlay (${targetVp.name}): ${action.mode.toUpperCase()}.`, 'info');
+        return;
+      }
+
+      if (action.type === 'toggle_coord_grid') {
+        if (!targetVp) {
+          appendLog('No viewport found on active layout for Reference System grid.', 'error');
+          return;
+        }
+        const nextGrid = !targetVp.showCoordGrid;
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            layouts: prev.layouts.map((l) =>
+              l.id === lay.id
+                ? {
+                    ...l,
+                    viewports: l.viewports.map((v) =>
+                      v.id === targetVp.id
+                        ? { ...v, showCoordGrid: nextGrid, crsCode: v.crsCode || 'WGS 84 / UTM' }
+                        : v
+                    ),
+                  }
+                : l
+            ),
+          }),
+          true
+        );
+        appendLog(`Viewport Reference Grid (${targetVp.name}): ${nextGrid ? 'ON' : 'OFF'}.`, 'info');
+        return;
+      }
+
+      if (action.type === 'set_layout_standard') {
+        const match = action.standard.match(/(\d+)/);
+        const ratio = match ? Math.max(1, Number(match[1])) : 50;
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              annoScale: `1:${ratio}`,
+              annoScaleRatio: ratio,
+            },
+            layouts: prev.layouts.map((l) =>
+              l.id === lay.id ? { ...l, standardScaleLabel: action.standard } : l
+            ),
+          }),
+          false
+        );
+        appendLog(`Layout drafting standard set to "${action.standard}".`, 'info');
+        return;
+      }
+
+      if (
+        action.type === 'insert_north_arrow' ||
+        action.type === 'insert_scale_bar' ||
+        action.type === 'insert_legend'
+      ) {
+        exitActiveVpToPaper();
+        const curDoc = docRef.current;
+        const dims = PAPER_DIMENSIONS_MM[lay.paperSize] || PAPER_DIMENSIONS_MM.A3;
+        const sheetW = lay.orientation === 'landscape' ? dims.height : dims.width;
+        const sheetH = lay.orientation === 'landscape' ? dims.width : dims.height;
+        const existingCount = (lay.paperEntities || []).length;
+        const layerId = curDoc.activeLayerId || curDoc.layers[0]?.id || '0';
+
+        let added: CadEntity[] = [];
+        let label = '';
+        if (action.type === 'insert_north_arrow') {
+          const origin = {
+            x: Math.max(24, sheetW - 32 - (existingCount % 3) * 24),
+            y: Math.max(30, sheetH - 34),
+          };
+          added = buildNorthArrowEntities(origin, action.style, layerId);
+          label = `North Arrow (${action.style})`;
+        } else if (action.type === 'insert_scale_bar') {
+          const origin = {
+            x: 24,
+            y: Math.min(sheetH - 30, 22 + (existingCount % 3) * 18),
+          };
+          const vpScale = targetVp?.modelScale || 0.02;
+          const unitName = curDoc.settings.units || 'mm';
+          added = buildScaleBarEntities(origin, vpScale, action.style, unitName, layerId);
+          label = `Graphic Scale Bar (${action.style})`;
+        } else {
+          const origin = {
+            x: 22,
+            y: Math.max(44, sheetH - 36 - (existingCount % 2) * 38),
+          };
+          added = [buildLegendTableEntity(origin, action.mode, curDoc, layerId)];
+          label = `Legend Table (${action.mode})`;
+        }
+
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            layouts: prev.layouts.map((l) =>
+              l.id === lay.id
+                ? { ...l, paperEntities: [...(l.paperEntities || []), ...added] }
+                : l
+            ),
+          }),
+          true
+        );
+        setSelectedViewportId(null);
+        selectedViewportIdRef.current = null;
+        setSelectedIds(new Set(added.map((e) => e.id)));
+        appendLog(`Inserted ${label} onto "${lay.name}".`, 'info');
+      }
+    },
+    [appendLog, createNewPaperLayout, switchLayout, updateDocument]
+  );
 
   const handleApplyUnitSystem = useCallback(
     (payload: ApplyUnitSystemPayload) => {
@@ -2692,7 +3285,8 @@ function CadMasterApp() {
       (lid) => Boolean(layerMap.get(lid)?.locked),
       spaceEnts,
       shiftKeyPressedRef.current,
-      leaderDraftOptsRef.current
+      leaderDraftOptsRef.current,
+      { entities: clipboardRef.current, basePoint: clipboardBasePointRef.current }
     );
     const spec = getCommandCursorSpec(cmd?.id ?? null, cmd?.step ?? 0, cmd?.points.length ?? 0, Boolean(cmd?.dimSelectObj));
     const hasLinearOrAlignedDim = Boolean(lastLinearDimRef.current) || spaceHasLinearDim;
@@ -2760,9 +3354,85 @@ function CadMasterApp() {
       hasLinearOrAlignedDim
     );
 
+    const activeHoverId = selectionCycleHoverIdRef.current || hoveredIdRef.current;
+    const cmdEditingLeaderId =
+      cmd?.id === 'ADD_LEADER' && cmd.targetEntityIds[0] ? cmd.targetEntityIds[0] : null;
+    const editingLeaderId = leaderEditorEntityIdRef.current || cmdEditingLeaderId || null;
+
+    let targetLeaderId: string | null = null;
+    let targetArmIdx = -1;
+    let targetHoverMode: 'hover' | 'select' | 'add' | 'remove' | 'edit' = 'hover';
+
+    if (hotGripRef.current) {
+      const gripEnt = visEnts.find((e) => e.id === hotGripRef.current!.entityId);
+      if (gripEnt?.type === 'leader') {
+        targetLeaderId = gripEnt.id;
+        targetArmIdx = getLeaderArmIndexForGrip(gripEnt, hotGripRef.current.gripIndex);
+        targetHoverMode = 'select';
+      }
+    }
+    if (!targetLeaderId && activeHoverId) {
+      const hovEnt = visEnts.find((e) => e.id === activeHoverId);
+      if (hovEnt?.type === 'leader') {
+        targetLeaderId = hovEnt.id;
+        const armMatch = findClosestLeaderArm(hovEnt, cursorWorldRef.current, currentDoc);
+        const armTol = Math.max(16 / Math.max(1e-5, effCam.zoom), hovEnt.textHeight * 0.22);
+        targetArmIdx = armMatch && armMatch.distance <= armTol ? armMatch.armIndex : -1;
+        targetHoverMode =
+          cmd?.id === 'REMOVE_LEADER'
+            ? 'remove'
+            : cmd?.id === 'ADD_LEADER'
+              ? 'add'
+              : editingLeaderId === hovEnt.id
+                ? 'edit'
+                : selectedIdsRef.current.has(hovEnt.id)
+                  ? 'select'
+                  : 'hover';
+      }
+    }
+    if (!targetLeaderId && editingLeaderId) {
+      targetLeaderId = editingLeaderId;
+      targetArmIdx = -1;
+      targetHoverMode = cmd?.id === 'ADD_LEADER' ? 'add' : 'edit';
+    }
+
+    const animNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const animState = leaderHoverAnimRef.current;
+    const dtMs = animState.lastTs > 0 ? Math.min(64, Math.max(0, animNow - animState.lastTs)) : 16;
+    animState.lastTs = animNow;
+    const isReducedMotion = reducedMotionRef.current;
+
+    if (targetLeaderId) {
+      if (animState.entityId !== targetLeaderId || animState.armIndex !== targetArmIdx) {
+        animState.progress =
+          animState.entityId === targetLeaderId ? Math.max(0.28, animState.progress * 0.72) : 0.12;
+        animState.entityId = targetLeaderId;
+        animState.armIndex = targetArmIdx;
+      }
+      animState.mode = targetHoverMode;
+      animState.progress = isReducedMotion ? 1 : Math.min(1, animState.progress + dtMs / 150);
+    } else if (animState.progress > 0) {
+      animState.progress = isReducedMotion ? 0 : Math.max(0, animState.progress - dtMs / 140);
+      if (animState.progress <= 0.005) {
+        animState.progress = 0;
+        animState.entityId = '';
+        animState.armIndex = -1;
+      }
+    }
+
+    const hoveredLeaderArmPayload =
+      animState.entityId && animState.progress > 0.01
+        ? {
+            entityId: animState.entityId,
+            armIndex: animState.armIndex,
+            progress: animState.progress,
+            mode: animState.mode,
+          }
+        : null;
+
     renderCadViewport(ctx, rect.width, rect.height, dpr, currentDoc, currentCam, {
       selectedIds: selectedIdsRef.current,
-      hoveredId: selectionCycleHoverIdRef.current || hoveredIdRef.current,
+      hoveredId: activeHoverId,
       highlightIds: mergedHighlightIds,
       cursorWorld: cursorWorldRef.current,
       cursorScreen: cursorScreenRef.current,
@@ -2788,7 +3458,21 @@ function CadMasterApp() {
       selectedViewportId: selectedViewportIdRef.current,
       hotViewportGrip: hotViewportGripRef.current,
       isPanning: isPanningRef.current,
+      hoveredLeaderArm: hoveredLeaderArmPayload,
+      editingLeaderId,
+      animTimeMs: animNow,
+      reducedMotion: isReducedMotion,
     });
+
+    const keepLeaderAnimRunning =
+      !isReducedMotion &&
+      !isPanningRef.current &&
+      ((animState.progress > 0.005 && animState.progress < 0.999) ||
+        Boolean(hoveredLeaderArmPayload) ||
+        Boolean(editingLeaderId));
+    if (keepLeaderAnimRunning) {
+      scheduleCanvasRenderRef.current?.();
+    }
   }, [getEffectiveCamera, getSpaceEntities, resolvedPlatform, searchHighlightWorld, touchCrosshairMode]);
 
   const scheduleCanvasRender = useCallback(() => {
@@ -2798,6 +3482,22 @@ function CadMasterApp() {
       renderNow();
     });
   }, [renderNow]);
+  scheduleCanvasRenderRef.current = scheduleCanvasRender;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotionRef.current = mq.matches;
+    const onChange = (e: MediaQueryListEvent) => {
+      reducedMotionRef.current = e.matches;
+    };
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    scheduleCanvasRender();
+  }, [leaderEditorState, spotTextEdit, scheduleCanvasRender]);
 
   const requestView3dPreset = useCallback((preset: Cad3DViewPreset) => {
     setView3dPresetRequest({ preset, seq: Date.now() + Math.random() });
@@ -2942,6 +3642,263 @@ function CadMasterApp() {
     cachedVisVpIdRef.current = activeViewportId;
     return vis;
   }, [activeViewportId, doc, doc.activeLayoutId, doc.entities, doc.layers, doc.layouts]);
+
+  const performCutClipboard = useCallback(
+    (ents: CadEntity[], basePt: Point2D | null = null) => {
+      if (ents.length === 0) {
+        appendLog('CUT: Select at least one object first.', 'info');
+        return false;
+      }
+      const unlocked = ents.filter((e) => !isLayerLocked(e.layerId));
+      const lockedCount = ents.length - unlocked.length;
+      if (unlocked.length === 0) {
+        appendLog('CUT: Selected object(s) are on locked layer(s).', 'error');
+        return false;
+      }
+      const cutIds = new Set(unlocked.map((e) => e.id));
+      clipboardRef.current = unlocked;
+      clipboardBasePointRef.current = basePt;
+      setClipboard(unlocked);
+      setClipboardBasePoint(basePt);
+      updateSpaceEntities((all) => all.filter((e) => !cutIds.has(e.id)), true);
+      setSelectedIds(new Set());
+      const baseNote = basePt ? ` with base (${basePt.x.toFixed(1)}, ${basePt.y.toFixed(1)})` : '';
+      appendLog(
+        lockedCount > 0
+          ? `CUT${basePt ? 'BASE' : 'CLIP'}: Moved ${unlocked.length} object(s) to clipboard${baseNote} (${lockedCount} locked skipped).`
+          : `CUT${basePt ? 'BASE' : 'CLIP'}: Moved ${unlocked.length} object(s) to clipboard${baseNote}.`,
+        'info'
+      );
+      return true;
+    },
+    [appendLog, isLayerLocked, updateSpaceEntities]
+  );
+
+  const performCopyClipboard = useCallback(
+    (ents: CadEntity[], basePt: Point2D | null = null) => {
+      if (ents.length === 0) {
+        appendLog('COPYCLIP: Select at least one object first.', 'info');
+        return false;
+      }
+      clipboardRef.current = ents;
+      clipboardBasePointRef.current = basePt;
+      setClipboard(ents);
+      setClipboardBasePoint(basePt);
+      const baseNote = basePt ? ` with base (${basePt.x.toFixed(1)}, ${basePt.y.toFixed(1)})` : '';
+      appendLog(`COPY${basePt ? 'BASE' : 'CLIP'}: Copied ${ents.length} object(s) to clipboard${baseNote}.`, 'info');
+      return true;
+    },
+    [appendLog]
+  );
+
+  const performCopyLink = useCallback(() => {
+    const curDoc = docRef.current;
+    const cw = canvasRef.current?.clientWidth || 1000;
+    const ch = canvasRef.current?.clientHeight || 700;
+    const centerWorld = screenToWorld({ x: cw / 2, y: ch / 2 }, cameraRef.current);
+    const fname = encodeURIComponent(curDoc.metadata.filename || 'Drawing1.dwg');
+    const lay = encodeURIComponent(curDoc.activeLayoutId || 'model');
+    const selList = Array.from(selectedIdsRef.current);
+    const linkUri = `cadmaster://drawing/${fname}?layout=${lay}&x=${centerWorld.x.toFixed(2)}&y=${centerWorld.y.toFixed(2)}&zoom=${cameraRef.current.zoom.toFixed(4)}${selList.length > 0 ? `&sel=${selList.slice(0, 8).join(',')}` : ''}`;
+    setCopiedLink(linkUri);
+    try {
+      void navigator.clipboard?.writeText(linkUri);
+    } catch {
+      // Clipboard API may require user gesture/permissions; internal copiedLink always succeeds.
+    }
+    showSaveToast('Drawing link copied to clipboard.', 'success');
+    appendLog(`COPYLINK: Copied link "${linkUri}".`, 'info');
+    return linkUri;
+  }, [appendLog, showSaveToast]);
+
+  const performPasteAtPoint = useCallback(
+    (
+      insertPt: Point2D,
+      opts?: { scale?: number; rotationDeg?: number; asBlock?: boolean; blockName?: string; entitiesOverride?: CadEntity[] }
+    ) => {
+      const sourceEnts = opts?.entitiesOverride ?? clipboardRef.current;
+      if (sourceEnts.length === 0) {
+        appendLog('PASTE: Clipboard is empty.', 'info');
+        return false;
+      }
+      const blocks = docRef.current.blocks;
+      const origin = clipboardBasePointRef.current ?? computeEntitiesOrigin(sourceEnts, blocks);
+      const scaleVal = opts?.scale && opts.scale > 0 ? opts.scale : 1;
+      const rotDeg = opts?.rotationDeg || 0;
+
+      if (opts?.asBlock) {
+        let blkName = (opts.blockName || '').trim();
+        if (!blkName) {
+          let n = 1;
+          while (blocks[`PASTE_BLK_${n}`]) n++;
+          blkName = `PASTE_BLK_${n}`;
+        }
+        const normalizedEnts = sourceEnts.map((e) => ({
+          ...translateEntity(e, { x: -origin.x, y: -origin.y }),
+          id: createId(e.type),
+        }));
+        const refId = createId('blk');
+        updateDocument(
+          (prev) => {
+            const nextBlocks = {
+              ...prev.blocks,
+              [blkName]: {
+                name: blkName,
+                basePoint: { x: 0, y: 0 },
+                entities: normalizedEnts,
+                category: 'General' as const,
+                description: `Pasted block (${normalizedEnts.length} objects)`,
+              },
+            };
+            const blkRef: CadEntity = {
+              ...baseEntityProps(),
+              id: refId,
+              type: 'blockref',
+              blockName: blkName,
+              position: insertPt,
+              scaleX: scaleVal,
+              scaleY: scaleVal,
+              rotation: rotDeg,
+            };
+            const activeLay = prev.layouts.find((l) => l.id === prev.activeLayoutId);
+            if (activeLay && !activeLay.isModel && !activeViewportId) {
+              return {
+                ...prev,
+                blocks: nextBlocks,
+                layouts: prev.layouts.map((l) =>
+                  l.id === activeLay.id ? { ...l, paperEntities: [...(l.paperEntities || []), blkRef] } : l
+                ),
+              };
+            }
+            return {
+              ...prev,
+              blocks: nextBlocks,
+              entities: [...prev.entities, blkRef],
+            };
+          },
+          true
+        );
+        setSelectedIds(new Set([refId]));
+        showSaveToast(`Pasted ${sourceEnts.length} object(s) as Block "${blkName}".`, 'success');
+        appendLog(`PASTEBLOCK: Created block "${blkName}" at (${insertPt.x.toFixed(1)}, ${insertPt.y.toFixed(1)}).`, 'info');
+        return true;
+      }
+
+      const delta = sub(insertPt, origin);
+      const pasted = sourceEnts.map((e) => {
+        let next = translateEntity(e, delta);
+        if (Math.abs(scaleVal - 1) > 1e-6) {
+          next = scaleEntity(next, insertPt, scaleVal);
+        }
+        if (Math.abs(rotDeg) > 1e-6) {
+          next = rotateEntity(next, insertPt, degToRad(rotDeg));
+        }
+        return { ...next, id: createId(e.type) };
+      });
+      updateSpaceEntities((ents) => [...ents, ...pasted], true);
+      setSelectedIds(new Set(pasted.map((p) => p.id)));
+      appendLog(`PASTECLIP: Pasted ${pasted.length} object(s) at (${insertPt.x.toFixed(1)}, ${insertPt.y.toFixed(1)}).`, 'info');
+      return true;
+    },
+    [activeViewportId, appendLog, baseEntityProps, showSaveToast, updateDocument, updateSpaceEntities]
+  );
+
+  const performPasteOriginal = useCallback(() => {
+    const sourceEnts = clipboardRef.current;
+    if (sourceEnts.length === 0) {
+      appendLog('PASTEORIG: Clipboard is empty.', 'info');
+      return false;
+    }
+    const pasted = sourceEnts.map((e) => ({
+      ...translateEntity(e, { x: 0, y: 0 }),
+      id: createId(e.type),
+    }));
+    updateSpaceEntities((ents) => [...ents, ...pasted], true);
+    setSelectedIds(new Set(pasted.map((p) => p.id)));
+    showSaveToast(`Pasted ${pasted.length} object(s) to original coordinates.`, 'success');
+    appendLog(`PASTEORIG: Pasted ${pasted.length} object(s) at original coordinates.`, 'info');
+    return true;
+  }, [appendLog, showSaveToast, updateSpaceEntities]);
+
+  const applyHyperlinkToSelectionOrPlace = useCallback(
+    (rawUrl: string) => {
+      const cleanUrl = rawUrl.trim();
+      if (!cleanUrl) return;
+      const selIds = selectedIdsRef.current;
+      if (selIds.size > 0) {
+        let updatedCount = 0;
+        updateSpaceEntities(
+          (ents) =>
+            ents.map((e) => {
+              if (selIds.has(e.id) && !isLayerLocked(e.layerId)) {
+                updatedCount++;
+                return { ...e, hyperlink: cleanUrl };
+              }
+              return e;
+            }),
+          true
+        );
+        if (updatedCount > 0) {
+          showSaveToast(`Attached hyperlink to ${updatedCount} object(s).`, 'success');
+          appendLog(`PASTEASHYPERLINK: Attached "${cleanUrl}" to ${updatedCount} object(s).`, 'info');
+        } else {
+          appendLog('PASTEASHYPERLINK: Selected objects are on locked layers.', 'error');
+        }
+        return;
+      }
+      const cw = canvasRef.current?.clientWidth || 1000;
+      const ch = canvasRef.current?.clientHeight || 700;
+      const centerWorld = screenToWorld({ x: cw / 2, y: ch / 2 }, cameraRef.current);
+      const id = createId('mtxt');
+      const curDoc = docRef.current;
+      const h =
+        curDoc.textStyles.find((s) => s.id === curDoc.activeTextStyleId)?.height ||
+        curDoc.dimStyles.find((d) => d.id === curDoc.activeDimStyleId)?.textHeight ||
+        180;
+      updateSpaceEntities(
+        (ents) => [
+          ...ents,
+          {
+            ...baseEntityProps(),
+            id,
+            type: 'mtext',
+            position: centerWorld,
+            text: cleanUrl,
+            height: h,
+            width: Math.max(h * 12, cleanUrl.length * h * 0.62),
+            rotation: 0,
+            align: 'left',
+            justify: 'ML',
+            styleId: curDoc.activeTextStyleId || 'txt_standard',
+            color: '#38bdf8',
+            hyperlink: cleanUrl,
+          },
+        ],
+        true
+      );
+      setSelectedIds(new Set([id]));
+      showSaveToast('Placed hyperlink annotation in drawing.', 'success');
+      appendLog(`PASTEASHYPERLINK: Inserted hyperlink MText "${cleanUrl}".`, 'info');
+    },
+    [appendLog, baseEntityProps, isLayerLocked, showSaveToast, updateSpaceEntities]
+  );
+
+  const performPasteAsHyperlink = useCallback(
+    (explicitUrl?: string) => {
+      const candidate = (explicitUrl ?? copiedLink).trim();
+      if (candidate) {
+        applyHyperlinkToSelectionOrPlace(candidate);
+        return;
+      }
+      setTextModalPrompt({
+        title: selectedIdsRef.current.size > 0 ? 'Paste as Hyperlink (Attach to Selection)' : 'Paste as Hyperlink (Insert Link Text)',
+        defaultVal: 'https://',
+        hint: 'Enter a URL, file path, or cadmaster:// drawing link to attach.',
+        onConfirm: (val) => applyHyperlinkToSelectionOrPlace(val),
+      });
+    },
+    [applyHyperlinkToSelectionOrPlace, copiedLink]
+  );
 
   useEffect(() => {
     const prev = prevActiveSelectionSnapshotRef.current;
@@ -4167,8 +5124,68 @@ function CadMasterApp() {
         setActiveModal('print');
         return;
       }
+      if (cmdId === 'PAGESETUP') {
+        setActiveModal('pagesetup');
+        return;
+      }
+      if (cmdId === 'NEWLAYOUT') {
+        handleLayoutRibbonAction({ type: 'new_layout' });
+        return;
+      }
+      if (cmdId === 'VPCLIP') {
+        handleLayoutRibbonAction({ type: 'clip_viewport' });
+        return;
+      }
+      if (cmdId === 'VPLOCK') {
+        handleLayoutRibbonAction({ type: 'lock_viewport', mode: 'toggle' });
+        return;
+      }
+      if (cmdId === 'NORTHARROW') {
+        handleLayoutRibbonAction({ type: 'insert_north_arrow', style: 'classic' });
+        return;
+      }
+      if (cmdId === 'SCALEBAR') {
+        handleLayoutRibbonAction({ type: 'insert_scale_bar', style: 'metric_alt' });
+        return;
+      }
+      if (cmdId === 'LEGEND') {
+        handleLayoutRibbonAction({ type: 'insert_legend', mode: 'layers' });
+        return;
+      }
+      if (cmdId === 'VIEWBASE') {
+        handleLayoutRibbonAction({ type: 'create_view', kind: 'base' });
+        return;
+      }
+      if (cmdId === 'VIEWPROJ') {
+        handleLayoutRibbonAction({ type: 'create_view', kind: 'projected' });
+        return;
+      }
+      if (cmdId === 'VIEWSECTION') {
+        handleLayoutRibbonAction({ type: 'create_view', kind: 'section' });
+        return;
+      }
+      if (cmdId === 'VIEWDETAIL') {
+        handleLayoutRibbonAction({ type: 'create_view', kind: 'detail' });
+        return;
+      }
+      if (cmdId === 'VIEWUPDATE') {
+        handleLayoutRibbonAction({ type: 'update_views' });
+        return;
+      }
       if (cmdId === 'OPTIONS') {
         setActiveModal('settings');
+        return;
+      }
+      if (cmdId === 'WSSAVE') {
+        setActiveModal('workspace_save_as');
+        return;
+      }
+      if (cmdId === 'WSSETTINGS') {
+        setActiveModal('workspace_settings');
+        return;
+      }
+      if (cmdId === 'CUI') {
+        openCustomizeToolbar('draw');
         return;
       }
       if (cmdId === 'STYLE') { openSystemModal('style'); return; }
@@ -4183,6 +5200,85 @@ function CadMasterApp() {
       if (cmdId === 'VISUALSTYLES') { openSystemModal('visualstyles'); return; }
       if (cmdId === 'CANNOSCALE') { openSystemModal('cannoscale'); return; }
       if (cmdId === 'VIEW') { openSystemModal('view'); return; }
+      if (cmdId === 'PASTESPEC') { openSystemModal('paste_special'); return; }
+      if (cmdId === 'OLELINKS') { openSystemModal('ole_links'); return; }
+      if (cmdId === 'COPYLINK') {
+        performCopyLink();
+        setLastCommandId('COPYLINK');
+        return;
+      }
+      if (cmdId === 'PASTEORIG') {
+        performPasteOriginal();
+        setLastCommandId('PASTEORIG');
+        return;
+      }
+      if (cmdId === 'PASTEASHYPERLINK') {
+        performPasteAsHyperlink();
+        setLastCommandId('PASTEASHYPERLINK');
+        return;
+      }
+      if (cmdId === 'CUTCLIP') {
+        const selEnts = spaceEnts.filter((e) => selectedIds.has(e.id));
+        performCutClipboard(selEnts, null);
+        setLastCommandId('CUTCLIP');
+        return;
+      }
+      if (cmdId === 'COPYCLIP') {
+        const selEnts = spaceEnts.filter((e) => selectedIds.has(e.id));
+        performCopyClipboard(selEnts, null);
+        setLastCommandId('COPYCLIP');
+        return;
+      }
+      if (cmdId === 'PASTECLIP') {
+        if (clipboardRef.current.length === 0) {
+          appendLog('PASTECLIP: Clipboard is empty.', 'info');
+          return;
+        }
+        setLastCommandId('PASTECLIP');
+        if (clipboardBasePointRef.current) {
+          setActiveCommand({
+            id: 'PASTECLIP',
+            step: 0,
+            points: [],
+            refs: [],
+            selectedIdsAtStart: [],
+            numericParam: 1,
+            numericParam2: 0,
+            textParam: '',
+            targetEntityIds: [],
+          });
+          appendLog('PASTECLIP: Click insertion point on canvas to place copied objects.', 'command');
+          return;
+        }
+        const origin = computeEntitiesOrigin(clipboardRef.current, currentDoc.blocks);
+        performPasteAtPoint({ x: origin.x + 400, y: origin.y - 400 }, { asBlock: false });
+        return;
+      }
+      if (cmdId === 'PASTEBLOCK') {
+        if (clipboardRef.current.length === 0) {
+          appendLog('PASTEBLOCK: Clipboard is empty.', 'info');
+          return;
+        }
+        setLastCommandId('PASTEBLOCK');
+        if (clipboardBasePointRef.current) {
+          setActiveCommand({
+            id: 'PASTEBLOCK',
+            step: 0,
+            points: [],
+            refs: [],
+            selectedIdsAtStart: [],
+            numericParam: 1,
+            numericParam2: 0,
+            textParam: '',
+            targetEntityIds: [],
+          });
+          appendLog('PASTEBLOCK: Click insertion point on canvas to insert pasted Block.', 'command');
+          return;
+        }
+        const origin = computeEntitiesOrigin(clipboardRef.current, currentDoc.blocks);
+        performPasteAtPoint({ x: origin.x + 400, y: origin.y - 400 }, { asBlock: true });
+        return;
+      }
       if (cmdId === 'VIEW_PREV') {
         if (viewHistory.length > 0) {
           const prevCam = viewHistory[viewHistory.length - 1];
@@ -4692,6 +5788,26 @@ function CadMasterApp() {
         return;
       }
 
+      if (cmdId === 'UNIVERSALBLOCKS') {
+        const { nextDoc, addedCount, updatedCount } = installUniversalPresetBlocks(currentDoc, false);
+        if (addedCount > 0 || updatedCount > 0) {
+          updateDocument(() => nextDoc, true);
+          showSaveToast(
+            `Installed ${addedCount} universal block(s)${updatedCount > 0 ? `, tagged ${updatedCount}` : ''}.`,
+            'success'
+          );
+          appendLog(
+            `UNIVERSALBLOCKS: Installed ${addedCount} preset block(s)${updatedCount > 0 ? ` and categorized ${updatedCount} existing block(s)` : ''}.`,
+            'info'
+          );
+        } else {
+          showSaveToast('All universal preset blocks are already installed.', 'success');
+          appendLog('UNIVERSALBLOCKS: All universal preset blocks are already installed.', 'info');
+        }
+        setLastCommandId('UNIVERSALBLOCKS');
+        return;
+      }
+
       if (cmdId === 'AUDIT') {
         const { nextDoc, fixedCount, removedCount } = auditDocumentEntities(currentDoc);
         if (fixedCount > 0 || removedCount > 0) {
@@ -4887,7 +6003,7 @@ function CadMasterApp() {
         effectiveCmdId === 'MLEADER_ALIGN' || effectiveCmdId === 'MLEADER_COLLECT'
           ? selArr.filter((id) => spaceEnts.some((e) => e.id === id && e.type === 'leader'))
           : [];
-      const isTransformNeedingSelection = ['MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'ALIGN'].includes(effectiveCmdId);
+      const isTransformNeedingSelection = ['MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'ALIGN', 'CUTBASE', 'COPYBASE'].includes(effectiveCmdId);
       const isLeaderGroupCommand = effectiveCmdId === 'MLEADER_ALIGN' || effectiveCmdId === 'MLEADER_COLLECT';
       const initialStep =
         (isTransformNeedingSelection && selArr.length > 0) ||
@@ -4930,6 +6046,7 @@ function CadMasterApp() {
       createNewDwgTab,
       createNewPaperLayout,
       getSpaceEntities,
+      handleLayoutRibbonAction,
       handleRedo,
       handleUndo,
       isLayerLocked,
@@ -4938,6 +6055,12 @@ function CadMasterApp() {
       openBlockPromptForSelection,
       openEditTextForEntity,
       openSystemModal,
+      performCopyClipboard,
+      performCopyLink,
+      performCutClipboard,
+      performPasteAsHyperlink,
+      performPasteAtPoint,
+      performPasteOriginal,
       requestView3dPreset,
       runJoinForIds,
       saveDocumentAs,
@@ -5477,6 +6600,42 @@ function CadMasterApp() {
               );
             }
           }
+          break;
+        }
+
+        case 'CUTBASE':
+        case 'COPYBASE': {
+          if (c.step === 0) {
+            const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
+            if (hit) {
+              const nextSel = new Set(selectedIds);
+              if (nextSel.has(hit.id)) nextSel.delete(hit.id);
+              else nextSel.add(hit.id);
+              setSelectedIds(nextSel);
+              setActiveCommand({ ...c, selectedIdsAtStart: Array.from(nextSel) });
+            }
+            break;
+          }
+          const selSet = new Set(c.selectedIdsAtStart);
+          const picked = spaceEnts.filter((e) => selSet.has(e.id));
+          if (c.id === 'CUTBASE') {
+            performCutClipboard(picked, pt);
+          } else {
+            performCopyClipboard(picked, pt);
+          }
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'PASTECLIP': {
+          performPasteAtPoint(pt, { asBlock: false });
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'PASTEBLOCK': {
+          performPasteAtPoint(pt, { asBlock: true });
+          setActiveCommand(null);
           break;
         }
 
@@ -6486,7 +7645,11 @@ function CadMasterApp() {
             });
             break;
           }
-          const nextPts = [...c.points, pt];
+          const angledPt =
+            c.points.length === 1 && draft.leaderAnglePreset !== null && draft.leaderAnglePreset !== undefined
+              ? snapPointToAnglePreset(c.points[0], pt, draft.leaderAnglePreset)
+              : pt;
+          const nextPts = [...c.points, angledPt];
           const shouldFinishNow = draft.maxPoints >= 2 && nextPts.length >= draft.maxPoints;
           if (shouldFinishNow) {
             const normalizedPts = buildLeaderPointsFromPicks(nextPts, draft);
@@ -6990,6 +8153,9 @@ function CadMasterApp() {
       lastLinearDim,
       openEditTextForEntity,
       openSystemModal,
+      performCopyClipboard,
+      performCutClipboard,
+      performPasteAtPoint,
       selectedIds,
       updateDocument,
       updateSpaceEntities,
@@ -8010,19 +9176,33 @@ function CadMasterApp() {
         setSelectedIds(new Set(visibleEntities.map((ent) => ent.id)));
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x' && !inInput) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          startCommand('CUTBASE');
+        } else {
+          const spaceEnts = getSpaceEntities(docRef.current);
+          performCutClipboard(spaceEnts.filter((ent) => selectedIds.has(ent.id)), null);
+        }
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && !inInput) {
+        if (e.shiftKey) {
+          e.preventDefault();
+          startCommand('COPYBASE');
+          return;
+        }
         const spaceEnts = getSpaceEntities(docRef.current);
-        setClipboard(spaceEnts.filter((ent) => selectedIds.has(ent.id)));
-        appendLog(`Copied ${selectedIds.size} object(s) to clipboard.`, 'info');
+        performCopyClipboard(spaceEnts.filter((ent) => selectedIds.has(ent.id)), null);
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && !inInput && clipboard.length > 0) {
-        const pasted = clipboard.map((ent) => ({
-          ...translateEntity(ent, { x: 400, y: -400 }),
-          id: createId(ent.type),
-        }));
-        updateSpaceEntities((ents) => [...ents, ...pasted], true);
-        setSelectedIds(new Set(pasted.map((p) => p.id)));
+        e.preventDefault();
+        if (e.shiftKey) {
+          startCommand('PASTEBLOCK');
+        } else {
+          startCommand('PASTECLIP');
+        }
         return;
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && !inInput) {
@@ -8158,6 +9338,8 @@ function CadMasterApp() {
     handleUndo,
     lastCommandId,
     leaderEditorState,
+    performCopyClipboard,
+    performCutClipboard,
     selectedIds,
     selectedViewportId,
     selectionCycleMenu,
@@ -9853,52 +11035,28 @@ function CadMasterApp() {
           if (act === 'dwg_info') setActiveModal('dwg_notice');
           if (act === 'print') setActiveModal('print');
         }}
+        clipboardCount={clipboard.length}
+        hasCopiedLink={Boolean(copiedLink)}
         onEditAction={(act) => {
           if (act === 'undo') handleUndo();
           if (act === 'redo') handleRedo();
-          if (act === 'cut_clip' && selectedIds.size > 0) {
+          if (act === 'cut_clip') {
             const spaceEnts = getSpaceEntities(docRef.current);
-            const selectedEnts = spaceEnts.filter((e) => selectedIds.has(e.id));
-            const unlocked = selectedEnts.filter((e) => !isLayerLocked(e.layerId));
-            const lockedCount = selectedEnts.length - unlocked.length;
-            if (unlocked.length === 0) {
-              appendLog('CUT: Selected object(s) are on locked layer(s).', 'error');
-              return;
-            }
-            setClipboard(unlocked);
-            updateSpaceEntities(
-              (ents) => ents.filter((e) => !selectedIds.has(e.id) || isLayerLocked(e.layerId)),
-              true
-            );
-            setSelectedIds(new Set());
-            appendLog(
-              lockedCount > 0
-                ? `CUT: Moved ${unlocked.length} object(s) to clipboard (${lockedCount} locked skipped).`
-                : `CUT: Moved ${unlocked.length} object(s) to clipboard.`,
-              'info'
-            );
+            performCutClipboard(spaceEnts.filter((e) => selectedIds.has(e.id)), null);
           }
+          if (act === 'cut_base') startCommand('CUTBASE');
           if (act === 'copy_clip') {
             const spaceEnts = getSpaceEntities(docRef.current);
-            const picked = spaceEnts.filter((e) => selectedIds.has(e.id));
-            if (picked.length > 0) {
-              setClipboard(picked);
-              appendLog(`COPYCLIP: Copied ${picked.length} object(s) to clipboard.`, 'info');
-            }
+            performCopyClipboard(spaceEnts.filter((e) => selectedIds.has(e.id)), null);
           }
-          if (act === 'paste_clip') {
-            if (clipboard.length === 0) {
-              appendLog('PASTECLIP: Clipboard is empty.', 'info');
-              return;
-            }
-            const pasted = clipboard.map((e) => ({
-              ...translateEntity(e, { x: 400, y: -400 }),
-              id: createId(e.type),
-            }));
-            updateSpaceEntities((ents) => [...ents, ...pasted], true);
-            setSelectedIds(new Set(pasted.map((p) => p.id)));
-            appendLog(`PASTECLIP: Pasted ${pasted.length} object(s).`, 'info');
-          }
+          if (act === 'copy_base') startCommand('COPYBASE');
+          if (act === 'copy_link') performCopyLink();
+          if (act === 'paste_clip') startCommand('PASTECLIP');
+          if (act === 'paste_block') startCommand('PASTEBLOCK');
+          if (act === 'paste_hyperlink') performPasteAsHyperlink();
+          if (act === 'paste_orig') performPasteOriginal();
+          if (act === 'paste_special') openSystemModal('paste_special');
+          if (act === 'ole_links') openSystemModal('ole_links');
           if (act === 'select_all') setSelectedIds(new Set(visibleEntities.map((e) => e.id)));
           if (act === 'deselect') setSelectedIds(new Set());
         }}
@@ -9935,16 +11093,12 @@ function CadMasterApp() {
         onToggleWorkspaceMode={toggleWorkspaceMode}
         onSetWorkspaceMode={setWorkspaceMode}
         workspacePreset={workspacePreset}
-        onChangeWorkspacePreset={(preset) => {
-          setWorkspacePreset(preset);
-          if (preset === 'modeling3d') {
-            changeModuleMode('3d');
-            setRibbonTab('3D Modeling');
-          } else if (preset === 'drafting' && moduleMode === '3d') {
-            changeModuleMode('2d');
-            setRibbonTab('Home');
-          }
-        }}
+        onChangeWorkspacePreset={(preset) => applyWorkspaceProfileById(preset)}
+        workspaceProfiles={workspaceSystem.profiles}
+        activeWorkspaceId={workspaceSystem.activeWorkspaceId}
+        onSelectWorkspaceProfile={applyWorkspaceProfileById}
+        onOpenWorkspaceSaveAs={() => setActiveModal('workspace_save_as')}
+        onOpenWorkspaceSettings={() => setActiveModal('workspace_settings')}
         ribbonTab={ribbonTab}
         onChangeRibbonTab={setRibbonTab}
         ribbonCollapsed={ribbonCollapsed}
@@ -10010,7 +11164,13 @@ function CadMasterApp() {
             return next;
           })
         }
-        onResetToolbars={() => setToolbarConfig(getDefaultToolbarConfig())}
+        onResetToolbars={() =>
+          setToolbarConfig(
+            cloneToolbarConfig(
+              getBuiltInWorkspaceProfile(activeWorkspaceProfile.basePreset).toolbarConfig
+            )
+          )
+        }
         panelDockSide={panelDockConfig.dock}
         panelCollapsed={Boolean(panelDockConfig.collapsed)}
         onSetPanelDock={(dock) =>
@@ -10092,6 +11252,7 @@ function CadMasterApp() {
           if (moduleMode === '2d') changeModuleMode('3d');
           requestView3dPreset(preset);
         }}
+        onLayoutAction={handleLayoutRibbonAction}
       />
 
       {/* DWG FastView Multi-Drawing Tabs Strip */}
@@ -11109,6 +12270,26 @@ function CadMasterApp() {
                         className="w-12 bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 font-mono-cad text-[10px] text-white"
                       />
                     </label>
+                    <select
+                      aria-label="Leader Angle Preset"
+                      value={leaderDraftOpts.leaderAnglePreset ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        updateLeaderDraftOpts((prev) => ({
+                          ...prev,
+                          leaderAnglePreset: raw === '' ? null : Number(raw),
+                        }));
+                        scheduleCanvasRender();
+                      }}
+                      className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                      title="Approach angle preset"
+                    >
+                      {LEADER_ANGLE_PRESETS.map((ang) => (
+                        <option key={ang === null ? 'free' : ang} value={ang === null ? '' : ang}>
+                          {ang === null ? 'Angle: Free' : `Angle: ${ang}°`}
+                        </option>
+                      ))}
+                    </select>
                     <button
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
@@ -12817,6 +13998,13 @@ function CadMasterApp() {
             false
           )
         }
+        workspaceProfiles={workspaceSystem.profiles}
+        activeWorkspaceId={workspaceSystem.activeWorkspaceId}
+        workspaceMode={workspaceMode}
+        onSelectWorkspaceProfile={applyWorkspaceProfileById}
+        onOpenWorkspaceSaveAs={() => setActiveModal('workspace_save_as')}
+        onOpenWorkspaceSettings={() => setActiveModal('workspace_settings')}
+        onOpenWorkspaceCustomize={() => openCustomizeToolbar('draw')}
       />
 
       {/* ANDROID PHONE TOUCH BOTTOM DOCK & DRAWERS */}
@@ -12900,8 +14088,13 @@ function CadMasterApp() {
       {activeModal === 'units' && (
         <DrawingUnitsModal doc={doc} onApply={handleApplyUnitSystem} onClose={() => setActiveModal(null)} />
       )}
-      {activeModal === 'print' && (
-        <PrintPlotModal doc={doc} onClose={() => setActiveModal(null)} />
+      {(activeModal === 'print' || activeModal === 'pagesetup') && (
+        <PrintPlotModal
+          doc={doc}
+          onUpdate={updateDocument}
+          initialMode={activeModal === 'pagesetup' ? 'pagesetup' : 'plot'}
+          onClose={() => setActiveModal(null)}
+        />
       )}
       {activeModal === 'settings' && (
         <WorkspaceSettingsModal
@@ -12909,16 +14102,7 @@ function CadMasterApp() {
           onUpdate={updateDocument}
           onClose={() => setActiveModal(null)}
           workspacePreset={workspacePreset}
-          onChangeWorkspacePreset={(preset) => {
-            setWorkspacePreset(preset);
-            if (preset === 'modeling3d') {
-              changeModuleMode('3d');
-              setRibbonTab('3D Modeling');
-            } else if (preset === 'drafting' && moduleMode === '3d') {
-              changeModuleMode('2d');
-              setRibbonTab('Home');
-            }
-          }}
+          onChangeWorkspacePreset={(preset) => applyWorkspaceProfileById(preset)}
           showFileTabs={showFileTabs}
           onToggleFileTabs={setShowFileTabs}
           showLayoutTabs={showLayoutTabs}
@@ -13016,6 +14200,43 @@ function CadMasterApp() {
           config={toolbarConfig}
           initialTab={toolbarCustomizeTab}
           onChange={setToolbarConfig}
+          activeWorkspaceName={activeWorkspaceProfile.name}
+          panelDockConfig={panelDockConfig}
+          onChangePanelDockConfig={setPanelDockConfig}
+          onResetToWorkspaceDefault={() =>
+            setToolbarConfig(
+              cloneToolbarConfig(
+                getBuiltInWorkspaceProfile(activeWorkspaceProfile.basePreset).toolbarConfig
+              )
+            )
+          }
+          onSaveWorkspaceAs={() => setActiveModal('workspace_save_as')}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+      {activeModal === 'workspace_save_as' && (
+        <SaveWorkspaceModal
+          profiles={workspaceSystem.profiles}
+          activeProfile={activeWorkspaceProfile}
+          currentToolbarConfig={toolbarConfig}
+          currentPanelDockConfig={panelDockConfig}
+          currentBasePreset={workspacePreset}
+          currentModuleMode={moduleMode}
+          onSave={handleSaveCurrentWorkspaceAs}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+      {activeModal === 'workspace_settings' && (
+        <WorkspaceSettingsDialog
+          workspaceSystem={workspaceSystem}
+          onUpdateWorkspaceSystem={(next) => {
+            setWorkspaceSystem(next);
+            showSaveToast('Updated Workspace Settings.', 'success');
+          }}
+          onSelectWorkspace={applyWorkspaceProfileById}
+          onResetBuiltIn={handleResetBuiltInWorkspace}
+          onOpenSaveAs={() => setActiveModal('workspace_save_as')}
+          onOpenCustomize={() => openCustomizeToolbar('draw')}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -13064,6 +14285,9 @@ function CadMasterApp() {
           doc={doc}
           camera={camera}
           selectedIds={selectedIds}
+          clipboard={clipboard}
+          clipboardBasePoint={clipboardBasePoint}
+          copiedLink={copiedLink}
           attdefTargetPoint={systemModalState.attdefPoint}
           targetEntityId={systemModalState.entityId}
           targetBlockName={systemModalState.blockName}
@@ -13075,6 +14299,80 @@ function CadMasterApp() {
             cameraRef.current = cam;
             setCamera(cam);
           }}
+          onPasteFromSpecial={({ mode, insertPt, scale, rotationDeg, blockName, textPayload }) => {
+            if (mode === 'entities') {
+              performPasteAtPoint(insertPt, { scale, rotationDeg, asBlock: false });
+            } else if (mode === 'block') {
+              performPasteAtPoint(insertPt, { scale, rotationDeg, asBlock: true, blockName });
+            } else if (mode === 'original') {
+              performPasteOriginal();
+            } else if (mode === 'hyperlink') {
+              performPasteAsHyperlink(textPayload);
+            } else if (mode === 'mtext') {
+              const txt = (textPayload || '').trim();
+              if (!txt) return;
+              const curDoc = docRef.current;
+              const baseH =
+                curDoc.textStyles.find((s) => s.id === curDoc.activeTextStyleId)?.height ||
+                curDoc.dimStyles.find((d) => d.id === curDoc.activeDimStyleId)?.textHeight ||
+                180;
+              const h = Math.max(10, baseH * (scale > 0 ? scale : 1));
+              const id = createId('mtxt');
+              updateSpaceEntities(
+                (ents) => [
+                  ...ents,
+                  {
+                    ...baseEntityProps(),
+                    id,
+                    type: 'mtext',
+                    position: insertPt,
+                    text: txt,
+                    height: h,
+                    width: Math.max(h * 12, 2400),
+                    rotation: rotationDeg || 0,
+                    align: 'left',
+                    justify: 'TL',
+                    styleId: curDoc.activeTextStyleId || 'txt_standard',
+                  },
+                ],
+                true
+              );
+              setSelectedIds(new Set([id]));
+              showSaveToast('Pasted MText into drawing.', 'success');
+              appendLog(`PASTESPEC: Inserted MText at (${insertPt.x.toFixed(1)}, ${insertPt.y.toFixed(1)}).`, 'info');
+            } else if (mode === 'table') {
+              const raw = (textPayload || '').trim();
+              if (!raw) return;
+              const normalized = raw.includes('\t') && !raw.includes(',') ? raw.replace(/\t/g, ',') : raw;
+              const parsed = parseTableCsv(normalized);
+              if (parsed.length === 0) return;
+              const cols = Math.max(...parsed.map((r) => r.length), 1);
+              const curDoc = docRef.current;
+              const baseH =
+                curDoc.textStyles.find((s) => s.id === curDoc.activeTextStyleId)?.height || 180;
+              const sFactor = scale > 0 ? scale : 1;
+              const tbl = buildTableEntity(
+                insertPt,
+                parsed.length,
+                cols,
+                1600 * sFactor,
+                460 * sFactor,
+                baseH * sFactor,
+                curDoc.activeLayerId
+              );
+              const filledCells = parsed.map((row) => {
+                const padded = [...row];
+                while (padded.length < cols) padded.push('');
+                return padded;
+              });
+              const created = { ...tbl, cells: filledCells };
+              updateSpaceEntities((ents) => [...ents, created], true);
+              setSelectedIds(new Set([created.id]));
+              showSaveToast(`Pasted ${parsed.length}×${cols} schedule table.`, 'success');
+              appendLog(`PASTESPEC: Inserted ${parsed.length}×${cols} table from text.`, 'info');
+            }
+          }}
+          onAttachHyperlink={(url) => performPasteAsHyperlink(url)}
           onNotify={(msg, kind) => showSaveToast(msg, kind === 'error' ? 'error' : 'success')}
           onClose={() => setSystemModalState(null)}
         />
@@ -13090,7 +14388,7 @@ function CadMasterApp() {
           initialSide={leaderEditorState.initialSide}
           doc={doc}
           branchCount={leaderEditorState.branchCount}
-          onConfirm={({ text, isMulti, options }) => {
+          onConfirm={({ text, isMulti, options, applyAngleToArm }) => {
             const nextDraft: LeaderDraftOptions = {
               ...options,
               defaultText: text.trim().length > 0 ? text : options.defaultText,
@@ -13139,17 +14437,20 @@ function CadMasterApp() {
               const targetId = leaderEditorState.entityId;
               updateSpaceEntities(
                 (ents) =>
-                  ents.map((item) =>
-                    item.id === targetId && item.type === 'leader'
-                      ? {
-                          ...item,
-                          text,
-                          isMulti,
-                          textHeight: options.textHeight,
-                          ...applyOptionsToLeaderFields(options),
-                        }
-                      : item
-                  ),
+                  ents.map((item) => {
+                    if (item.id !== targetId || item.type !== 'leader') return item;
+                    let updated: LeaderEntity = {
+                      ...item,
+                      text,
+                      isMulti,
+                      textHeight: options.textHeight,
+                      ...applyOptionsToLeaderFields(options),
+                    };
+                    if (applyAngleToArm && options.leaderAnglePreset !== null && options.leaderAnglePreset !== undefined) {
+                      updated = applyLeaderAnglePresetToEntity(updated, options.leaderAnglePreset);
+                    }
+                    return updated;
+                  }),
                 true
               );
               appendLog(`Updated ${isMulti ? 'MULTILEADER' : 'LEADER'} text & formatting.`, 'info');
@@ -13218,8 +14519,18 @@ function CadMasterApp() {
               tagSize: opts.tagSize,
               textAttachment: opts.textAttachment,
               textAlign: opts.textAlign,
+              textVerticalAlign: opts.textVerticalAlign,
               textWidth: opts.textWidth > 0 ? opts.textWidth : undefined,
               lineSpacingFactor: opts.lineSpacingFactor,
+              textRotation: Math.abs(opts.textRotation || 0) > 1e-4 ? opts.textRotation : undefined,
+              leaderAnglePreset: opts.leaderAnglePreset ?? undefined,
+              fontBold: opts.fontBold || undefined,
+              fontItalic: opts.fontItalic || undefined,
+              fontUnderline: opts.fontUnderline || undefined,
+              fontStrikethrough: opts.fontStrikethrough || undefined,
+              textPrefix: opts.textPrefix || undefined,
+              textSuffix: opts.textSuffix || undefined,
+              prefixSuffixMode: opts.prefixSuffixMode === 'each_line' ? 'each_line' : undefined,
               frameStyle: opts.frameStyle,
               boxed: opts.frameStyle !== 'none',
               backgroundMask: opts.backgroundMask,
