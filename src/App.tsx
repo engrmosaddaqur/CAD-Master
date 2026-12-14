@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   add,
   arcAnglesFrom3Points,
@@ -126,8 +126,8 @@ import {
   updatePaperViewportGrip,
 } from './engine/renderer';
 import {
-  VIEWPORT_SCALE_OPTIONS,
   formatViewportScaleLabel,
+  getDocumentViewportScales,
 } from './engine/multiViewport';
 import {
   createBlankDwgDocument,
@@ -1911,6 +1911,19 @@ function CadMasterApp() {
   const cachedVisVpIdRef = useRef<string | null>(null);
   const cachedVisHiddenRef = useRef<ReadonlySet<string> | null>(null);
   const coordReadoutRef = useRef<HTMLDivElement | null>(null);
+  const slideGhostCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const layoutSlideTimerRef = useRef<number | null>(null);
+  const layoutSlideSeqRef = useRef<number>(0);
+  const [layoutSlideTransition, setLayoutSlideTransition] = useState<{
+    key: number;
+    dir: 1 | -1;
+  } | null>(null);
+  const layoutTabsScrollRef = useRef<HTMLDivElement | null>(null);
+  const layoutTabBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [layoutTabIndicator, setLayoutTabIndicator] = useState<{
+    left: number;
+    width: number;
+  } | null>(null);
   const dwgCounterRef = useRef<number>(
     initialTabs.reduce((max, t) => {
       const m = /^Drawing(\d+)\.dwg$/i.exec(t.doc.metadata.filename);
@@ -2651,6 +2664,36 @@ function CadMasterApp() {
       const outgoingId = currentDoc.activeLayoutId;
       const savedCamera = { ...cameraRef.current };
 
+      if (
+        outgoingId !== targetLayoutId &&
+        typeof window !== 'undefined' &&
+        !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      ) {
+        const srcCanvas = canvasRef.current;
+        const ghostCanvas = slideGhostCanvasRef.current;
+        if (srcCanvas && ghostCanvas && srcCanvas.width > 0 && srcCanvas.height > 0) {
+          ghostCanvas.width = srcCanvas.width;
+          ghostCanvas.height = srcCanvas.height;
+          const ghostCtx = ghostCanvas.getContext('2d');
+          if (ghostCtx) {
+            ghostCtx.clearRect(0, 0, ghostCanvas.width, ghostCanvas.height);
+            ghostCtx.drawImage(srcCanvas, 0, 0);
+            const oldIdx = currentDoc.layouts.findIndex((l) => l.id === outgoingId);
+            const newIdx = currentDoc.layouts.findIndex((l) => l.id === targetLayoutId);
+            const dir: 1 | -1 = newIdx >= oldIdx ? 1 : -1;
+            if (layoutSlideTimerRef.current !== null) {
+              window.clearTimeout(layoutSlideTimerRef.current);
+            }
+            layoutSlideSeqRef.current += 1;
+            setLayoutSlideTransition({ key: layoutSlideSeqRef.current, dir });
+            layoutSlideTimerRef.current = window.setTimeout(() => {
+              setLayoutSlideTransition(null);
+              layoutSlideTimerRef.current = null;
+            }, 250);
+          }
+        }
+      }
+
       const nextDoc: DrawingDocument = {
         ...currentDoc,
         activeLayoutId: targetLayoutId,
@@ -2699,6 +2742,51 @@ function CadMasterApp() {
     },
     [computeModelFitCamera]
   );
+
+  useLayoutEffect(() => {
+    const cvs = canvasRef.current;
+    const ghost = slideGhostCanvasRef.current;
+    if (!cvs) return;
+    cvs.classList.remove('cad-layout-slide-in-right', 'cad-layout-slide-in-left');
+    if (ghost) {
+      ghost.classList.remove('cad-layout-slide-out-left', 'cad-layout-slide-out-right');
+    }
+    if (!layoutSlideTransition) return;
+    void cvs.offsetWidth;
+    cvs.classList.add(
+      layoutSlideTransition.dir > 0 ? 'cad-layout-slide-in-right' : 'cad-layout-slide-in-left'
+    );
+    if (ghost) {
+      void ghost.offsetWidth;
+      ghost.classList.add(
+        layoutSlideTransition.dir > 0 ? 'cad-layout-slide-out-left' : 'cad-layout-slide-out-right'
+      );
+    }
+  }, [layoutSlideTransition]);
+
+  useLayoutEffect(() => {
+    const btn = layoutTabBtnRefs.current[doc.activeLayoutId];
+    const strip = layoutTabsScrollRef.current;
+    if (!btn || !strip) {
+      setLayoutTabIndicator(null);
+      return;
+    }
+    setLayoutTabIndicator({
+      left: btn.offsetLeft,
+      width: btn.offsetWidth,
+    });
+    if (typeof btn.scrollIntoView === 'function') {
+      btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    }
+  }, [doc.activeLayoutId, doc.layouts, editingLayoutId, showLayoutTabs, cleanScreen, windowWidth]);
+
+  useEffect(() => {
+    return () => {
+      if (layoutSlideTimerRef.current !== null) {
+        window.clearTimeout(layoutSlideTimerRef.current);
+      }
+    };
+  }, []);
 
   const exitMaximizedViewport = useCallback(
     (restorePaperCamera = true) => {
@@ -3229,27 +3317,7 @@ function CadMasterApp() {
 
     if (activeVpId && lay) {
       const vp = lay.viewports.find((v) => v.id === activeVpId);
-      const currentVpBg = (vp?.backgroundColor || cur.settings.backgroundColor || '#000000').toLowerCase();
-      const curIdx = FASTVIEW_BG_CYCLE.findIndex((c) => c.toLowerCase() === currentVpBg);
-      const nextBg = FASTVIEW_BG_CYCLE[(curIdx + 1) % FASTVIEW_BG_CYCLE.length];
-      updateDocument(
-        (prev) => ({
-          ...prev,
-          layouts: prev.layouts.map((l) =>
-            l.id === lay.id
-              ? {
-                  ...l,
-                  viewports: l.viewports.map((item) =>
-                    item.id === activeVpId ? { ...item, backgroundColor: nextBg } : item
-                  ),
-                }
-              : l
-          ),
-        }),
-        false
-      );
-      const label = nextBg === '#f8fafc' ? 'White Paper' : nextBg === '#1e2430' ? 'Midnight Slate' : 'AutoCAD Black';
-      appendLog(`Viewport "${vp?.name || 'Viewport'}" background switched to ${label} (${nextBg}).`, 'info');
+      appendLog(`Layout viewport "${vp?.name || 'Viewport'}" always uses White (#FFFFFF) background with object colors.`, 'info');
       return;
     }
 
@@ -12511,6 +12579,13 @@ function CadMasterApp() {
               />
             )}
             <canvas
+              ref={slideGhostCanvasRef}
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-0 w-full h-full z-[5] ${
+                layoutSlideTransition ? 'block' : 'hidden'
+              }`}
+            />
+            <canvas
               ref={canvasRef}
               onMouseEnter={() => setIsPointerOverCanvas(true)}
               onMouseDown={handleMouseDown}
@@ -14244,7 +14319,7 @@ function CadMasterApp() {
                         />
                         {!vpTarget.locked && (
                           <div className="px-2 py-1 flex items-center gap-1 flex-wrap">
-                            {VIEWPORT_SCALE_OPTIONS.slice(0, 5).map((opt) => (
+                            {getDocumentViewportScales(doc.viewportScaleList).slice(0, 5).map((opt) => (
                               <button
                                 key={opt.label}
                                 type="button"
@@ -14583,7 +14658,20 @@ function CadMasterApp() {
           {/* Model / Layout1 / Layout2 Tabs */}
           {showLayoutTabs && !cleanScreen && (
           <div className="flex items-center justify-between px-2 h-6 bg-[#171a21] border-t border-[#2e3440] text-[11px] shrink-0">
-            <div className="flex items-center gap-0.5 overflow-x-auto cad-scroll">
+            <div
+              ref={layoutTabsScrollRef}
+              className="relative flex items-center gap-0.5 overflow-x-auto cad-scroll"
+            >
+              {layoutTabIndicator && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-0 left-0 h-[2px] bg-[#38bdf8] transition-[transform,width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] z-10"
+                  style={{
+                    width: `${layoutTabIndicator.width}px`,
+                    transform: `translate3d(${layoutTabIndicator.left}px, 0, 0)`,
+                  }}
+                />
+              )}
               {doc.layouts.map((lay) => {
                 const active = lay.id === doc.activeLayoutId;
                 if (editingLayoutId === lay.id && !lay.isModel) {
@@ -14623,6 +14711,9 @@ function CadMasterApp() {
                 return (
                   <button
                     key={lay.id}
+                    ref={(el) => {
+                      layoutTabBtnRefs.current[lay.id] = el;
+                    }}
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={(e) => {
@@ -14646,9 +14737,9 @@ function CadMasterApp() {
                         ? 'Model Space (right-click for layout options)'
                         : `${lay.name} · ${lay.paperSize} ${lay.orientation} (double-click to rename, right-click for menu)`
                     }
-                    className={`px-3 h-5 rounded-t text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    className={`px-3 h-5 rounded-t text-[11px] font-medium transition-all duration-200 whitespace-nowrap ${
                       active
-                        ? 'bg-[#2a313e] text-[#38bdf8] border-t-2 border-t-[#38bdf8]'
+                        ? 'bg-[#2a313e] text-[#38bdf8]'
                         : 'text-[#94a3b8] hover:text-white hover:bg-[#222731]'
                     }`}
                   >
@@ -14991,6 +15082,7 @@ function CadMasterApp() {
             : null
         }
         isViewportMaximized={Boolean(maximizedViewportId)}
+        viewportScaleList={doc.viewportScaleList}
         onChangeViewportScale={(nextScale) => {
           if (!activeLayout) return;
           const targetVp =

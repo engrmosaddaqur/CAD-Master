@@ -437,6 +437,9 @@ function resolveScreenLineDash(
 
 export function resolveVisualStyleBg(doc: DrawingDocument, styleOverride?: VisualStyleId): string {
   const vs = styleOverride || doc.settings.visualStyle || '2d_wireframe';
+  if (doc.activeLayoutId !== 'model' && isLightHexColor(doc.settings.backgroundColor || '')) {
+    return doc.settings.backgroundColor || '#ffffff';
+  }
   if (vs === 'technical_blueprint') return '#0b2545';
   if (vs === 'high_contrast') return '#000000';
   return doc.settings.backgroundColor || '#000000';
@@ -450,13 +453,8 @@ export function resolvePaperSheetColor(doc: DrawingDocument): string {
   return doc.settings.paperSheetColor || '#ffffff';
 }
 
-export function resolveViewportBackgroundColor(doc: DrawingDocument, vp: PaperViewport): string {
-  if (vp.backgroundColor) return vp.backgroundColor;
-  if (vp.mapMode === 'aerial') return '#121d1a';
-  if (vp.mapMode === 'roads') return '#18202c';
-  if (vp.mapMode === 'hybrid') return '#132128';
-  if (vp.mapMode === 'survey_grid') return '#0d1926';
-  return resolveVisualStyleBg(doc, vp.visualStyle);
+export function resolveViewportBackgroundColor(_doc: DrawingDocument, _vp: PaperViewport): string {
+  return '#ffffff';
 }
 
 export function resolveViewportDoc(doc: DrawingDocument, vp: PaperViewport): DrawingDocument {
@@ -487,6 +485,10 @@ function applyVisualStyleColor(hex: string, visualStyle: VisualStyleId | undefin
   }
   if (visualStyle === 'technical_blueprint') {
     const low = hex.toLowerCase();
+    if (lightBg) {
+      if (low === '#ffffff' || low === '#000000' || low === '#111827') return '#0c4a6e';
+      return hex;
+    }
     if (low === '#ffffff' || low === '#000000' || low === '#111827') return '#e0f2fe';
     return hex;
   }
@@ -503,13 +505,13 @@ function applyVisualStyleColor(hex: string, visualStyle: VisualStyleId | undefin
   }
   if (visualStyle === 'high_contrast') {
     const low = hex.toLowerCase();
-    if (low === '#94a3b8' || low === '#64748b' || low === '#475569') return '#ffffff';
+    if (!lightBg && (low === '#94a3b8' || low === '#64748b' || low === '#475569')) return '#ffffff';
     return hex;
   }
   return hex;
 }
 
-function resolveColor(
+export function resolveColor(
   ent: CadEntity,
   layer: Layer | undefined,
   isSelected: boolean,
@@ -525,11 +527,10 @@ function resolveColor(
   const low = raw.toLowerCase();
   let resolved = raw;
   if (lightBg) {
-    if (low === '#ffffff' || low === '#fff' || low === '#f8fafc' || low === '#e2e8f0') resolved = '#111827';
-    else if (low === '#ffff00') resolved = '#b45309';
-    else if (low === '#00ffff' || low === '#22d3ee') resolved = '#0369a1';
-    else if (low === '#00ff00') resolved = '#15803d';
-  } else if (low === '#000000') {
+    // Only remap AutoCAD Color 7 (default pure white) to crisp dark ink on white viewport/paper;
+    // every object keeps its own explicit or ByLayer color!
+    if (low === '#ffffff' || low === '#fff') resolved = '#111827';
+  } else if (low === '#000000' || low === '#000') {
     resolved = '#ffffff';
   }
   return applyVisualStyleColor(resolved, visualStyle, lightBg);
@@ -557,7 +558,7 @@ function makePaperContrastDoc(
   const remapHex = (hex: string): string => {
     const low = (hex || '').toLowerCase();
     if (sheetIsLight) {
-      return low === '#ffffff' || low === '#fff' || low === '#f8fafc' ? '#0f172a' : hex;
+      return low === '#ffffff' || low === '#fff' ? '#0f172a' : hex;
     }
     return low === '#0f172a' || low === '#000000' || low === '#000' || low === '#111827'
       ? '#f8fafc'

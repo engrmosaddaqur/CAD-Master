@@ -946,6 +946,14 @@ export interface DrawingDocument {
   activeMLeaderStyleId?: string;
   namedViews?: NamedView[];
   annoScaleList?: Array<{ name: string; ratio: number }>;
+  viewportScaleList?: Array<{
+    label: string;
+    ratio: number;
+    modelScale: number;
+    isCustom?: boolean;
+    paperUnits?: number;
+    drawingUnits?: number;
+  }>;
   layouts: LayoutTab[];
   activeLayoutId: string;
   savedPageSetups?: Record<string, PageSetup>;

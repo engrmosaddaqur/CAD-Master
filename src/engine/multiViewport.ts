@@ -23,24 +23,55 @@ export interface ViewportScaleOption {
   label: string;
   ratio: number; // denominator N in 1:N (e.g. 50 -> modelScale = 0.02)
   modelScale: number;
+  isCustom?: boolean;
+  paperUnits?: number;
+  drawingUnits?: number;
 }
 
 export const VIEWPORT_SCALE_OPTIONS: ViewportScaleOption[] = [
-  { label: '2:1 (Enlarged)', ratio: 0.5, modelScale: 2 },
-  { label: '1:1', ratio: 1, modelScale: 1 },
-  { label: '1:2', ratio: 2, modelScale: 0.5 },
-  { label: '1:5', ratio: 5, modelScale: 0.2 },
-  { label: '1:10', ratio: 10, modelScale: 0.1 },
-  { label: '1:20', ratio: 20, modelScale: 0.05 },
-  { label: '1:25', ratio: 25, modelScale: 0.04 },
-  { label: '1:50', ratio: 50, modelScale: 0.02 },
-  { label: '1:100', ratio: 100, modelScale: 0.01 },
-  { label: '1:200', ratio: 200, modelScale: 0.005 },
-  { label: '1:500', ratio: 500, modelScale: 0.002 },
-  { label: '1:1000', ratio: 1000, modelScale: 0.001 },
-  { label: '1/4" = 1\'-0" (1:48)', ratio: 48, modelScale: 1 / 48 },
-  { label: '1/8" = 1\'-0" (1:96)', ratio: 96, modelScale: 1 / 96 },
+  { label: '2:1 (Enlarged)', ratio: 0.5, modelScale: 2, paperUnits: 2, drawingUnits: 1 },
+  { label: '1:1', ratio: 1, modelScale: 1, paperUnits: 1, drawingUnits: 1 },
+  { label: '1:2', ratio: 2, modelScale: 0.5, paperUnits: 1, drawingUnits: 2 },
+  { label: '1:5', ratio: 5, modelScale: 0.2, paperUnits: 1, drawingUnits: 5 },
+  { label: '1:10', ratio: 10, modelScale: 0.1, paperUnits: 1, drawingUnits: 10 },
+  { label: '1:20', ratio: 20, modelScale: 0.05, paperUnits: 1, drawingUnits: 20 },
+  { label: '1:25', ratio: 25, modelScale: 0.04, paperUnits: 1, drawingUnits: 25 },
+  { label: '1:50', ratio: 50, modelScale: 0.02, paperUnits: 1, drawingUnits: 50 },
+  { label: '1:100', ratio: 100, modelScale: 0.01, paperUnits: 1, drawingUnits: 100 },
+  { label: '1:200', ratio: 200, modelScale: 0.005, paperUnits: 1, drawingUnits: 200 },
+  { label: '1:500', ratio: 500, modelScale: 0.002, paperUnits: 1, drawingUnits: 500 },
+  { label: '1:1000', ratio: 1000, modelScale: 0.001, paperUnits: 1, drawingUnits: 1000 },
+  { label: '1/4" = 1\'-0" (1:48)', ratio: 48, modelScale: 1 / 48, paperUnits: 1, drawingUnits: 48 },
+  { label: '1/8" = 1\'-0" (1:96)', ratio: 96, modelScale: 1 / 96, paperUnits: 1, drawingUnits: 96 },
 ];
+
+export function getDocumentViewportScales(
+  scaleList?: ViewportScaleOption[] | null
+): ViewportScaleOption[] {
+  if (scaleList && scaleList.length > 0) return scaleList;
+  return VIEWPORT_SCALE_OPTIONS;
+}
+
+export function createViewportScaleOption(
+  label: string,
+  paperUnits: number,
+  drawingUnits: number
+): ViewportScaleOption | null {
+  if (!Number.isFinite(paperUnits) || !Number.isFinite(drawingUnits) || paperUnits <= 0 || drawingUnits <= 0) {
+    return null;
+  }
+  const modelScale = paperUnits / drawingUnits;
+  const ratio = drawingUnits / paperUnits;
+  const cleanLabel = label.trim() || formatViewportScaleLabel(modelScale);
+  return {
+    label: cleanLabel,
+    ratio,
+    modelScale,
+    isCustom: true,
+    paperUnits,
+    drawingUnits,
+  };
+}
 
 export interface MultiViewportSlotConfig {
   name: string;

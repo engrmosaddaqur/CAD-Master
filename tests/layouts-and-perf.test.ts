@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { DwgDatabase } from '@mlightcad/libredwg-web';
@@ -10,13 +12,18 @@ import {
   getViewportModelCamera,
   getViewportWorldBounds,
   hitTestPaperViewportBorder,
+  resolveColor,
   resolvePaperBackgroundColor,
   resolvePaperSheetColor,
   resolveViewportBackgroundColor,
   resolveViewportDoc,
   updatePaperViewportGrip,
 } from '../src/engine/renderer';
-import { parseViewportScaleInput } from '../src/engine/multiViewport';
+import {
+  createViewportScaleOption,
+  getDocumentViewportScales,
+  parseViewportScaleInput,
+} from '../src/engine/multiViewport';
 import {
   boxMatchesBounds,
   entityInsideBox,
@@ -375,19 +382,39 @@ test('AutoCAD Layout background resolvers, independent viewport overrides, Nxp s
     on: false,
   };
 
-  assert.equal(resolveViewportBackgroundColor(doc, vpA), '#0c2340');
-  // Technical blueprint fallback vs explicit background
+  // Viewport background is always white (#ffffff) regardless of Model Space background or legacy vp override
+  assert.equal(resolveViewportBackgroundColor(doc, vpA), '#ffffff');
   const vpDocA = resolveViewportDoc(doc, vpA);
   assert.equal(vpDocA.settings.annoScaleRatio, 100);
   assert.equal(vpDocA.settings.annoScale, '1:100');
   assert.equal(vpDocA.settings.visualStyle, 'technical_blueprint');
-  assert.equal(vpDocA.settings.backgroundColor, '#0c2340');
+  assert.equal(vpDocA.settings.backgroundColor, '#ffffff');
 
-  // vpB inherits doc model BG and derives annoScaleRatio from modelScale (1 / 0.05 = 20)
+  // vpB also uses always-white viewport background and derives annoScaleRatio from modelScale (1 / 0.05 = 20)
   const vpDocB = resolveViewportDoc(doc, vpB);
-  assert.equal(resolveViewportBackgroundColor(doc, vpB), '#0b1018');
+  assert.equal(resolveViewportBackgroundColor(doc, vpB), '#ffffff');
   assert.equal(vpDocB.settings.annoScaleRatio, 20);
   assert.equal(vpDocB.settings.annoScale, '1:20');
+  assert.equal(vpDocB.settings.backgroundColor, '#ffffff');
+
+  // Objects on white viewport keep their exact own colors (only default white Color 7 flips to dark ink)
+  const makeLine = (id: string, color: string): CadEntity => ({
+    id,
+    type: 'line',
+    layerId: '0',
+    color,
+    linetype: 'Continuous',
+    lineweight: 0.25,
+    transparency: 0,
+    p1: { x: 0, y: 0 },
+    p2: { x: 10, y: 0 },
+  });
+  const layer0 = doc.layers[0];
+  assert.equal(resolveColor(makeLine('l_yellow', '#ffff00'), layer0, false, '#38bdf8', true, '2d_wireframe'), '#ffff00');
+  assert.equal(resolveColor(makeLine('l_cyan', '#00ffff'), layer0, false, '#38bdf8', true, '2d_wireframe'), '#00ffff');
+  assert.equal(resolveColor(makeLine('l_green', '#00ff00'), layer0, false, '#38bdf8', true, '2d_wireframe'), '#00ff00');
+  assert.equal(resolveColor(makeLine('l_red', '#ef4444'), layer0, false, '#38bdf8', true, '2d_wireframe'), '#ef4444');
+  assert.equal(resolveColor(makeLine('l_white7', '#ffffff'), layer0, false, '#38bdf8', true, '2d_wireframe'), '#111827');
 
   // parseViewportScaleInput supports AutoCAD XP notation, ratios, fractions, and plain denominators
   assert.ok(Math.abs((parseViewportScaleInput('1/50xp') ?? 0) - 0.02) < 1e-9);
@@ -475,4 +502,38 @@ test('AutoCAD Layout background resolvers, independent viewport overrides, Nxp s
   // No viewport clipping operator 're W n' emitted when the only viewport has on === false
   assert.equal(pdfOffText.includes('re W n'), false);
 });
+
+test('Custom viewport scale helpers, inspector scale configuration dialog, and smooth layout slide animations are wired', () => {
+  const defaultScales = getDocumentViewportScales(undefined);
+  assert.ok(defaultScales.some((s) => s.label === '1:50' && Math.abs(s.modelScale - 0.02) < 1e-6));
+
+  const customOpt = createViewportScaleOption('1:75 Site', 1, 75);
+  assert.ok(customOpt);
+  assert.equal(customOpt.label, '1:75 Site');
+  assert.equal(customOpt.isCustom, true);
+  assert.ok(Math.abs(customOpt.modelScale - 1 / 75) < 1e-9);
+  assert.equal(createViewportScaleOption('bad', 0, 50), null);
+
+  const customList = getDocumentViewportScales([...defaultScales, customOpt]);
+  assert.ok(customList.some((s) => s.label === '1:75 Site' && s.isCustom));
+
+  const scaleModalSrc = fs.readFileSync(path.resolve('src/components/ViewportScaleModal.tsx'), 'utf8');
+  assert.ok(scaleModalSrc.includes('ViewportScaleDropdown'));
+  assert.ok(scaleModalSrc.includes('ViewportScaleConfigModal'));
+  assert.ok(scaleModalSrc.includes('<UniversalWindow'));
+
+  const rightPanelsSrc = fs.readFileSync(path.resolve('src/components/RightPanels.tsx'), 'utf8');
+  assert.ok(rightPanelsSrc.includes('<ViewportScaleDropdown'));
+  assert.ok(rightPanelsSrc.includes('<ViewportScaleConfigModal'));
+  assert.ok(rightPanelsSrc.includes('#FFFFFF · Always White'));
+
+  const cssSrc = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+  assert.ok(cssSrc.includes('cad-layout-slide-in-right'));
+  assert.ok(cssSrc.includes('cad-layout-slide-out-left'));
+
+  const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('slideGhostCanvasRef'));
+  assert.ok(appSrc.includes('layoutTabIndicator'));
+});
+
 

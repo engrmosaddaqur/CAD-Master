@@ -36,10 +36,10 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import {
-  VIEWPORT_SCALE_OPTIONS,
   formatViewportScaleLabel,
-  parseViewportScaleInput,
+  getDocumentViewportScales,
 } from '../engine/multiViewport';
+import { ViewportScaleConfigModal, ViewportScaleDropdown } from './ViewportScaleModal';
 import {
   formatDimensionText,
   getEntityGeometricSummary,
@@ -363,6 +363,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   const [explorerFilter, setExplorerFilter] = useState('');
   const [explorerTypeFilter, setExplorerTypeFilter] = useState<string>('ALL');
   const [designVpIdx, setDesignVpIdx] = useState(0);
+  const [scaleConfigVpId, setScaleConfigVpId] = useState<string | null>(null);
   const [transparencyScope, setTransparencyScope] = useState<'active' | 'all'>('active');
   const sliderUndoRecordedRef = useRef(false);
 
@@ -374,6 +375,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
     editingPaperSpace && selectedViewportId
       ? activeLayout.viewports.find((vp) => vp.id === selectedViewportId) || null
       : null;
+  const viewportScaleOptions = getDocumentViewportScales(doc.viewportScaleList);
 
   const selectedEntities = activeSpaceEntities.filter((e) => selectedIds.has(e.id));
   const primaryEntity = selectedEntities.length === 1 ? selectedEntities[0] : null;
@@ -1803,8 +1805,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             <div className="flex items-center justify-between gap-1 border-b border-[#343b48] pb-1.5">
               <span className="font-semibold text-[#e2e8f0] truncate">
                 {selectedEntities.length === 0
-                  ? selectedViewport
-                    ? `Viewport: ${selectedViewport.name || selectedViewport.id}`
+                  ? (selectedViewport || (isPaperSpace && activeViewportId ? activeLayout.viewports.find((vp) => vp.id === activeViewportId) : null))
+                    ? `Viewport: ${(selectedViewport || activeLayout.viewports.find((vp) => vp.id === activeViewportId))?.name || (selectedViewport || activeLayout.viewports.find((vp) => vp.id === activeViewportId))?.id}`
                     : 'No 2D Selection (Defaults)'
                   : selectedEntities.length === 1
                     ? `Object: ${primaryEntity!.type.toUpperCase()}`
@@ -2262,371 +2264,310 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   />
                 )}
               </div>
-            ) : selectedViewport && activeLayout ? (
-              <div className="space-y-2">
-                <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[10px] font-semibold text-[#f59e0b]">PAPER VIEWPORT</span>
-                    <div className="flex items-center gap-1">
-                      {onEnterMspace && (
-                        <button
-                          type="button"
-                          onClick={() => onEnterMspace(selectedViewport.id)}
-                          className="px-1.5 py-0.5 rounded bg-[#38bdf8]/20 hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0f172a] border border-[#38bdf8]/50 text-[10px] font-semibold"
-                        >
-                          Enter MSPACE
-                        </button>
-                      )}
-                      {onMaximizeViewport && (
-                        <button
-                          type="button"
-                          onClick={() => onMaximizeViewport(selectedViewport.id)}
-                          title="Maximize Viewport (VPMAX)"
-                          className="px-1.5 py-0.5 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] border border-[#3c4658] text-[10px] font-semibold"
-                        >
-                          Max
-                        </button>
-                      )}
-                      {onSelectViewport && (
-                        <button
-                          type="button"
-                          onClick={() => onSelectViewport(null)}
-                          className="text-[10px] text-[#94a3b8] hover:text-white px-1"
-                        >
-                          Deselect
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <PropRow label="Name">
-                    <input
-                      type="text"
-                      value={selectedViewport.name || 'Viewport'}
-                      onChange={(e) =>
-                        updateViewportById(activeLayout.id, selectedViewport.id, { name: e.target.value }, false)
-                      }
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
-                    />
-                  </PropRow>
-                  <PropRow label="Display On">
-                    <label className="flex items-center gap-1.5 text-[11px] text-[#e2e8f0] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={selectedViewport.on !== false}
-                        onChange={(e) =>
-                          updateViewportById(activeLayout.id, selectedViewport.id, { on: e.target.checked })
-                        }
-                        className="accent-[#38bdf8]"
-                      />
-                      <span>{selectedViewport.on !== false ? 'Yes (On)' : 'No (Viewport Off)'}</span>
-                    </label>
-                  </PropRow>
-                  <PropRow label="Display Lock">
-                    <label className="flex items-center gap-1.5 text-[11px] text-[#e2e8f0] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(selectedViewport.locked)}
-                        onChange={(e) =>
-                          updateViewportById(activeLayout.id, selectedViewport.id, { locked: e.target.checked })
-                        }
-                        className="accent-[#38bdf8]"
-                      />
-                      <span>{selectedViewport.locked ? 'Locked (Yes)' : 'Unlocked (No)'}</span>
-                    </label>
-                  </PropRow>
-                  <PropRow label="Show Border">
-                    <label className="flex items-center gap-1.5 text-[11px] text-[#e2e8f0] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={selectedViewport.showBorder !== false}
-                        onChange={(e) =>
-                          updateViewportById(activeLayout.id, selectedViewport.id, { showBorder: e.target.checked })
-                        }
-                        className="accent-[#38bdf8]"
-                      />
-                      <span>{selectedViewport.showBorder !== false ? 'Visible' : 'Hidden'}</span>
-                    </label>
-                  </PropRow>
-                  <PropRow label="VP Grid">
-                    <select
-                      value={
-                        selectedViewport.showGrid === undefined
-                          ? 'inherit'
-                          : selectedViewport.showGrid
-                            ? 'on'
-                            : 'off'
-                      }
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        updateViewportById(activeLayout.id, selectedViewport.id, {
-                          showGrid: v === 'inherit' ? undefined : v === 'on',
-                        });
-                      }}
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
-                    >
-                      <option value="inherit">Inherit Drawing ({doc.settings.grid ? 'On' : 'Off'})</option>
-                      <option value="on">Force Grid On</option>
-                      <option value="off">Force Grid Off</option>
-                    </select>
-                  </PropRow>
-                  <PropRow label="VP Background">
-                    <div className="flex items-center gap-1">
-                      <input
-                        type="color"
-                        value={normalizeHexColor(
-                          selectedViewport.backgroundColor || doc.settings.backgroundColor || '#000000'
-                        )}
-                        onChange={(e) =>
-                          updateViewportById(activeLayout.id, selectedViewport.id, {
-                            backgroundColor: e.target.value,
-                          })
-                        }
-                        className="w-8 h-6 bg-[#13161c] border border-[#343b48] rounded cursor-pointer shrink-0"
-                      />
-                      <span className="flex-1 text-[10px] font-mono-cad text-[#94a3b8] truncate">
-                        {selectedViewport.backgroundColor || 'Inherit Model BG'}
-                      </span>
-                      {selectedViewport.backgroundColor && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateViewportById(activeLayout.id, selectedViewport.id, {
-                              backgroundColor: undefined,
-                            })
-                          }
-                          className="px-1.5 py-0.5 rounded bg-[#252c38] hover:bg-[#333c4d] text-[#cbd5e1] text-[10px] border border-[#3c4658]"
-                        >
-                          Reset
-                        </button>
-                      )}
-                    </div>
-                  </PropRow>
-                  <PropRow label="Visual Style">
-                    <select
-                      value={selectedViewport.visualStyle || doc.settings.visualStyle || '2d_wireframe'}
-                      onChange={(e) =>
-                        updateViewportById(activeLayout.id, selectedViewport.id, {
-                          visualStyle: e.target.value as VisualStyleId,
-                        })
-                      }
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
-                    >
-                      <option value="2d_wireframe">2D Wireframe</option>
-                      <option value="shaded_fills">Shaded with Fills</option>
-                      <option value="technical_blueprint">Technical Blueprint</option>
-                      <option value="monochrome_cad">Monochrome CAD</option>
-                      <option value="xray">X-Ray Ghosted</option>
-                      <option value="high_contrast">High Contrast</option>
-                    </select>
-                  </PropRow>
-                  <PropRow label="Scale Preset">
-                    <select
-                      value={String(selectedViewport.modelScale)}
-                      disabled={Boolean(selectedViewport.locked)}
-                      onChange={(e) => {
-                        const nextScale = parseFloat(e.target.value) || selectedViewport.modelScale;
-                        const ratio = Math.round(1 / Math.max(1e-6, nextScale));
-                        updateViewportById(activeLayout.id, selectedViewport.id, {
-                          modelScale: nextScale,
-                          annoScaleRatio: ratio,
-                        });
-                      }}
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums disabled:opacity-50"
-                    >
-                      {!VIEWPORT_SCALE_OPTIONS.some(
-                        (o) => Math.abs(o.modelScale - selectedViewport.modelScale) < 1e-6
-                      ) && (
-                        <option value={String(selectedViewport.modelScale)}>
-                          Custom ({formatViewportScaleLabel(selectedViewport.modelScale)})
-                        </option>
-                      )}
-                      {VIEWPORT_SCALE_OPTIONS.map((opt) => (
-                        <option key={opt.label} value={String(opt.modelScale)}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </PropRow>
-                  <PropRow label="Custom Scale">
-                    <input
-                      type="text"
-                      key={`${selectedViewport.id}_scale_${selectedViewport.modelScale}`}
-                      disabled={Boolean(selectedViewport.locked)}
-                      defaultValue={formatViewportScaleLabel(selectedViewport.modelScale)}
-                      onBlur={(e) => {
-                        const parsed = parseViewportScaleInput(e.target.value);
-                        if (parsed && parsed > 0) {
-                          updateViewportById(activeLayout.id, selectedViewport.id, {
-                            modelScale: parsed,
-                            annoScaleRatio: Math.round(1 / parsed),
-                          });
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          const parsed = parseViewportScaleInput(e.currentTarget.value);
-                          if (parsed && parsed > 0) {
-                            updateViewportById(activeLayout.id, selectedViewport.id, {
-                              modelScale: parsed,
-                              annoScaleRatio: Math.round(1 / parsed),
-                            });
-                          }
-                        }
-                      }}
-                      title="Enter ratio (1:75), XP (1/50xp), or decimal (0.02)"
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-[#38bdf8] font-mono-cad tabular-nums disabled:opacity-50"
-                    />
-                  </PropRow>
-                  <PropRow label="Anno Scale">
-                    <select
-                      value={String(selectedViewport.annoScaleRatio || Math.round(1 / Math.max(1e-6, selectedViewport.modelScale)))}
-                      onChange={(e) =>
-                        updateViewportById(activeLayout.id, selectedViewport.id, {
-                          annoScaleRatio: Math.max(0.01, Number(e.target.value) || 1),
-                        })
-                      }
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
-                    >
-                      {(doc.annoScaleList || []).map((sc) => (
-                        <option key={sc.name} value={String(sc.ratio)}>
-                          {sc.name} (×{sc.ratio})
-                        </option>
-                      ))}
-                      {!(doc.annoScaleList || []).some(
-                        (sc) =>
-                          Math.abs(
-                            sc.ratio -
-                              (selectedViewport.annoScaleRatio ||
-                                Math.round(1 / Math.max(1e-6, selectedViewport.modelScale)))
-                          ) < 1e-4
-                      ) && (
-                        <option
-                          value={String(
-                            selectedViewport.annoScaleRatio ||
-                              Math.round(1 / Math.max(1e-6, selectedViewport.modelScale))
+            ) : (selectedViewport || (isPaperSpace && activeViewportId ? activeLayout.viewports.find((vp) => vp.id === activeViewportId) || null : null)) && activeLayout ? (
+              (() => {
+                const inspectedVp = (selectedViewport || activeLayout.viewports.find((vp) => vp.id === activeViewportId))!;
+                return (
+                  <div className="space-y-2">
+                    <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-semibold text-[#f59e0b]">PAPER VIEWPORT</span>
+                        <div className="flex items-center gap-1">
+                          {onEnterMspace && selectedViewport && (
+                            <button
+                              type="button"
+                              onClick={() => onEnterMspace(inspectedVp.id)}
+                              className="px-1.5 py-0.5 rounded bg-[#38bdf8]/20 hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0f172a] border border-[#38bdf8]/50 text-[10px] font-semibold"
+                            >
+                              Enter MSPACE
+                            </button>
                           )}
+                          {onMaximizeViewport && (
+                            <button
+                              type="button"
+                              onClick={() => onMaximizeViewport(inspectedVp.id)}
+                              title="Maximize Viewport (VPMAX)"
+                              className="px-1.5 py-0.5 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] border border-[#3c4658] text-[10px] font-semibold"
+                            >
+                              Max
+                            </button>
+                          )}
+                          {onSelectViewport && selectedViewport && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectViewport(null)}
+                              className="text-[10px] text-[#94a3b8] hover:text-white px-1"
+                            >
+                              Deselect
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <PropRow label="Name">
+                        <input
+                          type="text"
+                          value={inspectedVp.name || 'Viewport'}
+                          onChange={(e) =>
+                            updateViewportById(activeLayout.id, inspectedVp.id, { name: e.target.value }, false)
+                          }
+                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                        />
+                      </PropRow>
+                      <PropRow label="Display On">
+                        <label className="flex items-center gap-1.5 text-[11px] text-[#e2e8f0] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={inspectedVp.on !== false}
+                            onChange={(e) =>
+                              updateViewportById(activeLayout.id, inspectedVp.id, { on: e.target.checked })
+                            }
+                            className="accent-[#38bdf8]"
+                          />
+                          <span>{inspectedVp.on !== false ? 'Yes (On)' : 'No (Viewport Off)'}</span>
+                        </label>
+                      </PropRow>
+                      <PropRow label="Display Lock">
+                        <label className="flex items-center gap-1.5 text-[11px] text-[#e2e8f0] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(inspectedVp.locked)}
+                            onChange={(e) =>
+                              updateViewportById(activeLayout.id, inspectedVp.id, { locked: e.target.checked })
+                            }
+                            className="accent-[#38bdf8]"
+                          />
+                          <span>{inspectedVp.locked ? 'Locked (Yes)' : 'Unlocked (No)'}</span>
+                        </label>
+                      </PropRow>
+                      <PropRow label="Show Border">
+                        <label className="flex items-center gap-1.5 text-[11px] text-[#e2e8f0] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={inspectedVp.showBorder !== false}
+                            onChange={(e) =>
+                              updateViewportById(activeLayout.id, inspectedVp.id, { showBorder: e.target.checked })
+                            }
+                            className="accent-[#38bdf8]"
+                          />
+                          <span>{inspectedVp.showBorder !== false ? 'Visible' : 'Hidden'}</span>
+                        </label>
+                      </PropRow>
+                      <PropRow label="VP Grid">
+                        <select
+                          value={
+                            inspectedVp.showGrid === undefined
+                              ? 'inherit'
+                              : inspectedVp.showGrid
+                                ? 'on'
+                                : 'off'
+                          }
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            updateViewportById(activeLayout.id, inspectedVp.id, {
+                              showGrid: v === 'inherit' ? undefined : v === 'on',
+                            });
+                          }}
+                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
                         >
-                          1:
-                          {selectedViewport.annoScaleRatio ||
-                            Math.round(1 / Math.max(1e-6, selectedViewport.modelScale))}
-                        </option>
-                      )}
-                    </select>
-                  </PropRow>
-                  <PropRow label="Twist Angle °">
-                    <NumInput
-                      value={selectedViewport.twistAngle || 0}
-                      precision={1}
-                      onCommit={(twistAngle) =>
-                        updateViewportById(activeLayout.id, selectedViewport.id, { twistAngle })
-                      }
-                    />
-                  </PropRow>
-                  <PropRow label="Sheet X / Y">
-                    <div className="grid grid-cols-2 gap-1">
-                      <NumInput
-                        value={selectedViewport.x}
-                        precision={1}
-                        onCommit={(x) => updateViewportById(activeLayout.id, selectedViewport.id, { x })}
-                      />
-                      <NumInput
-                        value={selectedViewport.y}
-                        precision={1}
-                        onCommit={(y) => updateViewportById(activeLayout.id, selectedViewport.id, { y })}
-                      />
-                    </div>
-                  </PropRow>
-                  <PropRow label="Size W / H">
-                    <div className="grid grid-cols-2 gap-1">
-                      <NumInput
-                        value={selectedViewport.width}
-                        precision={1}
-                        onCommit={(width) =>
-                          updateViewportById(activeLayout.id, selectedViewport.id, { width: Math.max(10, width) })
-                        }
-                      />
-                      <NumInput
-                        value={selectedViewport.height}
-                        precision={1}
-                        onCommit={(height) =>
-                          updateViewportById(activeLayout.id, selectedViewport.id, { height: Math.max(10, height) })
-                        }
-                      />
-                    </div>
-                  </PropRow>
-                  <PropRow label="View Center">
-                    {selectedViewport.locked ? (
-                      <div className="text-[10.5px] text-[#fbbf24] font-mono-cad">
-                        Locked ({selectedViewport.modelCenter.x.toFixed(1)}, {selectedViewport.modelCenter.y.toFixed(1)})
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-2 gap-1">
-                        <NumInput
-                          value={selectedViewport.modelCenter.x}
-                          precision={2}
-                          onCommit={(cx) =>
-                            updateViewportById(activeLayout.id, selectedViewport.id, {
-                              modelCenter: { ...selectedViewport.modelCenter, x: cx },
+                          <option value="inherit">Inherit Drawing ({doc.settings.grid ? 'On' : 'Off'})</option>
+                          <option value="on">Force Grid On</option>
+                          <option value="off">Force Grid Off</option>
+                        </select>
+                      </PropRow>
+                      <PropRow label="VP Background">
+                        <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-[#13161c] border border-[#2c3340]">
+                          <span className="w-3.5 h-3.5 rounded-xs border border-[#64748b] bg-white shrink-0" />
+                          <span className="text-[10.5px] text-[#e2e8f0] font-mono-cad truncate">
+                            #FFFFFF · Always White
+                          </span>
+                        </div>
+                      </PropRow>
+                      <PropRow label="Visual Style">
+                        <select
+                          value={inspectedVp.visualStyle || doc.settings.visualStyle || '2d_wireframe'}
+                          onChange={(e) =>
+                            updateViewportById(activeLayout.id, inspectedVp.id, {
+                              visualStyle: e.target.value as VisualStyleId,
                             })
                           }
-                        />
-                        <NumInput
-                          value={selectedViewport.modelCenter.y}
-                          precision={2}
-                          onCommit={(cy) =>
-                            updateViewportById(activeLayout.id, selectedViewport.id, {
-                              modelCenter: { ...selectedViewport.modelCenter, y: cy },
+                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                        >
+                          <option value="2d_wireframe">2D Wireframe</option>
+                          <option value="shaded_fills">Shaded with Fills</option>
+                          <option value="technical_blueprint">Technical Blueprint</option>
+                          <option value="monochrome_cad">Monochrome CAD</option>
+                          <option value="xray">X-Ray Ghosted</option>
+                          <option value="high_contrast">High Contrast</option>
+                        </select>
+                      </PropRow>
+                      <PropRow label="VP Scale">
+                        <ViewportScaleDropdown
+                          viewport={inspectedVp}
+                          scaleOptions={viewportScaleOptions}
+                          locked={Boolean(inspectedVp.locked)}
+                          onApplyScale={(nextScale, nextAnnoRatio) =>
+                            updateViewportById(activeLayout.id, inspectedVp.id, {
+                              modelScale: nextScale,
+                              annoScaleRatio:
+                                nextAnnoRatio ?? Math.max(0.01, Math.round((1 / Math.max(1e-6, nextScale)) * 100) / 100),
                             })
                           }
+                          onFitExtents={() => fitViewportToModelExtents(activeLayout.id, inspectedVp)}
+                          onOpenConfigDialog={() => setScaleConfigVpId(inspectedVp.id)}
                         />
-                      </div>
-                    )}
-                  </PropRow>
-                  <div className="space-y-1 pt-1 border-t border-[#282f3c]">
-                    <div className="text-[10px] font-semibold text-[#94a3b8]">VP LAYER VISIBILITY (VP FREEZE)</div>
-                    <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
-                      {doc.layers.map((layer) => {
-                        const isHidden = (selectedViewport.hiddenLayerIds || []).includes(layer.id);
-                        return (
-                          <button
-                            key={layer.id}
-                            type="button"
-                            onClick={() => {
-                              const prevHidden = selectedViewport.hiddenLayerIds || [];
-                              const nextHidden = isHidden
-                                ? prevHidden.filter((id) => id !== layer.id)
-                                : [...prevHidden, layer.id];
-                              updateViewportById(activeLayout.id, selectedViewport.id, {
-                                hiddenLayerIds: nextHidden,
-                              });
-                            }}
-                            title={isHidden ? `VP Thaw "${layer.name}" in this viewport` : `VP Freeze "${layer.name}" in this viewport`}
-                            className={`px-1.5 py-0.5 rounded text-[10px] border flex items-center gap-1 ${
-                              isHidden
-                                ? 'bg-[#11151b] border-[#334155] text-[#64748b] line-through'
-                                : 'bg-[#252c38] border-[#3c4658] text-[#e2e8f0]'
-                            }`}
-                          >
-                            <span
-                              className="w-2 h-2 rounded-xs shrink-0"
-                              style={{ backgroundColor: layer.color }}
+                      </PropRow>
+                      <PropRow label="Anno Scale">
+                        <select
+                          value={String(inspectedVp.annoScaleRatio || Math.round(1 / Math.max(1e-6, inspectedVp.modelScale)))}
+                          onChange={(e) =>
+                            updateViewportById(activeLayout.id, inspectedVp.id, {
+                              annoScaleRatio: Math.max(0.01, Number(e.target.value) || 1),
+                            })
+                          }
+                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                        >
+                          {(doc.annoScaleList || []).map((sc) => (
+                            <option key={sc.name} value={String(sc.ratio)}>
+                              {sc.name} (×{sc.ratio})
+                            </option>
+                          ))}
+                          {!(doc.annoScaleList || []).some(
+                            (sc) =>
+                              Math.abs(
+                                sc.ratio -
+                                  (inspectedVp.annoScaleRatio ||
+                                    Math.round(1 / Math.max(1e-6, inspectedVp.modelScale)))
+                              ) < 1e-4
+                          ) && (
+                            <option
+                              value={String(
+                                inspectedVp.annoScaleRatio ||
+                                  Math.round(1 / Math.max(1e-6, inspectedVp.modelScale))
+                              )}
+                            >
+                              1:
+                              {inspectedVp.annoScaleRatio ||
+                                Math.round(1 / Math.max(1e-6, inspectedVp.modelScale))}
+                            </option>
+                          )}
+                        </select>
+                      </PropRow>
+                      <PropRow label="Twist Angle °">
+                        <NumInput
+                          value={inspectedVp.twistAngle || 0}
+                          precision={1}
+                          onCommit={(twistAngle) =>
+                            updateViewportById(activeLayout.id, inspectedVp.id, { twistAngle })
+                          }
+                        />
+                      </PropRow>
+                      <PropRow label="Sheet X / Y">
+                        <div className="grid grid-cols-2 gap-1">
+                          <NumInput
+                            value={inspectedVp.x}
+                            precision={1}
+                            onCommit={(x) => updateViewportById(activeLayout.id, inspectedVp.id, { x })}
+                          />
+                          <NumInput
+                            value={inspectedVp.y}
+                            precision={1}
+                            onCommit={(y) => updateViewportById(activeLayout.id, inspectedVp.id, { y })}
+                          />
+                        </div>
+                      </PropRow>
+                      <PropRow label="Size W / H">
+                        <div className="grid grid-cols-2 gap-1">
+                          <NumInput
+                            value={inspectedVp.width}
+                            precision={1}
+                            onCommit={(width) =>
+                              updateViewportById(activeLayout.id, inspectedVp.id, { width: Math.max(10, width) })
+                            }
+                          />
+                          <NumInput
+                            value={inspectedVp.height}
+                            precision={1}
+                            onCommit={(height) =>
+                              updateViewportById(activeLayout.id, inspectedVp.id, { height: Math.max(10, height) })
+                            }
+                          />
+                        </div>
+                      </PropRow>
+                      <PropRow label="View Center">
+                        {inspectedVp.locked ? (
+                          <div className="text-[10.5px] text-[#fbbf24] font-mono-cad">
+                            Locked ({inspectedVp.modelCenter.x.toFixed(1)}, {inspectedVp.modelCenter.y.toFixed(1)})
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-1">
+                            <NumInput
+                              value={inspectedVp.modelCenter.x}
+                              precision={2}
+                              onCommit={(cx) =>
+                                updateViewportById(activeLayout.id, inspectedVp.id, {
+                                  modelCenter: { ...inspectedVp.modelCenter, x: cx },
+                                })
+                              }
                             />
-                            <span>{layer.name}</span>
-                          </button>
-                        );
-                      })}
+                            <NumInput
+                              value={inspectedVp.modelCenter.y}
+                              precision={2}
+                              onCommit={(cy) =>
+                                updateViewportById(activeLayout.id, inspectedVp.id, {
+                                  modelCenter: { ...inspectedVp.modelCenter, y: cy },
+                                })
+                              }
+                            />
+                          </div>
+                        )}
+                      </PropRow>
+                      <div className="space-y-1 pt-1 border-t border-[#282f3c]">
+                        <div className="text-[10px] font-semibold text-[#94a3b8]">VP LAYER VISIBILITY (VP FREEZE)</div>
+                        <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+                          {doc.layers.map((layer) => {
+                            const isHidden = (inspectedVp.hiddenLayerIds || []).includes(layer.id);
+                            return (
+                              <button
+                                key={layer.id}
+                                type="button"
+                                onClick={() => {
+                                  const prevHidden = inspectedVp.hiddenLayerIds || [];
+                                  const nextHidden = isHidden
+                                    ? prevHidden.filter((id) => id !== layer.id)
+                                    : [...prevHidden, layer.id];
+                                  updateViewportById(activeLayout.id, inspectedVp.id, {
+                                    hiddenLayerIds: nextHidden,
+                                  });
+                                }}
+                                title={isHidden ? `VP Thaw "${layer.name}" in this viewport` : `VP Freeze "${layer.name}" in this viewport`}
+                                className={`px-1.5 py-0.5 rounded text-[10px] border flex items-center gap-1 ${
+                                  isHidden
+                                    ? 'bg-[#11151b] border-[#334155] text-[#64748b] line-through'
+                                    : 'bg-[#252c38] border-[#3c4658] text-[#e2e8f0]'
+                                }`}
+                              >
+                                <span
+                                  className="w-2 h-2 rounded-xs shrink-0"
+                                  style={{ backgroundColor: layer.color }}
+                                />
+                                <span>{layer.name}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(inspectedVp.locked)}
+                        onClick={() => fitViewportToModelExtents(activeLayout.id, inspectedVp)}
+                        className="w-full py-1 px-2 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] text-[11px] font-medium transition-colors disabled:opacity-45 disabled:pointer-events-none"
+                      >
+                        {inspectedVp.locked ? 'Viewport Locked (Unlock to Fit)' : 'Center & Fit Model Extents'}
+                      </button>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={Boolean(selectedViewport.locked)}
-                    onClick={() => fitViewportToModelExtents(activeLayout.id, selectedViewport)}
-                    className="w-full py-1 px-2 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] text-[11px] font-medium transition-colors disabled:opacity-45 disabled:pointer-events-none"
-                  >
-                    {selectedViewport.locked ? 'Viewport Locked (Unlock to Fit)' : 'Center & Fit Model Extents'}
-                  </button>
-                </div>
-              </div>
+                );
+              })()
             ) : (
               <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2.5 space-y-2 text-[#94a3b8]">
                 <p>
@@ -3532,75 +3473,40 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       </div>
                     </PropRow>
                     <PropRow label="VP Scale">
-                      <div className="flex items-center gap-1">
-                        <select
-                          value={String(targetVp.modelScale)}
-                          disabled={Boolean(targetVp.locked)}
-                          onChange={(e) => {
-                            const nextScale = parseFloat(e.target.value);
-                            const ratio = Math.round(1 / nextScale);
-                            onUpdateDocument(
-                              (prev) => ({
-                                ...prev,
-                                layouts: prev.layouts.map((l) =>
-                                  l.id === activeLayout.id
-                                    ? {
-                                        ...l,
-                                        titleBlock: { ...l.titleBlock, scaleLabel: formatViewportScaleLabel(nextScale) },
-                                        viewports: l.viewports.map((vp) =>
-                                          vp.id === targetVp.id
-                                            ? { ...vp, modelScale: nextScale, annoScaleRatio: ratio }
-                                            : vp
-                                        ),
-                                      }
-                                    : l
-                                ),
-                              }),
-                              false
-                            );
-                          }}
-                          className="flex-1 min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums disabled:opacity-50"
-                        >
-                          {!VIEWPORT_SCALE_OPTIONS.some((o) => Math.abs(o.modelScale - targetVp.modelScale) < 1e-6) && (
-                            <option value={String(targetVp.modelScale)}>
-                              Custom ({formatViewportScaleLabel(targetVp.modelScale)})
-                            </option>
-                          )}
-                          {VIEWPORT_SCALE_OPTIONS.map((opt) => (
-                            <option key={opt.label} value={String(opt.modelScale)}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="text"
-                          key={`${targetVp.id}_${targetVp.modelScale}`}
-                          disabled={Boolean(targetVp.locked)}
-                          defaultValue={formatViewportScaleLabel(targetVp.modelScale)}
-                          onBlur={(e) => {
-                            const parsed = parseViewportScaleInput(e.target.value);
-                            if (parsed && parsed > 0) {
-                              updateViewportById(activeLayout.id, targetVp.id, {
-                                modelScale: parsed,
-                                annoScaleRatio: Math.round(1 / parsed),
-                              });
-                            }
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              const parsed = parseViewportScaleInput(e.currentTarget.value);
-                              if (parsed && parsed > 0) {
-                                updateViewportById(activeLayout.id, targetVp.id, {
-                                  modelScale: parsed,
-                                  annoScaleRatio: Math.round(1 / parsed),
-                                });
-                              }
-                            }
-                          }}
-                          title="Custom scale e.g. 1:75 or 1/50xp"
-                          className="w-14 bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-[#38bdf8] font-mono-cad text-[10px] tabular-nums shrink-0 disabled:opacity-50"
-                        />
-                      </div>
+                      <ViewportScaleDropdown
+                        viewport={targetVp}
+                        scaleOptions={viewportScaleOptions}
+                        locked={Boolean(targetVp.locked)}
+                        compact
+                        onApplyScale={(nextScale, nextAnnoRatio) => {
+                          const ratio =
+                            nextAnnoRatio ?? Math.max(0.01, Math.round((1 / Math.max(1e-6, nextScale)) * 100) / 100);
+                          onUpdateDocument(
+                            (prev) => ({
+                              ...prev,
+                              layouts: prev.layouts.map((l) =>
+                                l.id === activeLayout.id
+                                  ? {
+                                      ...l,
+                                      titleBlock: {
+                                        ...l.titleBlock,
+                                        scaleLabel: formatViewportScaleLabel(nextScale),
+                                      },
+                                      viewports: l.viewports.map((vp) =>
+                                        vp.id === targetVp.id
+                                          ? { ...vp, modelScale: nextScale, annoScaleRatio: ratio }
+                                          : vp
+                                      ),
+                                    }
+                                  : l
+                              ),
+                            }),
+                            false
+                          );
+                        }}
+                        onFitExtents={() => fitViewportToModelExtents(activeLayout.id, targetVp)}
+                        onOpenConfigDialog={() => setScaleConfigVpId(targetVp.id)}
+                      />
                     </PropRow>
                     <PropRow label="VP Style">
                       <select
@@ -3885,6 +3791,38 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
       </div>
         </>
       )}
+      <ViewportScaleConfigModal
+        open={Boolean(scaleConfigVpId)}
+        viewport={
+          scaleConfigVpId && activeLayout
+            ? activeLayout.viewports.find((v) => v.id === scaleConfigVpId) || null
+            : null
+        }
+        scaleList={viewportScaleOptions}
+        onUpdateScaleList={(nextList) =>
+          onUpdateDocument(
+            (prev) => ({
+              ...prev,
+              viewportScaleList: nextList,
+            }),
+            true
+          )
+        }
+        onApplyScaleToViewport={(vpId, modelScale, annoRatio) => {
+          if (!activeLayout) return;
+          updateViewportById(activeLayout.id, vpId, {
+            modelScale,
+            ...(annoRatio !== undefined ? { annoScaleRatio: annoRatio } : {}),
+          });
+        }}
+        onToggleViewportLock={(vpId) => {
+          if (!activeLayout) return;
+          const target = activeLayout.viewports.find((v) => v.id === vpId);
+          if (!target) return;
+          updateViewportById(activeLayout.id, vpId, { locked: !target.locked });
+        }}
+        onClose={() => setScaleConfigVpId(null)}
+      />
     </div>
   );
 };

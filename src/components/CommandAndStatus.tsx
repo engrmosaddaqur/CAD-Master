@@ -19,9 +19,10 @@ import { getCommandSuggestions, resolveCommandInput } from '../engine/commands';
 import { formatLinearValue, getUnitDefinition } from '../engine/units';
 import { DEFAULT_ANNO_SCALES } from '../engine/templates';
 import {
-  VIEWPORT_SCALE_OPTIONS,
   formatViewportScaleLabel,
+  getDocumentViewportScales,
   parseViewportScaleInput,
+  type ViewportScaleOption,
 } from '../engine/multiViewport';
 import {
   DropdownDivider,
@@ -186,6 +187,7 @@ interface CommandAndStatusProps {
   inPaperLayout?: boolean;
   activePaperViewport?: PaperViewport | null;
   isViewportMaximized?: boolean;
+  viewportScaleList?: ViewportScaleOption[];
   onChangeViewportScale?: (modelScale: number) => void;
   onToggleViewportLock?: () => void;
   onToggleViewportMaximize?: () => void;
@@ -242,6 +244,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   inPaperLayout = false,
   activePaperViewport = null,
   isViewportMaximized = false,
+  viewportScaleList,
   onChangeViewportScale,
   onToggleViewportLock,
   onToggleViewportMaximize,
@@ -569,11 +572,11 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               )}
             </div>
           )}
-          {VIEWPORT_SCALE_OPTIONS.map((opt) => (
+          {getDocumentViewportScales(viewportScaleList).map((opt) => (
             <DropdownItem
               key={opt.label}
               label={opt.label}
-              hint={`×${opt.modelScale}`}
+              hint={`×${Number(opt.modelScale.toFixed(4))}`}
               disabled={vpLocked}
               checked={Math.abs(activePaperViewport.modelScale - opt.modelScale) < 1e-6}
               onClick={() => {
