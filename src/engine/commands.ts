@@ -90,9 +90,16 @@ export type CadCommandId =
   | 'LASSO'
   | 'SCYCLE'
   | 'QSELECT'
+  | 'FILTER'
   | 'SELECTPREV'
   | 'INVERTSELECT'
   | 'SELECTALL'
+  | 'DESELECT'
+  | 'ISOLATEOBJECTS'
+  | 'HIDEOBJECTS'
+  | 'UNISOLATEOBJECTS'
+  | 'PICKFIRST'
+  | 'PICKADD'
   | 'DIST'
   | 'AREA'
   | 'ID'
@@ -115,6 +122,8 @@ export type CadCommandId =
   | 'NEWLAYOUT'
   | 'VPCLIP'
   | 'VPLOCK'
+  | 'VPMAX'
+  | 'VPMIN'
   | 'NORTHARROW'
   | 'SCALEBAR'
   | 'LEGEND'
@@ -891,6 +900,64 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     steps: [
       'Run ALL or press Ctrl+A to select every visible object.',
     ],
+  },
+  {
+    id: 'FILTER',
+    aliases: ['FI', 'SELFILTER'],
+    category: 'view',
+    label: 'Object Selection Filters',
+    description: 'Builds multi-criteria AND/OR selection filter rules with wildcards and geometric bounds',
+    steps: [
+      'Add property or geometric rules (Type, Layer, Color, Linetype, Text, Block, Length, Radius, Area) and apply.',
+    ],
+  },
+  {
+    id: 'DESELECT',
+    aliases: ['SELECTNONE', 'CLEARSEL'],
+    category: 'view',
+    label: 'Deselect All',
+    description: 'Clears the active selection set (same as pressing Esc when idle)',
+    steps: ['Clears all selected objects and grips immediately.'],
+  },
+  {
+    id: 'ISOLATEOBJECTS',
+    aliases: ['ISOLATE', 'ISOOBJ'],
+    category: 'view',
+    label: 'Isolate Objects',
+    description: 'Keeps only the selected objects visible and temporarily hides all other objects',
+    steps: ['Select one or more objects and run ISOLATEOBJECTS to focus exclusively on them.'],
+  },
+  {
+    id: 'HIDEOBJECTS',
+    aliases: ['HIDEOBJ'],
+    category: 'view',
+    label: 'Hide Objects',
+    description: 'Temporarily hides selected objects from the viewport without changing layer states',
+    steps: ['Select objects to temporarily hide and run HIDEOBJECTS; restore with UNISOLATEOBJECTS.'],
+  },
+  {
+    id: 'UNISOLATEOBJECTS',
+    aliases: ['UNISOLATE', 'UNHIDEOBJ'],
+    category: 'view',
+    label: 'End Object Isolation',
+    description: 'Restores all objects hidden by ISOLATEOBJECTS or HIDEOBJECTS',
+    steps: ['Restores visibility for all isolated or hidden objects in the drawing.'],
+  },
+  {
+    id: 'PICKFIRST',
+    aliases: ['NOUNVERB'],
+    category: 'manage',
+    label: 'Noun/Verb Selection (PICKFIRST)',
+    description: 'Toggles whether objects selected before a command are automatically passed into Modify commands',
+    steps: ['Run PICKFIRST to toggle Noun/Verb pre-selection ON or OFF.'],
+  },
+  {
+    id: 'PICKADD',
+    aliases: [],
+    category: 'manage',
+    label: 'Additive Selection (PICKADD)',
+    description: 'Toggles cumulative click selection (PICKADD=2) vs Shift-to-add (PICKADD=0)',
+    steps: ['Run PICKADD to toggle cumulative click selection vs Shift-to-add mode.'],
   },
   {
     id: 'TABLE',
@@ -1856,6 +1923,22 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     steps: ['Select a viewport and run VPLOCK to toggle its display lock.'],
   },
   {
+    id: 'VPMAX',
+    aliases: ['MAXVP'],
+    category: 'view',
+    label: 'Maximize Viewport',
+    description: 'Maximizes the selected or active Paper Space viewport to fill the screen for Model Space editing',
+    steps: ['Select or activate a viewport and run VPMAX to maximize it.'],
+  },
+  {
+    id: 'VPMIN',
+    aliases: ['MINVP'],
+    category: 'view',
+    label: 'Minimize Viewport',
+    description: 'Restores a maximized viewport back to the Paper Space layout sheet',
+    steps: ['Run VPMIN to restore the Paper Space layout view.'],
+  },
+  {
     id: 'NORTHARROW',
     aliases: ['NORTH'],
     category: 'draw',
@@ -2046,6 +2129,7 @@ export interface CommandCursorSpec {
 }
 
 const SELECTION_COMMANDS: ReadonlySet<CadCommandId> = new Set([
+  'SELECT',
   'MOVE',
   'COPY',
   'ROTATE',
@@ -2142,6 +2226,9 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   VPORTS: 'VPORTS',
   MSPACE: 'MSPACE',
   PSPACE: 'PSPACE',
+  VPMAX: 'VPMAX',
+  VPMIN: 'VPMIN',
+  SELECT: 'SELECT',
   SELECTSIMILAR: 'SIMILAR',
   FENCE: 'FENCE',
   WPOLYGON: 'W-POLY',
@@ -2149,9 +2236,16 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   LASSO: 'LASSO',
   SCYCLE: 'CYCLE',
   QSELECT: 'QSELECT',
+  FILTER: 'FILTER',
   SELECTPREV: 'PREV',
   INVERTSELECT: 'INVERT',
   SELECTALL: 'ALL',
+  DESELECT: 'DESEL',
+  ISOLATEOBJECTS: 'ISOLATE',
+  HIDEOBJECTS: 'HIDE',
+  UNISOLATEOBJECTS: 'UNHIDE',
+  PICKFIRST: 'PICKFIRST',
+  PICKADD: 'PICKADD',
   DIST: 'DIST',
   AREA: 'AREA',
   ID: 'ID',
@@ -2460,9 +2554,16 @@ export function getCommandStepPrompt(
           `Select objects (${c.selectedCount} selected), then click Done or press Enter:`,
           [
             { label: `Done (${c.selectedCount})`, value: 'DONE' },
+            { label: c.textParam === 'remove' ? 'Remove: ON (A)' : 'Remove (R)', value: c.textParam === 'remove' ? 'A' : 'R' },
+            { label: 'Window (W)', value: 'W' },
+            { label: 'Crossing (C)', value: 'C' },
+            { label: 'Fence (F)', value: 'F' },
+            { label: 'WPoly (WP)', value: 'WP' },
+            { label: 'CPoly (CP)', value: 'CP' },
             { label: 'All', value: 'ALL' },
             { label: 'Previous (P)', value: 'P' },
             { label: 'Last (L)', value: 'L' },
+            { label: 'Undo (U)', value: 'U' },
           ]
         );
       }
@@ -2479,9 +2580,14 @@ export function getCommandStepPrompt(
           `Select objects (${c.selectedCount} selected), then click Done or press Enter:`,
           [
             { label: `Done (${c.selectedCount})`, value: 'DONE' },
+            { label: c.textParam === 'remove' ? 'Remove: ON (A)' : 'Remove (R)', value: c.textParam === 'remove' ? 'A' : 'R' },
+            { label: 'Window (W)', value: 'W' },
+            { label: 'Crossing (C)', value: 'C' },
+            { label: 'Fence (F)', value: 'F' },
             { label: 'All', value: 'ALL' },
             { label: 'Previous (P)', value: 'P' },
             { label: 'Last (L)', value: 'L' },
+            { label: 'Undo (U)', value: 'U' },
           ]
         );
       }
@@ -2502,9 +2608,14 @@ export function getCommandStepPrompt(
           `Select objects (${c.selectedCount} selected), then click Done or press Enter:`,
           [
             { label: `Done (${c.selectedCount})`, value: 'DONE' },
+            { label: c.textParam === 'remove' ? 'Remove: ON (A)' : 'Remove (R)', value: c.textParam === 'remove' ? 'A' : 'R' },
+            { label: 'Window (W)', value: 'W' },
+            { label: 'Crossing (C)', value: 'C' },
+            { label: 'Fence (F)', value: 'F' },
             { label: 'All', value: 'ALL' },
             { label: 'Previous (P)', value: 'P' },
             { label: 'Last (L)', value: 'L' },
+            { label: 'Undo (U)', value: 'U' },
           ]
         );
       }
@@ -2532,9 +2643,14 @@ export function getCommandStepPrompt(
           `Select objects (${c.selectedCount} selected), then click Done or press Enter:`,
           [
             { label: `Done (${c.selectedCount})`, value: 'DONE' },
+            { label: c.textParam === 'remove' ? 'Remove: ON (A)' : 'Remove (R)', value: c.textParam === 'remove' ? 'A' : 'R' },
+            { label: 'Window (W)', value: 'W' },
+            { label: 'Crossing (C)', value: 'C' },
+            { label: 'Fence (F)', value: 'F' },
             { label: 'All', value: 'ALL' },
             { label: 'Previous (P)', value: 'P' },
             { label: 'Last (L)', value: 'L' },
+            { label: 'Undo (U)', value: 'U' },
           ]
         );
       }
@@ -2731,8 +2847,28 @@ export function getCommandStepPrompt(
       return c.pointsCount === 0
         ? withHud(c.id, 'Specify first corner of zoom window:')
         : withHud(c.id, 'Specify opposite corner:');
+    case 'SELECT': {
+      const removeMode = c.textParam === 'remove';
+      return withHud(
+        c.id,
+        `Select objects (${c.selectedCount} selected) [${removeMode ? 'Remove' : 'Add'} mode]:`,
+        [
+          { label: `Done (${c.selectedCount})`, value: 'DONE' },
+          { label: removeMode ? 'Mode: Remove (A)' : 'Mode: Add (R)', value: removeMode ? 'A' : 'R' },
+          { label: 'Window (W)', value: 'W' },
+          { label: 'Crossing (C)', value: 'C' },
+          { label: 'Fence (F)', value: 'F' },
+          { label: 'WPoly (WP)', value: 'WP' },
+          { label: 'CPoly (CP)', value: 'CP' },
+          { label: 'All', value: 'ALL' },
+          { label: 'Prev (P)', value: 'P' },
+          { label: 'Last (L)', value: 'L' },
+          { label: 'Undo (U)', value: 'U' },
+        ]
+      );
+    }
     case 'SELECTSIMILAR':
-      return withHud(c.id, 'Click an object to select all objects of same type & layer:');
+      return withHud(c.id, 'Click an object to select all similar objects (based on SELECTSIMILAR criteria):');
     case 'FENCE':
       return c.pointsCount === 0
         ? withHud(c.id, 'Specify first fence point:')

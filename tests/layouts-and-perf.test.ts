@@ -10,8 +10,13 @@ import {
   getViewportModelCamera,
   getViewportWorldBounds,
   hitTestPaperViewportBorder,
+  resolvePaperBackgroundColor,
+  resolvePaperSheetColor,
+  resolveViewportBackgroundColor,
+  resolveViewportDoc,
   updatePaperViewportGrip,
 } from '../src/engine/renderer';
+import { parseViewportScaleInput } from '../src/engine/multiViewport';
 import {
   boxMatchesBounds,
   entityInsideBox,
@@ -330,3 +335,144 @@ test('AutoCAD Window (Left->Right) vs Crossing (Right->Left) selection works for
   assert.equal(boxMatchesBounds(vpBounds, partialBox, true), true);
   assert.equal(boxMatchesBounds(vpBounds, enclosingBox, true), true);
 });
+
+test('AutoCAD Layout background resolvers, independent viewport overrides, Nxp scale parsing, and polygonal clips work correctly', () => {
+  const doc = createBuildingPlanDocument();
+  doc.settings.backgroundColor = '#0b1018';
+  doc.settings.paperBackgroundColor = '#1e2430';
+  doc.settings.paperSheetColor = '#f8fafc';
+
+  assert.equal(resolvePaperBackgroundColor(doc), '#1e2430');
+  assert.equal(resolvePaperSheetColor(doc), '#f8fafc');
+
+  const vpA: PaperViewport = {
+    id: 'vp_a',
+    name: 'Plan 1:100',
+    x: 20,
+    y: 20,
+    width: 160,
+    height: 120,
+    modelCenter: { x: 1000, y: 1000 },
+    modelScale: 0.01,
+    annoScaleRatio: 100,
+    visualStyle: 'technical_blueprint',
+    backgroundColor: '#0c2340',
+    locked: false,
+    showBorder: true,
+    on: true,
+  };
+  const vpB: PaperViewport = {
+    id: 'vp_b',
+    name: 'Detail 1:20',
+    x: 210,
+    y: 20,
+    width: 160,
+    height: 120,
+    modelCenter: { x: 2500, y: 1200 },
+    modelScale: 0.05,
+    locked: true,
+    showBorder: true,
+    on: false,
+  };
+
+  assert.equal(resolveViewportBackgroundColor(doc, vpA), '#0c2340');
+  // Technical blueprint fallback vs explicit background
+  const vpDocA = resolveViewportDoc(doc, vpA);
+  assert.equal(vpDocA.settings.annoScaleRatio, 100);
+  assert.equal(vpDocA.settings.annoScale, '1:100');
+  assert.equal(vpDocA.settings.visualStyle, 'technical_blueprint');
+  assert.equal(vpDocA.settings.backgroundColor, '#0c2340');
+
+  // vpB inherits doc model BG and derives annoScaleRatio from modelScale (1 / 0.05 = 20)
+  const vpDocB = resolveViewportDoc(doc, vpB);
+  assert.equal(resolveViewportBackgroundColor(doc, vpB), '#0b1018');
+  assert.equal(vpDocB.settings.annoScaleRatio, 20);
+  assert.equal(vpDocB.settings.annoScale, '1:20');
+
+  // parseViewportScaleInput supports AutoCAD XP notation, ratios, fractions, and plain denominators
+  assert.ok(Math.abs((parseViewportScaleInput('1/50xp') ?? 0) - 0.02) < 1e-9);
+  assert.ok(Math.abs((parseViewportScaleInput('0.02xp') ?? 0) - 0.02) < 1e-9);
+  assert.ok(Math.abs((parseViewportScaleInput('1:100') ?? 0) - 0.01) < 1e-9);
+  assert.ok(Math.abs((parseViewportScaleInput('2:1') ?? 0) - 2) < 1e-9);
+  assert.ok(Math.abs((parseViewportScaleInput('50') ?? 0) - 0.02) < 1e-9);
+
+  // Polygonal clipPolygon hit-testing and grip transformations
+  const sheetH = 297;
+  // Triangle inside [100..200] x [100..200] in Paper Space (+Y up)
+  const polyVp: PaperViewport = {
+    id: 'vp_poly',
+    name: 'Clipped',
+    x: 100,
+    y: 97,
+    width: 100,
+    height: 100,
+    modelCenter: { x: 0, y: 0 },
+    modelScale: 0.02,
+    locked: false,
+    showBorder: true,
+    clipPolygon: [
+      { x: 100, y: 100 },
+      { x: 200, y: 100 },
+      { x: 150, y: 200 },
+    ],
+  };
+  const polyLayout: LayoutTab = {
+    id: 'lay_poly',
+    name: 'Poly',
+    isModel: false,
+    paperSize: 'A3',
+    orientation: 'landscape',
+    titleBlock: {
+      projectTitle: 'P',
+      drawingTitle: 'D',
+      drawingNo: '1',
+      revision: 'A',
+      scaleLabel: '1:50',
+      drawnBy: 'T',
+      checkedBy: '',
+      date: '2026-01-01',
+    },
+    viewports: [polyVp],
+  };
+  // Point inside bounding box (110, 190) but OUTSIDE the triangle must not hit!
+  assert.equal(findViewportAtPaperWorldPoint({ x: 110, y: 190 }, polyLayout, sheetH), null);
+  // Point inside triangle (150, 120) must hit!
+  assert.equal(findViewportAtPaperWorldPoint({ x: 150, y: 120 }, polyLayout, sheetH)?.id, 'vp_poly');
+  // Point near slanted polygon edge (125, 150) must hit border!
+  assert.equal(hitTestPaperViewportBorder({ x: 125, y: 150 }, polyLayout, sheetH, 2)?.id, 'vp_poly');
+
+  // Center grip drag translates clipPolygon points identically
+  const translatedPolyVp = updatePaperViewportGrip(polyVp, 4, { x: 180, y: 170 }, sheetH);
+  assert.ok(translatedPolyVp.clipPolygon && translatedPolyVp.clipPolygon.length === 3);
+  assert.ok(Math.abs(translatedPolyVp.clipPolygon[0].x - 130) < 1e-6);
+  assert.ok(Math.abs(translatedPolyVp.clipPolygon[0].y - 120) < 1e-6);
+
+  // Corner grip drag scales clipPolygon vertices smoothly
+  const resizedPolyVp = updatePaperViewportGrip(polyVp, 1, { x: 150, y: 200 }, sheetH);
+  assert.ok(resizedPolyVp.clipPolygon && Math.abs(resizedPolyVp.clipPolygon[1].x - 150) < 1e-6);
+
+  // Vector PDF skips emitting model lines inside vp.on === false viewports
+  const lay = doc.layouts.find((l) => !l.isModel);
+  assert.ok(lay);
+  doc.activeLayoutId = lay.id;
+  lay.viewports = [
+    {
+      ...vpB,
+      on: false,
+      showBorder: true,
+    },
+  ];
+  const pdfOffBytes = generateVectorPdf(doc, {
+    paperSize: lay.paperSize,
+    orientation: lay.orientation,
+    plotArea: 'extents',
+    scaleMode: 'fit',
+    customScale: 1,
+    colorMode: 'color',
+    useLineweights: true,
+  });
+  const pdfOffText = new TextDecoder().decode(pdfOffBytes);
+  // No viewport clipping operator 're W n' emitted when the only viewport has on === false
+  assert.equal(pdfOffText.includes('re W n'), false);
+});
+

@@ -152,6 +152,7 @@ interface RightPanelsProps {
   selectedViewportId?: string | null;
   onSelectViewport?: (vpId: string | null) => void;
   onEnterMspace?: (vpId: string) => void;
+  onMaximizeViewport?: (vpId: string) => void;
   dockSide?: 'left' | 'right' | 'floating';
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
@@ -337,6 +338,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   selectedViewportId = null,
   onSelectViewport,
   onEnterMspace,
+  onMaximizeViewport,
   dockSide = 'right',
   collapsed = false,
   onToggleCollapsed,
@@ -525,6 +527,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   };
 
   const fitViewportToModelExtents = (layoutId: string, vp: PaperViewport) => {
+    if (vp.locked) return;
     const bbox = getDocumentBBox(doc.entities, doc.blocks);
     if (!bbox) return;
     const mw = Math.max(10, bbox.maxX - bbox.minX);
@@ -1104,12 +1107,32 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             </div>
 
             <div className="space-y-1">
-              {doc.layers
-                .filter((l) => !layerFilter.trim() || l.name.toLowerCase().includes(layerFilter.trim().toLowerCase()))
-                .map((layer) => {
-                const isCurrent = doc.activeLayerId === layer.id;
-                const count = doc.entities.filter((e) => e.layerId === layer.id).length;
-                const layerHex = normalizeHexColor(layer.color);
+              {(() => {
+                const vpFreezeTarget = isPaperSpace
+                  ? (activeViewportId ? activeLayout.viewports.find((v) => v.id === activeViewportId) : null) ||
+                    selectedViewport ||
+                    activeLayout.viewports[0] ||
+                    null
+                  : null;
+                return (
+                  <>
+                    {vpFreezeTarget && (
+                      <div className="flex items-center justify-between px-2 py-1 rounded bg-[#151b26] border border-[#2b394e] text-[10px] text-[#7dd3fc]">
+                        <span>VP Freeze Target:</span>
+                        <span className="font-semibold truncate max-w-[140px]">
+                          {vpFreezeTarget.name || 'Viewport'}
+                        </span>
+                      </div>
+                    )}
+                    {doc.layers
+                      .filter((l) => !layerFilter.trim() || l.name.toLowerCase().includes(layerFilter.trim().toLowerCase()))
+                      .map((layer) => {
+                        const isCurrent = doc.activeLayerId === layer.id;
+                        const count = doc.entities.filter((e) => e.layerId === layer.id).length;
+                        const layerHex = normalizeHexColor(layer.color);
+                        const isVpFrozen = vpFreezeTarget
+                          ? (vpFreezeTarget.hiddenLayerIds || []).includes(layer.id)
+                          : false;
                 return (
                   <div
                     key={layer.id}
@@ -1221,6 +1244,33 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         >
                           <Snowflake size={12} />
                         </button>
+                        {vpFreezeTarget && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const prevHidden = vpFreezeTarget.hiddenLayerIds || [];
+                              const nextHidden = isVpFrozen
+                                ? prevHidden.filter((id) => id !== layer.id)
+                                : [...prevHidden, layer.id];
+                              updateViewportById(activeLayout.id, vpFreezeTarget.id, {
+                                hiddenLayerIds: nextHidden,
+                              });
+                            }}
+                            title={
+                              isVpFrozen
+                                ? `VP Thaw "${layer.name}" in ${vpFreezeTarget.name || 'Viewport'}`
+                                : `VP Freeze "${layer.name}" in ${vpFreezeTarget.name || 'Viewport'} only`
+                            }
+                            className={`px-1 py-0.5 rounded border text-[9.5px] font-semibold flex items-center gap-0.5 transition-colors ${
+                              isVpFrozen
+                                ? 'bg-[#38bdf8]/20 border-[#38bdf8]/70 text-[#7dd3fc]'
+                                : 'bg-[#171b22] border-[#2f3644] text-[#64748b] hover:text-[#e2e8f0] hover:bg-[#333b49]'
+                            }`}
+                          >
+                            <Snowflake size={10} />
+                            <span>VP</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => updateLayer(layer.id, { locked: !layer.locked })}
@@ -1340,6 +1390,9 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   </div>
                 );
               })}
+                  </>
+                );
+              })()}
             </div>
           </div>
           );
@@ -2212,7 +2265,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             ) : selectedViewport && activeLayout ? (
               <div className="space-y-2">
                 <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-1">
                     <span className="text-[10px] font-semibold text-[#f59e0b]">PAPER VIEWPORT</span>
                     <div className="flex items-center gap-1">
                       {onEnterMspace && (
@@ -2222,6 +2275,16 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           className="px-1.5 py-0.5 rounded bg-[#38bdf8]/20 hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0f172a] border border-[#38bdf8]/50 text-[10px] font-semibold"
                         >
                           Enter MSPACE
+                        </button>
+                      )}
+                      {onMaximizeViewport && (
+                        <button
+                          type="button"
+                          onClick={() => onMaximizeViewport(selectedViewport.id)}
+                          title="Maximize Viewport (VPMAX)"
+                          className="px-1.5 py-0.5 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] border border-[#3c4658] text-[10px] font-semibold"
+                        >
+                          Max
                         </button>
                       )}
                       {onSelectViewport && (
@@ -2244,6 +2307,19 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       }
                       className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
                     />
+                  </PropRow>
+                  <PropRow label="Display On">
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#e2e8f0] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedViewport.on !== false}
+                        onChange={(e) =>
+                          updateViewportById(activeLayout.id, selectedViewport.id, { on: e.target.checked })
+                        }
+                        className="accent-[#38bdf8]"
+                      />
+                      <span>{selectedViewport.on !== false ? 'Yes (On)' : 'No (Viewport Off)'}</span>
+                    </label>
                   </PropRow>
                   <PropRow label="Display Lock">
                     <label className="flex items-center gap-1.5 text-[11px] text-[#e2e8f0] cursor-pointer">
@@ -2271,6 +2347,60 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       <span>{selectedViewport.showBorder !== false ? 'Visible' : 'Hidden'}</span>
                     </label>
                   </PropRow>
+                  <PropRow label="VP Grid">
+                    <select
+                      value={
+                        selectedViewport.showGrid === undefined
+                          ? 'inherit'
+                          : selectedViewport.showGrid
+                            ? 'on'
+                            : 'off'
+                      }
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        updateViewportById(activeLayout.id, selectedViewport.id, {
+                          showGrid: v === 'inherit' ? undefined : v === 'on',
+                        });
+                      }}
+                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                    >
+                      <option value="inherit">Inherit Drawing ({doc.settings.grid ? 'On' : 'Off'})</option>
+                      <option value="on">Force Grid On</option>
+                      <option value="off">Force Grid Off</option>
+                    </select>
+                  </PropRow>
+                  <PropRow label="VP Background">
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="color"
+                        value={normalizeHexColor(
+                          selectedViewport.backgroundColor || doc.settings.backgroundColor || '#000000'
+                        )}
+                        onChange={(e) =>
+                          updateViewportById(activeLayout.id, selectedViewport.id, {
+                            backgroundColor: e.target.value,
+                          })
+                        }
+                        className="w-8 h-6 bg-[#13161c] border border-[#343b48] rounded cursor-pointer shrink-0"
+                      />
+                      <span className="flex-1 text-[10px] font-mono-cad text-[#94a3b8] truncate">
+                        {selectedViewport.backgroundColor || 'Inherit Model BG'}
+                      </span>
+                      {selectedViewport.backgroundColor && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateViewportById(activeLayout.id, selectedViewport.id, {
+                              backgroundColor: undefined,
+                            })
+                          }
+                          className="px-1.5 py-0.5 rounded bg-[#252c38] hover:bg-[#333c4d] text-[#cbd5e1] text-[10px] border border-[#3c4658]"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </PropRow>
                   <PropRow label="Visual Style">
                     <select
                       value={selectedViewport.visualStyle || doc.settings.visualStyle || '2d_wireframe'}
@@ -2292,33 +2422,103 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   <PropRow label="Scale Preset">
                     <select
                       value={String(selectedViewport.modelScale)}
+                      disabled={Boolean(selectedViewport.locked)}
+                      onChange={(e) => {
+                        const nextScale = parseFloat(e.target.value) || selectedViewport.modelScale;
+                        const ratio = Math.round(1 / Math.max(1e-6, nextScale));
+                        updateViewportById(activeLayout.id, selectedViewport.id, {
+                          modelScale: nextScale,
+                          annoScaleRatio: ratio,
+                        });
+                      }}
+                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums disabled:opacity-50"
+                    >
+                      {!VIEWPORT_SCALE_OPTIONS.some(
+                        (o) => Math.abs(o.modelScale - selectedViewport.modelScale) < 1e-6
+                      ) && (
+                        <option value={String(selectedViewport.modelScale)}>
+                          Custom ({formatViewportScaleLabel(selectedViewport.modelScale)})
+                        </option>
+                      )}
+                      {VIEWPORT_SCALE_OPTIONS.map((opt) => (
+                        <option key={opt.label} value={String(opt.modelScale)}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </PropRow>
+                  <PropRow label="Custom Scale">
+                    <input
+                      type="text"
+                      key={`${selectedViewport.id}_scale_${selectedViewport.modelScale}`}
+                      disabled={Boolean(selectedViewport.locked)}
+                      defaultValue={formatViewportScaleLabel(selectedViewport.modelScale)}
+                      onBlur={(e) => {
+                        const parsed = parseViewportScaleInput(e.target.value);
+                        if (parsed && parsed > 0) {
+                          updateViewportById(activeLayout.id, selectedViewport.id, {
+                            modelScale: parsed,
+                            annoScaleRatio: Math.round(1 / parsed),
+                          });
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          const parsed = parseViewportScaleInput(e.currentTarget.value);
+                          if (parsed && parsed > 0) {
+                            updateViewportById(activeLayout.id, selectedViewport.id, {
+                              modelScale: parsed,
+                              annoScaleRatio: Math.round(1 / parsed),
+                            });
+                          }
+                        }
+                      }}
+                      title="Enter ratio (1:75), XP (1/50xp), or decimal (0.02)"
+                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-[#38bdf8] font-mono-cad tabular-nums disabled:opacity-50"
+                    />
+                  </PropRow>
+                  <PropRow label="Anno Scale">
+                    <select
+                      value={String(selectedViewport.annoScaleRatio || Math.round(1 / Math.max(1e-6, selectedViewport.modelScale)))}
                       onChange={(e) =>
                         updateViewportById(activeLayout.id, selectedViewport.id, {
-                          modelScale: parseFloat(e.target.value) || selectedViewport.modelScale,
+                          annoScaleRatio: Math.max(0.01, Number(e.target.value) || 1),
                         })
                       }
                       className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
                     >
-                      {![0.1, 0.05, 0.04, 0.02, 0.01, 0.005, 0.002].includes(selectedViewport.modelScale) && (
-                        <option value={String(selectedViewport.modelScale)}>
-                          Custom (1:{Math.round(1 / Math.max(1e-6, selectedViewport.modelScale))})
+                      {(doc.annoScaleList || []).map((sc) => (
+                        <option key={sc.name} value={String(sc.ratio)}>
+                          {sc.name} (×{sc.ratio})
+                        </option>
+                      ))}
+                      {!(doc.annoScaleList || []).some(
+                        (sc) =>
+                          Math.abs(
+                            sc.ratio -
+                              (selectedViewport.annoScaleRatio ||
+                                Math.round(1 / Math.max(1e-6, selectedViewport.modelScale)))
+                          ) < 1e-4
+                      ) && (
+                        <option
+                          value={String(
+                            selectedViewport.annoScaleRatio ||
+                              Math.round(1 / Math.max(1e-6, selectedViewport.modelScale))
+                          )}
+                        >
+                          1:
+                          {selectedViewport.annoScaleRatio ||
+                            Math.round(1 / Math.max(1e-6, selectedViewport.modelScale))}
                         </option>
                       )}
-                      <option value="0.1">1:10</option>
-                      <option value="0.05">1:20</option>
-                      <option value="0.04">1:25</option>
-                      <option value="0.02">1:50</option>
-                      <option value="0.01">1:100</option>
-                      <option value="0.005">1:200</option>
-                      <option value="0.002">1:500</option>
                     </select>
                   </PropRow>
-                  <PropRow label="Custom Scale">
+                  <PropRow label="Twist Angle °">
                     <NumInput
-                      value={selectedViewport.modelScale}
-                      precision={5}
-                      onCommit={(v) =>
-                        updateViewportById(activeLayout.id, selectedViewport.id, { modelScale: Math.max(1e-6, v) })
+                      value={selectedViewport.twistAngle || 0}
+                      precision={1}
+                      onCommit={(twistAngle) =>
+                        updateViewportById(activeLayout.id, selectedViewport.id, { twistAngle })
                       }
                     />
                   </PropRow>
@@ -2355,29 +2555,35 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     </div>
                   </PropRow>
                   <PropRow label="View Center">
-                    <div className="grid grid-cols-2 gap-1">
-                      <NumInput
-                        value={selectedViewport.modelCenter.x}
-                        precision={2}
-                        onCommit={(cx) =>
-                          updateViewportById(activeLayout.id, selectedViewport.id, {
-                            modelCenter: { ...selectedViewport.modelCenter, x: cx },
-                          })
-                        }
-                      />
-                      <NumInput
-                        value={selectedViewport.modelCenter.y}
-                        precision={2}
-                        onCommit={(cy) =>
-                          updateViewportById(activeLayout.id, selectedViewport.id, {
-                            modelCenter: { ...selectedViewport.modelCenter, y: cy },
-                          })
-                        }
-                      />
-                    </div>
+                    {selectedViewport.locked ? (
+                      <div className="text-[10.5px] text-[#fbbf24] font-mono-cad">
+                        Locked ({selectedViewport.modelCenter.x.toFixed(1)}, {selectedViewport.modelCenter.y.toFixed(1)})
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-1">
+                        <NumInput
+                          value={selectedViewport.modelCenter.x}
+                          precision={2}
+                          onCommit={(cx) =>
+                            updateViewportById(activeLayout.id, selectedViewport.id, {
+                              modelCenter: { ...selectedViewport.modelCenter, x: cx },
+                            })
+                          }
+                        />
+                        <NumInput
+                          value={selectedViewport.modelCenter.y}
+                          precision={2}
+                          onCommit={(cy) =>
+                            updateViewportById(activeLayout.id, selectedViewport.id, {
+                              modelCenter: { ...selectedViewport.modelCenter, y: cy },
+                            })
+                          }
+                        />
+                      </div>
+                    )}
                   </PropRow>
                   <div className="space-y-1 pt-1 border-t border-[#282f3c]">
-                    <div className="text-[10px] font-semibold text-[#94a3b8]">VP LAYER VISIBILITY</div>
+                    <div className="text-[10px] font-semibold text-[#94a3b8]">VP LAYER VISIBILITY (VP FREEZE)</div>
                     <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
                       {doc.layers.map((layer) => {
                         const isHidden = (selectedViewport.hiddenLayerIds || []).includes(layer.id);
@@ -2394,7 +2600,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                                 hiddenLayerIds: nextHidden,
                               });
                             }}
-                            title={isHidden ? `Show layer "${layer.name}" in this viewport` : `Hide layer "${layer.name}" in this viewport`}
+                            title={isHidden ? `VP Thaw "${layer.name}" in this viewport` : `VP Freeze "${layer.name}" in this viewport`}
                             className={`px-1.5 py-0.5 rounded text-[10px] border flex items-center gap-1 ${
                               isHidden
                                 ? 'bg-[#11151b] border-[#334155] text-[#64748b] line-through'
@@ -2413,10 +2619,11 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   </div>
                   <button
                     type="button"
+                    disabled={Boolean(selectedViewport.locked)}
                     onClick={() => fitViewportToModelExtents(activeLayout.id, selectedViewport)}
-                    className="w-full py-1 px-2 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] text-[11px] font-medium transition-colors"
+                    className="w-full py-1 px-2 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] text-[11px] font-medium transition-colors disabled:opacity-45 disabled:pointer-events-none"
                   >
-                    Center &amp; Fit Model Extents
+                    {selectedViewport.locked ? 'Viewport Locked (Unlock to Fit)' : 'Center & Fit Model Extents'}
                   </button>
                 </div>
               </div>
@@ -3328,6 +3535,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       <div className="flex items-center gap-1">
                         <select
                           value={String(targetVp.modelScale)}
+                          disabled={Boolean(targetVp.locked)}
                           onChange={(e) => {
                             const nextScale = parseFloat(e.target.value);
                             const ratio = Math.round(1 / nextScale);
@@ -3351,7 +3559,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                               false
                             );
                           }}
-                          className="flex-1 min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                          className="flex-1 min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums disabled:opacity-50"
                         >
                           {!VIEWPORT_SCALE_OPTIONS.some((o) => Math.abs(o.modelScale - targetVp.modelScale) < 1e-6) && (
                             <option value={String(targetVp.modelScale)}>
@@ -3367,6 +3575,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         <input
                           type="text"
                           key={`${targetVp.id}_${targetVp.modelScale}`}
+                          disabled={Boolean(targetVp.locked)}
                           defaultValue={formatViewportScaleLabel(targetVp.modelScale)}
                           onBlur={(e) => {
                             const parsed = parseViewportScaleInput(e.target.value);
@@ -3388,8 +3597,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                               }
                             }
                           }}
-                          title="Custom scale e.g. 1:75 or 1:150"
-                          className="w-14 bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-[#38bdf8] font-mono-cad text-[10px] tabular-nums shrink-0"
+                          title="Custom scale e.g. 1:75 or 1/50xp"
+                          className="w-14 bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-[#38bdf8] font-mono-cad text-[10px] tabular-nums shrink-0 disabled:opacity-50"
                         />
                       </div>
                     </PropRow>
@@ -3425,8 +3634,9 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       </label>
                       <button
                         type="button"
+                        disabled={Boolean(targetVp.locked)}
                         onClick={() => fitViewportToModelExtents(activeLayout.id, targetVp)}
-                        className="px-2 py-0.5 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] font-medium transition-colors"
+                        className="px-2 py-0.5 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] font-medium transition-colors disabled:opacity-45 disabled:pointer-events-none"
                       >
                         Fit Model
                       </button>

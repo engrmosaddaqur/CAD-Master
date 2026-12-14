@@ -162,8 +162,12 @@ export function formatViewportScaleLabel(modelScale: number): string {
 }
 
 export function parseViewportScaleInput(raw: string): number | null {
-  const s = (raw || '').trim();
+  let s = (raw || '').trim();
   if (!s) return null;
+  const hasXp = /xp$/i.test(s);
+  if (hasXp) {
+    s = s.replace(/xp$/i, '').trim();
+  }
   if (s.includes(':')) {
     const [aStr, bStr] = s.split(':');
     const a = parseFloat(aStr);
@@ -173,8 +177,18 @@ export function parseViewportScaleInput(raw: string): number | null {
     }
     return null;
   }
+  if (s.includes('/')) {
+    const [aStr, bStr] = s.split('/');
+    const a = parseFloat(aStr);
+    const b = parseFloat(bStr);
+    if (Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0) {
+      return a / b;
+    }
+    return null;
+  }
   const val = parseFloat(s);
   if (!Number.isFinite(val) || val <= 0) return null;
+  if (hasXp) return val;
   // Treat numbers > 1 (like "50" or "100") as 1:N architectural denominator
   return val > 1 ? 1 / val : val;
 }

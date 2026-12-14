@@ -773,7 +773,10 @@ export interface PaperViewport {
   modelScale: number; // paper mm per model unit
   annoScaleRatio?: number;
   locked?: boolean;
+  on?: boolean;
   showBorder?: boolean;
+  showGrid?: boolean;
+  backgroundColor?: string;
   twistAngle?: number;
   visualStyle?: VisualStyleId;
   hiddenLayerIds?: string[];
@@ -800,6 +803,15 @@ export interface LayoutTab {
   standardScaleLabel?: string;
 }
 
+export interface SelectSimilarSettings {
+  layer: boolean;
+  color: boolean;
+  linetype: boolean;
+  lineweight: boolean;
+  linetypeScale: boolean;
+  objectStyle: boolean;
+}
+
 export interface DraftingSettings {
   snap: boolean;
   grid: boolean;
@@ -818,6 +830,8 @@ export interface DraftingSettings {
   pdmode?: number;
   osnapModes: Record<OSnapMode, boolean>;
   backgroundColor: string;
+  paperBackgroundColor?: string;
+  paperSheetColor?: string;
   crosshairColor: string;
   crosshairSize: number; // 5..100 (% or px)
   pickboxSize?: number; // 4..24 px
@@ -826,6 +840,12 @@ export interface DraftingSettings {
   selectionCycling?: boolean;
   lassoSelect?: boolean;
   selectionPreview?: boolean;
+  selectionPreviewMode?: 0 | 1 | 2 | 3; // 0=Off, 1=No cmd, 2=Active selection cmd, 3=Both
+  pickFirst?: boolean; // PICKFIRST (Noun/Verb pre-selection)
+  pickAdd?: 0 | 1 | 2; // PICKADD (0=Shift to add, 1/2=Additive click, Shift removes)
+  pickAuto?: boolean; // PICKAUTO (Implied Window/Crossing on empty click)
+  pickDrag?: 0 | 1 | 2; // PICKDRAG (0=2-click, 1=Press-and-drag, 2=Hybrid)
+  selectSimilarSettings?: SelectSimilarSettings;
   applySolidFill?: boolean;
   selectionColor: string;
   units: UnitName;

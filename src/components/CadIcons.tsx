@@ -30,9 +30,11 @@ export const UNIVERSAL_CAD_ICON_IDS = [
   // Blocks / Refs / Layers / Properties / Groups (14)
   'BEDIT', 'WBLOCK', 'ATTDEF', 'EATTEDIT', 'XREF', 'ATTACH',
   'LAYER', 'LAYERSTATE', 'LTYPE', 'LWEIGHT', 'PROPERTIES', 'MATCHPROP', 'GROUP', 'UNGROUP',
-  // Inquiry / Selection / Utilities (13)
-  'DIST', 'AREA', 'ID', 'CALIBRATE', 'QSELECT', 'SELECT', 'SELECTALL',
-  'SELECTSIMILAR', 'FENCE', 'INVERTSELECT', 'SELECTPREV', 'FIND', 'OVERKILL',
+  // Inquiry / Selection / Utilities (23)
+  'DIST', 'AREA', 'ID', 'CALIBRATE', 'QSELECT', 'FILTER', 'SELECT', 'SELECTALL', 'DESELECT',
+  'SELECTSIMILAR', 'FENCE', 'WPOLYGON', 'CPOLYGON', 'LASSO', 'SCYCLE',
+  'INVERTSELECT', 'SELECTPREV', 'ISOLATEOBJECTS', 'HIDEOBJECTS', 'UNISOLATEOBJECTS',
+  'PICKFIRST', 'PICKADD', 'FIND', 'OVERKILL',
   // File / Clipboard / Manage (24)
   'NEW', 'OPEN', 'SAVE', 'SAVEAS', 'PRINT', 'UNDO', 'REDO', 'CUT', 'COPY_CLIP',
   'PASTE', 'CUTCLIP', 'CUTBASE', 'COPYCLIP', 'COPYBASE', 'COPYLINK',
@@ -892,6 +894,89 @@ export const CadToolIcon: React.FC<{
           <rect x="5" y="7" width="11" height="11" stroke="#94a3b8" strokeWidth="1.4" strokeDasharray="2 2" />
           <path d="M15 5H10A4 4 0 0 0 6 9" stroke="#38bdf8" strokeWidth="1.7" />
           <polyline points="13,3 15,5 13,7" stroke="#38bdf8" strokeWidth="1.5" />
+        </svg>
+      );
+    case 'FILTER':
+      return (
+        <svg {...p}>
+          <polygon points="3,5 15,5 10.5,11 10.5,18 7.5,16.5 7.5,11" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.18)" />
+          <line x1="14" y1="10" x2="21" y2="10" stroke="#e2e8f0" strokeWidth="1.5" />
+          <line x1="14" y1="14" x2="21" y2="14" stroke="#f59e0b" strokeWidth="1.5" />
+          <line x1="14" y1="18" x2="20" y2="18" stroke="#4ade80" strokeWidth="1.5" />
+        </svg>
+      );
+    case 'DESELECT':
+      return (
+        <svg {...p}>
+          <rect x="4" y="4" width="16" height="16" stroke="#94a3b8" strokeWidth="1.4" strokeDasharray="3 2" />
+          <line x1="8.5" y1="8.5" x2="15.5" y2="15.5" stroke="#f87171" strokeWidth="1.8" />
+          <line x1="15.5" y1="8.5" x2="8.5" y2="15.5" stroke="#f87171" strokeWidth="1.8" />
+        </svg>
+      );
+    case 'WPOLYGON':
+      return (
+        <svg {...p}>
+          <polygon points="4,8 12,4 20,9 17,19 6,18" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.22)" />
+          <rect x="10" y="10" width="4" height="4" stroke="#e2e8f0" strokeWidth="1.3" />
+        </svg>
+      );
+    case 'CPOLYGON':
+      return (
+        <svg {...p}>
+          <polygon points="4,8 12,4 20,9 17,19 6,18" stroke="#22c55e" strokeWidth="1.6" strokeDasharray="3 2" fill="rgba(34,197,94,0.2)" />
+          <line x1="3" y1="15" x2="15" y2="7" stroke="#e2e8f0" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'LASSO':
+      return (
+        <svg {...p}>
+          <path d="M7 6C4 8 4 15 9 17C14 19 20 15 19 10C18 5 11 4 7 6Z" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.16)" />
+          <circle cx="7" cy="17" r="2" stroke="#f59e0b" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'SCYCLE':
+      return (
+        <svg {...p}>
+          <rect x="5" y="9" width="9" height="9" stroke="#e2e8f0" strokeWidth="1.4" fill="rgba(22,26,33,0.8)" />
+          <rect x="10" y="5" width="9" height="9" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.25)" />
+        </svg>
+      );
+    case 'ISOLATEOBJECTS':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="10" r="5" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.22)" />
+          <path d="M9.5 15H14.5M10 18H14" stroke="#f59e0b" strokeWidth="1.6" />
+          <circle cx="5" cy="6" r="1.3" fill="#4ade80" />
+        </svg>
+      );
+    case 'HIDEOBJECTS':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="10" r="5" stroke="#64748b" strokeWidth="1.5" strokeDasharray="2.5 2" />
+          <path d="M9.5 15H14.5M10 18H14" stroke="#64748b" strokeWidth="1.5" />
+          <line x1="5" y1="19" x2="19" y2="5" stroke="#f87171" strokeWidth="1.7" />
+        </svg>
+      );
+    case 'UNISOLATEOBJECTS':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="10" r="5" stroke="#4ade80" strokeWidth="1.6" fill="rgba(74,222,128,0.2)" />
+          <path d="M9.5 15H14.5M10 18H14" stroke="#e2e8f0" strokeWidth="1.6" />
+          <path d="M12 2V4M4 10H6M18 10H20" stroke="#facc15" strokeWidth="1.5" />
+        </svg>
+      );
+    case 'PICKFIRST':
+      return (
+        <svg {...p}>
+          <rect x="4" y="4" width="10" height="10" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.18)" />
+          <polyline points="11,11 19,15 15,16.5 13.5,20" stroke="#e2e8f0" strokeWidth="1.5" fill="#e2e8f0" />
+        </svg>
+      );
+    case 'PICKADD':
+      return (
+        <svg {...p}>
+          <rect x="4" y="6" width="9" height="9" stroke="#38bdf8" strokeWidth="1.5" />
+          <path d="M16 11V19M12 15H20" stroke="#4ade80" strokeWidth="1.9" />
         </svg>
       );
     case 'FIND':

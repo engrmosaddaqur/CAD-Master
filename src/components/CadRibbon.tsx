@@ -1166,10 +1166,36 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 onClick={() => openSys('group', 'GROUP')}
               />
               <div className="flex flex-col justify-between py-0.5">
-                <MiniBtn
+                <SplitMiniBtn
                   icon={<CadToolIcon command="QSELECT" size={12} />}
-                  label="Quick Sel"
+                  label="Select"
+                  active={activeCommand === 'SELECT' || activeCommand === 'WPOLYGON' || activeCommand === 'CPOLYGON' || activeCommand === 'FENCE'}
+                  menuOpen={openMenu?.id === 'home-select-menu'}
                   onClick={() => runCmd('QSELECT')}
+                  onToggleMenu={(el) =>
+                    toggleMenu(
+                      'home-select-menu',
+                      el,
+                      () => (
+                        <>
+                          <DropdownSection label="Universal Selection" />
+                          <DropdownItem icon={<CadToolIcon command="QSELECT" size={12} />} label="Quick Select..." hint="QS" onClick={() => runCmd('QSELECT')} />
+                          <DropdownItem icon={<CadToolIcon command="FILTER" size={12} />} label="Selection Filter..." hint="FI" onClick={() => runCmd('FILTER')} />
+                          <DropdownItem icon={<CadToolIcon command="SELECTSIMILAR" size={12} />} label="Select Similar" hint="SS" onClick={() => runCmd('SELECTSIMILAR')} />
+                          <DropdownDivider />
+                          <DropdownItem icon={<CadToolIcon command="QSELECT" size={12} />} label="Select Objects (W/C/F/WP/CP)" hint="SEL" onClick={() => runCmd('SELECT')} />
+                          <DropdownItem icon={<CadToolIcon command="WPOLYGON" size={12} />} label="Window Polygon" hint="WP" onClick={() => runCmd('WPOLYGON')} />
+                          <DropdownItem icon={<CadToolIcon command="CPOLYGON" size={12} />} label="Crossing Polygon" hint="CPOLY" onClick={() => runCmd('CPOLYGON')} />
+                          <DropdownItem icon={<CadToolIcon command="DESELECT" size={12} />} label="Deselect All" hint="Esc" onClick={() => runCmd('DESELECT')} />
+                          <DropdownDivider />
+                          <DropdownItem icon={<CadToolIcon command="ISOLATEOBJECTS" size={12} />} label="Isolate Objects" hint="ISOLATE" onClick={() => runCmd('ISOLATEOBJECTS')} />
+                          <DropdownItem icon={<CadToolIcon command="HIDEOBJECTS" size={12} />} label="Hide Objects" hint="HIDEOBJ" onClick={() => runCmd('HIDEOBJECTS')} />
+                          <DropdownItem icon={<CadToolIcon command="UNISOLATEOBJECTS" size={12} />} label="End Isolation" hint="UNISOLATE" onClick={() => runCmd('UNISOLATEOBJECTS')} />
+                        </>
+                      ),
+                      230
+                    )
+                  }
                 />
                 <MiniBtn
                   icon={<CadToolIcon command="UNGROUP" size={12} />}
@@ -2212,19 +2238,25 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
       {
         id: 'exp-select',
         title: 'Selection & Layout',
-        expandedWidth: 204,
+        expandedWidth: 274,
         collapsedWidth: 70,
         collapsedIcon: <CadToolIcon command="QSELECT" size={22} />,
         renderContent: () => (
           <div className="flex items-stretch gap-0.5 h-full">
             <LargeBtn icon={<CadToolIcon command="QSELECT" size={22} />} label="Quick Sel" onClick={() => runCmd('QSELECT')} />
+            <LargeBtn icon={<CadToolIcon command="FILTER" size={22} />} label="Filter" onClick={() => runCmd('FILTER')} />
             <div className="flex flex-col justify-between py-0.5">
               <MiniBtn icon={<CadToolIcon command="FENCE" size={12} />} label="Fence" active={activeCommand === 'FENCE'} onClick={() => runCmd('FENCE')} />
-              <MiniBtn icon={<CadToolIcon command="SELECTSIMILAR" size={12} />} label="Similar" active={activeCommand === 'SELECTSIMILAR'} onClick={() => runCmd('SELECTSIMILAR')} />
-              <MiniBtn icon={<CadToolIcon command="SELECTPREV" size={12} />} label="Previous" onClick={() => runCmd('SELECTPREV')} />
+              <MiniBtn icon={<CadToolIcon command="WPOLYGON" size={12} />} label="WPoly" active={activeCommand === 'WPOLYGON'} onClick={() => runCmd('WPOLYGON')} />
+              <MiniBtn icon={<CadToolIcon command="CPOLYGON" size={12} />} label="CPoly" active={activeCommand === 'CPOLYGON'} onClick={() => runCmd('CPOLYGON')} />
             </div>
             <div className="flex flex-col justify-between py-0.5">
+              <MiniBtn icon={<CadToolIcon command="SELECTSIMILAR" size={12} />} label="Similar" active={activeCommand === 'SELECTSIMILAR'} onClick={() => runCmd('SELECTSIMILAR')} />
+              <MiniBtn icon={<CadToolIcon command="SELECTPREV" size={12} />} label="Previous" onClick={() => runCmd('SELECTPREV')} />
               <MiniBtn icon={<CadToolIcon command="INVERTSELECT" size={12} />} label="Invert" onClick={() => runCmd('INVERTSELECT')} />
+            </div>
+            <div className="flex flex-col justify-between py-0.5">
+              <MiniBtn icon={<CadToolIcon command="ISOLATEOBJECTS" size={12} />} label="Isolate" onClick={() => runCmd('ISOLATEOBJECTS')} />
               <MiniBtn icon={<CadToolIcon command="VPORTS" size={12} />} label="Multi-VP" onClick={() => (onOpenMultiViewport ? onOpenMultiViewport() : runCmd('VPORTS'))} />
               <MiniBtn icon={<CadToolIcon command="UI_MODEL_PAPER" size={12} />} label="Space" onClick={onToggleModelPaper} />
             </div>
@@ -2312,6 +2344,16 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                           icon={<CadToolIcon command="PSPACE" size={12} />}
                           label="Return to Paper Space (PSPACE)"
                           onClick={() => runCmd('PSPACE')}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="VPMAX" size={12} />}
+                          label="Maximize Viewport (VPMAX)"
+                          onClick={() => runCmd('VPMAX')}
+                        />
+                        <DropdownItem
+                          icon={<CadToolIcon command="VPMIN" size={12} />}
+                          label="Restore Viewport (VPMIN)"
+                          onClick={() => runCmd('VPMIN')}
                         />
                       </>
                     ),

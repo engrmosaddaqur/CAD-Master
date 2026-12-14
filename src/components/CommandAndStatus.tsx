@@ -7,14 +7,22 @@ import {
   Maximize,
   Menu,
   Maximize2,
+  Minimize2,
   ScanSearch,
   ZoomIn,
   ZoomOut,
   RotateCcw,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import { getCommandSuggestions, resolveCommandInput } from '../engine/commands';
 import { formatLinearValue, getUnitDefinition } from '../engine/units';
 import { DEFAULT_ANNO_SCALES } from '../engine/templates';
+import {
+  VIEWPORT_SCALE_OPTIONS,
+  formatViewportScaleLabel,
+  parseViewportScaleInput,
+} from '../engine/multiViewport';
 import {
   DropdownDivider,
   DropdownItem,
@@ -23,7 +31,14 @@ import {
 } from './UniversalWindow';
 import type { CadCommandId, CommandDefinition } from '../engine/commands';
 import type { WorkspaceProfile } from '../engine/workspaceManager';
-import type { DraftingSettings, OSnapMode, Point2D, UnitName, VisualStyleId } from '../engine/types';
+import type {
+  DraftingSettings,
+  OSnapMode,
+  PaperViewport,
+  Point2D,
+  UnitName,
+  VisualStyleId,
+} from '../engine/types';
 
 export interface CommandLogEntry {
   id: string;
@@ -48,6 +63,7 @@ export interface StatusBarVisibility {
   units: boolean;
   space: boolean;
   zoom: boolean;
+  vpScale: boolean;
   workspace: boolean;
 }
 
@@ -68,6 +84,7 @@ const DEFAULT_STATUS_VIS: StatusBarVisibility = {
   units: true,
   space: true,
   zoom: true,
+  vpScale: true,
   workspace: true,
 };
 
@@ -148,6 +165,7 @@ interface CommandAndStatusProps {
   multiSelectMode?: boolean;
   selectedCount?: number;
   onToggleMultiSelect?: () => void;
+  isolatedHiddenCount?: number;
   touchCrosshairMode?: boolean;
   onToggleTouchCrosshair?: () => void;
   onOpenGuide?: () => void;
@@ -165,9 +183,15 @@ interface CommandAndStatusProps {
   onOpenWorkspaceSaveAs?: () => void;
   onOpenWorkspaceSettings?: () => void;
   onOpenWorkspaceCustomize?: () => void;
+  inPaperLayout?: boolean;
+  activePaperViewport?: PaperViewport | null;
+  isViewportMaximized?: boolean;
+  onChangeViewportScale?: (modelScale: number) => void;
+  onToggleViewportLock?: () => void;
+  onToggleViewportMaximize?: () => void;
 }
 
-type StatusMenuId = 'snap' | 'polar' | 'osnap' | 'anno' | 'visual' | 'units' | 'zoom' | 'workspace' | 'customize';
+type StatusMenuId = 'snap' | 'polar' | 'osnap' | 'anno' | 'vpScale' | 'visual' | 'units' | 'zoom' | 'workspace' | 'isolate' | 'customize';
 
 export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   logs,
@@ -197,6 +221,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   multiSelectMode = false,
   selectedCount = 0,
   onToggleMultiSelect,
+  isolatedHiddenCount = 0,
   touchCrosshairMode = false,
   onToggleTouchCrosshair,
   onOpenGuide,
@@ -214,6 +239,12 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   onOpenWorkspaceSaveAs,
   onOpenWorkspaceSettings,
   onOpenWorkspaceCustomize,
+  inPaperLayout = false,
+  activePaperViewport = null,
+  isViewportMaximized = false,
+  onChangeViewportScale,
+  onToggleViewportLock,
+  onToggleViewportMaximize,
 }) => {
   const [input, setInput] = useState('');
   const [historyIdx, setHistoryIdx] = useState(-1);
@@ -223,6 +254,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   const [suggestionNavigated, setSuggestionNavigated] = useState(false);
   const [vis, setVis] = useState<StatusBarVisibility>(loadStatusVisibility);
   const [statusMenu, setStatusMenu] = useState<{ id: StatusMenuId; anchor: HTMLElement } | null>(null);
+  const [customVpScaleInput, setCustomVpScaleInput] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const scales = annoScaleList && annoScaleList.length > 0 ? annoScaleList : DEFAULT_ANNO_SCALES;
@@ -508,6 +540,77 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       );
     }
 
+    if (statusMenu.id === 'vpScale' && activePaperViewport) {
+      const vpLocked = Boolean(activePaperViewport.locked);
+      const applyCustom = () => {
+        const parsed = parseViewportScaleInput(customVpScaleInput);
+        if (parsed && parsed > 0) {
+          onChangeViewportScale?.(parsed);
+          setCustomVpScaleInput('');
+          close();
+        }
+      };
+      return (
+        <>
+          <DropdownSection
+            label={`VP Scale · ${activePaperViewport.name || 'Viewport'}${vpLocked ? ' (Locked)' : ''}`}
+          />
+          {vpLocked && (
+            <div className="px-2.5 py-1.5 text-[10.5px] text-[#fbbf24] bg-[#f59e0b]/10 border-b border-[#2c3340] flex items-center justify-between gap-2">
+              <span>Viewport locked</span>
+              {onToggleViewportLock && (
+                <button
+                  type="button"
+                  onClick={() => onToggleViewportLock()}
+                  className="px-1.5 py-0.5 rounded bg-[#f59e0b]/25 hover:bg-[#f59e0b]/40 text-[#fde68a] font-semibold"
+                >
+                  Unlock
+                </button>
+              )}
+            </div>
+          )}
+          {VIEWPORT_SCALE_OPTIONS.map((opt) => (
+            <DropdownItem
+              key={opt.label}
+              label={opt.label}
+              hint={`×${opt.modelScale}`}
+              disabled={vpLocked}
+              checked={Math.abs(activePaperViewport.modelScale - opt.modelScale) < 1e-6}
+              onClick={() => {
+                onChangeViewportScale?.(opt.modelScale);
+                close();
+              }}
+            />
+          ))}
+          <DropdownDivider />
+          <div className="px-2 py-1.5 flex items-center gap-1">
+            <input
+              type="text"
+              value={customVpScaleInput}
+              disabled={vpLocked}
+              onChange={(e) => setCustomVpScaleInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  applyCustom();
+                }
+              }}
+              placeholder="1:75 or 1/50xp"
+              className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#101319] border border-[#364052] text-[11px] font-mono-cad text-white disabled:opacity-50"
+            />
+            <button
+              type="button"
+              disabled={vpLocked}
+              onClick={applyCustom}
+              className="px-2 py-0.5 rounded bg-[#38bdf8]/20 hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#38bdf8] text-[10.5px] font-semibold disabled:opacity-40"
+            >
+              Set
+            </button>
+          </div>
+        </>
+      );
+    }
+
     if (statusMenu.id === 'visual') {
       return (
         <>
@@ -633,6 +736,67 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       );
     }
 
+    if (statusMenu.id === 'isolate') {
+      return (
+        <>
+          <DropdownSection label="Object Isolation & Selection" />
+          <DropdownItem
+            label="Isolate Selected Objects"
+            hint="ISOLATE"
+            disabled={selectedCount === 0}
+            onClick={() => {
+              onExecuteCommand?.('ISOLATEOBJECTS');
+              close();
+            }}
+          />
+          <DropdownItem
+            label="Hide Selected Objects"
+            hint="HIDEOBJ"
+            disabled={selectedCount === 0}
+            onClick={() => {
+              onExecuteCommand?.('HIDEOBJECTS');
+              close();
+            }}
+          />
+          <DropdownItem
+            label={`End Object Isolation${isolatedHiddenCount > 0 ? ` (${isolatedHiddenCount} hidden)` : ''}`}
+            hint="UNISOLATE"
+            disabled={isolatedHiddenCount === 0}
+            onClick={() => {
+              onExecuteCommand?.('UNISOLATEOBJECTS');
+              close();
+            }}
+          />
+          <DropdownDivider />
+          <DropdownItem
+            label="Object Selection Filters..."
+            hint="FI"
+            onClick={() => {
+              onExecuteCommand?.('FILTER');
+              close();
+            }}
+          />
+          <DropdownItem
+            label="Quick Select..."
+            hint="QS"
+            onClick={() => {
+              onExecuteCommand?.('QSELECT');
+              close();
+            }}
+          />
+          <DropdownItem
+            label="Select Similar"
+            hint="SS"
+            disabled={selectedCount === 0}
+            onClick={() => {
+              onExecuteCommand?.('SELECTSIMILAR');
+              close();
+            }}
+          />
+        </>
+      );
+    }
+
     // customize
     const toggleItems: Array<{ key: keyof StatusBarVisibility; label: string }> = [
       { key: 'coords', label: 'Coordinates (X, Y, Z)' },
@@ -647,6 +811,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       { key: 'quickProps', label: 'Quick Properties (QP)' },
       { key: 'selectionModes', label: 'Selection & Markup Modes' },
       { key: 'annoScale', label: 'Annotation Scale' },
+      { key: 'vpScale', label: 'Viewport Scale & Lock' },
       { key: 'visualStyle', label: 'Visual Style' },
       { key: 'units', label: 'Drawing Units' },
       { key: 'space', label: 'Model / Paper Space' },
@@ -954,6 +1119,66 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               onToggleMenu={(el) => toggleStatusMenu('anno', el)}
             />
           )}
+          {vis.vpScale && inPaperLayout && activePaperViewport && (
+            <>
+              {onToggleViewportMaximize && (
+                <button
+                  type="button"
+                  dir="ltr"
+                  aria-pressed={isViewportMaximized}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleViewportMaximize();
+                  }}
+                  title={isViewportMaximized ? 'Minimize Viewport (VPMIN)' : 'Maximize Viewport (VPMAX)'}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap shrink-0 flex items-center gap-1 transition-colors ${
+                    isViewportMaximized
+                      ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/70'
+                      : 'bg-[#171a20] text-[#94a3b8] border-[#2e3440] hover:text-white'
+                  }`}
+                >
+                  {isViewportMaximized ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
+                  <span className="hidden sm:inline">{isViewportMaximized ? 'VPMIN' : 'VPMAX'}</span>
+                </button>
+              )}
+              {onToggleViewportLock && (
+                <button
+                  type="button"
+                  dir="ltr"
+                  aria-pressed={Boolean(activePaperViewport.locked)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleViewportLock();
+                  }}
+                  title={
+                    activePaperViewport.locked
+                      ? `Viewport "${activePaperViewport.name || 'Viewport'}" Locked — click to Unlock (VPLOCK)`
+                      : `Viewport "${activePaperViewport.name || 'Viewport'}" Unlocked — click to Lock scale & pan (VPLOCK)`
+                  }
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap shrink-0 flex items-center gap-1 transition-colors ${
+                    activePaperViewport.locked
+                      ? 'bg-[#f59e0b]/20 text-[#fbbf24] border-[#f59e0b]/60'
+                      : 'bg-[#171a20] text-[#94a3b8] border-[#2e3440] hover:text-white'
+                  }`}
+                >
+                  {activePaperViewport.locked ? <Lock size={11} /> : <Unlock size={11} />}
+                </button>
+              )}
+              <StatusSplitPill
+                label={formatViewportScaleLabel(activePaperViewport.modelScale)}
+                title={`Viewport Scale (${activePaperViewport.name || 'Viewport'})${
+                  activePaperViewport.locked ? ' [LOCKED]' : ''
+                } — click to pick preset or enter Nxp`}
+                tone={activePaperViewport.locked ? 'amber' : 'sky'}
+                mono
+                menuOpen={statusMenu?.id === 'vpScale'}
+                onClick={() => {}}
+                onToggleMenu={(el) => toggleStatusMenu('vpScale', el)}
+              />
+            </>
+          )}
 
           <div className="w-px h-3.5 bg-[#323a48] mx-0.5 shrink-0" />
 
@@ -994,6 +1219,20 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           )}
           {vis.selectionModes && (
             <>
+              <StatusSplitToggle
+                label={isolatedHiddenCount > 0 ? `ISOLATE (${isolatedHiddenCount})` : 'ISOLATE'}
+                active={isolatedHiddenCount > 0}
+                title={
+                  isolatedHiddenCount > 0
+                    ? `${isolatedHiddenCount} object(s) hidden — click to End Isolation (UNISOLATEOBJECTS)`
+                    : 'Isolate Selected Objects (ISOLATEOBJECTS) — click arrow for Hide / Filter'
+                }
+                menuOpen={statusMenu?.id === 'isolate'}
+                onToggle={() =>
+                  onExecuteCommand?.(isolatedHiddenCount > 0 ? 'UNISOLATEOBJECTS' : 'ISOLATEOBJECTS')
+                }
+                onToggleMenu={(el) => toggleStatusMenu('isolate', el)}
+              />
               <StatusToggleBtn
                 label="LASSO"
                 active={Boolean(settings.lassoSelect)}
@@ -1010,7 +1249,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                 <StatusToggleBtn
                   label={selectedCount > 0 ? `MULTI (${selectedCount})` : 'MULTI'}
                   active={multiSelectMode}
-                  title="Auto Multi-Select Mode"
+                  title="Additive Pick Mode (PICKADD): Shift-click removes, or toggles Shift-to-Add"
                   onClick={onToggleMultiSelect}
                 />
               )}
@@ -1073,8 +1312,16 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           {vis.grid && (
             <StatusToggleBtn
               label="GRID"
-              active={settings.grid}
-              title="Grid Display (F7)"
+              active={
+                inPaperLayout && isModelSpace && activePaperViewport
+                  ? activePaperViewport.showGrid ?? settings.grid
+                  : settings.grid
+              }
+              title={
+                inPaperLayout && isModelSpace && activePaperViewport
+                  ? `Viewport Grid Display (${activePaperViewport.name || 'Viewport'}) (F7)`
+                  : 'Grid Display (F7)'
+              }
               onClick={() => onToggleSetting('grid')}
             />
           )}

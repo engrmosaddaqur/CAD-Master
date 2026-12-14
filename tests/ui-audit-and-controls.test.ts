@@ -391,3 +391,235 @@ test('Workspace Manager enforces Drafting & Annotation, CAD Classic, 3D Modeling
 });
 
 
+test('Universal selection system supports PICKADD/PICKSTYLE/SELECTSIMILAR/QSELECT/FILTER/ISOLATE parity', async () => {
+  const {
+    applyPickToSelection,
+    evaluateSelectionFilter,
+    expandSelectionIdsWithGroups,
+    filterEntitiesForQuickSelectAdvanced,
+    matchSimilarEntities,
+    summarizeSelection,
+  } = await import('../src/engine/selectionSystem.ts');
+  const { createBlankMetricDocument } = await import('../src/engine/templates.ts');
+
+  const doc = createBlankMetricDocument();
+  const l1 = {
+    id: 'e_l1',
+    type: 'line' as const,
+    layerId: '0',
+    color: 'BYLAYER',
+    linetype: 'Continuous' as const,
+    lineweight: -1,
+    transparency: 0,
+    p1: { x: 0, y: 0 },
+    p2: { x: 100, y: 0 },
+  };
+  const l2 = {
+    id: 'e_l2',
+    type: 'line' as const,
+    layerId: '0',
+    color: '#ff0000',
+    linetype: 'Dashed' as const,
+    lineweight: 0.5,
+    transparency: 0,
+    linetypeScale: 2,
+    p1: { x: 0, y: 50 },
+    p2: { x: 250, y: 50 },
+  };
+  const c1 = {
+    id: 'e_c1',
+    type: 'circle' as const,
+    layerId: 'dims',
+    color: '#00ff00',
+    linetype: 'Continuous' as const,
+    lineweight: 0.25,
+    transparency: 0,
+    center: { x: 200, y: 200 },
+    radius: 50,
+  };
+  const b1 = {
+    id: 'e_b1',
+    type: 'blockref' as const,
+    layerId: '0',
+    color: 'BYLAYER',
+    linetype: 'Continuous' as const,
+    lineweight: -1,
+    transparency: 0,
+    blockName: 'DOOR_SINGLE',
+    position: { x: 10, y: 10 },
+    scaleX: 1,
+    scaleY: 1,
+    rotation: 0,
+  };
+  const t1 = {
+    id: 'e_t1',
+    type: 'text' as const,
+    layerId: '0',
+    color: 'BYLAYER',
+    linetype: 'Continuous' as const,
+    lineweight: -1,
+    transparency: 0,
+    position: { x: 0, y: 0 },
+    text: 'LEVEL 01 PLAN',
+    height: 120,
+    rotation: 0,
+    align: 'left' as const,
+    styleId: 'txt_standard',
+  };
+  const allEnts = [l1, l2, c1, b1, t1];
+  const layers = [
+    ...doc.layers,
+    { id: 'dims', name: 'A-DIMS', color: '#00ff00', visible: true, frozen: false, locked: true, linetype: 'Continuous' as const, lineweight: 0.25, transparency: 0 },
+  ];
+
+  // 1. SELECTSIMILAR criteria
+  const simDefault = matchSimilarEntities([l1], allEnts, undefined, layers);
+  assert.deepEqual(simDefault.map((e) => e.id), ['e_l1', 'e_l2']);
+  const simColorStrict = matchSimilarEntities([l1], allEnts, { layer: true, color: true }, layers);
+  assert.deepEqual(simColorStrict.map((e) => e.id), ['e_l1']);
+
+  // 2. Group expansion & PICKSTYLE
+  const groups = [{ id: 'g1', name: 'GRP1', entityIds: ['e_l1', 'e_l2'], selectable: true }];
+  assert.deepEqual(Array.from(expandSelectionIdsWithGroups(['e_l1'], groups, true)).sort(), ['e_l1', 'e_l2']);
+  assert.deepEqual(Array.from(expandSelectionIdsWithGroups(['e_l1'], groups, false)), ['e_l1']);
+
+  // 3. applyPickToSelection honoring PICKADD (0/1/2), Shift-remove, and command Add/Remove sub-modes
+  const p0Replace = applyPickToSelection({
+    currentSelectedIds: new Set(['e_c1']),
+    pickedId: 'e_l1',
+    groups,
+    pickStyleGroup: true,
+    pickAdd: 0,
+    shiftKey: false,
+    inCmdSelect: false,
+  });
+  assert.equal(p0Replace.action, 'replaced');
+  assert.deepEqual(Array.from(p0Replace.nextSelectedIds).sort(), ['e_l1', 'e_l2']);
+
+  const p2Add = applyPickToSelection({
+    currentSelectedIds: new Set(['e_c1']),
+    pickedId: 'e_l1',
+    groups,
+    pickStyleGroup: false,
+    pickAdd: 2,
+    shiftKey: false,
+    inCmdSelect: false,
+  });
+  assert.equal(p2Add.action, 'added');
+  assert.deepEqual(Array.from(p2Add.nextSelectedIds).sort(), ['e_c1', 'e_l1']);
+
+  const p2ShiftRemove = applyPickToSelection({
+    currentSelectedIds: new Set(['e_c1', 'e_l1']),
+    pickedId: 'e_l1',
+    groups,
+    pickStyleGroup: false,
+    pickAdd: 2,
+    shiftKey: true,
+    inCmdSelect: false,
+  });
+  assert.equal(p2ShiftRemove.action, 'removed');
+  assert.deepEqual(Array.from(p2ShiftRemove.nextSelectedIds), ['e_c1']);
+
+  const cmdRemove = applyPickToSelection({
+    currentSelectedIds: new Set(['e_c1', 'e_l1', 'e_l2']),
+    pickedId: 'e_l1',
+    groups,
+    pickStyleGroup: true,
+    pickAdd: 0,
+    shiftKey: false,
+    inCmdSelect: true,
+    cmdSubMode: 'remove',
+  });
+  assert.equal(cmdRemove.action, 'removed');
+  assert.deepEqual(Array.from(cmdRemove.nextSelectedIds), ['e_c1']);
+
+  // 4. Advanced Quick Select with wildcards & Current Selection scope
+  const qsDoor = filterEntitiesForQuickSelectAdvanced(allEnts, {
+    applyTo: 'entire',
+    entityType: 'blockref',
+    layerId: 'ALL',
+    color: 'ALL',
+    linetype: 'ALL',
+    textOrBlockOperator: 'equals',
+    textOrBlockQuery: 'DOOR_*',
+  });
+  assert.deepEqual(qsDoor.map((e) => e.id), ['e_b1']);
+
+  const qsCurrent = filterEntitiesForQuickSelectAdvanced(allEnts, {
+    applyTo: 'current',
+    currentSelectedIds: new Set(['e_l2', 'e_c1']),
+    entityType: 'ALL',
+    layerId: 'ALL',
+    color: 'ALL',
+    linetype: 'ALL',
+    excludeLocked: true,
+    lockedLayerIds: new Set(['dims']),
+  });
+  assert.deepEqual(qsCurrent.map((e) => e.id), ['e_l2']);
+
+  // 5. FILTER multi-rule AND/OR evaluation including geometric metrics
+  const fltLongLines = evaluateSelectionFilter(
+    allEnts,
+    layers,
+    doc.blocks,
+    'AND',
+    [
+      { id: 'r1', field: 'type', operator: '=', value: 'line' },
+      { id: 'r2', field: 'length', operator: '>', value: '150' },
+    ],
+    false
+  );
+  assert.deepEqual(fltLongLines.map((e) => e.id), ['e_l2']);
+
+  const fltOr = evaluateSelectionFilter(
+    allEnts,
+    layers,
+    doc.blocks,
+    'OR',
+    [
+      { id: 'r1', field: 'blockName', operator: '=', value: 'DOOR_*' },
+      { id: 'r2', field: 'text', operator: 'contains', value: 'LEVEL' },
+    ],
+    false
+  );
+  assert.deepEqual(fltOr.map((e) => e.id), ['e_b1', 'e_t1']);
+
+  // 6. Selection summary & command registry
+  assert.deepEqual(summarizeSelection(allEnts, new Set(['e_l1', 'e_l2'])), {
+    count: 2,
+    summaryLabel: '2 LINEs',
+  });
+
+  for (const [alias, expected] of [
+    ['SELECT', 'SELECT'],
+    ['FI', 'FILTER'],
+    ['FILTER', 'FILTER'],
+    ['DESELECT', 'DESELECT'],
+    ['PICKFIRST', 'PICKFIRST'],
+    ['PICKADD', 'PICKADD'],
+    ['ISOLATEOBJECTS', 'ISOLATEOBJECTS'],
+    ['ISOLATE', 'ISOLATEOBJECTS'],
+    ['HIDEOBJECTS', 'HIDEOBJECTS'],
+    ['UNISOLATEOBJECTS', 'UNISOLATEOBJECTS'],
+    ['UNISOLATE', 'UNISOLATEOBJECTS'],
+  ] as const) {
+    assert.equal(resolveCommandInput(alias)?.id, expected, `Alias ${alias} should resolve to ${expected}`);
+  }
+
+  // 7. UI & App wiring checks
+  const appSrc = readSrc('src/App.tsx');
+  assert.match(appSrc, /<SelectionFilterModal\b/);
+  assert.match(appSrc, /isolatedHiddenCount=\{isolatedHiddenIds\.size\}/);
+  assert.match(appSrc, /currentSelectedIds=\{selectedIds\}/);
+
+  const modalsSrc = readSrc('src/components/CadModals.tsx');
+  assert.match(modalsSrc, /export const SelectionFilterModal/);
+  assert.match(modalsSrc, /Selection modes \(AutoCAD System Vars\)/);
+
+  const statusSrc = readSrc('src/components/CommandAndStatus.tsx');
+  assert.match(statusSrc, /ISOLATEOBJECTS/);
+  assert.match(statusSrc, /UNISOLATEOBJECTS/);
+});
+
+
+

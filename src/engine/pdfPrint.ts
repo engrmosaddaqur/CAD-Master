@@ -766,25 +766,27 @@ function buildPdfPageContent(
             ])
           : null;
 
-      ops.push('q');
-      if (clipPolyPt) {
-        ops.push(`${clipPolyPt[0][0].toFixed(2)} ${clipPolyPt[0][1].toFixed(2)} m`);
-        for (let ci = 1; ci < clipPolyPt.length; ci++) {
-          ops.push(`${clipPolyPt[ci][0].toFixed(2)} ${clipPolyPt[ci][1].toFixed(2)} l`);
+      if (vp.on !== false) {
+        ops.push('q');
+        if (clipPolyPt) {
+          ops.push(`${clipPolyPt[0][0].toFixed(2)} ${clipPolyPt[0][1].toFixed(2)} m`);
+          for (let ci = 1; ci < clipPolyPt.length; ci++) {
+            ops.push(`${clipPolyPt[ci][0].toFixed(2)} ${clipPolyPt[ci][1].toFixed(2)} l`);
+          }
+          ops.push('h W n');
+        } else {
+          ops.push(`${vxPt.toFixed(2)} ${vyPt.toFixed(2)} ${vwPt.toFixed(2)} ${vhPt.toFixed(2)} re W n`);
         }
-        ops.push('h W n');
-      } else {
-        ops.push(`${vxPt.toFixed(2)} ${vyPt.toFixed(2)} ${vwPt.toFixed(2)} ${vhPt.toFixed(2)} re W n`);
+        emitPdfEntities(
+          vpEntities,
+          (p) => [
+            vpCxPt + (p.x - vp.modelCenter.x) * vpScalePt,
+            vpCyPt + (p.y - vp.modelCenter.y) * vpScalePt,
+          ],
+          vpScalePt
+        );
+        ops.push('Q');
       }
-      emitPdfEntities(
-        vpEntities,
-        (p) => [
-          vpCxPt + (p.x - vp.modelCenter.x) * vpScalePt,
-          vpCyPt + (p.y - vp.modelCenter.y) * vpScalePt,
-        ],
-        vpScalePt
-      );
-      ops.push('Q');
 
       if (vp.showBorder !== false) {
         ops.push('0.25 0.3 0.38 RG 0.65 w [] 0 d /GS100 gs');

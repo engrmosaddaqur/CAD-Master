@@ -16,7 +16,24 @@ import {
 import { exportToSvg } from '../engine/svgExchange';
 import { saveLocalFileWithPicker, shareLocalFile } from '../engine/localFile';
 import { renderCadViewport } from '../engine/renderer';
-import { filterEntitiesForQuickSelect, formatDimensionText, getDocumentBBox } from '../engine/math';
+import { formatDimensionText, getDocumentBBox } from '../engine/math';
+import {
+  DEFAULT_SELECT_SIMILAR_SETTINGS,
+  evaluateSelectionFilter,
+  filterEntitiesForQuickSelectAdvanced,
+  loadNamedSelectionFilters,
+  normalizeSelectSimilarSettings,
+  saveNamedSelectionFilters,
+  type NamedSelectionFilter,
+  type PickAddMode,
+  type PickDragMode,
+  type QuickSelectOperator,
+  type SelectionFilterCombinator,
+  type SelectionFilterField,
+  type SelectionFilterOperator,
+  type SelectionFilterRule,
+  type SelectionPreviewMode,
+} from '../engine/selectionSystem';
 import {
   UNIT_LIST,
   UNIT_PRESETS,
@@ -93,6 +110,7 @@ export type ActiveModalType =
   | 'workspace_save_as'
   | 'workspace_settings'
   | 'qselect'
+  | 'filter'
   | 'multi_viewport'
   | 'text_prompt'
   | 'array_prompt'
@@ -1814,11 +1832,19 @@ export const WorkspaceSettingsModal: React.FC<{
     selectionCycling: doc.settings.selectionCycling !== false,
     lassoSelect: Boolean(doc.settings.lassoSelect),
     selectionPreview: doc.settings.selectionPreview !== false,
+    selectionPreviewMode: doc.settings.selectionPreviewMode ?? (doc.settings.selectionPreview === false ? 0 : 3),
+    pickFirst: doc.settings.pickFirst !== false,
+    pickAdd: doc.settings.pickAdd ?? (multiSelectMode ? 2 : 0),
+    pickAuto: doc.settings.pickAuto !== false,
+    pickDrag: doc.settings.pickDrag ?? 2,
+    selectSimilarSettings: normalizeSelectSimilarSettings(doc.settings.selectSimilarSettings),
   }));
   const [draftPreset, setDraftPreset] = useState<'drafting' | 'classic' | 'modeling3d'>(workspacePreset);
   const [draftFileTabs, setDraftFileTabs] = useState<boolean>(showFileTabs);
   const [draftLayoutTabs, setDraftLayoutTabs] = useState<boolean>(showLayoutTabs);
-  const [draftMultiSelect, setDraftMultiSelect] = useState<boolean>(multiSelectMode);
+  const [draftMultiSelect, setDraftMultiSelect] = useState<boolean>(
+    (doc.settings.pickAdd ?? (multiSelectMode ? 2 : 0)) !== 0
+  );
 
   const osnapList: Array<{ key: OSnapMode; label: string }> = [
     { key: 'endpoint', label: 'Endpoint' },
@@ -1839,12 +1865,19 @@ export const WorkspaceSettingsModal: React.FC<{
   };
 
   const applyChanges = () => {
+    const resolvedPickAdd: PickAddMode = draftMultiSelect ? (draftSettings.pickAdd === 1 ? 1 : 2) : 0;
+    const resolvedPreviewMode: SelectionPreviewMode =
+      draftSettings.selectionPreviewMode ?? (draftSettings.selectionPreview === false ? 0 : 3);
     onUpdate((prev) => ({
       ...prev,
       settings: {
         ...prev.settings,
         ...draftSettings,
+        pickAdd: resolvedPickAdd,
+        selectionPreviewMode: resolvedPreviewMode,
+        selectionPreview: resolvedPreviewMode !== 0,
         osnapModes: { ...draftSettings.osnapModes },
+        selectSimilarSettings: normalizeSelectSimilarSettings(draftSettings.selectSimilarSettings),
       },
     }));
     if (onChangeWorkspacePreset && draftPreset !== workspacePreset) {
@@ -2041,26 +2074,77 @@ export const WorkspaceSettingsModal: React.FC<{
                         className="w-full h-7 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
                       />
                     </Field>
+                    <Field label="Layout Backdrop BG">
+                      <input
+                        type="color"
+                        value={draftSettings.paperBackgroundColor || '#2b303a'}
+                        onChange={(e) => patchDraft({ paperBackgroundColor: e.target.value })}
+                        className="w-full h-7 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
+                      />
+                    </Field>
+                    <Field label="Paper Sheet Color">
+                      <input
+                        type="color"
+                        value={draftSettings.paperSheetColor || '#ffffff'}
+                        onChange={(e) => patchDraft({ paperSheetColor: e.target.value })}
+                        className="w-full h-7 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
+                      />
+                    </Field>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => patchDraft({ backgroundColor: '#000000', crosshairColor: '#ffffff' })}
+                      onClick={() =>
+                        patchDraft({
+                          backgroundColor: '#000000',
+                          crosshairColor: '#ffffff',
+                          paperBackgroundColor: '#2b303a',
+                          paperSheetColor: '#ffffff',
+                        })
+                      }
                       className="px-2 py-1 rounded bg-[#222833] border border-[#384152] text-[10.5px] hover:text-white"
                     >
-                      AutoCAD Black
+                      AutoCAD Classic
                     </button>
                     <button
                       type="button"
-                      onClick={() => patchDraft({ backgroundColor: '#1b2029', crosshairColor: '#e2e8f0' })}
+                      onClick={() =>
+                        patchDraft({
+                          backgroundColor: '#1b2029',
+                          crosshairColor: '#e2e8f0',
+                          paperBackgroundColor: '#202632',
+                          paperSheetColor: '#ffffff',
+                        })
+                      }
                       className="px-2 py-1 rounded bg-[#222833] border border-[#384152] text-[10.5px] hover:text-white"
                     >
                       Dark Slate
                     </button>
                     <button
                       type="button"
-                      onClick={() => patchDraft({ backgroundColor: '#f8fafc', crosshairColor: '#0f172a' })}
+                      onClick={() =>
+                        patchDraft({
+                          backgroundColor: '#000000',
+                          crosshairColor: '#ffffff',
+                          paperBackgroundColor: '#11151d',
+                          paperSheetColor: '#1a202c',
+                        })
+                      }
+                      className="px-2 py-1 rounded bg-[#222833] border border-[#384152] text-[10.5px] hover:text-white"
+                    >
+                      Dark Sheet
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchDraft({
+                          backgroundColor: '#f8fafc',
+                          crosshairColor: '#0f172a',
+                          paperBackgroundColor: '#cbd5e1',
+                          paperSheetColor: '#ffffff',
+                        })
+                      }
                       className="px-2 py-1 rounded bg-[#222833] border border-[#384152] text-[10.5px] hover:text-white"
                     >
                       Paper White
@@ -2279,17 +2363,17 @@ export const WorkspaceSettingsModal: React.FC<{
 
           {activeTab === 'Selection' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Pickbox size with live black preview tile */}
-              <div className="border border-[#2e3543] rounded p-2.5 space-y-3 bg-[#151820]">
+              {/* Pickbox size & AutoCAD Selection Modes */}
+              <div className="border border-[#2e3543] rounded p-2.5 space-y-2.5 bg-[#151820]">
                 <div className="text-[11px] font-semibold text-[#94a3b8]">Pickbox size</div>
                 <div className="flex items-center gap-3">
-                  <div className="w-16 h-16 bg-black border border-[#475569] flex items-center justify-center shrink-0">
+                  <div className="w-14 h-14 bg-black border border-[#475569] flex items-center justify-center shrink-0">
                     <div
                       style={{ width: pickboxPx, height: pickboxPx }}
                       className="border border-white"
                     />
                   </div>
-                  <div className="flex-1 space-y-1.5">
+                  <div className="flex-1 space-y-1">
                     <input
                       type="range"
                       min={4}
@@ -2305,14 +2389,34 @@ export const WorkspaceSettingsModal: React.FC<{
                 </div>
 
                 <div className="pt-2 border-t border-[#29303d] space-y-1.5">
-                  <div className="text-[11px] font-semibold text-[#94a3b8]">Selection modes</div>
+                  <div className="text-[11px] font-semibold text-[#94a3b8]">Selection modes (AutoCAD System Vars)</div>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={draftMultiSelect}
-                      onChange={(e) => setDraftMultiSelect(e.target.checked)}
+                      checked={draftSettings.pickFirst !== false}
+                      onChange={(e) => patchDraft({ pickFirst: e.target.checked })}
                     />
-                    <span>Use Shift to add disabled (Auto Multi-Select ON)</span>
+                    <span>Noun/verb selection (PICKFIRST)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!draftMultiSelect}
+                      onChange={(e) => {
+                        const shiftAdds = e.target.checked;
+                        setDraftMultiSelect(!shiftAdds);
+                        patchDraft({ pickAdd: shiftAdds ? 0 : 2 });
+                      }}
+                    />
+                    <span>Use Shift to add to selection (PICKADD=0)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.pickAuto !== false}
+                      onChange={(e) => patchDraft({ pickAuto: e.target.checked })}
+                    />
+                    <span>Implied windowing on empty click (PICKAUTO)</span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
@@ -2328,33 +2432,50 @@ export const WorkspaceSettingsModal: React.FC<{
                       checked={Boolean(draftSettings.lassoSelect)}
                       onChange={(e) => patchDraft({ lassoSelect: e.target.checked })}
                     />
-                    <span>Press-and-Drag Freehand Lasso (Space flips Box/Lasso)</span>
+                    <span>Press-and-drag Freehand Lasso (Space flips Box/Lasso)</span>
                   </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={draftSettings.selectionPreview !== false}
-                      onChange={(e) => patchDraft({ selectionPreview: e.target.checked })}
-                    />
-                    <span>Rollover &amp; Window/Lasso Pre-Selection Highlight</span>
-                  </label>
-                  <div className="text-[10.5px] text-[#7e8b9f]">
-                    Left-to-Right selects enclosed objects (Window); Right-to-Left selects intersecting objects (Crossing). Hold Alt while dragging to subtract.
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <Field label="Box Drag (PICKDRAG)">
+                      <select
+                        value={draftSettings.pickDrag ?? 2}
+                        onChange={(e) => patchDraft({ pickDrag: Number(e.target.value) as PickDragMode })}
+                        className="w-full bg-[#0f1318] border border-[#343b48] rounded px-1.5 py-1 text-white text-[11px]"
+                      >
+                        <option value={2}>Hybrid (Click or Drag)</option>
+                        <option value={0}>2-Click Only</option>
+                        <option value={1}>Press-and-Drag</option>
+                      </select>
+                    </Field>
+                    <Field label="Preview (SELECTIONPREVIEW)">
+                      <select
+                        value={draftSettings.selectionPreviewMode ?? (draftSettings.selectionPreview === false ? 0 : 3)}
+                        onChange={(e) => {
+                          const m = Number(e.target.value) as SelectionPreviewMode;
+                          patchDraft({ selectionPreviewMode: m, selectionPreview: m !== 0 });
+                        }}
+                        className="w-full bg-[#0f1318] border border-[#343b48] rounded px-1.5 py-1 text-white text-[11px]"
+                      >
+                        <option value={3}>Always (Idle + Cmd)</option>
+                        <option value={1}>When no command</option>
+                        <option value={2}>When cmd active</option>
+                        <option value={0}>Off</option>
+                      </select>
+                    </Field>
                   </div>
                 </div>
               </div>
 
-              {/* Grip size with live blue square preview tile */}
-              <div className="border border-[#2e3543] rounded p-2.5 space-y-3 bg-[#151820]">
+              {/* Grip size & SELECTSIMILAR Criteria */}
+              <div className="border border-[#2e3543] rounded p-2.5 space-y-2.5 bg-[#151820]">
                 <div className="text-[11px] font-semibold text-[#94a3b8]">Grip size</div>
                 <div className="flex items-center gap-3">
-                  <div className="w-16 h-16 bg-black border border-[#475569] flex items-center justify-center shrink-0">
+                  <div className="w-14 h-14 bg-black border border-[#475569] flex items-center justify-center shrink-0">
                     <div
                       style={{ width: gripPx, height: gripPx }}
                       className="bg-[#2563eb] border border-white/80"
                     />
                   </div>
-                  <div className="flex-1 space-y-1.5">
+                  <div className="flex-1 space-y-1">
                     <input
                       type="range"
                       min={4}
@@ -2369,7 +2490,7 @@ export const WorkspaceSettingsModal: React.FC<{
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-[#29303d] space-y-2">
+                <div className="pt-2 border-t border-[#29303d] space-y-1.5">
                   <div className="text-[11px] font-semibold text-[#94a3b8]">Grips &amp; Highlight</div>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
@@ -2387,6 +2508,41 @@ export const WorkspaceSettingsModal: React.FC<{
                       className="w-full h-7 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
                     />
                   </Field>
+                </div>
+
+                <div className="pt-2 border-t border-[#29303d] space-y-1.5">
+                  <div className="text-[11px] font-semibold text-[#94a3b8]">SELECTSIMILAR Matching Criteria</div>
+                  <div className="grid grid-cols-2 gap-1 text-[11px]">
+                    {(
+                      [
+                        { key: 'layer', label: 'Layer' },
+                        { key: 'color', label: 'Color' },
+                        { key: 'linetype', label: 'Linetype' },
+                        { key: 'lineweight', label: 'Lineweight' },
+                        { key: 'linetypeScale', label: 'Linetype scale' },
+                        { key: 'objectStyle', label: 'Object style / Block' },
+                      ] as const
+                    ).map((item) => {
+                      const sim = draftSettings.selectSimilarSettings || DEFAULT_SELECT_SIMILAR_SETTINGS;
+                      return (
+                        <label key={item.key} className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(sim[item.key])}
+                            onChange={(e) =>
+                              patchDraft({
+                                selectSimilarSettings: {
+                                  ...sim,
+                                  [item.key]: e.target.checked,
+                                },
+                              })
+                            }
+                          />
+                          <span>{item.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
@@ -4039,43 +4195,64 @@ export const ToolbarCustomizeModal: React.FC<{
 export const QSelectModal: React.FC<{
   entities: CadEntity[];
   layers: Layer[];
+  currentSelectedIds?: ReadonlySet<string>;
   currentSelectedCount: number;
   onApply: (matchedIds: string[], mode: 'replace' | 'add' | 'remove') => void;
   onClose: () => void;
-}> = ({ entities, layers, currentSelectedCount, onApply, onClose }) => {
+}> = ({ entities, layers, currentSelectedIds, currentSelectedCount, onApply, onClose }) => {
+  const [applyTo, setApplyTo] = useState<'entire' | 'current'>('entire');
   const [entityType, setEntityType] = useState<'ALL' | CadEntity['type']>('ALL');
   const [layerId, setLayerId] = useState<'ALL' | string>('ALL');
   const [color, setColor] = useState<'ALL' | string>('ALL');
   const [linetype, setLinetype] = useState<'ALL' | string>('ALL');
+  const [lineweight, setLineweight] = useState<'ALL' | number>('ALL');
+  const [textOp, setTextOp] = useState<QuickSelectOperator>('any');
+  const [textQuery, setTextQuery] = useState('');
   const [excludeLocked, setExcludeLocked] = useState(false);
   const [mode, setMode] = useState<'replace' | 'add' | 'remove'>('replace');
 
+  const scopedEntities = useMemo(() => {
+    if (applyTo === 'current' && currentSelectedIds && currentSelectedIds.size > 0) {
+      return entities.filter((e) => currentSelectedIds.has(e.id));
+    }
+    return entities;
+  }, [applyTo, currentSelectedIds, entities]);
+
   const typeCounts = useMemo(() => {
     const map = new Map<CadEntity['type'], number>();
-    for (const ent of entities) {
+    for (const ent of scopedEntities) {
       if (ent.type === 'point' && ent.isDefpoint) continue;
       map.set(ent.type, (map.get(ent.type) || 0) + 1);
     }
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [entities]);
+  }, [scopedEntities]);
 
   const distinctColors = useMemo(() => {
     const set = new Set<string>();
-    for (const ent of entities) {
+    for (const ent of scopedEntities) {
       if (ent.type === 'point' && ent.isDefpoint) continue;
       set.add(ent.color.toUpperCase());
     }
     return Array.from(set).sort();
-  }, [entities]);
+  }, [scopedEntities]);
 
   const distinctLinetypes = useMemo(() => {
     const set = new Set<string>();
-    for (const ent of entities) {
+    for (const ent of scopedEntities) {
       if (ent.type === 'point' && ent.isDefpoint) continue;
       set.add(ent.linetype || 'BYLAYER');
     }
     return Array.from(set).sort();
-  }, [entities]);
+  }, [scopedEntities]);
+
+  const distinctLineweights = useMemo(() => {
+    const set = new Set<number>();
+    for (const ent of scopedEntities) {
+      if (ent.type === 'point' && ent.isDefpoint) continue;
+      set.add(ent.lineweight);
+    }
+    return Array.from(set).sort((a, b) => a - b);
+  }, [scopedEntities]);
 
   const lockedLayerIds = useMemo(
     () => new Set(layers.filter((l) => l.locked).map((l) => l.id)),
@@ -4084,56 +4261,91 @@ export const QSelectModal: React.FC<{
 
   const matched = useMemo(
     () =>
-      filterEntitiesForQuickSelect(entities, {
+      filterEntitiesForQuickSelectAdvanced(entities, {
+        applyTo,
+        currentSelectedIds,
         entityType,
         layerId,
         color,
         linetype,
+        lineweight,
+        textOrBlockOperator: textOp,
+        textOrBlockQuery: textQuery,
         excludeLocked,
         lockedLayerIds,
       }),
-    [color, entities, entityType, excludeLocked, layerId, linetype, lockedLayerIds]
+    [applyTo, color, currentSelectedIds, entities, entityType, excludeLocked, layerId, linetype, lineweight, lockedLayerIds, textOp, textQuery]
   );
 
   return (
     <ModalShell title="Quick Select (QSELECT)" onClose={onClose} width="max-w-md">
       <div className="space-y-3 text-xs text-[#cbd5e1]">
-        <Field label="Object Type">
-          <select
-            value={entityType}
-            onChange={(e) => setEntityType(e.target.value as 'ALL' | CadEntity['type'])}
-            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white"
-          >
-            <option value="ALL">Multiple / All Types ({entities.filter((e) => !(e.type === 'point' && e.isDefpoint)).length})</option>
-            {typeCounts.map(([t, cnt]) => (
-              <option key={t} value={t}>
-                {t.toUpperCase()} ({cnt})
-              </option>
-            ))}
-          </select>
-        </Field>
-
-        <Field label="Layer">
-          <select
-            value={layerId}
-            onChange={(e) => setLayerId(e.target.value)}
-            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white"
-          >
-            <option value="ALL">All Layers</option>
-            {layers.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name}{l.locked ? ' (Locked)' : ''}
-              </option>
-            ))}
-          </select>
+        <Field label="Apply to">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setApplyTo('entire')}
+              className={`py-1 px-2 rounded border text-[11px] font-medium ${
+                applyTo === 'entire'
+                  ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                  : 'bg-[#171b23] border-[#343b48] text-[#cbd5e1]'
+              }`}
+            >
+              Entire Active Space ({entities.filter((e) => !(e.type === 'point' && e.isDefpoint)).length})
+            </button>
+            <button
+              type="button"
+              disabled={currentSelectedCount === 0}
+              onClick={() => setApplyTo('current')}
+              className={`py-1 px-2 rounded border text-[11px] font-medium disabled:opacity-35 ${
+                applyTo === 'current'
+                  ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                  : 'bg-[#171b23] border-[#343b48] text-[#cbd5e1]'
+              }`}
+            >
+              Current Selection ({currentSelectedCount})
+            </button>
+          </div>
         </Field>
 
         <div className="grid grid-cols-2 gap-2.5">
+          <Field label="Object Type">
+            <select
+              value={entityType}
+              onChange={(e) => setEntityType(e.target.value as 'ALL' | CadEntity['type'])}
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white"
+            >
+              <option value="ALL">Multiple / All ({scopedEntities.filter((e) => !(e.type === 'point' && e.isDefpoint)).length})</option>
+              {typeCounts.map(([t, cnt]) => (
+                <option key={t} value={t}>
+                  {t.toUpperCase()} ({cnt})
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Layer">
+            <select
+              value={layerId}
+              onChange={(e) => setLayerId(e.target.value)}
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white"
+            >
+              <option value="ALL">All Layers</option>
+              {layers.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}{l.locked ? ' (Locked)' : ''}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
           <Field label="Color">
             <select
               value={color}
               onChange={(e) => setColor(e.target.value)}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white"
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1.5 text-white"
             >
               <option value="ALL">All Colors</option>
               {distinctColors.map((c) => (
@@ -4148,7 +4360,7 @@ export const QSelectModal: React.FC<{
             <select
               value={linetype}
               onChange={(e) => setLinetype(e.target.value)}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white"
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1.5 text-white"
             >
               <option value="ALL">All Linetypes</option>
               {distinctLinetypes.map((lt) => (
@@ -4158,7 +4370,45 @@ export const QSelectModal: React.FC<{
               ))}
             </select>
           </Field>
+
+          <Field label="Lineweight">
+            <select
+              value={lineweight === 'ALL' ? 'ALL' : String(lineweight)}
+              onChange={(e) => setLineweight(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1.5 text-white"
+            >
+              <option value="ALL">All Weights</option>
+              {distinctLineweights.map((lw) => (
+                <option key={lw} value={String(lw)}>
+                  {lw === -1 ? 'BYLAYER' : lw === -2 ? 'BYBLOCK' : `${lw} mm`}
+                </option>
+              ))}
+            </select>
+          </Field>
         </div>
+
+        <Field label="Text / Block Name / Pattern Filter">
+          <div className="grid grid-cols-[110px_1fr] gap-2">
+            <select
+              value={textOp}
+              onChange={(e) => setTextOp(e.target.value as QuickSelectOperator)}
+              className="bg-[#13161c] border border-[#343b48] rounded px-2 py-1.5 text-white"
+            >
+              <option value="any">* Select All</option>
+              <option value="equals">= Equals</option>
+              <option value="not_equal">!= Not Equal</option>
+              <option value="contains">~ Contains</option>
+            </select>
+            <input
+              type="text"
+              disabled={textOp === 'any'}
+              value={textQuery}
+              onChange={(e) => setTextQuery(e.target.value)}
+              placeholder={textOp === 'any' ? 'Disabled (Select All)' : 'Value or wildcard (*DOOR*)'}
+              className="bg-[#13161c] border border-[#343b48] rounded px-2.5 py-1.5 text-white disabled:opacity-40"
+            />
+          </div>
+        </Field>
 
         <label className="flex items-center gap-2 cursor-pointer text-[11px] text-[#cbd5e1]">
           <input
@@ -4173,8 +4423,8 @@ export const QSelectModal: React.FC<{
           <div className="grid grid-cols-3 gap-1.5">
             {(
               [
-                { id: 'replace', label: 'New Set' },
-                { id: 'add', label: 'Add to Sel' },
+                { id: 'replace', label: 'Include (New)' },
+                { id: 'add', label: 'Append to Sel' },
                 { id: 'remove', label: 'Exclude' },
               ] as const
             ).map((opt) => (
@@ -4196,7 +4446,7 @@ export const QSelectModal: React.FC<{
         </Field>
 
         <div className="flex items-center justify-between px-2.5 py-2 rounded bg-[#161b23] border border-[#2d3544] text-[11px]">
-          <span className="text-[#94a3b8]">Matching Objects in Active Space</span>
+          <span className="text-[#94a3b8]">Matching Objects</span>
           <span className="font-mono-cad font-semibold text-[#38bdf8]">{matched.length}</span>
         </div>
 
@@ -4221,6 +4471,304 @@ export const QSelectModal: React.FC<{
             className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] disabled:opacity-40 text-[#0f172a] font-semibold"
           >
             OK ({matched.length})
+          </button>
+        </div>
+      </div>
+    </ModalShell>
+  );
+};
+
+export const SelectionFilterModal: React.FC<{
+  doc: DrawingDocument;
+  entities: CadEntity[];
+  currentSelectedCount: number;
+  onApply: (matchedIds: string[], mode: 'replace' | 'add' | 'remove' | 'isolate') => void;
+  onClose: () => void;
+}> = ({ doc, entities, currentSelectedCount, onApply, onClose }) => {
+  const [namedFilters, setNamedFilters] = useState<NamedSelectionFilter[]>(() =>
+    loadNamedSelectionFilters()
+  );
+  const [selectedPresetId, setSelectedPresetId] = useState<string>('');
+  const [combinator, setCombinator] = useState<SelectionFilterCombinator>('AND');
+  const [excludeLocked, setExcludeLocked] = useState(false);
+  const [rules, setRules] = useState<SelectionFilterRule[]>([
+    { id: 'rule_1', field: 'type', operator: '=', value: 'line' },
+  ]);
+  const [presetName, setPresetName] = useState('');
+  const [mode, setMode] = useState<'replace' | 'add' | 'remove' | 'isolate'>('replace');
+
+  const matched = useMemo(
+    () => evaluateSelectionFilter(entities, doc.layers, doc.blocks, combinator, rules, excludeLocked),
+    [combinator, doc.blocks, doc.layers, entities, excludeLocked, rules]
+  );
+
+  const loadPreset = (id: string) => {
+    setSelectedPresetId(id);
+    const found = namedFilters.find((f) => f.id === id);
+    if (!found) return;
+    setCombinator(found.combinator);
+    setExcludeLocked(found.excludeLocked);
+    setRules(found.rules.map((r) => ({ ...r })));
+    setPresetName(found.name);
+  };
+
+  const savePreset = () => {
+    const clean = presetName.trim();
+    if (!clean || rules.length === 0) return;
+    const existing = namedFilters.find((f) => f.name.toLowerCase() === clean.toLowerCase());
+    const nextItem: NamedSelectionFilter = {
+      id: existing?.id || `flt_${Date.now().toString(36)}`,
+      name: clean,
+      combinator,
+      excludeLocked,
+      rules: rules.map((r) => ({ ...r })),
+    };
+    const nextList = existing
+      ? namedFilters.map((f) => (f.id === existing.id ? nextItem : f))
+      : [...namedFilters, nextItem];
+    setNamedFilters(nextList);
+    setSelectedPresetId(nextItem.id);
+    saveNamedSelectionFilters(nextList);
+  };
+
+  const deletePreset = () => {
+    if (!selectedPresetId) return;
+    const nextList = namedFilters.filter((f) => f.id !== selectedPresetId);
+    setNamedFilters(nextList);
+    setSelectedPresetId('');
+    saveNamedSelectionFilters(nextList);
+  };
+
+  const addRule = () => {
+    setRules((prev) => [
+      ...prev,
+      { id: `rule_${Date.now().toString(36)}_${prev.length}`, field: 'layer', operator: '=', value: '0' },
+    ]);
+  };
+
+  const updateRule = (id: string, patch: Partial<SelectionFilterRule>) => {
+    setRules((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  };
+
+  const removeRule = (id: string) => {
+    setRules((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== id) : prev));
+  };
+
+  const fieldOptions: Array<{ value: SelectionFilterField; label: string }> = [
+    { value: 'type', label: 'Object Type' },
+    { value: 'layer', label: 'Layer Name' },
+    { value: 'color', label: 'Color' },
+    { value: 'linetype', label: 'Linetype' },
+    { value: 'lineweight', label: 'Lineweight (mm)' },
+    { value: 'text', label: 'Text / Label' },
+    { value: 'blockName', label: 'Block Name' },
+    { value: 'length', label: 'Length / Perimeter' },
+    { value: 'radius', label: 'Radius' },
+    { value: 'area', label: 'Area' },
+  ];
+
+  const operatorOptions: Array<{ value: SelectionFilterOperator; label: string }> = [
+    { value: '=', label: '=' },
+    { value: '!=', label: '!=' },
+    { value: 'contains', label: '~' },
+    { value: '>', label: '>' },
+    { value: '<', label: '<' },
+    { value: '>=', label: '>=' },
+    { value: '<=', label: '<=' },
+  ];
+
+  return (
+    <ModalShell
+      title="Object Selection Filters (FILTER)"
+      subtitle="Build multi-criteria AutoCAD filter sets with wildcards (*), boolean AND/OR, and geometric comparisons"
+      onClose={onClose}
+      width="max-w-2xl"
+    >
+      <div className="space-y-3 text-xs text-[#cbd5e1]">
+        {/* Named Filter Presets */}
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto_auto] gap-2 items-end bg-[#151922] border border-[#2d3544] rounded p-2.5">
+          <Field label="Saved Filter Preset">
+            <select
+              value={selectedPresetId}
+              onChange={(e) => loadPreset(e.target.value)}
+              className="w-full bg-[#10141b] border border-[#343b48] rounded px-2 py-1.5 text-white"
+            >
+              <option value="">-- Custom Filter --</option>
+              {namedFilters.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name} ({f.combinator}, {f.rules.length} rules)
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Save As Name">
+            <input
+              type="text"
+              value={presetName}
+              onChange={(e) => setPresetName(e.target.value)}
+              placeholder="e.g. Doors Layer 0"
+              className="w-full bg-[#10141b] border border-[#343b48] rounded px-2 py-1.5 text-white"
+            />
+          </Field>
+          <button
+            type="button"
+            disabled={!presetName.trim()}
+            onClick={savePreset}
+            className="px-2.5 py-1.5 rounded bg-[#232b38] hover:bg-[#2f394a] border border-[#3d4657] text-[#e2e8f0] disabled:opacity-40"
+          >
+            Save
+          </button>
+          <button
+            type="button"
+            disabled={!selectedPresetId}
+            onClick={deletePreset}
+            className="px-2 py-1.5 rounded bg-[#232b38] hover:bg-[#7f1d1d]/50 border border-[#3d4657] text-[#fca5a5] disabled:opacity-35"
+            title="Delete preset"
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+
+        {/* Combinator & Rules */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-[#94a3b8]">Match logic:</span>
+            {(['AND', 'OR'] as const).map((comb) => (
+              <button
+                key={comb}
+                type="button"
+                onClick={() => setCombinator(comb)}
+                className={`px-2.5 py-1 rounded border text-[11px] font-semibold ${
+                  combinator === comb
+                    ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                    : 'bg-[#171b23] border-[#343b48] text-[#cbd5e1]'
+                }`}
+              >
+                {comb === 'AND' ? 'Match ALL (AND)' : 'Match ANY (OR)'}
+              </button>
+            ))}
+          </div>
+          <label className="flex items-center gap-1.5 cursor-pointer text-[11px]">
+            <input
+              type="checkbox"
+              checked={excludeLocked}
+              onChange={(e) => setExcludeLocked(e.target.checked)}
+            />
+            <span>Exclude locked layers</span>
+          </label>
+        </div>
+
+        <div className="space-y-1.5 max-h-52 overflow-y-auto cad-scroll pr-0.5">
+          {rules.map((rule, idx) => (
+            <div
+              key={rule.id}
+              className="grid grid-cols-[26px_145px_72px_1fr_28px] gap-1.5 items-center bg-[#151820] border border-[#2d3544] rounded p-1.5"
+            >
+              <span className="text-[10px] font-mono-cad text-[#64748b] text-center">
+                {idx === 0 ? 'IF' : combinator}
+              </span>
+              <select
+                value={rule.field}
+                onChange={(e) => updateRule(rule.id, { field: e.target.value as SelectionFilterField })}
+                className="bg-[#0f1318] border border-[#343b48] rounded px-1.5 py-1 text-white text-[11px]"
+              >
+                {fieldOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={rule.operator}
+                onChange={(e) => updateRule(rule.id, { operator: e.target.value as SelectionFilterOperator })}
+                className="bg-[#0f1318] border border-[#343b48] rounded px-1.5 py-1 text-white text-[11px] font-mono-cad"
+              >
+                {operatorOptions.map((op) => (
+                  <option key={op.value} value={op.value}>
+                    {op.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={rule.value}
+                onChange={(e) => updateRule(rule.id, { value: e.target.value })}
+                placeholder="Value (e.g. line, circle, 0, BYLAYER, *WALL*, 500)"
+                className="bg-[#0f1318] border border-[#343b48] rounded px-2 py-1 text-white text-[11px] font-mono-cad"
+              />
+              <button
+                type="button"
+                disabled={rules.length <= 1}
+                onClick={() => removeRule(rule.id)}
+                className="p-1 rounded text-[#94a3b8] hover:text-[#f87171] disabled:opacity-30"
+                aria-label="Remove filter rule"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={addRule}
+            className="px-2.5 py-1 rounded bg-[#202633] hover:bg-[#2b3344] border border-[#3b4558] text-[#38bdf8] text-[11px] font-medium"
+          >
+            + Add Filter Rule
+          </button>
+          <div className="text-[11px] text-[#94a3b8]">
+            Matched: <strong className="text-[#38bdf8] font-mono-cad">{matched.length}</strong> object(s)
+          </div>
+        </div>
+
+        {/* Apply Mode */}
+        <div className="grid grid-cols-4 gap-1.5 pt-1">
+          {(
+            [
+              { id: 'replace', label: 'New Set', disabled: false },
+              { id: 'add', label: 'Add to Sel', disabled: currentSelectedCount === 0 },
+              { id: 'remove', label: 'Remove', disabled: currentSelectedCount === 0 },
+              { id: 'isolate', label: 'Select & Isolate', disabled: matched.length === 0 },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              disabled={opt.disabled}
+              onClick={() => setMode(opt.id)}
+              className={`py-1.5 px-2 rounded border text-[11px] font-medium disabled:opacity-35 ${
+                mode === opt.id
+                  ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                  : 'bg-[#171b23] border-[#343b48] text-[#cbd5e1]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 rounded bg-[#232833] border border-[#384050] text-[#cbd5e1] hover:text-white"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={matched.length === 0 && mode !== 'replace'}
+            onClick={() => {
+              onApply(
+                matched.map((m) => m.id),
+                mode
+              );
+              onClose();
+            }}
+            className="px-4 py-1.5 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] disabled:opacity-40 text-[#0f172a] font-semibold"
+          >
+            Apply ({matched.length})
           </button>
         </div>
       </div>

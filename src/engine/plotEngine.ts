@@ -67,7 +67,7 @@ export function renderPlotSheetToCanvas(
       const layerCol = l.color === 'BYLAYER' ? '#ffffff' : l.color;
       return {
         ...l,
-        color: applyPlotStyleHex(layerCol, setup, !isPaperPreview),
+        color: applyPlotStyleHex(layerCol, setup, true),
         transparency: plotTrans ? l.transparency : 0,
       };
     }),
@@ -76,7 +76,7 @@ export function renderPlotSheetToCanvas(
       color:
         e.color === 'BYLAYER' || e.color === 'BYBLOCK'
           ? e.color
-          : applyPlotStyleHex(e.color, setup, !isPaperPreview),
+          : applyPlotStyleHex(e.color, setup, true),
       transparency: plotTrans ? e.transparency : 0,
     })),
     layouts: doc.layouts.map((lay) => {
@@ -85,6 +85,12 @@ export function renderPlotSheetToCanvas(
         ...lay,
         paperSize: setup.paperSize,
         orientation: setup.orientation,
+        viewports: lay.viewports.map((vp) => ({
+          ...vp,
+          backgroundColor: '#ffffff',
+          showGrid: false,
+          visualStyle: '2d_wireframe',
+        })),
         paperEntities: setup.hidePaperspaceObjects
           ? []
           : (lay.paperEntities || []).map((pe) => ({
@@ -99,7 +105,9 @@ export function renderPlotSheetToCanvas(
     }),
     settings: {
       ...doc.settings,
-      backgroundColor: isPaperPreview ? '#0f172a' : '#ffffff',
+      backgroundColor: '#ffffff',
+      paperBackgroundColor: '#ffffff',
+      paperSheetColor: '#ffffff',
       grid: false,
       lineweightDisplay: setup.useLineweights,
     },
