@@ -843,11 +843,21 @@ export function convertDocumentUnits(
   let blocksConverted = 0;
   if (options.scaleGeometry && Math.abs(factor - 1) > 1e-12) {
     nextBlocks = {};
+    const targetBlockSystem =
+      targetDef.system === 'imperial' ? 'FPS' : targetDef.system === 'metric' ? 'SI' : 'Unitless';
     for (const [key, blk] of Object.entries(doc.blocks)) {
       nextBlocks[key] = {
         ...blk,
         basePoint: { x: blk.basePoint.x * factor, y: blk.basePoint.y * factor },
         entities: blk.entities.map((e) => scaleEntity(e, origin, factor)),
+        attributes: blk.attributes?.map((a) => ({
+          ...a,
+          position: a.position ? { x: a.position.x * factor, y: a.position.y * factor } : undefined,
+          height: a.height ? a.height * factor : undefined,
+        })),
+        unitSystem: targetBlockSystem,
+        unit: targetUnit,
+        insunits: targetDef.insunits,
       };
       blocksConverted++;
     }

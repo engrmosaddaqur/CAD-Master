@@ -12,6 +12,7 @@ import {
   getTableGridAndTextGeometry,
   tessellatePolylinePoints,
 } from './drawingTools';
+import { resolveGradientStops } from './hatchPatterns';
 import { buildTagShapePolygon, computeLeaderLayout } from './leaderGeometry';
 import type {
   CadEntity,
@@ -593,32 +594,44 @@ function buildPdfPageContent(
         }
         case 'hatch': {
           if (ent.boundary.length >= 3) {
+            const hatchStyle = ent.hatchStyle ?? 0;
+            const holes = hatchStyle === 2 ? [] : (ent.holes || []);
             if (ent.backgroundColor && setup.colorMode !== 'monochrome') {
               const [br, bgc, bb] = hexToRgbNorm(ent.backgroundColor);
               const bgGs = ensureAlphaState(0.35);
               ops.push(`q ${br.toFixed(3)} ${bgc.toFixed(3)} ${bb.toFixed(3)} rg /${bgGs} gs`);
               tracePolygonPath(ent.boundary);
-              if (ent.holes) {
-                for (const hole of ent.holes) tracePolygonPath(hole);
-              }
+              for (const hole of holes) tracePolygonPath(hole);
               ops.push('f* Q');
               ops.push(`/${gsKey} gs ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg`);
             }
-            if (ent.pattern === 'SOLID') {
-              const fillGs = ensureAlphaState(Math.min(alpha, 0.35));
+            if (ent.pattern === 'GRADIENT') {
+              const resolvedHex = `#${[r, g, b]
+                .map((c) => Math.max(0, Math.min(255, Math.round(c * 255))).toString(16).padStart(2, '0'))
+                .join('')}`;
+              const { c1, c2 } = resolveGradientStops(ent, resolvedHex);
+              const [r1, g1, b1] = hexToRgbNorm(c1);
+              const [r2, g2, b2] = hexToRgbNorm(c2);
+              const mr = setup.colorMode === 'monochrome' ? 0.5 : (r1 + r2) * 0.5;
+              const mg = setup.colorMode === 'monochrome' ? 0.5 : (g1 + g2) * 0.5;
+              const mb = setup.colorMode === 'monochrome' ? 0.5 : (b1 + b2) * 0.5;
+              const fillGs = ensureAlphaState(Math.min(alpha, 0.72));
+              ops.push(`q ${mr.toFixed(3)} ${mg.toFixed(3)} ${mb.toFixed(3)} rg /${fillGs} gs`);
+              tracePolygonPath(ent.boundary);
+              for (const hole of holes) tracePolygonPath(hole);
+              ops.push('f* Q');
+              ops.push(`/${gsKey} gs ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg`);
+            } else if (ent.pattern === 'SOLID') {
+              const fillGs = ensureAlphaState(Math.min(alpha, 0.42));
               ops.push(`q /${fillGs} gs`);
               tracePolygonPath(ent.boundary);
-              if (ent.holes) {
-                for (const hole of ent.holes) tracePolygonPath(hole);
-              }
+              for (const hole of holes) tracePolygonPath(hole);
               ops.push('f* Q');
             } else {
-              const hatchSegs = generateHatchWorldSegments(ent, 1400);
+              const hatchSegs = generateHatchWorldSegments(ent, 2200);
               ops.push('q');
               tracePolygonPath(ent.boundary);
-              if (ent.holes) {
-                for (const hole of ent.holes) tracePolygonPath(hole);
-              }
+              for (const hole of holes) tracePolygonPath(hole);
               ops.push('W* n');
               for (const [a, bPt] of hatchSegs) drawSegment(a, bPt);
               ops.push('Q');

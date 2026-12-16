@@ -1159,7 +1159,7 @@ test('CAD display fidelity: LTYPE tables, DASHDOT/ISO linetypes, multi-wall & de
   assert.equal(dDoc.entities[0].linetypeScale, 0.5);
   assert.equal(dDoc.entities[1].type, 'hatch');
   if (dDoc.entities[1].type === 'hatch') {
-    assert.equal(dDoc.entities[1].pattern, 'DOTS');
+    assert.equal(dDoc.entities[1].pattern, 'AR-CONC');
     assert.equal(dDoc.entities[1].patternNameRaw, 'AR-CONC');
   }
 
@@ -1362,7 +1362,7 @@ test('CAD display fidelity: LTYPE tables, DASHDOT/ISO linetypes, multi-wall & de
   assert.equal(wallHatches[0].definitionLines?.length, 1);
 
   // Reversed-edge hatch chained consecutively without self-crossing
-  const sandHatch = doc.entities.find((e) => e.type === 'hatch' && e.pattern === 'DOTS');
+  const sandHatch = doc.entities.find((e) => e.type === 'hatch' && e.pattern === 'AR-SAND');
   assert.ok(sandHatch && sandHatch.type === 'hatch');
   if (sandHatch && sandHatch.type === 'hatch') {
     assert.equal(sandHatch.boundary.length, 4);

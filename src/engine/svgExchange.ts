@@ -10,6 +10,7 @@ import {
   resolveEffectiveDimStyle,
 } from './math';
 import { getTableGridAndTextGeometry, tessellatePolylinePoints } from './drawingTools';
+import { generateHatchVectorSegments, resolveGradientStops } from './hatchPatterns';
 import { buildTagShapePolygon, computeLeaderLayout } from './leaderGeometry';
 import type { DxfConversionReport } from './dxf';
 import { renderCadViewport } from './renderer';
@@ -232,16 +233,65 @@ export function exportToSvg(
 
       case 'hatch': {
         if (ent.boundary.length < 3) break;
-        const ptsAttr = ent.boundary.map((p) => `${p.x.toFixed(3)},${(-p.y).toFixed(3)}`).join(' ');
+        const hatchStyle = ent.hatchStyle ?? 0;
+        const holes = hatchStyle === 2 ? [] : (ent.holes || []).filter((h) => h.length >= 3);
+        const polyPath = (pts: Point2D[]) =>
+          pts.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(3)},${(-p.y).toFixed(3)}`).join(' ') + ' Z';
+        const compoundD = [polyPath(ent.boundary), ...holes.map(polyPath)].join(' ');
+        const safeId = ent.id.replace(/[^a-zA-Z0-9_-]/g, '_');
+
         if (ent.backgroundColor) {
           out.push(
-            `<polygon points="${ptsAttr}" fill="${escapeXml(ent.backgroundColor)}" fill-opacity="0.35" stroke="none" />`
+            `<path d="${compoundD}" fill="${escapeXml(ent.backgroundColor)}" fill-opacity="0.35" fill-rule="evenodd" stroke="none" />`
           );
         }
-        const fillOpacity = ent.pattern === 'SOLID' ? 0.35 : 0.14;
-        out.push(
-          `<polygon points="${ptsAttr}" fill="${escapeXml(stroke)}" fill-opacity="${fillOpacity}" stroke="${escapeXml(stroke)}" stroke-width="${sw}" />`
-        );
+        if (ent.pattern === 'GRADIENT') {
+          const { c1, c2 } = resolveGradientStops(ent, stroke);
+          const gType = ent.gradientType || 'linear';
+          const gradId = `hg_${safeId}`;
+          if (gType === 'spherical' || gType === 'hemispherical' || gType === 'curved') {
+            out.push(
+              `<defs><radialGradient id="${gradId}" cx="50%" cy="50%" r="55%"><stop offset="0%" stop-color="${escapeXml(c2)}" /><stop offset="100%" stop-color="${escapeXml(c1)}" /></radialGradient></defs>`
+            );
+          } else {
+            const rad = ((ent.gradientAngle ?? ent.angle ?? 0) * Math.PI) / 180;
+            const x1 = (50 - Math.cos(rad) * 50).toFixed(1);
+            const y1 = (50 + Math.sin(rad) * 50).toFixed(1);
+            const x2 = (50 + Math.cos(rad) * 50).toFixed(1);
+            const y2 = (50 - Math.sin(rad) * 50).toFixed(1);
+            out.push(
+              `<defs><linearGradient id="${gradId}" x1="${x1}%" y1="${y1}%" x2="${x2}%" y2="${y2}%"><stop offset="0%" stop-color="${escapeXml(c1)}" />${
+                gType === 'cylindrical' || gType === 'invcylindrical'
+                  ? `<stop offset="50%" stop-color="${escapeXml(gType === 'cylindrical' ? c2 : c1)}" /><stop offset="100%" stop-color="${escapeXml(gType === 'cylindrical' ? c1 : c2)}" />`
+                  : `<stop offset="100%" stop-color="${escapeXml(c2)}" />`
+              }</linearGradient></defs>`
+            );
+          }
+          out.push(
+            `<path d="${compoundD}" fill="url(#${gradId})" fill-opacity="0.82" fill-rule="evenodd" stroke="${escapeXml(stroke)}" stroke-width="${sw}" />`
+          );
+        } else if (ent.pattern === 'SOLID') {
+          out.push(
+            `<path d="${compoundD}" fill="${escapeXml(stroke)}" fill-opacity="0.4" fill-rule="evenodd" stroke="${escapeXml(stroke)}" stroke-width="${sw}" />`
+          );
+        } else {
+          const segs = generateHatchVectorSegments(ent, 1800);
+          if (segs.length > 0) {
+            const clipId = `hc_${safeId}`;
+            const segD = segs
+              .map(([a, b]) => `M${a.x.toFixed(2)},${(-a.y).toFixed(2)}L${b.x.toFixed(2)},${(-b.y).toFixed(2)}`)
+              .join('');
+            out.push(
+              `<defs><clipPath id="${clipId}"><path d="${compoundD}" clip-rule="evenodd" /></clipPath></defs>`
+            );
+            out.push(
+              `<path d="${segD}" clip-path="url(#${clipId})" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${Math.max(0.5, Number(sw) * 0.8).toFixed(2)}" />`
+            );
+          }
+          out.push(
+            `<path d="${compoundD}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${sw}" />`
+          );
+        }
         break;
       }
 

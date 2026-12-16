@@ -26,8 +26,10 @@ import type {
   BlockCategory,
   BlockDefinition,
   BlockRefEntity,
+  BlockUnitSystem,
   CadEntity,
   DimensionArrowStyle,
+  DraftingSettings,
   DrawingDocument,
   EntityGroup,
   ExternalReference,
@@ -47,6 +49,7 @@ import type {
   Point2D,
   TableEntity,
   TextStyle,
+  UnitName,
   ViewportCamera,
   VisualStyleId,
 } from '../engine/types';
@@ -58,14 +61,26 @@ import {
   STANDARD_LINETYPE_CATALOG,
 } from '../engine/drawingTools';
 import {
+  computeBlockInsertUnitFactor,
   DEFAULT_ANNO_SCALES,
+  inferBlockUnitInfo,
   installUniversalPresetBlocks,
+  scaleBlockDefinition,
   UNIVERSAL_BLOCK_CATEGORIES,
+  unitNameToBlockSystem,
 } from '../engine/templates';
+import { getUnitScaleFactor, UNIT_DEFINITIONS } from '../engine/units';
 import { createId } from '../engine/math';
 import { importFromDxf, parseNativeDocument, serializeNativeDocument, exportToDxf } from '../engine/dxf';
 import { importFromDwgAsync } from '../engine/dwg';
-import { importFromSvg } from '../engine/svgExchange';
+import { importFromPdf, importFromSvg } from '../engine/svgExchange';
+import {
+  buildUnderlayFrameEntities,
+  CAD_FIELD_CATALOG,
+  resolveCadFieldValue,
+  type CadFieldCategory,
+  type CadFieldFormat,
+} from '../engine/insertImporters';
 import { saveLocalFileWithPicker } from '../engine/localFile';
 import {
   applyStyleToLeaderEntity,
@@ -75,6 +90,8 @@ import {
   resolveEffectiveFrameStyle,
 } from '../engine/leaderGeometry';
 import { LeaderPreviewSvg } from './LeaderEditorModal';
+import { FormatModalRouter, type FormatModalId } from './FormatModals';
+import { HatchDialog } from './HatchDialog';
 
 export type ActiveCadSystemModal =
   | 'style'
@@ -88,6 +105,8 @@ export type ActiveCadSystemModal =
   | 'mleaderstyle'
   | 'tableedit'
   | 'hatchedit'
+  | 'bhatch'
+  | 'gradient'
   | 'group'
   | 'xref'
   | 'visualstyles'
@@ -95,6 +114,9 @@ export type ActiveCadSystemModal =
   | 'view'
   | 'paste_special'
   | 'ole_links'
+  | 'field'
+  | 'hyperlink'
+  | FormatModalId
   | null;
 
 export interface PasteSpecialPayload {
@@ -123,6 +145,11 @@ interface CadSystemModalsProps {
   onApplyCamera: (cam: ViewportCamera) => void;
   onPasteFromSpecial?: (payload: PasteSpecialPayload) => void;
   onAttachHyperlink?: (url: string) => void;
+  onInsertFieldText?: (text: string, height: number) => void;
+  onOpenPageSetup?: () => void;
+  onStartHatchPick?: (pattern: HatchPatternName, scale: number, settingsPatch: Partial<DraftingSettings>) => void;
+  onApplyHatchToSelection?: (settingsPatch: Partial<DraftingSettings>) => void;
+  onRecreateBoundary?: (hatch: HatchEntity) => void;
   onNotify: (msg: string, kind?: 'success' | 'error') => void;
   onClose: () => void;
 }
@@ -156,8 +183,6 @@ const LINEWEIGHT_LIST = [
   1.58, 2.0, 2.11,
 ];
 
-const HATCH_PATTERNS: HatchPatternName[] = ['ANSI31', 'ANSI32', 'SOLID', 'GRID', 'CROSS', 'DOTS', 'BRICK'];
-
 const ARROW_STYLES: DimensionArrowStyle[] = ['closed', 'open', 'tick', 'dot', 'none'];
 
 const VISUAL_STYLES: Array<{ id: VisualStyleId; name: string; desc: string }> = [
@@ -186,6 +211,11 @@ export const CadSystemModals: React.FC<CadSystemModalsProps> = ({
   onApplyCamera,
   onPasteFromSpecial,
   onAttachHyperlink,
+  onInsertFieldText,
+  onOpenPageSetup,
+  onStartHatchPick,
+  onApplyHatchToSelection,
+  onRecreateBoundary,
   onNotify,
   onClose,
 }) => {
@@ -263,12 +293,20 @@ export const CadSystemModals: React.FC<CadSystemModalsProps> = ({
         />
       );
     case 'hatchedit':
+    case 'bhatch':
+    case 'gradient':
       return (
-        <HatchEditorModal
+        <HatchDialog
+          mode={modal === 'hatchedit' ? 'edit' : 'create'}
+          initialGradientTab={modal === 'gradient'}
           doc={doc}
           selectedIds={selectedIds}
           targetEntityId={targetEntityId}
+          onUpdate={onUpdate}
           onUpdateSpaceEntities={onUpdateSpaceEntities}
+          onStartHatchPick={onStartHatchPick}
+          onApplyHatchToSelection={onApplyHatchToSelection}
+          onRecreateBoundary={onRecreateBoundary}
           onNotify={onNotify}
           onClose={onClose}
         />
@@ -340,6 +378,52 @@ export const CadSystemModals: React.FC<CadSystemModalsProps> = ({
           onSelectIds={onSelectIds}
           onApplyCamera={onApplyCamera}
           onAttachHyperlink={onAttachHyperlink}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
+    case 'field':
+      return (
+        <FieldModal
+          doc={doc}
+          selectedIds={selectedIds}
+          onInsertFieldText={onInsertFieldText}
+          onUpdateSpaceEntities={onUpdateSpaceEntities}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
+    case 'hyperlink':
+      return (
+        <HyperlinkModal
+          doc={doc}
+          selectedIds={selectedIds}
+          copiedLink={copiedLink}
+          onAttachHyperlink={onAttachHyperlink}
+          onUpdateSpaceEntities={onUpdateSpaceEntities}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
+    case 'color':
+    case 'transparency':
+    case 'scalelist':
+    case 'tablestyle':
+    case 'plotstyle':
+    case 'ddptype':
+    case 'mlstyle':
+    case 'thickness':
+    case 'limits':
+    case 'rename':
+      return (
+        <FormatModalRouter
+          modal={modal}
+          doc={doc}
+          selectedIds={selectedIds}
+          onUpdate={onUpdate}
+          onUpdateSpaceEntities={onUpdateSpaceEntities}
+          onApplyCamera={onApplyCamera}
+          onOpenPageSetup={onOpenPageSetup}
           onNotify={onNotify}
           onClose={onClose}
         />
@@ -1279,10 +1363,16 @@ const BlockEditorModal: React.FC<{
   onClose: () => void;
 }> = ({ mode, doc, initialBlockName, selectedIds, onUpdate, onNotify, onClose }) => {
   const blockNames = Object.keys(doc.blocks);
+  const [unitFilter, setUnitFilter] = useState<'ALL' | 'SI' | 'FPS'>('ALL');
   const [selectedName, setSelectedName] = useState<string>(
     (initialBlockName && doc.blocks[initialBlockName] ? initialBlockName : blockNames[0]) || ''
   );
+  const filteredNames = blockNames.filter((bn) => {
+    if (unitFilter === 'ALL') return true;
+    return inferBlockUnitInfo(doc.blocks[bn]).unitSystem === unitFilter;
+  });
   const activeDef: BlockDefinition | undefined = doc.blocks[selectedName];
+  const activeUnitInfo = activeDef ? inferBlockUnitInfo(activeDef) : null;
 
   const [newAttrTag, setNewAttrTag] = useState('');
   const [newAttrPrompt, setNewAttrPrompt] = useState('');
@@ -1301,6 +1391,42 @@ const BlockEditorModal: React.FC<{
       }),
       true
     );
+  };
+
+  const handleInstallSystem = (sys: 'SI' | 'FPS' | 'BOTH') => {
+    let added = 0;
+    onUpdate((prev) => {
+      const res = installUniversalPresetBlocks(prev, false, sys);
+      added = res.addedCount;
+      return res.nextDoc;
+    }, true);
+    onNotify(
+      added > 0
+        ? `Installed ${added} ${sys === 'BOTH' ? 'SI + FPS' : sys} universal preset block(s).`
+        : `${sys === 'BOTH' ? 'SI + FPS' : sys} universal preset blocks already installed.`,
+      'success'
+    );
+  };
+
+  const handleConvertBlockUnits = (nextUnit: UnitName) => {
+    if (!activeDef || !activeUnitInfo) return;
+    if (activeUnitInfo.unit === nextUnit) return;
+    const factor =
+      activeUnitInfo.unit === 'unitless' || nextUnit === 'unitless'
+        ? 1
+        : getUnitScaleFactor(activeUnitInfo.unit, nextUnit);
+    const scaled = scaleBlockDefinition(activeDef, factor, nextUnit);
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        blocks: {
+          ...prev.blocks,
+          [activeDef.name]: scaled,
+        },
+      }),
+      true
+    );
+    onNotify(`Converted "${activeDef.name}" from ${activeUnitInfo.unit} to ${nextUnit} (×${Number(factor.toPrecision(4))}).`, 'success');
   };
 
   const handleExportWblock = async () => {
@@ -1336,70 +1462,147 @@ const BlockEditorModal: React.FC<{
   return (
     <SysModalShell
       title={mode === 'wblock' ? 'Write Block to File (WBLOCK)' : 'Block Definition Editor (BEDIT)'}
-      subtitle={mode === 'wblock' ? 'Export a block definition or selected entities to a standalone CAD file' : 'Edit base point, attributes, geometry list, and annotative flag'}
+      subtitle={mode === 'wblock' ? 'Export a block definition or selected entities to a standalone CAD file' : 'Edit SI/FPS unit system, base point, attributes, and block metadata'}
       width="max-w-3xl"
       onClose={onClose}
     >
-      <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-1 max-h-72 overflow-y-auto cad-scroll">
-          <div className="text-[11px] font-semibold text-[#94a3b8] mb-1 flex items-center justify-between gap-1">
+      <div className="grid grid-cols-1 md:grid-cols-[225px_1fr] gap-3">
+        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-1.5 max-h-80 overflow-y-auto cad-scroll">
+          <div className="text-[11px] font-semibold text-[#94a3b8] flex items-center justify-between gap-1">
             <span className="flex items-center gap-1">
-              <Box size={12} /> Blocks ({blockNames.length})
+              <Box size={12} /> Blocks ({filteredNames.length})
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                let added = 0;
-                onUpdate((prev) => {
-                  const res = installUniversalPresetBlocks(prev, false);
-                  added = res.addedCount;
-                  return res.nextDoc;
-                }, true);
-                onNotify(
-                  added > 0 ? `Installed ${added} universal preset block(s).` : 'Universal preset blocks already installed.',
-                  'success'
-                );
-              }}
-              className="px-1.5 py-0.5 rounded bg-[#0f2936] hover:bg-[#163a4d] border border-[#0284c7]/50 text-[#7dd3fc] text-[10px]"
-              title="Install missing universal preset blocks"
-            >
-              +Universal
-            </button>
-          </div>
-          {blockNames.length === 0 ? (
-            <div className="text-[11px] text-[#64748b] p-2">No blocks defined in drawing yet.</div>
-          ) : (
-            blockNames.map((bn) => (
+            <div className="flex items-center gap-1">
               <button
-                key={bn}
                 type="button"
-                onClick={() => setSelectedName(bn)}
-                className={`w-full text-left px-2 py-1.5 rounded flex items-center justify-between text-[11px] ${
-                  bn === selectedName ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'hover:bg-[#1d2430] text-[#cbd5e1]'
+                onClick={() => handleInstallSystem('SI')}
+                className="px-1.5 py-0.5 rounded bg-[#0f2936] hover:bg-[#163a4d] border border-[#0284c7]/50 text-[#7dd3fc] text-[9.5px]"
+                title="Install missing SI (Metric) universal blocks"
+              >
+                +SI
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInstallSystem('FPS')}
+                className="px-1.5 py-0.5 rounded bg-[#271f0f] hover:bg-[#3a2d15] border border-[#f59e0b]/45 text-[#fcd34d] text-[9.5px]"
+                title="Install missing FPS (Imperial) universal blocks"
+              >
+                +FPS
+              </button>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-0.5 bg-[#0d1015] p-0.5 rounded border border-[#242c38]">
+            {(['ALL', 'SI', 'FPS'] as const).map((uf) => (
+              <button
+                key={uf}
+                type="button"
+                onClick={() => setUnitFilter(uf)}
+                className={`py-0.5 rounded text-[10px] font-medium ${
+                  unitFilter === uf ? 'bg-[#38bdf8]/20 text-white' : 'text-[#94a3b8] hover:text-white'
                 }`}
               >
-                <span className="truncate">{bn}</span>
-                <span className="text-[10px] text-[#64748b]">{doc.blocks[bn].entities.length}</span>
+                {uf}
               </button>
-            ))
+            ))}
+          </div>
+          {filteredNames.length === 0 ? (
+            <div className="text-[11px] text-[#64748b] p-2">No blocks in this unit filter.</div>
+          ) : (
+            filteredNames.map((bn) => {
+              const info = inferBlockUnitInfo(doc.blocks[bn]);
+              return (
+                <button
+                  key={bn}
+                  type="button"
+                  onClick={() => setSelectedName(bn)}
+                  className={`w-full text-left px-2 py-1.5 rounded flex items-center justify-between gap-1 text-[11px] ${
+                    bn === selectedName ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'hover:bg-[#1d2430] text-[#cbd5e1]'
+                  }`}
+                >
+                  <span className="truncate">{bn}</span>
+                  <span className="text-[9.5px] text-[#7c8ea6] shrink-0 tabular-nums">
+                    {info.unitSystem}·{info.unit}
+                  </span>
+                </button>
+              );
+            })
           )}
         </div>
 
-        {activeDef ? (
+        {activeDef && activeUnitInfo ? (
           <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div>
                 <div className="font-semibold text-white">{activeDef.name}</div>
-                <div className="text-[10.5px] text-[#94a3b8]">{activeDef.entities.length} objects • {(activeDef.attributes || []).length} attributes</div>
+                <div className="text-[10.5px] text-[#94a3b8] tabular-nums">
+                  {activeDef.entities.length} objects · {(activeDef.attributes || []).length} attributes · {activeUnitInfo.unitSystem} ({activeUnitInfo.unit}) · INSUNITS ×{Number(computeBlockInsertUnitFactor(activeDef, doc.settings.units).toPrecision(4))} into {doc.settings.units}
+                </div>
               </div>
-              <label className="flex items-center gap-1.5 cursor-pointer text-[11px]">
+              <label className="flex items-center gap-1.5 cursor-pointer text-[11px] shrink-0">
                 <input
                   type="checkbox"
                   checked={Boolean(activeDef.annotative)}
                   onChange={(e) => patchBlock({ annotative: e.target.checked })}
                 />
-                <span>Annotative Block</span>
+                <span>Annotative</span>
               </label>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Unit System</span>
+                <select
+                  value={activeUnitInfo.unitSystem}
+                  onChange={(e) => {
+                    const nextSys = e.target.value as BlockUnitSystem;
+                    const defaultUnit: UnitName =
+                      nextSys === 'FPS' ? 'in' : nextSys === 'SI' ? 'mm' : 'unitless';
+                    patchBlock({
+                      unitSystem: nextSys,
+                      unit: defaultUnit,
+                      insunits: UNIT_DEFINITIONS[defaultUnit].insunits,
+                    });
+                  }}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  <option value="SI">SI (Metric)</option>
+                  <option value="FPS">FPS (Imperial)</option>
+                  <option value="Unitless">Unitless</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#94a3b8]">Block Unit (INSUNITS)</span>
+                <select
+                  value={activeUnitInfo.unit}
+                  onChange={(e) => {
+                    const nextU = e.target.value as UnitName;
+                    patchBlock({
+                      unit: nextU,
+                      unitSystem: unitNameToBlockSystem(nextU),
+                      insunits: UNIT_DEFINITIONS[nextU]?.insunits ?? 0,
+                    });
+                  }}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  <option value="mm">mm (Millimeters · SI)</option>
+                  <option value="cm">cm (Centimeters · SI)</option>
+                  <option value="m">m (Meters · SI)</option>
+                  <option value="in">in (Inches · FPS)</option>
+                  <option value="ft">ft (Feet · FPS)</option>
+                  <option value="unitless">Unitless</option>
+                </select>
+              </label>
+              <div className="space-y-1 flex flex-col justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleConvertBlockUnits(doc.settings.units)}
+                  disabled={activeUnitInfo.unit === doc.settings.units}
+                  className="w-full px-2 py-1 rounded bg-[#1b2430] hover:bg-[#253345] disabled:opacity-40 border border-[#334155] text-[#7dd3fc] text-[10.5px] whitespace-nowrap"
+                  title="Scale block geometry cleanly into current drawing units"
+                >
+                  Scale Geometry to {doc.settings.units}
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -2500,136 +2703,7 @@ const TableEditorModal: React.FC<{
   );
 };
 
-/* ============================================================================
- * 8. HATCH EDITOR (HATCHEDIT)
- * ========================================================================== */
-const HatchEditorModal: React.FC<{
-  doc: DrawingDocument;
-  selectedIds: Set<string>;
-  targetEntityId?: string | null;
-  onUpdateSpaceEntities: CadSystemModalsProps['onUpdateSpaceEntities'];
-  onNotify: CadSystemModalsProps['onNotify'];
-  onClose: () => void;
-}> = ({ doc, selectedIds, targetEntityId, onUpdateSpaceEntities, onNotify, onClose }) => {
-  const spaceEnts = getActiveSpaceEnts(doc);
-  const srcHatch = spaceEnts.find(
-    (e): e is HatchEntity =>
-      e.type === 'hatch' && (targetEntityId ? e.id === targetEntityId : selectedIds.has(e.id))
-  );
-
-  const [pattern, setPattern] = useState<HatchPatternName>(srcHatch?.pattern || 'ANSI31');
-  const [scale, setScale] = useState<number>(srcHatch?.scale || 1);
-  const [angle, setAngle] = useState<number>(srcHatch?.angle || 0);
-  const [originX, setOriginX] = useState<number>(srcHatch?.origin?.x || 0);
-  const [originY, setOriginY] = useState<number>(srcHatch?.origin?.y || 0);
-  const [backgroundColor, setBackgroundColor] = useState<string>(srcHatch?.backgroundColor || '');
-  const [hatchStyle, setHatchStyle] = useState<number>(srcHatch?.hatchStyle ?? 0);
-  const [transparency, setTransparency] = useState<number>(srcHatch?.transparency || 0);
-  const [associative, setAssociative] = useState<boolean>(srcHatch?.associative ?? true);
-
-  if (!srcHatch) {
-    return (
-      <SysModalShell title="Hatch Editor (HATCHEDIT)" onClose={onClose}>
-        <p className="text-[#94a3b8]">Select a Hatch entity first to edit its pattern, origin, island mode, and background fill.</p>
-      </SysModalShell>
-    );
-  }
-
-  const apply = () => {
-    onUpdateSpaceEntities(
-      (ents) =>
-        ents.map((e) =>
-          e.id === srcHatch.id
-            ? {
-                ...srcHatch,
-                pattern,
-                scale: Math.max(0.05, scale),
-                angle,
-                origin: { x: originX, y: originY },
-                backgroundColor: backgroundColor || undefined,
-                hatchStyle,
-                transparency: Math.max(0, Math.min(90, transparency)),
-                associative,
-              }
-            : e
-        ),
-      true
-    );
-    onNotify('Updated Hatch properties.', 'success');
-    onClose();
-  };
-
-  return (
-    <SysModalShell title="Hatch & Gradient Editor (HATCHEDIT)" subtitle="Pattern scale, angle, origin point, island detection & background color" onClose={onClose}>
-      <div className="space-y-3">
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-          <label className="space-y-1">
-            <span className="text-[#94a3b8]">Pattern</span>
-            <select value={pattern} onChange={(e) => setPattern(e.target.value as HatchPatternName)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white">
-              {HATCH_PATTERNS.map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
-          </label>
-          <label className="space-y-1">
-            <span className="text-[#94a3b8]">Scale</span>
-            <input type="number" min="0.05" step="0.25" value={scale} onChange={(e) => setScale(Number(e.target.value) || 1)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[#94a3b8]">Angle (°)</span>
-            <input type="number" step="15" value={angle} onChange={(e) => setAngle(Number(e.target.value) || 0)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[#94a3b8]">Origin X</span>
-            <input type="number" step="100" value={originX} onChange={(e) => setOriginX(Number(e.target.value) || 0)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[#94a3b8]">Origin Y</span>
-            <input type="number" step="100" value={originY} onChange={(e) => setOriginY(Number(e.target.value) || 0)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[#94a3b8]">Island Detection</span>
-            <select value={hatchStyle} onChange={(e) => setHatchStyle(Number(e.target.value))} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white">
-              <option value={0}>0 — Normal (Alternating)</option>
-              <option value={1}>1 — Outer Island Only</option>
-              <option value={2}>2 — Ignore Islands</option>
-            </select>
-          </label>
-        </div>
-
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-[#94a3b8]">Background Color:</span>
-            <input
-              type="color"
-              value={backgroundColor || '#1e293b'}
-              onChange={(e) => setBackgroundColor(e.target.value)}
-              className="w-7 h-5 bg-transparent border-0"
-            />
-            {backgroundColor && (
-              <button type="button" onClick={() => setBackgroundColor('')} className="px-2 py-0.5 rounded bg-[#232a36] text-[#cbd5e1] text-[10.5px]">
-                None
-              </button>
-            )}
-          </div>
-          <label className="flex items-center gap-2">
-            <span className="text-[#94a3b8]">Transparency ({transparency}%):</span>
-            <input type="range" min="0" max="90" value={transparency} onChange={(e) => setTransparency(Number(e.target.value))} />
-          </label>
-          <label className="flex items-center gap-1.5 cursor-pointer">
-            <input type="checkbox" checked={associative} onChange={(e) => setAssociative(e.target.checked)} />
-            <span>Associative</span>
-          </label>
-        </div>
-
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">Cancel</button>
-          <button type="button" onClick={apply} className="px-4 py-1.5 rounded bg-[#38bdf8] text-[#0f172a] font-semibold flex items-center gap-1.5">
-            <Paintbrush size={12} /> Apply Hatch
-          </button>
-        </div>
-      </div>
-    </SysModalShell>
-  );
-};
+/* HatchEditorModal migrated to ./HatchDialog.tsx */
 
 /* ============================================================================
  * 9. OBJECT GROUP MANAGER (GROUP / PICKSTYLE)
@@ -2782,14 +2856,83 @@ const XrefManagerModal: React.FC<{
   const handleAttachFile = async (file: File) => {
     try {
       const lower = file.name.toLowerCase();
+      const baseName = file.name.replace(/\.[^.]+$/, '') || 'Reference';
+      const isRaster = /\.(png|jpe?g|webp|bmp|gif)$/i.test(lower);
+      if (isRaster) {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+          reader.onerror = () => reject(new Error('Could not read raster image file.'));
+          reader.readAsDataURL(file);
+        });
+        const dims = await new Promise<{ w: number; h: number }>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve({ w: img.naturalWidth || 1000, h: img.naturalHeight || 700 });
+          img.onerror = () => resolve({ w: 1000, h: 700 });
+          img.src = dataUrl;
+        });
+        const targetW = 2000;
+        const targetH = Math.max(100, Math.round((targetW * dims.h) / Math.max(1, dims.w)));
+        const xref: ExternalReference = {
+          id: createId('xref'),
+          name: baseName,
+          fileName: file.name,
+          refKind: 'image',
+          type: 'attach',
+          status: 'loaded',
+          position: { x: 0, y: 0 },
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+          fade: 0,
+          imageDataUrl: dataUrl,
+          imageWidth: targetW,
+          imageHeight: targetH,
+          entities: [],
+          attachedAt: new Date().toISOString(),
+        };
+        onUpdate((prev) => ({ ...prev, xrefs: [...(prev.xrefs || []), xref] }), true);
+        setSelectedId(xref.id);
+        onNotify(`Attached Raster Image "${file.name}" (${dims.w}×${dims.h}px).`, 'success');
+        return;
+      }
+
       let importedDoc: DrawingDocument | null = null;
+      let refKind: ExternalReference['refKind'] = 'dwg';
       if (lower.endsWith('.dwg')) {
+        refKind = 'dwg';
         const buf = await file.arrayBuffer();
         importedDoc = (await importFromDwgAsync(buf, file.name)).document || null;
       } else if (lower.endsWith('.dxf') || lower.endsWith('.dwt') || lower.endsWith('.dws')) {
+        refKind = 'dwg';
         importedDoc = importFromDxf(await file.text(), file.name).document || null;
       } else if (lower.endsWith('.svg')) {
+        refKind = 'dwg';
         importedDoc = importFromSvg(await file.text(), file.name).document || null;
+      } else if (lower.endsWith('.pdf')) {
+        refKind = 'pdf';
+        const buf = await file.arrayBuffer();
+        importedDoc = (await importFromPdf(buf, file.name)).document || null;
+        if (!importedDoc || importedDoc.entities.length === 0) {
+          const fallbackEnts = buildUnderlayFrameEntities('PDF', file.name, 2970, 2100, doc.activeLayerId);
+          importedDoc = { ...doc, entities: fallbackEnts, blocks: {} };
+        }
+      } else if (lower.endsWith('.dwf') || lower.endsWith('.dwfx')) {
+        refKind = 'dwf';
+        const text = await file.text();
+        importedDoc = /^0\s*\r?\n\s*SECTION\b/i.test(text) ? importFromDxf(text, file.name).document || null : null;
+        if (!importedDoc || importedDoc.entities.length === 0) {
+          const fallbackEnts = buildUnderlayFrameEntities('DWF', file.name, 2970, 2100, doc.activeLayerId);
+          importedDoc = { ...doc, entities: fallbackEnts, blocks: {} };
+        }
+      } else if (lower.endsWith('.dgn')) {
+        refKind = 'dgn';
+        const text = await file.text();
+        importedDoc = /^0\s*\r?\n\s*SECTION\b/i.test(text) ? importFromDxf(text, file.name).document || null : null;
+        if (!importedDoc || importedDoc.entities.length === 0) {
+          const fallbackEnts = buildUnderlayFrameEntities('DGN', file.name, 2970, 2100, doc.activeLayerId);
+          importedDoc = { ...doc, entities: fallbackEnts, blocks: {} };
+        }
       } else {
         importedDoc = parseNativeDocument(await file.text());
       }
@@ -2799,22 +2942,23 @@ const XrefManagerModal: React.FC<{
       }
       const xref: ExternalReference = {
         id: createId('xref'),
-        name: file.name.replace(/\.[^.]+$/, ''),
+        name: baseName,
         fileName: file.name,
+        refKind,
         type: 'attach',
         status: 'loaded',
         position: { x: 0, y: 0 },
         scaleX: 1,
         scaleY: 1,
         rotation: 0,
-        fade: 45,
+        fade: refKind === 'pdf' ? 20 : 45,
         entities: importedDoc.entities,
         blocks: importedDoc.blocks,
         attachedAt: new Date().toISOString(),
       };
       onUpdate((prev) => ({ ...prev, xrefs: [...(prev.xrefs || []), xref] }), true);
       setSelectedId(xref.id);
-      onNotify(`Attached XREF "${file.name}" (${importedDoc.entities.length} objects).`, 'success');
+      onNotify(`Attached ${(refKind || 'dwg').toUpperCase()} reference "${file.name}" (${importedDoc.entities.length} objects).`, 'success');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to attach reference file.', 'error');
     }
@@ -2832,11 +2976,11 @@ const XrefManagerModal: React.FC<{
   };
 
   return (
-    <SysModalShell title="External References Manager (XREF)" subtitle="Attach .DWG/.DXF/.SVG/.CADMASTER underlays with placement, fade, clip & bind-to-block" width="max-w-3xl" onClose={onClose}>
+    <SysModalShell title="External References Manager (XREF)" subtitle="Attach DWG, DWF, DGN, PDF underlays & raster images with fade, clip & bind" width="max-w-3xl" onClose={onClose}>
       <input
         ref={fileRef}
         type="file"
-        accept=".dwg,.dxf,.dwt,.dws,.svg,.cadmaster,.json"
+        accept=".dwg,.dxf,.dwt,.dws,.dwf,.dwfx,.dgn,.pdf,.svg,.png,.jpg,.jpeg,.webp,.bmp,.gif,.cadmaster,.json"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -2853,27 +2997,33 @@ const XrefManagerModal: React.FC<{
             onClick={() => fileRef.current?.click()}
             className="px-3 py-1.5 rounded bg-[#38bdf8] text-[#0f172a] font-semibold flex items-center gap-1.5"
           >
-            <FolderOpen size={13} /> Attach DWG / DXF / CAD...
+            <FolderOpen size={13} /> Attach DWG / Underlay / Image...
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-3">
           <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-1 max-h-60 overflow-y-auto cad-scroll">
             {xrefs.length === 0 ? (
-              <div className="p-4 text-center text-[#64748b] text-[11px]">No XREFs attached yet.</div>
+              <div className="p-4 text-center text-[#64748b] text-[11px]">No XREFs or underlays attached yet.</div>
             ) : (
               xrefs.map((x) => (
                 <button
                   key={x.id}
                   type="button"
                   onClick={() => setSelectedId(x.id)}
-                  className={`w-full text-left px-2 py-1.5 rounded flex items-center justify-between text-[11px] ${
+                  className={`w-full text-left px-2 py-1.5 rounded flex items-center justify-between gap-2 text-[11px] ${
                     x.id === active?.id ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'hover:bg-[#1d2430] text-[#cbd5e1]'
                   }`}
                 >
-                  <span className="truncate flex items-center gap-1"><Link2 size={11} className="text-[#38bdf8]" /> {x.name}</span>
-                  <span className={`text-[9.5px] uppercase ${x.status === 'loaded' ? 'text-[#4ade80]' : 'text-[#94a3b8]'}`}>
-                    {x.status}
+                  <span className="truncate flex items-center gap-1.5">
+                    <Link2 size={11} className="text-[#38bdf8] shrink-0" />
+                    <span className="truncate">{x.name}</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0 font-mono-cad text-[9.5px] uppercase">
+                    <span className="text-[#7dd3fc]">{x.refKind || 'dwg'}</span>
+                    <span className={x.status === 'loaded' ? 'text-[#4ade80]' : 'text-[#94a3b8]'}>
+                      {x.status}
+                    </span>
                   </span>
                 </button>
               ))
@@ -2885,7 +3035,9 @@ const XrefManagerModal: React.FC<{
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="font-semibold text-white">{active.fileName}</div>
-                  <div className="text-[10.5px] text-[#94a3b8]">{active.entities.length} objects</div>
+                  <div className="text-[10.5px] text-[#94a3b8] font-mono-cad tabular-nums">
+                    {(active.refKind || 'dwg').toUpperCase()} • {active.refKind === 'image' ? `${active.imageWidth || 1000}×${active.imageHeight || 700}` : `${active.entities.length} objects`}
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   <button
@@ -4009,6 +4161,348 @@ const OleLinksModal: React.FC<{
         <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">
           Close
         </button>
+      </div>
+    </SysModalShell>
+  );
+};
+
+/* ============================================================================
+ * 15. FIELD INSERTION MODAL (FIELD)
+ * ========================================================================== */
+const FieldModal: React.FC<{
+  doc: DrawingDocument;
+  selectedIds: Set<string>;
+  onInsertFieldText?: (text: string, height: number) => void;
+  onUpdateSpaceEntities: CadSystemModalsProps['onUpdateSpaceEntities'];
+  onNotify: CadSystemModalsProps['onNotify'];
+  onClose: () => void;
+}> = ({ doc, selectedIds, onInsertFieldText, onUpdateSpaceEntities, onNotify, onClose }) => {
+  const [category, setCategory] = useState<'All' | CadFieldCategory>('All');
+  const [selectedKey, setSelectedKey] = useState<string>(CAD_FIELD_CATALOG[0]?.key || 'filename');
+  const [formatCase, setFormatCase] = useState<CadFieldFormat>('as_is');
+  const defaultHeight =
+    doc.textStyles.find((s) => s.id === doc.activeTextStyleId)?.height ||
+    doc.dimStyles.find((d) => d.id === doc.activeDimStyleId)?.textHeight ||
+    180;
+  const [textHeight, setTextHeight] = useState<number>(defaultHeight > 0 ? defaultHeight : 180);
+
+  const spaceEnts = getActiveSpaceEnts(doc);
+  const selectedEnts = useMemo(
+    () => spaceEnts.filter((e) => selectedIds.has(e.id)),
+    [spaceEnts, selectedIds]
+  );
+
+  const filteredFields = useMemo(
+    () =>
+      category === 'All'
+        ? CAD_FIELD_CATALOG
+        : CAD_FIELD_CATALOG.filter((f) => f.category === category),
+    [category]
+  );
+
+  const activeField =
+    CAD_FIELD_CATALOG.find((f) => f.key === selectedKey) || filteredFields[0] || CAD_FIELD_CATALOG[0];
+
+  const previewValue = useMemo(
+    () => resolveCadFieldValue(activeField.key, doc, selectedEnts, formatCase),
+    [activeField.key, doc, selectedEnts, formatCase]
+  );
+
+  const selectedTextEntity = selectedEnts.find((e) => e.type === 'text' || e.type === 'mtext');
+
+  const handleInsert = () => {
+    if (selectedTextEntity) {
+      onUpdateSpaceEntities(
+        (ents) =>
+          ents.map((e) => {
+            if (e.id !== selectedTextEntity.id) return e;
+            if (e.type === 'text') return { ...e, text: previewValue };
+            if (e.type === 'mtext') return { ...e, text: previewValue };
+            return e;
+          }),
+        true
+      );
+      onNotify(`Updated selected text with field "${activeField.label}": ${previewValue}`, 'success');
+      onClose();
+      return;
+    }
+
+    if (onInsertFieldText) {
+      onInsertFieldText(previewValue, Math.max(10, textHeight));
+    } else {
+      onUpdateSpaceEntities(
+        (ents) => [
+          ...ents,
+          {
+            id: createId('mtext'),
+            type: 'mtext',
+            layerId: doc.activeLayerId,
+            color: 'BYLAYER',
+            linetype: 'BYLAYER',
+            lineweight: -1,
+            transparency: 0,
+            position: { x: 0, y: 0 },
+            text: previewValue,
+            height: Math.max(10, textHeight),
+            width: Math.max(1800, previewValue.length * Math.max(10, textHeight) * 0.7),
+            rotation: 0,
+            align: 'left',
+            justify: 'TL',
+            styleId: doc.activeTextStyleId || 'txt_standard',
+          },
+        ],
+        true
+      );
+    }
+    onNotify(`Inserted field "${activeField.label}": ${previewValue}`, 'success');
+    onClose();
+  };
+
+  return (
+    <SysModalShell
+      title="Field (FIELD)"
+      subtitle="Insert dynamic drawing metadata, layout, date/time, or measured geometry fields"
+      width="max-w-2xl"
+      onClose={onClose}
+    >
+      <div className="space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-3">
+          <div className="space-y-2">
+            <label className="block space-y-1">
+              <span className="text-[11px] text-[#94a3b8]">Field category</span>
+              <select
+                value={category}
+                onChange={(e) => {
+                  const nextCat = e.target.value as 'All' | CadFieldCategory;
+                  setCategory(nextCat);
+                  const first =
+                    nextCat === 'All'
+                      ? CAD_FIELD_CATALOG[0]
+                      : CAD_FIELD_CATALOG.find((f) => f.category === nextCat);
+                  if (first) setSelectedKey(first.key);
+                }}
+                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1.5 text-white"
+              >
+                <option value="All">All</option>
+                <option value="Document">Document</option>
+                <option value="Date & Time">Date &amp; Time</option>
+                <option value="Drawing & Scale">Drawing &amp; Scale</option>
+                <option value="Object">Object</option>
+              </select>
+            </label>
+
+            <div className="bg-[#12161c] border border-[#2a3240] rounded p-1.5 max-h-56 overflow-y-auto cad-scroll space-y-0.5">
+              {filteredFields.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setSelectedKey(f.key)}
+                  className={`w-full text-left px-2 py-1.5 rounded text-[11px] truncate ${
+                    f.key === activeField.key
+                      ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60'
+                      : 'text-[#cbd5e1] hover:bg-[#1d2430]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-3">
+            <div>
+              <div className="text-[11px] text-[#94a3b8] mb-0.5">Field Description</div>
+              <div className="text-[11.5px] text-[#e2e8f0]">{activeField.description}</div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="space-y-1">
+                <span className="text-[11px] text-[#94a3b8]">Format Case</span>
+                <select
+                  value={formatCase}
+                  onChange={(e) => setFormatCase(e.target.value as CadFieldFormat)}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                >
+                  <option value="as_is">(none / As Defined)</option>
+                  <option value="upper">Uppercase</option>
+                  <option value="lower">Lowercase</option>
+                  <option value="title">Title Case</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[11px] text-[#94a3b8]">Text Height</span>
+                <input
+                  type="number"
+                  min="10"
+                  step="10"
+                  disabled={Boolean(selectedTextEntity)}
+                  value={textHeight}
+                  onChange={(e) => setTextHeight(Math.max(10, Number(e.target.value) || 180))}
+                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums disabled:opacity-50"
+                />
+              </label>
+            </div>
+
+            <div>
+              <div className="text-[11px] text-[#94a3b8] mb-1">Evaluated Field Expression</div>
+              <div className="bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-2 font-mono-cad text-[#7dd3fc] text-[11px] break-all">
+                {previewValue}
+              </div>
+              <div className="mt-1 text-[10px] font-mono-cad text-[#64748b] truncate">
+                Token: %&lt;\AcVar {activeField.key}&gt;%
+              </div>
+            </div>
+
+            {activeField.category === 'Object' && selectedEnts.length === 0 && (
+              <div className="text-[10.5px] text-[#fbbf24]">
+                Tip: Select entities before opening FIELD to compute live Area and Length from selection.
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleInsert}
+            className="px-4 py-1.5 rounded bg-[#38bdf8] text-[#0b1018] font-semibold flex items-center gap-1.5"
+          >
+            <Type size={12} /> {selectedTextEntity ? 'Update Selected Text' : 'Insert Field'}
+          </button>
+        </div>
+      </div>
+    </SysModalShell>
+  );
+};
+
+/* ============================================================================
+ * 16. INSERT HYPERLINK MODAL (HYPERLINK / Ctrl+K)
+ * ========================================================================== */
+const HyperlinkModal: React.FC<{
+  doc: DrawingDocument;
+  selectedIds: Set<string>;
+  copiedLink?: string;
+  onAttachHyperlink?: (url: string) => void;
+  onUpdateSpaceEntities: CadSystemModalsProps['onUpdateSpaceEntities'];
+  onNotify: CadSystemModalsProps['onNotify'];
+  onClose: () => void;
+}> = ({ doc, selectedIds, copiedLink = '', onAttachHyperlink, onUpdateSpaceEntities, onNotify, onClose }) => {
+  const spaceEnts = getActiveSpaceEnts(doc);
+  const selectedEnts = spaceEnts.filter((e) => selectedIds.has(e.id));
+  const existingUrl = selectedEnts.find((e) => e.hyperlink)?.hyperlink || copiedLink || 'https://';
+  const [url, setUrl] = useState<string>(existingUrl);
+  const [description, setDescription] = useState<string>(
+    selectedEnts.length > 0 ? `${selectedEnts.length} selected CAD object(s)` : 'Hyperlink Reference'
+  );
+
+  const namedViews = doc.namedViews || [];
+
+  const handleApply = () => {
+    const clean = url.trim();
+    if (!clean) {
+      onNotify('Enter a URL, file path, or cadmaster:// view target.', 'error');
+      return;
+    }
+    if (onAttachHyperlink) {
+      onAttachHyperlink(clean);
+    }
+    onClose();
+  };
+
+  const handleRemove = () => {
+    if (selectedEnts.length === 0) return;
+    onUpdateSpaceEntities(
+      (ents) => ents.map((e) => (selectedIds.has(e.id) ? { ...e, hyperlink: undefined } : e)),
+      true
+    );
+    onNotify(`Removed hyperlink from ${selectedEnts.length} object(s).`, 'success');
+    onClose();
+  };
+
+  return (
+    <SysModalShell
+      title="Insert Hyperlink (HYPERLINK — Ctrl+K)"
+      subtitle={
+        selectedEnts.length > 0
+          ? `Attach link to ${selectedEnts.length} selected object(s)`
+          : 'No objects selected — inserts a clickable hyperlink callout at viewport center'
+      }
+      width="max-w-lg"
+      onClose={onClose}
+    >
+      <div className="space-y-3">
+        <label className="block space-y-1">
+          <span className="text-[11px] text-[#94a3b8]">Text to display / Target description</span>
+          <input
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-1.5 text-white"
+          />
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-[11px] text-[#94a3b8]">Type the file or Web page name (URL / cadmaster://)</span>
+          <input
+            type="text"
+            autoFocus
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://example.com/spec.pdf or cadmaster://view?..."
+            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-1.5 text-[#7dd3fc] font-mono-cad"
+          />
+        </label>
+
+        {namedViews.length > 0 && (
+          <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-1">
+            <div className="text-[10.5px] text-[#94a3b8]">Link to Named View in this Drawing:</div>
+            <div className="flex flex-wrap gap-1">
+              {namedViews.slice(0, 6).map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() =>
+                    setUrl(
+                      `cadmaster://view?name=${encodeURIComponent(v.name)}&x=${v.center.x.toFixed(1)}&y=${v.center.y.toFixed(1)}&zoom=${v.zoom.toFixed(4)}`
+                    )
+                  }
+                  className="px-2 py-0.5 rounded bg-[#1b2432] hover:bg-[#263449] text-[10.5px] text-[#cbd5e1]"
+                >
+                  {v.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between pt-1">
+          <div>
+            {selectedEnts.some((e) => Boolean(e.hyperlink)) && (
+              <button
+                type="button"
+                onClick={handleRemove}
+                className="px-3 py-1.5 rounded bg-[#2a1c22] hover:bg-[#3f222b] text-[#fca5a5] text-[11px]"
+              >
+                Remove Link
+              </button>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleApply}
+              className="px-4 py-1.5 rounded bg-[#38bdf8] text-[#0b1018] font-semibold flex items-center gap-1.5"
+            >
+              <Link2 size={12} /> OK
+            </button>
+          </div>
+        </div>
       </div>
     </SysModalShell>
   );

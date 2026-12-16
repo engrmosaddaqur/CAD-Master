@@ -18,7 +18,9 @@ import {
   explodeEntity,
   extendArcToBoundary,
   extendLineToBoundary,
+  extractClosedEntityPolygon,
   filletLines,
+  findEnclosingBoundaryWithIslands,
   findSmallestEnclosingBoundary,
   flattenBlockPrimitives,
   chamferLines,
@@ -38,6 +40,7 @@ import {
   midpoint,
   mirrorEntity,
   offsetEntity,
+  pointInPolygon,
   polarPoint,
   polygonShoelaceArea,
   radToDeg,
@@ -89,6 +92,7 @@ import {
   purgeUnusedDocumentItems,
   runOverkillCleanup,
 } from './engine/drawingTools';
+import { applyLayerToolOperation, type LayerToolOp } from './engine/formatTools';
 import {
   Plus,
   FilePlus,
@@ -127,15 +131,20 @@ import {
 } from './engine/renderer';
 import {
   formatViewportScaleLabel,
+  generateMultiViewportsForLayout,
   getDocumentViewportScales,
+  MULTI_VIEWPORT_PRESETS,
 } from './engine/multiViewport';
 import {
+  computeBlockInsertUnitFactor,
   createBlankDwgDocument,
+  createBlankImperialDocument,
   createBlankMetricDocument,
   createBuildingPlanDocument,
   createMechanicalFlangeDocument,
   createRailwayLayoutDocument,
   installUniversalPresetBlocks,
+  unitNameToBlockSystem,
 } from './engine/templates';
 import {
   exportToDxf,
@@ -202,6 +211,7 @@ import {
   formatDualLength,
   formatLinearValue,
   getUnitDefinition,
+  UNIT_DEFINITIONS,
 } from './engine/units';
 import {
   getCommandCursorSpec,
@@ -211,6 +221,11 @@ import {
   resolveCommandInput,
 } from './engine/commands';
 import type { CadCommandId } from './engine/commands';
+import {
+  computeHatchOriginForBoundary,
+  HATCH_CATEGORIES,
+  HATCH_PATTERN_CATALOG,
+} from './engine/hatchPatterns';
 import {
   addSmartBranchToLeader,
   alignLeaderEntities,
@@ -237,7 +252,9 @@ import type {
   CadEntity,
   DimensionArrowStyle,
   DimensionEntity,
+  DraftingSettings,
   DrawingDocument,
+  ExternalReference,
   HatchEntity,
   HatchPatternName,
   LayoutTab,
@@ -258,7 +275,15 @@ import type {
   ViewportCamera,
   WorkspaceModuleMode,
   Cad3DViewPreset,
+  Cad3DVisualStyle,
 } from './engine/types';
+import {
+  buildUnderlayFrameEntities,
+  parseAcisSatToSolidsAndEntities,
+  parseDxbToEntities,
+  parseMeshFileToSolidAndEntities,
+  parseWmfToEntities,
+} from './engine/insertImporters';
 import {
   cadEntityToExtrudedSolid,
   cadEntityToRevolvedSolid,
@@ -390,6 +415,53 @@ interface DrawingTab {
 const MAX_UNDO = 40;
 const FASTVIEW_BG_CYCLE = ['#000000', '#1e2430', '#f8fafc'] as const;
 const PICKBOX_SVG_CURSOR = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Crect x='5' y='5' width='14' height='14' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Crect x='11' y='11' width='2' height='2' fill='%23ffffff'/%3E%3C/svg%3E") 12 12, crosshair`;
+
+function buildHatchEntityFromSettings(
+  boundary: Point2D[],
+  holes: Point2D[][] | undefined,
+  baseProps: {
+    layerId: string;
+    color: string;
+    linetype: 'BYLAYER' | 'Continuous' | 'Dashed' | 'Center' | 'Hidden' | 'Phantom' | 'DashDot';
+    lineweight: number;
+    transparency?: number;
+  },
+  settings: DraftingSettings,
+  overrides?: {
+    pattern?: HatchPatternName;
+    scale?: number;
+    angle?: number;
+    doubleHatch?: boolean;
+    hatchStyle?: 0 | 1 | 2;
+  }
+): HatchEntity {
+  const pat: HatchPatternName = overrides?.pattern || settings.hatchPattern || 'ANSI31';
+  const sc = Math.max(0.05, overrides?.scale ?? settings.hatchScale ?? 200);
+  const ang = overrides?.angle ?? settings.hatchAngle ?? 0;
+  const dbl = overrides?.doubleHatch ?? settings.hatchDouble ?? false;
+  const hStyle = overrides?.hatchStyle ?? settings.hatchStyle ?? 0;
+  const origin = computeHatchOriginForBoundary(boundary, settings.hatchOriginMode || 'current', { x: 0, y: 0 });
+  const transparency = Math.max(0, Math.min(90, settings.hatchTransparency ?? baseProps.transparency ?? 0));
+
+  return createDefaultHatch(boundary, { ...baseProps, transparency }, pat, sc, ang, {
+    holes: holes && holes.length > 0 && hStyle !== 2 ? holes : undefined,
+    hatchStyle: hStyle,
+    doubleHatch: dbl,
+    customSpacing: pat === 'USER' ? Math.max(1, settings.hatchCustomSpacing || 150) : undefined,
+    origin,
+    backgroundColor: settings.hatchBackgroundColor || undefined,
+    associative: settings.hatchAssociative !== false,
+    retainBoundary: settings.hatchRetainBoundary || false,
+    gapTolerance: settings.hatchGapTolerance ?? 0.5,
+    gradientType: pat === 'GRADIENT' ? settings.hatchGradientType || 'linear' : undefined,
+    gradientColor1: pat === 'GRADIENT' ? settings.hatchGradientColor1 || '#2563eb' : undefined,
+    gradientColor2: pat === 'GRADIENT' ? settings.hatchGradientColor2 || '#f8fafc' : undefined,
+    gradientAngle: pat === 'GRADIENT' ? settings.hatchGradientAngle ?? 0 : undefined,
+    gradientCentered: pat === 'GRADIENT' ? settings.hatchGradientCentered !== false : undefined,
+    gradientOneColor: pat === 'GRADIENT' ? Boolean(settings.hatchGradientOneColor) : undefined,
+    gradientTint: pat === 'GRADIENT' ? settings.hatchGradientTint ?? 78 : undefined,
+  }) as HatchEntity;
+}
 
 const SELECTION_STEP_COMMANDS: ReadonlySet<CadCommandId> = new Set([
   'SELECT',
@@ -867,30 +939,54 @@ function computePreviewData(
     }
     return { previewEntities: [{ ...base, type: 'polyline', points: [...c.points, targetPt], closed: c.points.length >= 2 }], previewHighlightIds: highlights };
   }
-  if (c.id === 'HATCH') {
-    const matched = findSmallestEnclosingBoundary(cursorWorld, visibleEntities);
+  if (c.id === 'HATCH' || c.id === 'BHATCH' || c.id === 'GRADIENT') {
+    const gapTol = doc.settings.hatchGapTolerance ?? 0.5;
+    const matched = findEnclosingBoundaryWithIslands(cursorWorld, visibleEntities, gapTol);
     let boundary: Point2D[] = matched ? matched.boundary : [];
+    const holes: Point2D[][] = matched ? matched.holes : [];
     if (matched?.sourceEntity) highlights.add(matched.sourceEntity.id);
     if (boundary.length < 3) {
       const hit = hitTestEntities(cursorWorld, visibleEntities, Math.max(pickTol, 14 / Math.max(1e-5, camZoom)), doc.blocks);
       if (hit && !isLayerLockedFn(hit.layerId)) {
-        if (hit.type === 'rect') boundary = getRectVertices(hit);
-        else if (hit.type === 'polygon') boundary = getPolygonVertices(hit);
-        else if ((hit.type === 'polyline' || hit.type === 'mline') && hit.closed) boundary = [...hit.points];
-        else if (hit.type === 'circle') {
-          for (let i = 0; i < 48; i++) boundary.push(polarPoint(hit.center, hit.radius, (i * Math.PI * 2) / 48));
+        const extracted = extractClosedEntityPolygon(hit);
+        if (extracted && extracted.length >= 3) {
+          boundary = extracted;
+          highlights.add(hit.id);
         }
-        if (boundary.length >= 3) highlights.add(hit.id);
       }
     }
     if (boundary.length >= 3) {
-      const pat = (c.textParam as HatchPatternName) || 'ANSI31';
-      const hatchScale = Math.max(10, c.numericParam || 200);
+      const pat: HatchPatternName =
+        c.id === 'GRADIENT' ? 'GRADIENT' : (c.textParam as HatchPatternName) || doc.settings.hatchPattern || 'ANSI31';
+      const hatchScale = Math.max(0.05, c.numericParam || doc.settings.hatchScale || 200);
+      const hatchAngle = c.numericParam2 ?? doc.settings.hatchAngle ?? 0;
+      const prevHatch = buildHatchEntityFromSettings(
+        boundary,
+        holes,
+        { ...baseProps, color: pat === 'GRADIENT' ? baseProps.color : '#38bdf8' },
+        doc.settings,
+        {
+          pattern: pat,
+          scale: hatchScale,
+          angle: hatchAngle,
+          doubleHatch: c.multiple ?? doc.settings.hatchDouble ?? false,
+        }
+      );
+      const previewEntities: CadEntity[] = [
+        { ...prevHatch, id: '__preview_hatch__' },
+        { ...base, id: '__preview_hatch_bnd__', color: '#38bdf8', type: 'polyline', points: boundary, closed: true },
+        ...holes.map((hPts, idx) => ({
+          ...base,
+          id: `__preview_hatch_hole_${idx}`,
+          color: '#f59e0b',
+          linetype: 'Dashed' as const,
+          type: 'polyline' as const,
+          points: hPts,
+          closed: true,
+        })),
+      ];
       return {
-        previewEntities: [
-          { ...createDefaultHatch(boundary, { ...baseProps, color: '#38bdf8' }, pat, hatchScale, 45), id: '__preview_hatch__' },
-          { ...base, id: '__preview_hatch_bnd__', color: '#38bdf8', type: 'polyline', points: boundary, closed: true },
-        ],
+        previewEntities,
         previewHighlightIds: highlights,
       };
     }
@@ -1951,6 +2047,13 @@ function CadMasterApp() {
   const importFileObjectRef = useRef<((file: File, target?: FileSaveTarget | null) => Promise<void>) | null>(null);
   const importFileAsBlockRef = useRef<((file: File) => Promise<void>) | null>(null);
   const pendingFileOpenModeRef = useRef<'open' | 'insert_block'>('open');
+  const triggerInsertAssetPickerRef = useRef<
+    ((kind: 'dwgattach' | 'dwfattach' | 'dgnattach' | 'pdfattach' | 'imageattach' | '3dsin' | 'acisin' | 'dxbin' | 'wmfin') => void) | null
+  >(null);
+  const insertAssetModeRef = useRef<
+    'dwgattach' | 'dwfattach' | 'dgnattach' | 'pdfattach' | 'imageattach' | '3dsin' | 'acisin' | 'dxbin' | 'wmfin'
+  >('dwgattach');
+  const insertAssetInputRef = useRef<HTMLInputElement | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -3925,12 +4028,12 @@ function CadMasterApp() {
   const baseEntityProps = useCallback(
     () => ({
       layerId: doc.activeLayerId,
-      color: 'BYLAYER',
+      color: doc.settings.cecolor || 'BYLAYER',
       linetype: 'BYLAYER' as const,
       lineweight: -1,
-      transparency: 0,
+      transparency: doc.settings.cetransparency ?? 0,
     }),
-    [doc.activeLayerId]
+    [doc.activeLayerId, doc.settings.cecolor, doc.settings.cetransparency]
   );
 
   const isLayerLocked = useCallback(
@@ -4286,9 +4389,19 @@ function CadMasterApp() {
               scaleY: 1,
               rotation: 0,
             };
+            const blkUnit = prev.settings.units;
             const nextBlocks = {
               ...prev.blocks,
-              [clean]: { name: clean, basePoint: basePt, entities: chosen, description: 'User-defined block' },
+              [clean]: {
+                name: clean,
+                category: 'General' as const,
+                unitSystem: unitNameToBlockSystem(blkUnit),
+                unit: blkUnit,
+                insunits: UNIT_DEFINITIONS[blkUnit]?.insunits ?? 0,
+                basePoint: basePt,
+                entities: chosen,
+                description: 'User-defined block',
+              },
             };
             if (inModel) {
               return {
@@ -5668,11 +5781,63 @@ function CadMasterApp() {
       if (cmdId === 'LTYPE') { openSystemModal('ltype'); return; }
       if (cmdId === 'LWEIGHT') { openSystemModal('lweight'); return; }
       if (cmdId === 'LAYERSTATE') { openSystemModal('layerstate'); return; }
+      if (cmdId === 'COLOR') { openSystemModal('color'); return; }
+      if (cmdId === 'CETRANSPARENCY') { openSystemModal('transparency'); return; }
+      if (cmdId === 'SCALELISTEDIT') { openSystemModal('scalelist'); return; }
+      if (cmdId === 'TABLESTYLE') { openSystemModal('tablestyle'); return; }
+      if (cmdId === 'PLOTSTYLE') { openSystemModal('plotstyle'); return; }
+      if (cmdId === 'DDPTYPE') { openSystemModal('ddptype'); return; }
+      if (cmdId === 'MLSTYLE') { openSystemModal('mlstyle'); return; }
+      if (cmdId === 'THICKNESS') { openSystemModal('thickness'); return; }
+      if (cmdId === 'LIMITS') { openSystemModal('limits'); return; }
+      if (cmdId === 'RENAME') { openSystemModal('rename'); return; }
+      if (
+        cmdId === 'LAYISO' ||
+        cmdId === 'LAYUNISO' ||
+        cmdId === 'LAYFRZ' ||
+        cmdId === 'LAYOFF' ||
+        cmdId === 'LAYON' ||
+        cmdId === 'LAYTHW' ||
+        cmdId === 'LAYLCK' ||
+        cmdId === 'LAYULK' ||
+        cmdId === 'LAYMCUR' ||
+        cmdId === 'LAYCUR' ||
+        cmdId === 'LAYERP'
+      ) {
+        const res = applyLayerToolOperation(
+          docRef.current,
+          cmdId.toLowerCase() as LayerToolOp,
+          selectedIds
+        );
+        if (res.ok) {
+          updateDocument(() => res.doc, true);
+          showSaveToast(res.message, 'success');
+          appendLog(res.message, 'info');
+          scheduleCanvasRenderRef.current?.();
+        } else {
+          showSaveToast(res.message, 'error');
+          appendLog(res.message, 'error');
+        }
+        setLastCommandId(cmdId);
+        return;
+      }
       if (cmdId === 'BEDIT') { openSystemModal('bedit'); return; }
       if (cmdId === 'WBLOCK') { openSystemModal('wblock'); return; }
       if (cmdId === 'MLEADERSTYLE') { openSystemModal('mleaderstyle'); return; }
       if (cmdId === 'GROUP') { openSystemModal('group'); return; }
       if (cmdId === 'XREF' || cmdId === 'ATTACH') { openSystemModal('xref'); return; }
+      if (cmdId === 'DWGATTACH') { triggerInsertAssetPickerRef.current?.('dwgattach'); return; }
+      if (cmdId === 'DWFATTACH') { triggerInsertAssetPickerRef.current?.('dwfattach'); return; }
+      if (cmdId === 'DGNATTACH') { triggerInsertAssetPickerRef.current?.('dgnattach'); return; }
+      if (cmdId === 'PDFATTACH') { triggerInsertAssetPickerRef.current?.('pdfattach'); return; }
+      if (cmdId === 'IMAGEATTACH') { triggerInsertAssetPickerRef.current?.('imageattach'); return; }
+      if (cmdId === '3DSIN') { triggerInsertAssetPickerRef.current?.('3dsin'); return; }
+      if (cmdId === 'ACISIN') { triggerInsertAssetPickerRef.current?.('acisin'); return; }
+      if (cmdId === 'DXBIN') { triggerInsertAssetPickerRef.current?.('dxbin'); return; }
+      if (cmdId === 'WMFIN') { triggerInsertAssetPickerRef.current?.('wmfin'); return; }
+      if (cmdId === 'FIELD') { openSystemModal('field'); return; }
+      if (cmdId === 'INSERTOBJ') { openSystemModal('ole_links'); return; }
+      if (cmdId === 'HYPERLINK') { openSystemModal('hyperlink'); return; }
       if (cmdId === 'VISUALSTYLES') { openSystemModal('visualstyles'); return; }
       if (cmdId === 'CANNOSCALE') { openSystemModal('cannoscale'); return; }
       if (cmdId === 'VIEW') { openSystemModal('view'); return; }
@@ -5781,6 +5946,172 @@ function CadMasterApp() {
         }
         return;
       }
+      if (cmdId === 'REDRAW') {
+        hoveredIdRef.current = null;
+        snapResultRef.current = null;
+        hotGripRef.current = null;
+        hotViewportGripRef.current = null;
+        scheduleCanvasRenderRef.current?.();
+        appendLog('REDRAW: Viewport refreshed.', 'command');
+        return;
+      }
+      if (cmdId === 'REGEN' || cmdId === 'REGENALL') {
+        hoveredIdRef.current = null;
+        snapResultRef.current = null;
+        hotGripRef.current = null;
+        hotViewportGripRef.current = null;
+        updateDocument((prev) => ({ ...prev }), false);
+        scheduleCanvasRenderRef.current?.();
+        appendLog(
+          cmdId === 'REGENALL'
+            ? 'REGENALL: Regenerated model and all paper space viewports.'
+            : 'REGEN: Drawing regenerated.',
+          'command'
+        );
+        return;
+      }
+      if (cmdId === 'CLEANSCREEN') {
+        setCleanScreen((v) => {
+          const next = !v;
+          appendLog(`CLEANSCREEN: ${next ? 'ON (Ctrl+0 to restore)' : 'OFF'}.`, 'command');
+          return next;
+        });
+        return;
+      }
+      if (cmdId === 'STEERINGWHEELS') {
+        const nextVis =
+          currentDoc.settings.navBarVisible === false || currentDoc.settings.viewCubeVisible === false;
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              navBarVisible: nextVis,
+              viewCubeVisible: nextVis,
+            },
+          }),
+          false
+        );
+        appendLog(
+          `STEERINGWHEELS: Navigation wheel & ViewCube ${nextVis ? 'shown' : 'hidden'}.`,
+          'command'
+        );
+        return;
+      }
+      if (cmdId === 'SHOWMOTION') {
+        const views = currentDoc.namedViews || [];
+        if (views.length === 0) {
+          openSystemModal('view');
+          appendLog('SHOWMOTION: Save Named Views first to play view transitions.', 'info');
+          return;
+        }
+        const rect = containerRef.current?.getBoundingClientRect();
+        const w = rect?.width || 800;
+        const h = rect?.height || 600;
+        const curCam = cameraRef.current;
+        const curCx = (w / 2 - curCam.panX) / curCam.zoom;
+        const curCy = (curCam.panY - h / 2) / curCam.zoom;
+        const curIdx = views.findIndex(
+          (nv) =>
+            Math.abs(nv.zoom - curCam.zoom) < 1e-6 &&
+            Math.hypot(nv.center.x - curCx, nv.center.y - curCy) < 1
+        );
+        const nextView = views[(curIdx + 1) % views.length];
+        const nextCam: ViewportCamera = {
+          zoom: nextView.zoom,
+          panX: w / 2 - nextView.center.x * nextView.zoom,
+          panY: h / 2 + nextView.center.y * nextView.zoom,
+        };
+        recordCameraHistory(curCam);
+        cameraRef.current = nextCam;
+        setCamera(nextCam);
+        appendLog(`SHOWMOTION: Transitioned to Named View "${nextView.name}".`, 'command');
+        return;
+      }
+      if (cmdId === 'CAMERA' || cmdId === 'WALK' || cmdId === 'FLY') {
+        if (moduleMode === '2d') changeModuleMode('3d');
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: { ...prev.settings, projection3d: 'perspective' },
+          }),
+          false
+        );
+        requestView3dPreset(cmdId === 'CAMERA' ? 'sw_iso' : 'front');
+        appendLog(
+          cmdId === 'CAMERA'
+            ? 'CAMERA: Perspective 3D camera active. Orbit/drag to aim or save via Named Views.'
+            : `${cmdId}: Perspective navigation active (Drag to look/orbit, Right-drag to pan, Wheel to dolly).`,
+          'command'
+        );
+        return;
+      }
+      if (cmdId === 'HIDE') {
+        if (moduleMode === '2d') changeModuleMode('3d');
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: { ...prev.settings, visualStyle3d: 'hidden_3d' },
+          }),
+          false
+        );
+        appendLog('HIDE: Regenerated 3D model with hidden lines removed.', 'command');
+        return;
+      }
+      if (cmdId === 'RENDER') {
+        if (moduleMode === '2d') changeModuleMode('3d');
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: { ...prev.settings, visualStyle3d: 'realistic' },
+          }),
+          false
+        );
+        appendLog('RENDER: Switched to Realistic shaded rendering (use Render to PNG/PDF to export).', 'command');
+        return;
+      }
+      if (cmdId === 'ANIPATH') {
+        const views = currentDoc.namedViews || [];
+        if (views.length >= 2) {
+          const rect = containerRef.current?.getBoundingClientRect();
+          const w = rect?.width || 800;
+          const h = rect?.height || 600;
+          views.forEach((nv, idx) => {
+            window.setTimeout(() => {
+              const cam: ViewportCamera = {
+                zoom: nv.zoom,
+                panX: w / 2 - nv.center.x * nv.zoom,
+                panY: h / 2 + nv.center.y * nv.zoom,
+              };
+              cameraRef.current = cam;
+              setCamera(cam);
+            }, idx * 550);
+          });
+          appendLog(`ANIPATH: Playing motion path across ${views.length} Named View(s).`, 'command');
+          return;
+        }
+        if (moduleMode === '2d') changeModuleMode('3d');
+        const tour: Cad3DViewPreset[] = ['sw_iso', 'se_iso', 'ne_iso', 'nw_iso'];
+        tour.forEach((preset, idx) => {
+          window.setTimeout(() => {
+            requestView3dPreset(preset);
+          }, idx * 600);
+        });
+        appendLog('ANIPATH: Playing 360° isometric camera motion path preview.', 'command');
+        return;
+      }
+      if (cmdId === 'UCSICON') {
+        const nextVis = currentDoc.settings.ucsIconVisible === false;
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: { ...prev.settings, ucsIconVisible: nextVis },
+          }),
+          false
+        );
+        appendLog(`UCSICON: ${nextVis ? 'ON' : 'OFF'}.`, 'command');
+        return;
+      }
       if (cmdId === 'UNGROUP') {
         const selIds = selectedIdsRef.current;
         if (selIds.size === 0) {
@@ -5813,6 +6144,10 @@ function CadMasterApp() {
           openSystemModal('eattedit', { entityId: ent.id });
           return;
         }
+      }
+      if (cmdId === 'BHATCH' && !launchOpts?.fromDialog) {
+        openSystemModal('bhatch');
+        return;
       }
       if (cmdId === 'HATCHEDIT' && selectedIds.size === 1) {
         const sid = Array.from(selectedIds)[0];
@@ -6144,18 +6479,26 @@ function CadMasterApp() {
           appendLog('INSERT: No block definitions in drawing yet. Create one with BLOCK (B) or import from the Blocks palette.', 'info');
           return;
         }
+        const blkDef = currentDoc.blocks[chosenBlk];
+        const autoFactor = blkDef ? computeBlockInsertUnitFactor(blkDef, currentDoc.settings.units) : 1;
+        const effectiveScale = launchOpts?.numericParam ?? autoFactor;
         setActiveCommand({
           id: 'INSERT',
           step: 0,
           points: [],
           refs: [],
           selectedIdsAtStart: [],
-          numericParam: launchOpts?.numericParam || 1,
+          numericParam: effectiveScale,
           numericParam2: 0,
           textParam: chosenBlk,
           targetEntityIds: [],
         });
-        appendLog(`INSERT: Click insertion point for block "${chosenBlk}" (or pick another block in Blocks Panel).`, 'command');
+        const scaleNote =
+          Math.abs(effectiveScale - 1) > 1e-4 ? ` [INSUNITS ×${Number(effectiveScale.toPrecision(4))}]` : '';
+        appendLog(
+          `INSERT: Click insertion point for block "${chosenBlk}"${scaleNote} (or pick another block in Blocks Panel).`,
+          'command'
+        );
         return;
       }
 
@@ -6298,65 +6641,92 @@ function CadMasterApp() {
         return;
       }
 
-      if (cmdId === 'HATCH' && pickFirstEnabled && selectedIds.size > 0) {
+      if ((cmdId === 'HATCH' || cmdId === 'GRADIENT' || (cmdId === 'BHATCH' && launchOpts?.fromDialog)) && pickFirstEnabled && selectedIds.size > 0) {
+        const hatchPat: HatchPatternName =
+          cmdId === 'GRADIENT'
+            ? 'GRADIENT'
+            : (launchOpts?.textParam as HatchPatternName) || currentDoc.settings.hatchPattern || 'ANSI31';
+        const hatchScale = Math.max(0.05, launchOpts?.numericParam ?? currentDoc.settings.hatchScale ?? 200);
+        const hStyle = (currentDoc.settings.hatchStyle ?? 0) as 0 | 1 | 2;
+        const gapTol = currentDoc.settings.hatchGapTolerance ?? 0.5;
         const hatches: CadEntity[] = [];
+        const retainedBoundaries: CadEntity[] = [];
         const selectedEnts = spaceEnts.filter((e) => selectedIds.has(e.id));
-        for (const ent of selectedEnts) {
-          let boundary: Point2D[] = [];
-          if (ent.type === 'rect') {
-            boundary = getRectVertices(ent);
-          } else if (ent.type === 'polygon') {
-            boundary = getPolygonVertices(ent);
-          } else if ((ent.type === 'polyline' || ent.type === 'mline') && ent.closed && ent.points.length >= 3) {
-            boundary = [...ent.points];
-          } else if (ent.type === 'circle') {
-            for (let i = 0; i < 36; i++) {
-              boundary.push(polarPoint(ent.center, ent.radius, (i * Math.PI * 2) / 36));
-            }
-          } else if (ent.type === 'ellipse') {
-            for (let i = 0; i < 36; i++) {
-              const a = (i * Math.PI * 2) / 36;
-              boundary.push(
-                add(
-                  ent.center,
-                  rotatePoint({ x: ent.rx * Math.cos(a), y: ent.ry * Math.sin(a) }, { x: 0, y: 0 }, ent.rotation)
-                )
-              );
+
+        const extractedSelected = selectedEnts
+          .map((ent) => ({ ent, poly: extractClosedEntityPolygon(ent) }))
+          .filter((item): item is { ent: CadEntity; poly: Point2D[] } => Boolean(item.poly && item.poly.length >= 3));
+
+        // Sort largest area first so enclosing outer shapes can adopt enclosed selected inner islands cleanly
+        extractedSelected.sort((a, b) => polygonShoelaceArea(b.poly) - polygonShoelaceArea(a.poly));
+        const consumedAsHole = new Set<string>();
+
+        for (let i = 0; i < extractedSelected.length; i++) {
+          const item = extractedSelected[i];
+          if (consumedAsHole.has(item.ent.id)) continue;
+
+          const holes: Point2D[][] = [];
+          if (hStyle !== 2 && extractedSelected.length > 1) {
+            for (let j = i + 1; j < extractedSelected.length; j++) {
+              const inner = extractedSelected[j];
+              if (consumedAsHole.has(inner.ent.id)) continue;
+              if (inner.poly.every((v) => polygonShoelaceArea(item.poly) > polygonShoelaceArea(inner.poly) && v !== undefined)) {
+                // Verify inner lies completely inside outer item.poly
+                const insideOuter = inner.poly.every((v) =>
+                  pointInPolygon(v, item.poly)
+                );
+                if (insideOuter) {
+                  holes.push(inner.poly);
+                  consumedAsHole.add(inner.ent.id);
+                }
+              }
             }
           }
-          if (boundary.length >= 3) {
-            hatches.push({
+
+          hatches.push(
+            buildHatchEntityFromSettings(item.poly, holes, baseEntityProps(), currentDoc.settings, {
+              pattern: hatchPat,
+              scale: hatchScale,
+            })
+          );
+          if (currentDoc.settings.hatchRetainBoundary) {
+            retainedBoundaries.push({
               ...baseEntityProps(),
-              id: createId('hatch'),
-              type: 'hatch',
-              boundary,
-              pattern: 'ANSI31',
-              scale: 200,
-              angle: 45,
+              id: createId('bnd'),
+              type: 'polyline',
+              points: item.poly,
+              closed: true,
             });
           }
         }
-        // Also support 3+ separate lines / open polylines forming a closed loop
+
+        // Also support 3+ separate lines / open polylines forming closed loops
         if (hatches.length === 0) {
-          const closedLoops = detectClosedLoopsFromEntities(selectedEnts);
+          const closedLoops = detectClosedLoopsFromEntities(selectedEnts, Math.max(0.1, gapTol));
           for (const loop of closedLoops) {
             if (loop.vertices.length >= 3) {
-              hatches.push({
-                ...baseEntityProps(),
-                id: createId('hatch'),
-                type: 'hatch',
-                boundary: loop.vertices,
-                pattern: 'ANSI31',
-                scale: 200,
-                angle: 45,
-              });
+              hatches.push(
+                buildHatchEntityFromSettings(loop.vertices, undefined, baseEntityProps(), currentDoc.settings, {
+                  pattern: hatchPat,
+                  scale: hatchScale,
+                })
+              );
+              if (currentDoc.settings.hatchRetainBoundary) {
+                retainedBoundaries.push({
+                  ...baseEntityProps(),
+                  id: createId('bnd'),
+                  type: 'polyline',
+                  points: loop.vertices,
+                  closed: true,
+                });
+              }
             }
           }
         }
         if (hatches.length > 0) {
-          updateSpaceEntities((ents) => [...ents, ...hatches], true);
-          appendLog(`HATCH: Created ${hatches.length} pattern hatch(es) from selected boundaries.`, 'info');
-          setLastCommandId('HATCH');
+          updateSpaceEntities((ents) => [...ents, ...retainedBoundaries, ...hatches], true);
+          appendLog(`HATCH: Created ${hatches.length} "${hatchPat}" fill(s) from selected boundaries.`, 'info');
+          setLastCommandId(cmdId);
           return;
         }
       }
@@ -6392,8 +6762,11 @@ function CadMasterApp() {
       // Interactive multi-step commands
       setLastCommandId(effectiveCmdId);
       const selArr = pickFirstEnabled ? Array.from(selectedIds) : [];
-      const defaultParam =
-        effectiveCmdId === 'OFFSET' || effectiveCmdId === 'HATCH' || effectiveCmdId === 'MLINE'
+      const isHatchFamily =
+        effectiveCmdId === 'HATCH' || effectiveCmdId === 'BHATCH' || effectiveCmdId === 'GRADIENT';
+      const defaultParam = isHatchFamily
+        ? (launchOpts?.numericParam ?? currentDoc.settings.hatchScale ?? 200)
+        : effectiveCmdId === 'OFFSET' || effectiveCmdId === 'MLINE'
           ? 200
           : effectiveCmdId === 'FILLET' || effectiveCmdId === 'CHAMFER'
             ? 150
@@ -6404,19 +6777,26 @@ function CadMasterApp() {
                 : effectiveCmdId === 'TABLE'
                   ? 4
                   : 0;
-      const defaultParam2 = effectiveCmdId === 'TABLE' ? 3 : defaultParam;
+      const defaultParam2 =
+        effectiveCmdId === 'TABLE'
+          ? 3
+          : isHatchFamily
+            ? (currentDoc.settings.hatchAngle ?? 0)
+            : defaultParam;
       const defaultTextParam =
-        effectiveCmdId === 'HATCH'
-          ? 'ANSI31'
-          : effectiveCmdId === 'CIRCLE'
-            ? 'R'
-            : effectiveCmdId === 'ARC'
-              ? 'CSE'
-              : effectiveCmdId === 'POLYGON'
-                ? 'I'
-                : effectiveCmdId === 'ALIGN'
-                  ? 'NOSCALE'
-                  : '';
+        effectiveCmdId === 'GRADIENT'
+          ? 'GRADIENT'
+          : isHatchFamily
+            ? (launchOpts?.textParam || currentDoc.settings.hatchPattern || 'ANSI31')
+            : effectiveCmdId === 'CIRCLE'
+              ? 'R'
+              : effectiveCmdId === 'ARC'
+                ? 'CSE'
+                : effectiveCmdId === 'POLYGON'
+                  ? 'I'
+                  : effectiveCmdId === 'ALIGN'
+                    ? 'NOSCALE'
+                    : '';
 
       let initialPoints: Point2D[] = [];
       let initialTargets: string[] = [];
@@ -6934,28 +7314,49 @@ function CadMasterApp() {
           break;
         }
 
-        case 'HATCH': {
-          const matched = findSmallestEnclosingBoundary(pickWorld, visibleEntities);
+        case 'HATCH':
+        case 'BHATCH':
+        case 'GRADIENT': {
+          const gapTol = doc.settings.hatchGapTolerance ?? 0.5;
+          const matched = findEnclosingBoundaryWithIslands(pickWorld, visibleEntities, gapTol);
           let boundary: Point2D[] = matched ? matched.boundary : [];
+          const holes: Point2D[][] = matched ? matched.holes : [];
           if (boundary.length < 3) {
             const tol = Math.max(pickTol, 14 / Math.max(1e-5, effCam.zoom));
             const hit = hitTestEntities(pickWorld, visibleEntities, tol, doc.blocks);
-            if (hit?.type === 'rect') boundary = getRectVertices(hit);
-            else if (hit?.type === 'polygon') boundary = getPolygonVertices(hit);
-            else if ((hit?.type === 'polyline' || hit?.type === 'mline') && hit.closed) boundary = [...hit.points];
-            else if (hit?.type === 'circle') {
-              for (let i = 0; i < 48; i++) boundary.push(polarPoint(hit.center, hit.radius, (i * Math.PI * 2) / 48));
+            if (hit) {
+              const extracted = extractClosedEntityPolygon(hit);
+              if (extracted && extracted.length >= 3) boundary = extracted;
             }
           }
           if (boundary.length >= 3) {
-            const pat = (c.textParam as HatchPatternName) || 'ANSI31';
-            const hatchScale = Math.max(10, c.numericParam || 200);
-            updateSpaceEntities(
-              (ents) => [...ents, createDefaultHatch(boundary, baseProps, pat, hatchScale, 45)],
-              true
+            const pat: HatchPatternName =
+              c.id === 'GRADIENT' ? 'GRADIENT' : (c.textParam as HatchPatternName) || doc.settings.hatchPattern || 'ANSI31';
+            const hatchScale = Math.max(0.05, c.numericParam || doc.settings.hatchScale || 200);
+            const hatchAngle = c.numericParam2 ?? doc.settings.hatchAngle ?? 0;
+            const hatchEnt = buildHatchEntityFromSettings(boundary, holes, baseProps, doc.settings, {
+              pattern: pat,
+              scale: hatchScale,
+              angle: hatchAngle,
+              doubleHatch: c.multiple ?? doc.settings.hatchDouble ?? false,
+            });
+            const extraBoundaries: CadEntity[] = doc.settings.hatchRetainBoundary
+              ? [
+                  { ...baseProps, id: createId('bnd'), type: 'polyline', points: boundary, closed: true },
+                  ...holes.map((hPts) => ({
+                    ...baseProps,
+                    id: createId('bnd_hole'),
+                    type: 'polyline' as const,
+                    points: hPts,
+                    closed: true,
+                  })),
+                ]
+              : [];
+            updateSpaceEntities((ents) => [...ents, ...extraBoundaries, hatchEnt], true);
+            appendLog(
+              `${c.id}: "${pat}" created${holes.length > 0 && doc.settings.hatchStyle !== 2 ? ` (${holes.length} island hole${holes.length === 1 ? '' : 's'} detected)` : ''}. Click another region or press ESC/Enter to finish.`,
+              'info'
             );
-            appendLog(`HATCH: "${pat}" hatch created inside closed boundary.`, 'info');
-            setActiveCommand(null);
             break;
           }
           appendLog('HATCH: No closed boundary found at pick point. Click inside a closed shape or line loop.', 'error');
@@ -9290,6 +9691,11 @@ function CadMasterApp() {
         appendLog(`${c.id}: Multiple mode ${nextMult ? 'ON' : 'OFF'}.`, 'info');
         return;
       }
+      if ((c.id === 'HATCH' || c.id === 'BHATCH' || c.id === 'GRADIENT') && (up === 'SETTINGS' || up === 'T')) {
+        setActiveCommand(null);
+        openSystemModal(c.id === 'GRADIENT' ? 'gradient' : 'bhatch');
+        return;
+      }
       if (c.id === 'OFFSET' && (up === 'T' || up === 'THROUGH')) {
         const nextT = !c.throughMode;
         setActiveCommand({ ...c, throughMode: nextT });
@@ -9680,9 +10086,11 @@ function CadMasterApp() {
           c.id === 'CHAMFER' ||
           c.id === 'LENGTHEN' ||
           c.id === 'HATCH' ||
+          c.id === 'BHATCH' ||
+          c.id === 'GRADIENT' ||
           (c.id === 'MLINE' && c.points.length === 0)
         ) {
-          if ((c.id === 'OFFSET' || c.id === 'HATCH' || c.id === 'MLINE') && numVal <= 0) {
+          if ((c.id === 'OFFSET' || c.id === 'HATCH' || c.id === 'BHATCH' || c.id === 'GRADIENT' || c.id === 'MLINE') && numVal <= 0) {
             appendLog(`${c.id}: Value must be positive.`, 'error');
             return;
           }
@@ -9693,7 +10101,7 @@ function CadMasterApp() {
           setActiveCommand({
             ...c,
             numericParam: numVal,
-            numericParam2: numVal,
+            numericParam2: c.id === 'CHAMFER' || c.id === 'OFFSET' || c.id === 'FILLET' || c.id === 'LENGTHEN' || c.id === 'MLINE' ? numVal : c.numericParam2,
             throughMode: c.id === 'OFFSET' ? false : c.throughMode,
           });
           appendLog(`${c.id} parameter set to ${numVal}.`, 'info');
@@ -9889,6 +10297,11 @@ function CadMasterApp() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setActiveModal('print');
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        startCommand('HYPERLINK');
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key === '0') {
@@ -11441,6 +11854,12 @@ function CadMasterApp() {
                 mergedLayers.push(l);
               }
             }
+            const impUnit = importedDoc!.settings.units;
+            const impAutoFactor = computeBlockInsertUnitFactor(
+              { name: blkName, unit: impUnit, unitSystem: unitNameToBlockSystem(impUnit), insunits: UNIT_DEFINITIONS[impUnit]?.insunits ?? 0 },
+              prev.settings.units
+            );
+            void impAutoFactor;
             return {
               ...prev,
               layers: mergedLayers,
@@ -11449,6 +11868,10 @@ function CadMasterApp() {
                 ...importedDoc!.blocks,
                 [blkName]: {
                   name: blkName,
+                  category: 'General',
+                  unitSystem: unitNameToBlockSystem(impUnit),
+                  unit: impUnit,
+                  insunits: UNIT_DEFINITIONS[impUnit]?.insunits ?? 0,
                   basePoint,
                   description: `Imported from ${file.name}`,
                   entities: clonedEnts,
@@ -11459,6 +11882,11 @@ function CadMasterApp() {
           true
         );
 
+        const impBlkUnit = importedDoc.settings.units;
+        const impScale = computeBlockInsertUnitFactor(
+          { name: blkName, unit: impBlkUnit, unitSystem: unitNameToBlockSystem(impBlkUnit) },
+          docRef.current.settings.units
+        );
         setLastCommandId('INSERT');
         setActiveCommand({
           id: 'INSERT',
@@ -11466,7 +11894,7 @@ function CadMasterApp() {
           points: [],
           refs: [],
           selectedIdsAtStart: [],
-          numericParam: 1,
+          numericParam: impScale,
           numericParam2: 0,
           textParam: blkName,
           targetEntityIds: [],
@@ -11502,6 +11930,258 @@ function CadMasterApp() {
   }, []);
 
   // File Open / Export handlers
+  const handleInsertAssetFile = useCallback(
+    async (
+      file: File,
+      kind: 'dwgattach' | 'dwfattach' | 'dgnattach' | 'pdfattach' | 'imageattach' | '3dsin' | 'acisin' | 'dxbin' | 'wmfin'
+    ) => {
+      const lower = file.name.toLowerCase();
+      const curDoc = docRef.current;
+      const cw = canvasRef.current?.clientWidth || 1000;
+      const ch = canvasRef.current?.clientHeight || 700;
+      const centerWorld = screenToWorld({ x: cw / 2, y: ch / 2 }, cameraRef.current);
+      const baseName = file.name.replace(/\.[^.]+$/, '') || 'Reference';
+
+      try {
+        if (kind === 'imageattach' || /\.(png|jpe?g|webp|bmp|gif)$/i.test(lower)) {
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+            reader.onerror = () => reject(new Error('Could not read raster image file.'));
+            reader.readAsDataURL(file);
+          });
+          const dims = await new Promise<{ w: number; h: number }>((resolve) => {
+            const img = new Image();
+            img.onload = () => resolve({ w: img.naturalWidth || 1000, h: img.naturalHeight || 700 });
+            img.onerror = () => resolve({ w: 1000, h: 700 });
+            img.src = dataUrl;
+          });
+          const targetW = 2400;
+          const targetH = Math.max(100, Math.round((targetW * dims.h) / Math.max(1, dims.w)));
+          const xref: ExternalReference = {
+            id: createId('xref'),
+            name: baseName,
+            fileName: file.name,
+            refKind: 'image',
+            type: 'attach',
+            status: 'loaded',
+            position: { x: Math.round(centerWorld.x - targetW / 2), y: Math.round(centerWorld.y - targetH / 2) },
+            scaleX: 1,
+            scaleY: 1,
+            rotation: 0,
+            fade: 0,
+            imageDataUrl: dataUrl,
+            imageWidth: targetW,
+            imageHeight: targetH,
+            entities: [],
+            attachedAt: new Date().toISOString(),
+          };
+          updateDocument((prev) => ({ ...prev, xrefs: [...(prev.xrefs || []), xref] }), true);
+          showSaveToast(`Attached raster image "${file.name}" (${dims.w}×${dims.h}px).`, 'success');
+          appendLog(`IMAGEATTACH: Attached "${file.name}" at (${xref.position.x}, ${xref.position.y}).`, 'info');
+          scheduleCanvasRender();
+          return;
+        }
+
+        if (kind === 'dwgattach' || kind === 'dwfattach' || kind === 'dgnattach' || kind === 'pdfattach') {
+          const buf = await file.arrayBuffer();
+          let importedDoc: DrawingDocument | null = null;
+          let refKind: ExternalReference['refKind'] =
+            kind === 'pdfattach' ? 'pdf' : kind === 'dwfattach' ? 'dwf' : kind === 'dgnattach' ? 'dgn' : 'dwg';
+
+          if (lower.endsWith('.dwg')) {
+            refKind = 'dwg';
+            importedDoc = (await importFromDwgAsync(buf, file.name)).document || null;
+          } else if (lower.endsWith('.dxf') || lower.endsWith('.dwt') || lower.endsWith('.dws')) {
+            importedDoc = importFromDxf(await file.text(), file.name).document || null;
+          } else if (lower.endsWith('.svg')) {
+            importedDoc = importFromSvg(await file.text(), file.name).document || null;
+          } else if (lower.endsWith('.pdf') || kind === 'pdfattach') {
+            refKind = 'pdf';
+            importedDoc = (await importFromPdf(buf, file.name)).document || null;
+            if (!importedDoc || importedDoc.entities.length === 0) {
+              importedDoc = {
+                ...curDoc,
+                entities: buildUnderlayFrameEntities('PDF', file.name, 2970, 2100, curDoc.activeLayerId),
+                blocks: {},
+              };
+            }
+          } else if (kind === 'dwfattach' || lower.endsWith('.dwf') || lower.endsWith('.dwfx')) {
+            refKind = 'dwf';
+            const text = new TextDecoder('utf-8').decode(buf);
+            importedDoc = /^0\s*\r?\n\s*SECTION\b/i.test(text) ? importFromDxf(text, file.name).document || null : null;
+            if (!importedDoc || importedDoc.entities.length === 0) {
+              importedDoc = {
+                ...curDoc,
+                entities: buildUnderlayFrameEntities('DWF', file.name, 2970, 2100, curDoc.activeLayerId),
+                blocks: {},
+              };
+            }
+          } else if (kind === 'dgnattach' || lower.endsWith('.dgn')) {
+            refKind = 'dgn';
+            const text = new TextDecoder('utf-8').decode(buf);
+            importedDoc = /^0\s*\r?\n\s*SECTION\b/i.test(text) ? importFromDxf(text, file.name).document || null : null;
+            if (!importedDoc || importedDoc.entities.length === 0) {
+              importedDoc = {
+                ...curDoc,
+                entities: buildUnderlayFrameEntities('DGN', file.name, 2970, 2100, curDoc.activeLayerId),
+                blocks: {},
+              };
+            }
+          } else {
+            importedDoc = parseNativeDocument(new TextDecoder('utf-8').decode(buf));
+          }
+
+          if (!importedDoc || importedDoc.entities.length === 0) {
+            showSaveToast(`No attachable reference entities found in "${file.name}".`, 'error');
+            return;
+          }
+
+          const xref: ExternalReference = {
+            id: createId('xref'),
+            name: baseName,
+            fileName: file.name,
+            refKind,
+            type: 'attach',
+            status: 'loaded',
+            position: { x: 0, y: 0 },
+            scaleX: 1,
+            scaleY: 1,
+            rotation: 0,
+            fade: refKind === 'pdf' ? 20 : 45,
+            entities: importedDoc.entities,
+            blocks: importedDoc.blocks,
+            attachedAt: new Date().toISOString(),
+          };
+          updateDocument((prev) => ({ ...prev, xrefs: [...(prev.xrefs || []), xref] }), true);
+          showSaveToast(
+            `Attached ${(refKind || 'dwg').toUpperCase()} reference "${file.name}" (${importedDoc.entities.length} objects).`,
+            'success'
+          );
+          appendLog(
+            `${kind.toUpperCase()}: Attached "${file.name}" (${importedDoc.entities.length} objects).`,
+            'info'
+          );
+          scheduleCanvasRender();
+          return;
+        }
+
+        if (kind === '3dsin') {
+          const buf = await file.arrayBuffer();
+          const res = parseMeshFileToSolidAndEntities(buf, file.name, curDoc.activeLayerId);
+          if (!res.solid) {
+            showSaveToast(`Could not extract 3D mesh geometry from "${file.name}".`, 'error');
+            return;
+          }
+          const createdSolid = res.solid;
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              solids3d: [...(prev.solids3d || []), createdSolid],
+              entities: [...prev.entities, ...res.entities],
+            }),
+            true
+          );
+          setSelectedSolidIds(new Set([createdSolid.id]));
+          showSaveToast(`Imported 3D mesh "${file.name}" (${res.triangleCount} triangles).`, 'success');
+          appendLog(`3DSIN: Imported "${file.name}" with ${res.triangleCount} triangles.`, 'info');
+          scheduleCanvasRender();
+          return;
+        }
+
+        if (kind === 'acisin') {
+          const text = await file.text();
+          const res = parseAcisSatToSolidsAndEntities(text, file.name, curDoc.activeLayerId);
+          if (res.solids.length === 0 && res.entities.length === 0) {
+            showSaveToast(`No ACIS solid bodies found in "${file.name}".`, 'error');
+            return;
+          }
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              solids3d: [...(prev.solids3d || []), ...res.solids],
+              entities: [...prev.entities, ...res.entities],
+            }),
+            true
+          );
+          if (res.solids[0]) setSelectedSolidIds(new Set(res.solids.map((s) => s.id)));
+          showSaveToast(`Imported ACIS file "${file.name}" (${res.solids.length} solid(s)).`, 'success');
+          appendLog(`ACISIN: Imported ${res.solids.length} solid body/bodies from "${file.name}".`, 'info');
+          scheduleCanvasRender();
+          return;
+        }
+
+        if (kind === 'dxbin') {
+          const buf = await file.arrayBuffer();
+          let entities: CadEntity[] = [];
+          if (lower.endsWith('.dwg')) {
+            entities = (await importFromDwgAsync(buf, file.name)).document?.entities || [];
+          } else if (lower.endsWith('.dxf')) {
+            entities = importFromDxf(new TextDecoder('utf-8').decode(buf), file.name).document?.entities || [];
+          } else {
+            entities = parseDxbToEntities(buf, curDoc.activeLayerId).entities;
+          }
+          if (entities.length === 0) {
+            showSaveToast(`No DXB entities parsed from "${file.name}".`, 'error');
+            return;
+          }
+          updateSpaceEntities((prev) => [...prev, ...entities], true);
+          setSelectedIds(new Set(entities.map((e) => e.id)));
+          showSaveToast(`Imported DXB "${file.name}" (${entities.length} objects).`, 'success');
+          appendLog(`DXBIN: Imported ${entities.length} objects from "${file.name}".`, 'info');
+          scheduleCanvasRender();
+          return;
+        }
+
+        if (kind === 'wmfin') {
+          const buf = await file.arrayBuffer();
+          const entities = lower.endsWith('.svg')
+            ? importFromSvg(new TextDecoder('utf-8').decode(buf), file.name).document?.entities || []
+            : parseWmfToEntities(buf, curDoc.activeLayerId).entities;
+          if (entities.length === 0) {
+            showSaveToast(`No vector records found in "${file.name}".`, 'error');
+            return;
+          }
+          updateSpaceEntities((prev) => [...prev, ...entities], true);
+          setSelectedIds(new Set(entities.map((e) => e.id)));
+          showSaveToast(`Imported Windows Metafile "${file.name}" (${entities.length} entities).`, 'success');
+          appendLog(`WMFIN: Imported ${entities.length} vector entities from "${file.name}".`, 'info');
+          scheduleCanvasRender();
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Import failed.';
+        showSaveToast(msg, 'error');
+        appendLog(`${kind.toUpperCase()} failed: ${msg}`, 'error');
+      }
+    },
+    [appendLog, scheduleCanvasRender, showSaveToast, updateDocument, updateSpaceEntities]
+  );
+
+  const triggerInsertAssetPicker = useCallback(
+    (
+      kind: 'dwgattach' | 'dwfattach' | 'dgnattach' | 'pdfattach' | 'imageattach' | '3dsin' | 'acisin' | 'dxbin' | 'wmfin'
+    ) => {
+      insertAssetModeRef.current = kind;
+      const acceptMap: Record<typeof kind, string> = {
+        dwgattach: '.dwg,.dxf,.dwt,.dws,.svg,.cadmaster,.json',
+        dwfattach: '.dwf,.dwfx,.dxf,.dwg',
+        dgnattach: '.dgn,.dxf,.dwg',
+        pdfattach: '.pdf',
+        imageattach: '.png,.jpg,.jpeg,.webp,.bmp,.gif,image/*',
+        '3dsin': '.3ds,.obj,.stl',
+        acisin: '.sat,.sab,.txt',
+        dxbin: '.dxb,.dxf,.dwg',
+        wmfin: '.wmf,.emf,.svg',
+      };
+      if (insertAssetInputRef.current) {
+        insertAssetInputRef.current.accept = acceptMap[kind];
+        insertAssetInputRef.current.click();
+      }
+    },
+    []
+  );
+  triggerInsertAssetPickerRef.current = triggerInsertAssetPicker;
+
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     const mode = pendingFileOpenModeRef.current;
@@ -11544,7 +12224,7 @@ function CadMasterApp() {
   const handleExportSvg = () => startCommand('SVGOUT');
   const handleExportPng = () => startCommand('PNGOUT');
 
-  const loadTemplate = (key: 'dwg' | 'building' | 'blank' | 'flange' | 'railway') => {
+  const loadTemplate = (key: 'dwg' | 'building' | 'blank' | 'fps_in' | 'fps_ft' | 'flange' | 'railway') => {
     if (key === 'dwg') {
       createNewDwgTab();
       return;
@@ -11552,11 +12232,15 @@ function CadMasterApp() {
     const next =
       key === 'building'
         ? createBuildingPlanDocument()
-        : key === 'flange'
-          ? createMechanicalFlangeDocument()
-          : key === 'railway'
-            ? createRailwayLayoutDocument()
-            : createBlankMetricDocument();
+        : key === 'fps_in'
+          ? createBlankImperialDocument('Drawing_FPS_Arch.cadmaster', 'in')
+          : key === 'fps_ft'
+            ? createBlankImperialDocument('Drawing_FPS_Civil.cadmaster', 'ft')
+            : key === 'flange'
+              ? createMechanicalFlangeDocument()
+              : key === 'railway'
+                ? createRailwayLayoutDocument()
+                : createBlankMetricDocument();
     applyImportedDocument(next);
     setWorkspaceMode('edit');
     appendLog(`Loaded template: ${next.metadata.templateName || next.metadata.filename}`, 'info');
@@ -11725,6 +12409,16 @@ function CadMasterApp() {
         accept=".dwg,*/*"
         onChange={handleConvertDwgSelected}
         className="hidden"
+      />
+      <input
+        ref={insertAssetInputRef}
+        type="file"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleInsertAssetFile(f, insertAssetModeRef.current);
+          e.target.value = '';
+        }}
       />
 
       {/* Crash Recovery Banner */}
@@ -12075,6 +12769,182 @@ function CadMasterApp() {
             (prev) => ({ ...prev, settings: { ...prev.settings, visualStyle } }),
             false
           );
+        }}
+        onSetVisualStyle3d={(visualStyle3d: Cad3DVisualStyle) => {
+          if (moduleMode === '2d') changeModuleMode('3d');
+          updateDocument(
+            (prev) => ({ ...prev, settings: { ...prev.settings, visualStyle3d } }),
+            false
+          );
+        }}
+        onSetProjection3d={(projection3d: 'perspective' | 'orthographic') => {
+          if (moduleMode === '2d') changeModuleMode('3d');
+          updateDocument(
+            (prev) => ({ ...prev, settings: { ...prev.settings, projection3d } }),
+            false
+          );
+        }}
+        onSetAnnoAllVisible={(annoAllVisible: boolean) => {
+          updateDocument(
+            (prev) => ({ ...prev, settings: { ...prev.settings, annoAllVisible } }),
+            false
+          );
+          appendLog(
+            annoAllVisible
+              ? 'ANNOALLVISIBLE = 1: Showing all annotative scales.'
+              : 'ANNOALLVISIBLE = 0: Showing current annotation scale only.',
+            'info'
+          );
+        }}
+        onToggleViewCube={() => {
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              settings: { ...prev.settings, viewCubeVisible: prev.settings.viewCubeVisible === false },
+            }),
+            false
+          );
+        }}
+        onToggleNavBar={() => {
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              settings: { ...prev.settings, navBarVisible: prev.settings.navBarVisible === false },
+            }),
+            false
+          );
+        }}
+        onSetUcsIcon={(mode) => {
+          if (mode === 'wcs') {
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                settings: {
+                  ...prev.settings,
+                  ucsOrigin: { x: 0, y: 0 },
+                  ucsAngle: 0,
+                  viewRotationDeg: 0,
+                  ucsIconVisible: true,
+                },
+              }),
+              false
+            );
+            appendLog('UCS reset to World (WCS).', 'info');
+            return;
+          }
+          if (mode === 'origin') {
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                settings: { ...prev.settings, ucsIconAtOrigin: prev.settings.ucsIconAtOrigin === false },
+              }),
+              false
+            );
+            return;
+          }
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              settings: { ...prev.settings, ucsIconVisible: prev.settings.ucsIconVisible === false },
+            }),
+            false
+          );
+        }}
+        onPanStep={(dxFactor, dyFactor) => {
+          const rect = containerRef.current?.getBoundingClientRect();
+          const w = rect?.width || 800;
+          const h = rect?.height || 600;
+          recordCameraHistory(cameraRef.current);
+          const nextCam = {
+            ...cameraRef.current,
+            panX: cameraRef.current.panX + dxFactor * w * 0.25,
+            panY: cameraRef.current.panY + dyFactor * h * 0.25,
+          };
+          cameraRef.current = nextCam;
+          setCamera(nextCam);
+        }}
+        onZoomToSelected={() => {
+          const spaceEnts = getSpaceEntities(docRef.current);
+          const selectedList = spaceEnts.filter((e) => selectedIdsRef.current.has(e.id));
+          if (selectedList.length === 0) {
+            appendLog('ZOOM Object: No objects selected — fitting drawing extents instead.', 'info');
+            zoomExtents();
+            return;
+          }
+          if (selectedList.length === 1) {
+            zoomToEntity(selectedList[0]);
+            return;
+          }
+          const container = containerRef.current;
+          if (!container) return;
+          const rect = container.getBoundingClientRect();
+          let minX = Infinity;
+          let minY = Infinity;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+          for (const ent of selectedList) {
+            const b = getEntityBBox(ent, docRef.current.blocks);
+            minX = Math.min(minX, b.minX);
+            minY = Math.min(minY, b.minY);
+            maxX = Math.max(maxX, b.maxX);
+            maxY = Math.max(maxY, b.maxY);
+          }
+          const w = Math.max(100, maxX - minX);
+          const h = Math.max(100, maxY - minY);
+          const zoom = Math.min((rect.width * 0.65) / w, (rect.height * 0.65) / h);
+          const cx = (minX + maxX) / 2;
+          const cy = (minY + maxY) / 2;
+          recordCameraHistory(cameraRef.current);
+          const nextCam: ViewportCamera = {
+            zoom,
+            panX: rect.width / 2 - cx * zoom,
+            panY: rect.height / 2 + cy * zoom,
+          };
+          cameraRef.current = nextCam;
+          setCamera(nextCam);
+        }}
+        onApplyViewportPresetCount={(count) => {
+          const cur = docRef.current;
+          let targetLay = cur.layouts.find((l) => l.id === cur.activeLayoutId);
+          if (!targetLay || targetLay.isModel) {
+            const firstPaper = cur.layouts.find((l) => !l.isModel);
+            if (firstPaper) {
+              switchLayout(firstPaper.id);
+              targetLay = firstPaper;
+            } else {
+              createNewPaperLayout();
+              targetLay = docRef.current.layouts.find((l) => !l.isModel);
+            }
+          }
+          if (!targetLay) return;
+          const presetId =
+            count === 1
+              ? 'single'
+              : count === 2
+                ? 'two_vertical'
+                : count === 3
+                  ? 'three_left'
+                  : 'four_equal';
+          const preset = MULTI_VIEWPORT_PRESETS.find((p) => p.id === presetId) || MULTI_VIEWPORT_PRESETS[0];
+          const generated = generateMultiViewportsForLayout(targetLay, cur.entities, cur.blocks, {
+            preset: preset.id,
+            slots: preset.defaultSlots,
+            focusOffsets: count > 1,
+          });
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              layouts: prev.layouts.map((l) =>
+                l.id === targetLay!.id ? { ...l, viewports: generated } : l
+              ),
+            }),
+            true
+          );
+          if (generated[0]) {
+            selectedViewportIdRef.current = generated[0].id;
+            setSelectedViewportId(generated[0].id);
+          }
+          appendLog(`VPORTS: Applied ${preset.label} (${generated.length} viewport${generated.length > 1 ? 's' : ''}).`, 'command');
         }}
         moduleMode={moduleMode}
         onChangeModuleMode={changeModuleMode}
@@ -13260,13 +14130,13 @@ function CadMasterApp() {
                 )}
 
                 {/* Inline Friendly Parameter Bar for Parameterized Commands */}
-                {(['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE', 'HATCH', 'CIRCLE', 'ARC', 'BREAK', 'RECTANG', 'DIMLINEAR', 'DIMALIGNED'].includes(activeCommand.id) ||
+                {(['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE', 'HATCH', 'BHATCH', 'GRADIENT', 'CIRCLE', 'ARC', 'BREAK', 'RECTANG', 'DIMLINEAR', 'DIMALIGNED'].includes(activeCommand.id) ||
                   (activeCommand.id === 'ALIGN' && activeCommand.step >= 1) ||
                   (activeCommand.id === 'ROTATE' && activeCommand.step >= 1) ||
                   (activeCommand.id === 'SCALE' && activeCommand.step >= 1) ||
                   (activeCommand.id === 'MIRROR' && activeCommand.step >= 1)) && (
                   <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#141820]/95 border border-[#3e4758] text-[11px] shadow">
-                    {['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE', 'HATCH'].includes(activeCommand.id) && (
+                    {['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE', 'HATCH', 'BHATCH', 'GRADIENT'].includes(activeCommand.id) && (
                       <>
                         {activeCommand.id === 'OFFSET' && (
                           <button
@@ -13343,7 +14213,7 @@ function CadMasterApp() {
                                           : activeCommand.lengthenMode === 'percent'
                                             ? 'Percent %:'
                                             : 'Delta:'
-                                        : activeCommand.id === 'HATCH'
+                                        : activeCommand.id === 'HATCH' || activeCommand.id === 'BHATCH' || activeCommand.id === 'GRADIENT'
                                           ? 'Scale:'
                                           : 'Dist:'}
                             </span>
@@ -13358,7 +14228,10 @@ function CadMasterApp() {
                                       ? {
                                           ...prev,
                                           numericParam: prev.id === 'POLYGON' ? Math.max(3, Math.round(val)) : val,
-                                          numericParam2: prev.id === 'CHAMFER' ? prev.numericParam2 : val,
+                                          numericParam2:
+                                            prev.id === 'CHAMFER' || prev.id === 'HATCH' || prev.id === 'BHATCH' || prev.id === 'GRADIENT'
+                                              ? prev.numericParam2
+                                              : val,
                                         }
                                       : prev
                                   );
@@ -13382,24 +14255,113 @@ function CadMasterApp() {
                                 />
                               </>
                             )}
-                            {activeCommand.id === 'HATCH' ? (
-                              (['ANSI31', 'ANSI32', 'GRID', 'CROSS', 'BRICK', 'DOTS', 'SOLID'] as const).map((pat) => (
+                            {activeCommand.id === 'HATCH' || activeCommand.id === 'BHATCH' || activeCommand.id === 'GRADIENT' ? (
+                              <>
+                                <span className="text-[#94a3b8]">Ang°:</span>
+                                <input
+                                  type="number"
+                                  value={activeCommand.numericParam2}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value);
+                                    if (Number.isFinite(val)) {
+                                      setActiveCommand((prev) => (prev ? { ...prev, numericParam2: val } : prev));
+                                    }
+                                  }}
+                                  className="w-14 px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-white font-mono-cad text-[11px]"
+                                />
+                                <select
+                                  aria-label="Hatch pattern selector"
+                                  value={activeCommand.textParam || 'ANSI31'}
+                                  onChange={(e) => {
+                                    const nextPat = e.target.value as HatchPatternName;
+                                    setActiveCommand((prev) => (prev ? { ...prev, textParam: nextPat } : prev));
+                                    updateDocument(
+                                      (prev) => ({ ...prev, settings: { ...prev.settings, hatchPattern: nextPat } }),
+                                      false
+                                    );
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-white font-mono-cad text-[11px]"
+                                >
+                                  {HATCH_CATEGORIES.filter((cat) => cat !== 'All').map((cat) => (
+                                    <optgroup key={cat} label={cat}>
+                                      {HATCH_PATTERN_CATALOG.filter((p) => p.category === cat).map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.id}
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  ))}
+                                </select>
+                                {(['ANSI31', 'AR-CONC', 'GRAVEL', 'BRICK', 'GRID', 'SOLID', 'GRADIENT'] as const).map((pat) => (
+                                  <button
+                                    key={pat}
+                                    type="button"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => {
+                                      setActiveCommand((prev) => (prev ? { ...prev, textParam: pat } : prev));
+                                      updateDocument(
+                                        (prev) => ({ ...prev, settings: { ...prev.settings, hatchPattern: pat } }),
+                                        false
+                                      );
+                                    }}
+                                    className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-cad ${
+                                      (activeCommand.textParam || 'ANSI31') === pat
+                                        ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
+                                        : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                    }`}
+                                  >
+                                    {pat}
+                                  </button>
+                                ))}
                                 <button
-                                  key={pat}
                                   type="button"
                                   onMouseDown={(e) => e.preventDefault()}
-                                  onClick={() =>
-                                    setActiveCommand((prev) => (prev ? { ...prev, textParam: pat } : prev))
-                                  }
-                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-cad ${
-                                    (activeCommand.textParam || 'ANSI31') === pat
+                                  onClick={() => {
+                                    const nextDbl = !(activeCommand.multiple ?? doc.settings.hatchDouble ?? false);
+                                    setActiveCommand((prev) => (prev ? { ...prev, multiple: nextDbl } : prev));
+                                    updateDocument(
+                                      (prev) => ({ ...prev, settings: { ...prev.settings, hatchDouble: nextDbl } }),
+                                      false
+                                    );
+                                  }}
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${
+                                    activeCommand.multiple ?? doc.settings.hatchDouble
                                       ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
                                       : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
                                   }`}
                                 >
-                                  {pat}
+                                  Double +90°
                                 </button>
-                              ))
+                                <select
+                                  aria-label="Hatch island style"
+                                  value={doc.settings.hatchStyle ?? 0}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value) as 0 | 1 | 2;
+                                    updateDocument(
+                                      (prev) => ({ ...prev, settings: { ...prev.settings, hatchStyle: val } }),
+                                      false
+                                    );
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-[#cbd5e1] text-[10px]"
+                                  title="Island Detection Style"
+                                >
+                                  <option value={0}>Island: Normal</option>
+                                  <option value={1}>Island: Outer</option>
+                                  <option value={2}>Island: Ignore</option>
+                                </select>
+                                <button
+                                  type="button"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() => {
+                                    const targetModal = activeCommand.id === 'GRADIENT' ? 'gradient' : 'bhatch';
+                                    setActiveCommand(null);
+                                    openSystemModal(targetModal);
+                                  }}
+                                  className="px-2 py-0.5 rounded bg-[#1d4ed8] hover:bg-[#2563eb] border border-[#60a5fa] text-white text-[10px] font-semibold"
+                                >
+                                  Swatches & Settings (T)...
+                                </button>
+                              </>
                             ) : (
                               (activeCommand.id === 'POLYGON'
                                 ? [3, 4, 5, 6, 8, 12]
@@ -15523,6 +16485,101 @@ function CadMasterApp() {
           onUpdate={updateDocument}
           onUpdateSpaceEntities={(updater, rec) => updateSpaceEntities((ents) => updater(ents), rec)}
           onSelectIds={setSelectedIds}
+          onStartHatchPick={(pat, scaleVal, settingsPatch) => {
+            updateDocument(
+              (prev) => ({ ...prev, settings: { ...prev.settings, ...settingsPatch } }),
+              false
+            );
+            startCommand(pat === 'GRADIENT' ? 'GRADIENT' : 'BHATCH', {
+              textParam: pat,
+              numericParam: scaleVal,
+              fromDialog: true,
+            });
+          }}
+          onApplyHatchToSelection={(settingsPatch) => {
+            const curDoc = docRef.current;
+            const mergedSettings: DraftingSettings = { ...curDoc.settings, ...settingsPatch };
+            updateDocument((prev) => ({ ...prev, settings: mergedSettings }), false);
+            const curSpace = getSpaceEntities(curDoc);
+            const selEnts = curSpace.filter((e) => selectedIds.has(e.id));
+            if (selEnts.length === 0) {
+              appendLog('BHATCH: Select closed shapes first, or use Pick Points on Canvas.', 'error');
+              return;
+            }
+            const hStyle = (mergedSettings.hatchStyle ?? 0) as 0 | 1 | 2;
+            const gapTol = mergedSettings.hatchGapTolerance ?? 0.5;
+            const createdHatches: CadEntity[] = [];
+            const retainedBnds: CadEntity[] = [];
+            const extracted = selEnts
+              .map((ent) => ({ ent, poly: extractClosedEntityPolygon(ent) }))
+              .filter((it): it is { ent: CadEntity; poly: Point2D[] } => Boolean(it.poly && it.poly.length >= 3));
+            extracted.sort((a, b) => polygonShoelaceArea(b.poly) - polygonShoelaceArea(a.poly));
+            const consumed = new Set<string>();
+            for (let i = 0; i < extracted.length; i++) {
+              const outer = extracted[i];
+              if (consumed.has(outer.ent.id)) continue;
+              const holes: Point2D[][] = [];
+              if (hStyle !== 2) {
+                for (let j = i + 1; j < extracted.length; j++) {
+                  const inner = extracted[j];
+                  if (consumed.has(inner.ent.id)) continue;
+                  if (inner.poly.every((v) => pointInPolygon(v, outer.poly))) {
+                    holes.push(inner.poly);
+                    consumed.add(inner.ent.id);
+                  }
+                }
+              }
+              createdHatches.push(buildHatchEntityFromSettings(outer.poly, holes, baseEntityProps(), mergedSettings));
+              if (mergedSettings.hatchRetainBoundary) {
+                retainedBnds.push({
+                  ...baseEntityProps(),
+                  id: createId('bnd'),
+                  type: 'polyline',
+                  points: outer.poly,
+                  closed: true,
+                });
+              }
+            }
+            if (createdHatches.length === 0) {
+              const loops = detectClosedLoopsFromEntities(selEnts, Math.max(0.1, gapTol));
+              for (const lp of loops) {
+                if (lp.vertices.length >= 3) {
+                  createdHatches.push(buildHatchEntityFromSettings(lp.vertices, undefined, baseEntityProps(), mergedSettings));
+                }
+              }
+            }
+            if (createdHatches.length > 0) {
+              updateSpaceEntities((ents) => [...ents, ...retainedBnds, ...createdHatches], true);
+              showSaveToast(`Applied "${mergedSettings.hatchPattern || 'ANSI31'}" to ${createdHatches.length} boundary(s).`, 'success');
+              appendLog(`BHATCH: Applied "${mergedSettings.hatchPattern || 'ANSI31'}" to ${createdHatches.length} boundary(s).`, 'info');
+            } else {
+              appendLog('BHATCH: Selected objects did not form any closed boundary loop.', 'error');
+            }
+          }}
+          onRecreateBoundary={(hatch) => {
+            const newBoundaries: CadEntity[] = [
+              {
+                ...baseEntityProps(),
+                id: createId('bnd_recreate'),
+                type: 'polyline',
+                layerId: hatch.layerId,
+                points: hatch.boundary.map((p) => ({ ...p })),
+                closed: true,
+              },
+              ...(hatch.holes || []).map((hPts) => ({
+                ...baseEntityProps(),
+                id: createId('bnd_hole'),
+                type: 'polyline' as const,
+                layerId: hatch.layerId,
+                points: hPts.map((p) => ({ ...p })),
+                closed: true,
+              })),
+            ];
+            updateSpaceEntities((ents) => [...ents, ...newBoundaries], true);
+            setSelectedIds(new Set(newBoundaries.map((b) => b.id)));
+            showSaveToast(`Recreated ${newBoundaries.length} closed boundary polyline(s).`, 'success');
+            appendLog(`HATCHGENERATEBOUNDARY: Recreated ${newBoundaries.length} closed boundary polyline(s).`, 'info');
+          }}
           onApplyCamera={(cam) => {
             recordCameraHistory(cameraRef.current);
             cameraRef.current = cam;
@@ -15601,7 +16658,36 @@ function CadMasterApp() {
               appendLog(`PASTESPEC: Inserted ${parsed.length}×${cols} table from text.`, 'info');
             }
           }}
-          onAttachHyperlink={(url) => performPasteAsHyperlink(url)}
+          onAttachHyperlink={(url) => applyHyperlinkToSelectionOrPlace(url)}
+          onInsertFieldText={(textVal, height) => {
+            const cw = canvasRef.current?.clientWidth || 1000;
+            const ch = canvasRef.current?.clientHeight || 700;
+            const centerWorld = screenToWorld({ x: cw / 2, y: ch / 2 }, cameraRef.current);
+            const curDoc = docRef.current;
+            const id = createId('mtxt');
+            updateSpaceEntities(
+              (ents) => [
+                ...ents,
+                {
+                  ...baseEntityProps(),
+                  id,
+                  type: 'mtext',
+                  position: centerWorld,
+                  text: textVal,
+                  height,
+                  width: Math.max(1800, textVal.length * height * 0.72),
+                  rotation: 0,
+                  align: 'left',
+                  justify: 'TL',
+                  styleId: curDoc.activeTextStyleId || 'txt_standard',
+                },
+              ],
+              true
+            );
+            setSelectedIds(new Set([id]));
+            scheduleCanvasRender();
+          }}
+          onOpenPageSetup={() => setActiveModal('pagesetup')}
           onNotify={(msg, kind) => showSaveToast(msg, kind === 'error' ? 'error' : 'success')}
           onClose={() => setSystemModalState(null)}
         />

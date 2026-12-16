@@ -65,6 +65,7 @@ export type LayoutRibbonAction =
 export interface CommandLaunchOptions {
   textParam?: string;
   numericParam?: number;
+  fromDialog?: boolean;
 }
 
 interface CadRibbonProps {
@@ -559,13 +560,15 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 <SplitMiniBtn
                   icon={<CadToolIcon command="HATCH" size={12} />}
                   label="Hatch"
-                  active={activeCommand === 'HATCH' || activeCommand === 'BOUNDARY' || activeCommand === 'WIPEOUT'}
+                  active={activeCommand === 'HATCH' || activeCommand === 'BHATCH' || activeCommand === 'GRADIENT' || activeCommand === 'BOUNDARY' || activeCommand === 'WIPEOUT'}
                   menuOpen={openMenu?.id === 'home-hatch'}
                   onClick={() => runCmd('HATCH')}
                   onToggleMenu={(el) =>
                     toggleMenu('home-hatch', el, () => (
                       <>
                         <DropdownItem icon={<CadToolIcon command="HATCH" size={12} />} label="Hatch Fill" hint="H" onClick={() => runCmd('HATCH')} />
+                        <DropdownItem icon={<CadToolIcon command="GRADIENT" size={12} />} label="Gradient Fill" hint="GD" onClick={() => runCmd('GRADIENT')} />
+                        <DropdownItem icon={<CadToolIcon command="BHATCH" size={12} />} label="Hatch & Gradient..." hint="BH" onClick={() => openSys('bhatch', 'BHATCH')} />
                         <DropdownItem icon={<CadToolIcon command="HATCHEDIT" size={12} />} label="Edit Hatch..." hint="HE" onClick={() => openSys('hatchedit', 'HATCHEDIT')} />
                         <DropdownDivider />
                         <DropdownItem icon={<CadToolIcon command="BOUNDARY" size={12} />} label="Boundary Polyline" hint="BO" onClick={() => runCmd('BOUNDARY')} />
@@ -1754,8 +1757,8 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               <LargeBtn icon={<CadToolIcon command="TABLE" size={23} />} label="Table" active={activeCommand === 'TABLE'} onClick={() => runCmd('TABLE')} />
               <div className="flex flex-col justify-between py-0.5">
                 <MiniBtn icon={<CadToolIcon command="TABLEEDIT" size={12} />} label="Edit Table" onClick={() => openSys('tableedit', 'TABLEEDIT')} />
-                <MiniBtn icon={<CadToolIcon command="HATCH" size={12} />} label="Hatch" active={activeCommand === 'HATCH'} onClick={() => runCmd('HATCH')} />
-                <MiniBtn icon={<CadToolIcon command="HATCHEDIT" size={12} />} label="Edit Hatch" onClick={() => openSys('hatchedit', 'HATCHEDIT')} />
+                <MiniBtn icon={<CadToolIcon command="BHATCH" size={12} />} label="Hatch..." active={activeCommand === 'HATCH' || activeCommand === 'BHATCH'} onClick={() => openSys('bhatch', 'BHATCH')} />
+                <MiniBtn icon={<CadToolIcon command="GRADIENT" size={12} />} label="Gradient" active={activeCommand === 'GRADIENT'} onClick={() => openSys('gradient', 'GRADIENT')} />
               </div>
             </div>
           ),

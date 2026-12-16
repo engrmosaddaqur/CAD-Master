@@ -13,6 +13,7 @@ import type {
   DraftingSettings,
   DrawingDocument,
   EllipseEntity,
+  HatchEntity,
   HatchPatternName,
   Layer,
   LeaderEntity,
@@ -4538,9 +4539,33 @@ export function joinEntities(entities: CadEntity[]): PolylineEntity | null {
   return null;
 }
 
+export function extractClosedEntityPolygon(e: CadEntity): Point2D[] | null {
+  if (e.type === 'rect') {
+    return getRectVertices(e);
+  }
+  if (e.type === 'polygon') {
+    return getPolygonVertices(e);
+  }
+  if ((e.type === 'polyline' || e.type === 'mline') && e.closed && e.points.length >= 3) {
+    return [...e.points];
+  }
+  if (e.type === 'circle') {
+    const verts: Point2D[] = [];
+    for (let i = 0; i < 48; i++) {
+      verts.push(polarPoint(e.center, e.radius, (i * Math.PI * 2) / 48));
+    }
+    return verts;
+  }
+  if (e.type === 'ellipse') {
+    return getEllipsePoints(e, 48);
+  }
+  return null;
+}
+
 export function findSmallestEnclosingBoundary(
   pt: Point2D,
-  visibleEntities: CadEntity[]
+  visibleEntities: CadEntity[],
+  gapTolerance = 0.5
 ): { boundary: Point2D[]; sourceEntity?: CadEntity } | null {
   let bestArea = Infinity;
   let bestBoundary: Point2D[] | null = null;
@@ -4586,7 +4611,7 @@ export function findSmallestEnclosingBoundary(
   }
 
   // Also check closed loops formed by disconnected lines / open polylines (4-line rooms, etc.)
-  const loops = detectClosedLoopsFromEntities(visibleEntities);
+  const loops = detectClosedLoopsFromEntities(visibleEntities, Math.max(0.1, gapTolerance));
   for (const lp of loops) {
     if (pointInPolygon(pt, lp.vertices)) {
       consider(lp.vertices, lp.area);
@@ -4596,12 +4621,67 @@ export function findSmallestEnclosingBoundary(
   return bestBoundary ? { boundary: bestBoundary, sourceEntity: bestEnt } : null;
 }
 
+/**
+ * Finds the smallest closed boundary enclosing `pt` PLUS all enclosed inner closed islands
+ * (circles, rectangles, polygons, closed polylines, or closed line loops) that do not contain `pt`.
+ * Enables full AutoCAD Island Detection (Normal / Outer / Ignore).
+ */
+export function findEnclosingBoundaryWithIslands(
+  pt: Point2D,
+  visibleEntities: CadEntity[],
+  gapTolerance = 0.5
+): { boundary: Point2D[]; holes: Point2D[][]; sourceEntity?: CadEntity } | null {
+  const outer = findSmallestEnclosingBoundary(pt, visibleEntities, gapTolerance);
+  if (!outer) return null;
+
+  const outerArea = polygonShoelaceArea(outer.boundary);
+  const candidates: Array<{ verts: Point2D[]; area: number }> = [];
+
+  for (const e of visibleEntities) {
+    if (e.id === outer.sourceEntity?.id) continue;
+    const verts = extractClosedEntityPolygon(e);
+    if (!verts || verts.length < 3) continue;
+    const area = polygonShoelaceArea(verts);
+    if (area <= 1e-4 || area >= outerArea * 0.995) continue;
+    candidates.push({ verts, area });
+  }
+
+  const loops = detectClosedLoopsFromEntities(visibleEntities, Math.max(0.1, gapTolerance));
+  for (const lp of loops) {
+    if (lp.area > 1e-4 && lp.area < outerArea * 0.995) {
+      candidates.push({ verts: lp.vertices, area: lp.area });
+    }
+  }
+
+  const holes: Point2D[][] = [];
+  for (const cand of candidates) {
+    // Island must lie strictly inside outer boundary AND not enclose the pick point
+    if (pointInPolygon(pt, cand.verts)) continue;
+    const insideAll = cand.verts.every((v) => pointInPolygon(v, outer.boundary));
+    if (!insideAll) continue;
+    // Deduplicate identical islands by centroid + area proximity
+    const dup = holes.some(
+      (existing) =>
+        Math.abs(polygonShoelaceArea(existing) - cand.area) < Math.max(1e-2, cand.area * 1e-3) &&
+        dist(existing[0], cand.verts[0]) < 1.0
+    );
+    if (!dup) holes.push(cand.verts);
+  }
+
+  return {
+    boundary: outer.boundary,
+    holes,
+    sourceEntity: outer.sourceEntity,
+  };
+}
+
 export function createDefaultHatch(
   boundary: Point2D[],
   base: Pick<LineEntity, 'layerId' | 'color' | 'linetype' | 'lineweight' | 'transparency'>,
   pattern: HatchPatternName = 'ANSI31',
   scale = 200,
-  angle = 45
+  angle = 0,
+  extra?: Partial<HatchEntity>
 ): CadEntity {
   return {
     ...base,
@@ -4611,6 +4691,7 @@ export function createDefaultHatch(
     pattern,
     scale,
     angle,
+    ...extra,
   };
 }
 

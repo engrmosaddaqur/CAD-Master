@@ -8,6 +8,7 @@ import {
   tessellatePolylinePoints,
   tessellatePolylineSegments,
 } from './math';
+import { generateHatchVectorSegments } from './hatchPatterns';
 import type {
   ArcEntity,
   BlockDefinition,
@@ -79,114 +80,9 @@ function clipLineWithPolygon(
  */
 export function generateHatchWorldSegments(
   hatch: HatchEntity,
-  maxSegments = 1600
+  maxSegments = 2200
 ): Array<[Point2D, Point2D]> {
-  if (hatch.boundary.length < 3 || hatch.pattern === 'SOLID') return [];
-
-  let minX = Infinity,
-    minY = Infinity,
-    maxX = -Infinity,
-    maxY = -Infinity;
-  for (const p of hatch.boundary) {
-    if (p.x < minX) minX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y > maxY) maxY = p.y;
-  }
-  if (!isFinite(minX)) return [];
-  const span = Math.max(1e-3, Math.hypot(maxX - minX, maxY - minY));
-  const rawStep = Math.max(span / 120, (hatch.scale || 100) * 0.65);
-
-  const originOffset = hatch.origin || { x: 0, y: 0 };
-  const hatchStyle = hatch.hatchStyle ?? 0; // 0 = Normal, 1 = Outer, 2 = Ignore
-  const effectiveHoles = hatchStyle === 2 ? undefined : hatch.holes;
-
-  const out: Array<[Point2D, Point2D]> = [];
-  const emitFamily = (angRad: number, spacing: number, dashOn = 0, dashOff = 0) => {
-    const ux = Math.cos(angRad);
-    const uy = Math.sin(angRad);
-    const nx = -uy;
-    const ny = ux;
-    const originShiftN = originOffset.x * nx + originOffset.y * ny;
-    const corners: Point2D[] = [
-      { x: minX, y: minY },
-      { x: maxX, y: minY },
-      { x: maxX, y: maxY },
-      { x: minX, y: maxY },
-    ];
-    let minN = Infinity,
-      maxN = -Infinity;
-    for (const c of corners) {
-      const n = c.x * nx + c.y * ny;
-      if (n < minN) minN = n;
-      if (n > maxN) maxN = n;
-    }
-    const effSpacing = Math.max(span / 140, spacing);
-    const startIdx = Math.floor((minN - originShiftN) / effSpacing) - 1;
-    const endIdx = Math.ceil((maxN - originShiftN) / effSpacing) + 1;
-    for (let k = startIdx; k <= endIdx && out.length < maxSegments; k++) {
-      const d = originShiftN + k * effSpacing;
-      const origin = { x: nx * d, y: ny * d };
-      const clipped = clipLineWithPolygon(origin, { x: ux, y: uy }, hatch.boundary, effectiveHoles);
-      for (const [a, b] of clipped) {
-        if (dashOn > 1e-5 && dashOff > 1e-5) {
-          const segLen = dist(a, b);
-          const period = dashOn + dashOff;
-          for (let s = 0; s < segLen && out.length < maxSegments; s += period) {
-            const sEnd = Math.min(segLen, s + dashOn);
-            const t0 = s / segLen;
-            const t1 = sEnd / segLen;
-            out.push([
-              { x: a.x + (b.x - a.x) * t0, y: a.y + (b.y - a.y) * t0 },
-              { x: a.x + (b.x - a.x) * t1, y: a.y + (b.y - a.y) * t1 },
-            ]);
-          }
-        } else {
-          out.push([a, b]);
-        }
-        if (out.length >= maxSegments) break;
-      }
-    }
-  };
-
-  if (hatch.definitionLines && hatch.definitionLines.length > 0) {
-    for (const dl of hatch.definitionLines) {
-      const spacing = Math.max(1e-3, Math.hypot(dl.offset.x, dl.offset.y) || rawStep);
-      const posDashes = (dl.dashLengths || []).filter((v) => v > 0);
-      const negDashes = (dl.dashLengths || []).filter((v) => v < 0);
-      const dashOn = posDashes.length > 0 && negDashes.length > 0 ? posDashes[0] : 0;
-      const dashOff = posDashes.length > 0 && negDashes.length > 0 ? Math.abs(negDashes[0]) : 0;
-      emitFamily(dl.angle, spacing, dashOn, dashOff);
-    }
-    return out;
-  }
-
-  const baseRad = degToRad(hatch.angle || 0);
-  switch (hatch.pattern) {
-    case 'ANSI31':
-      emitFamily(baseRad + Math.PI / 4, rawStep);
-      break;
-    case 'ANSI32':
-      emitFamily(baseRad + Math.PI / 4, rawStep);
-      emitFamily(baseRad + Math.PI / 4 + 0.0001, rawStep * 0.25);
-      break;
-    case 'GRID':
-      emitFamily(baseRad, rawStep);
-      emitFamily(baseRad + Math.PI / 2, rawStep);
-      break;
-    case 'CROSS':
-      emitFamily(baseRad + Math.PI / 4, rawStep);
-      emitFamily(baseRad - Math.PI / 4, rawStep);
-      break;
-    case 'BRICK':
-      emitFamily(baseRad, rawStep * 0.6);
-      emitFamily(baseRad + Math.PI / 2, rawStep * 1.2, rawStep * 0.6, rawStep * 0.6);
-      break;
-    case 'DOTS':
-      emitFamily(baseRad, rawStep * 0.7, rawStep * 0.12, rawStep * 0.58);
-      break;
-  }
-  return out;
+  return generateHatchVectorSegments(hatch, maxSegments);
 }
 
 /**

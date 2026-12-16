@@ -5,12 +5,14 @@ const path = require('path');
 let mainWindow = null;
 
 function createWindow() {
+  const iconPath = path.join(__dirname, '..', 'assets', 'icons', 'icon.png');
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 1024,
     minHeight: 680,
     title: 'CAD MASTER',
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
     backgroundColor: '#1b1e24',
     frame: false,
     webPreferences: {

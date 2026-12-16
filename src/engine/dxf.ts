@@ -1,7 +1,7 @@
 import { aciIndexToHex, hexToNearestAci } from './aciPalette';
 import { createId, degToRad, getDocumentBBox, getEntitySegments, radToDeg } from './math';
 import { getTableGridAndTextGeometry } from './drawingTools';
-import { createBlankMetricDocument } from './templates';
+import { createBlankMetricDocument, unitNameToBlockSystem } from './templates';
 import { exportSolidsToDxf3DFace } from './solid3d';
 import {
   aunitsToFormat,
@@ -17,6 +17,7 @@ import type {
   BlockRefEntity,
   CadEntity,
   DrawingDocument,
+  HatchEntity,
   HatchPatternName,
   Layer,
   LinetypeName,
@@ -107,30 +108,50 @@ export function normalizeLinetype(lt?: string, pattern?: number[]): LinetypeName
   return fromPattern;
 }
 
+const KNOWN_HATCH_PATTERN_SET = new Set<string>([
+  'SOLID', 'GRADIENT',
+  'ANSI31', 'ANSI32', 'ANSI33', 'ANSI34', 'ANSI35', 'ANSI36', 'ANSI37', 'ANSI38',
+  'ISO02W100', 'ISO03W100', 'ISO04W100', 'ISO07W100',
+  'BRICK', 'AR-B816', 'AR-B816C', 'AR-B88', 'AR-BRSTD', 'AR-CONC', 'AR-HBONE',
+  'AR-PARQ1', 'AR-RROOF', 'AR-RSHKE', 'AR-SAND',
+  'BOX', 'CROSS', 'DASH', 'DOLMIT', 'DOTS', 'EARTH', 'FLEX', 'GRASS', 'GRATE',
+  'GRAVEL', 'GRID', 'HEX', 'HONEY', 'HOUND', 'INSUL', 'LINE', 'MUDST', 'NET',
+  'NET3', 'PLAST', 'PLASTI', 'SACNCR', 'SQUARE', 'STEEL', 'SWAMP', 'TRANS',
+  'TRIANG', 'ZIGZAG', 'USER',
+]);
+
 export function classifyHatchPattern(rawName: string, solidFill?: number): HatchPatternName {
   const patName = String(rawName || '').trim().toUpperCase();
+  if (patName === 'GRADIENT') return 'GRADIENT';
   if (solidFill === 1 || patName === 'SOLID') return 'SOLID';
-  if (patName.includes('BRICK') || patName.includes('B816') || patName.includes('STD') || patName.includes('AR-B8')) {
-    return 'BRICK';
+  const normalized = patName.replace(/^ACAD_/, '');
+  if (KNOWN_HATCH_PATTERN_SET.has(normalized)) {
+    return normalized as HatchPatternName;
   }
-  if (
-    patName.includes('DOT') ||
-    patName.includes('CONC') ||
-    patName.includes('SAND') ||
-    patName.includes('GRAVEL') ||
-    patName.includes('PLAST')
-  ) {
-    return 'DOTS';
+  if (KNOWN_HATCH_PATTERN_SET.has(patName)) {
+    return patName as HatchPatternName;
   }
-  if (patName.includes('NET') || patName.includes('GRID') || patName.includes('SQU')) {
-    return 'GRID';
-  }
-  if (patName.includes('CROSS') || patName.includes('37')) {
-    return 'CROSS';
-  }
-  if (patName.includes('32')) {
-    return 'ANSI32';
-  }
+  if (patName.includes('B816C')) return 'AR-B816C';
+  if (patName.includes('B816')) return 'AR-B816';
+  if (patName.includes('B88')) return 'AR-B88';
+  if (patName.includes('BRSTD')) return 'AR-BRSTD';
+  if (patName.includes('CONC')) return 'AR-CONC';
+  if (patName.includes('HBONE')) return 'AR-HBONE';
+  if (patName.includes('PARQ')) return 'AR-PARQ1';
+  if (patName.includes('RROOF')) return 'AR-RROOF';
+  if (patName.includes('RSHKE')) return 'AR-RSHKE';
+  if (patName.includes('SAND')) return 'AR-SAND';
+  if (patName.includes('GRAVEL')) return 'GRAVEL';
+  if (patName.includes('GRASS')) return 'GRASS';
+  if (patName.includes('EARTH')) return 'EARTH';
+  if (patName.includes('HONEY') || patName.includes('HEX')) return 'HONEY';
+  if (patName.includes('INSUL')) return 'INSUL';
+  if (patName.includes('BRICK')) return 'BRICK';
+  if (patName.includes('DOT')) return 'DOTS';
+  if (patName.includes('NET3')) return 'NET3';
+  if (patName.includes('NET') || patName.includes('GRID')) return 'GRID';
+  if (patName.includes('CROSS')) return 'CROSS';
+  if (patName.includes('32')) return 'ANSI32';
   return 'ANSI31';
 }
 
@@ -675,18 +696,28 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
         );
         if (ent.overrideText) pair(1, ent.overrideText);
         break;
-      case 'hatch':
+      case 'hatch': {
         pair(0, 'HATCH');
         writeCommon();
         pair(2, ent.pattern);
-        pair(70, ent.pattern === 'SOLID' ? 1 : 0);
+        pair(70, ent.pattern === 'SOLID' || ent.pattern === 'GRADIENT' ? 1 : 0);
         pair(75, ent.hatchStyle ?? 0);
-        pair(91, 1);
+        if (ent.doubleHatch) pair(77, 1);
+        const holeLoops = (ent.holes || []).filter((h) => h.length >= 3);
+        pair(91, 1 + holeLoops.length);
         pair(92, 2);
         pair(93, ent.boundary.length);
         for (const p of ent.boundary) {
           pair(10, p.x.toFixed(6));
           pair(20, p.y.toFixed(6));
+        }
+        for (const h of holeLoops) {
+          pair(92, 16);
+          pair(93, h.length);
+          for (const p of h) {
+            pair(10, p.x.toFixed(6));
+            pair(20, p.y.toFixed(6));
+          }
         }
         pair(52, ent.angle.toFixed(4));
         pair(41, ent.scale.toFixed(4));
@@ -694,7 +725,32 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
           pair(43, ent.origin.x.toFixed(6));
           pair(44, ent.origin.y.toFixed(6));
         }
+        if (
+          ent.pattern === 'GRADIENT' ||
+          ent.backgroundColor ||
+          ent.doubleHatch ||
+          ent.customSpacing !== undefined
+        ) {
+          pair(1001, 'CADMASTER_HATCH');
+          pair(
+            1000,
+            JSON.stringify({
+              pattern: ent.pattern,
+              doubleHatch: ent.doubleHatch,
+              backgroundColor: ent.backgroundColor,
+              customSpacing: ent.customSpacing,
+              gradientType: ent.gradientType,
+              gradientColor1: ent.gradientColor1,
+              gradientColor2: ent.gradientColor2,
+              gradientAngle: ent.gradientAngle,
+              gradientCentered: ent.gradientCentered,
+              gradientOneColor: ent.gradientOneColor,
+              gradientTint: ent.gradientTint,
+            })
+          );
+        }
         break;
+      }
       case 'xline':
       case 'ray':
         pair(0, ent.type === 'xline' ? 'XLINE' : 'RAY');
@@ -1250,24 +1306,64 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
       case 'HATCH': {
         const xs = allNum(10);
         const ys = allNum(20);
-        const pts: Point2D[] = xs.map((x, k) => ({ x, y: ys[k] ?? 0 }));
-        if (pts.length < 3) return { entity: null, nextIdx: j };
+        if (xs.length < 3) return { entity: null, nextIdx: j };
+        const loopCounts = props.filter((pr) => pr.code === 93).map((pr) => parseInt(pr.value, 10)).filter((n) => n >= 3);
+        let boundary: Point2D[] = [];
+        const holes: Point2D[][] = [];
+        if (loopCounts.length > 0 && loopCounts.reduce((a, b) => a + b, 0) <= xs.length) {
+          let cursor = 0;
+          for (let li = 0; li < loopCounts.length; li++) {
+            const cnt = loopCounts[li];
+            const lpPts: Point2D[] = [];
+            for (let k = 0; k < cnt && cursor + k < xs.length; k++) {
+              lpPts.push({ x: xs[cursor + k], y: ys[cursor + k] ?? 0 });
+            }
+            cursor += cnt;
+            if (li === 0) boundary = lpPts;
+            else if (lpPts.length >= 3) holes.push(lpPts);
+          }
+        } else {
+          boundary = xs.map((x, k) => ({ x, y: ys[k] ?? 0 }));
+        }
+        if (boundary.length < 3) return { entity: null, nextIdx: j };
         const rawPat = first(2, 'ANSI31');
         const solidFlag = parseInt(first(70, '0'), 10);
         const hatchStyleRaw = parseInt(first(75, '0'), 10);
         const hatchStyle: 0 | 1 | 2 = hatchStyleRaw === 1 ? 1 : hatchStyleRaw === 2 ? 2 : 0;
+        const doubleHatch = parseInt(first(77, '0'), 10) === 1;
         const hasOrigin = props.some((pr) => pr.code === 43);
+        const cmIdx = props.findIndex((pr) => pr.code === 1001 && pr.value === 'CADMASTER_HATCH');
+        const cmJson = cmIdx >= 0 ? props.slice(cmIdx + 1).find((pr) => pr.code === 1000)?.value : undefined;
+        let meta: Record<string, unknown> | null = null;
+        if (cmJson) {
+          try {
+            meta = JSON.parse(cmJson) as Record<string, unknown>;
+          } catch {
+            meta = null;
+          }
+        }
         return {
           entity: {
             ...base,
             id: createId('hatch'),
             type: 'hatch',
-            boundary: pts,
-            pattern: classifyHatchPattern(rawPat, solidFlag),
+            boundary,
+            holes: holes.length > 0 ? holes : undefined,
+            pattern: meta?.pattern ? (String(meta.pattern) as HatchPatternName) : classifyHatchPattern(rawPat, solidFlag),
             patternNameRaw: rawPat,
             scale: Math.max(0.05, num(41, 100)),
-            angle: num(52, 45),
+            angle: num(52, 0),
             hatchStyle,
+            doubleHatch: typeof meta?.doubleHatch === 'boolean' ? meta.doubleHatch : doubleHatch || undefined,
+            backgroundColor: typeof meta?.backgroundColor === 'string' ? meta.backgroundColor : undefined,
+            customSpacing: typeof meta?.customSpacing === 'number' ? meta.customSpacing : undefined,
+            gradientType: meta?.gradientType as HatchEntity['gradientType'] | undefined,
+            gradientColor1: typeof meta?.gradientColor1 === 'string' ? meta.gradientColor1 : undefined,
+            gradientColor2: typeof meta?.gradientColor2 === 'string' ? meta.gradientColor2 : undefined,
+            gradientAngle: typeof meta?.gradientAngle === 'number' ? meta.gradientAngle : undefined,
+            gradientCentered: typeof meta?.gradientCentered === 'boolean' ? meta.gradientCentered : undefined,
+            gradientOneColor: typeof meta?.gradientOneColor === 'boolean' ? meta.gradientOneColor : undefined,
+            gradientTint: typeof meta?.gradientTint === 'number' ? meta.gradientTint : undefined,
             origin: hasOrigin ? { x: num(43), y: num(44) } : undefined,
           },
           nextIdx: j,
@@ -1543,10 +1639,18 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
         }
       }
       if (blkName && !blkName.startsWith('*')) {
+        const dxfUnit = doc.settings.units;
         const blk: BlockDefinition = {
           name: blkName,
           basePoint: { x: bx, y: by },
           entities: blkEnts,
+          ...(dxfUnit
+            ? {
+                unit: dxfUnit,
+                unitSystem: unitNameToBlockSystem(dxfUnit),
+                insunits: unitNameToInsunits(dxfUnit),
+              }
+            : {}),
           ...(blkAttrs.length > 0 ? { attributes: blkAttrs } : {}),
         };
         doc.blocks[blkName] = blk;

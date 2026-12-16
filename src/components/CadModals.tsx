@@ -2599,7 +2599,7 @@ export const WorkspaceSettingsModal: React.FC<{
 
 export const TemplatesModal: React.FC<{
   recentFiles: RecentFileEntry[];
-  onLoadTemplate: (key: 'dwg' | 'building' | 'blank' | 'flange' | 'railway') => void;
+  onLoadTemplate: (key: 'dwg' | 'building' | 'blank' | 'fps_in' | 'fps_ft' | 'flange' | 'railway') => void;
   onLoadRecent: (filename: string) => void;
   onDeleteRecent?: (filename: string) => void;
   onBrowseComputer?: () => void;
@@ -2608,27 +2608,37 @@ export const TemplatesModal: React.FC<{
   const templates = [
     {
       key: 'dwg' as const,
-      title: 'Blank .DWG Drawing (Model Space)',
-      desc: 'Start immediately in Model Space with a clean .DWG workspace ready for drafting and DWG FastView.',
+      title: 'Blank .DWG Drawing (SI Model Space)',
+      desc: 'Start immediately in Model Space with a clean Metric .DWG workspace and SI + FPS blocks.',
     },
     {
       key: 'building' as const,
-      title: 'Architectural Ground Floor Plan (mm)',
+      title: 'Architectural Ground Floor Plan (SI · mm)',
       desc: 'Structural grid, 250mm RC walls, doors, windows, columns, hatches, and associative dims.',
     },
     {
       key: 'blank' as const,
-      title: 'Blank Metric A3 Template (mm)',
+      title: 'Blank Metric SI Template (mm)',
       desc: 'Clean architectural/engineering layers, ISO-25 dimstyle, and A3 Layout sheets.',
     },
     {
+      key: 'fps_in' as const,
+      title: 'Blank Imperial FPS — Arch (in / ft-in)',
+      desc: 'US Architectural ft-in formatting, 1/16" precision, 12" grid, Imperial-Arch dims, and Arch D sheets.',
+    },
+    {
+      key: 'fps_ft' as const,
+      title: 'Blank Imperial FPS — Civil (ft)',
+      desc: 'Engineering feet-inches formatting, 5 ft grid, Imperial-Eng dims, and AREMA/Civil site blocks.',
+    },
+    {
       key: 'flange' as const,
-      title: 'Mechanical Flange & Bolt Circle (mm)',
+      title: 'Mechanical Flange & Bolt Circle (SI · mm)',
       desc: 'Precision concentric bores, 6-bolt PCD array, centerlines, and diameter callouts.',
     },
     {
       key: 'railway' as const,
-      title: 'Railway 1676mm Broad Gauge Turnout (m)',
+      title: 'Railway 1676mm Broad Gauge Turnout (SI · m)',
       desc: 'Double-rail MLine track geometry, centerline alignment, and 1-in-12 turnout curve.',
     },
   ];
@@ -5228,19 +5238,29 @@ export const WorkspaceSettingsDialog: React.FC<{
 export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
   <ModalShell title="About CAD MASTER" onClose={onClose} width="max-w-md">
     <div className="space-y-3 text-xs text-[#cbd5e1]">
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded bg-[#141820] border border-[#38bdf8]/40 flex items-center justify-center">
-          <Layers size={20} className="text-[#38bdf8]" />
+      <div className="flex items-center gap-3.5">
+        <div className="w-14 h-14 rounded-lg bg-[#091833] border border-[#38bdf8]/45 overflow-hidden flex items-center justify-center shrink-0 shadow-md">
+          <img
+            src="./app-icon.png"
+            alt="CAD MASTER Logo"
+            width={56}
+            height={56}
+            referrerPolicy="no-referrer"
+            className="w-14 h-14 object-cover"
+          />
         </div>
         <div>
           <div className="text-sm font-bold text-white">CAD MASTER</div>
-          <div className="text-[11px] text-[#94a3b8]">
-            Professional Cross-Platform 2D CAD Design & Drafting Software
+          <div className="text-[11px] text-[#7dd3fc] font-medium">
+            Professional CAD &amp; Railway Design Software
+          </div>
+          <div className="text-[10.5px] text-[#94a3b8] mt-0.5">
+            Building Design · Infrastructure · Railway Track · Engineering Drafting
           </div>
         </div>
       </div>
       <p className="text-[#94a3b8] leading-relaxed">
-        Engineered with a shared precision 2D computational geometry core supporting Windows Desktop (Electron), Android Phone & Tablet (Capacitor), and Web. Features full OSNAP precision snapping, associative dimensions, layer management, block definitions, ASCII DXF interoperability, and Vector PDF plotting.
+        Engineered with a shared precision 2D/3D computational geometry core supporting Windows Desktop (Electron), Android Phone &amp; Tablet (Capacitor), and Web. Features full OSNAP precision snapping, associative dimensions, universal AutoCAD hatch &amp; gradient patterns, layer management, DXF/DWG interoperability, and Vector PDF plotting.
       </p>
     </div>
   </ModalShell>

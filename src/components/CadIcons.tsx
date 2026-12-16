@@ -1,20 +1,48 @@
 import React from 'react';
 import type { CadCommandId } from '../engine/commands';
 
-export const CadBrandLogo: React.FC<{ size?: number }> = ({ size = 20 }) => (
-  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true">
-    <rect width="64" height="64" rx="10" fill="#141820" stroke="#3b4558" strokeWidth="2.5" />
-    <path d="M14 48L32 14L50 48H14Z" stroke="#38bdf8" strokeWidth="3.5" strokeLinejoin="round" />
-    <path d="M32 14V48" stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="4 3" />
-    <circle cx="32" cy="34" r="7" stroke="#f8fafc" strokeWidth="2.5" />
-    <circle cx="32" cy="34" r="2.2" fill="#f59e0b" />
-  </svg>
-);
+export const CadBrandLogo: React.FC<{ size?: number; className?: string }> = ({
+  size = 20,
+  className = '',
+}) => {
+  const [imgFailed, setImgFailed] = React.useState(false);
+  if (imgFailed) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 64 64"
+        fill="none"
+        aria-hidden="true"
+        className={`shrink-0 ${className}`}
+      >
+        <rect width="64" height="64" rx="12" fill="#091833" stroke="#38bdf8" strokeWidth="2.5" />
+        <path d="M14 48L32 14L50 48H14Z" stroke="#38bdf8" strokeWidth="3.5" strokeLinejoin="round" />
+        <path d="M32 14V48" stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="4 3" />
+        <circle cx="32" cy="34" r="7" stroke="#f8fafc" strokeWidth="2.5" />
+        <circle cx="32" cy="34" r="2.2" fill="#f59e0b" />
+      </svg>
+    );
+  }
+  return (
+    <img
+      src="./app-icon.png"
+      alt="CAD MASTER"
+      width={size}
+      height={size}
+      draggable={false}
+      referrerPolicy="no-referrer"
+      onError={() => setImgFailed(true)}
+      className={`rounded-[4px] object-cover shrink-0 shadow-sm ${className}`}
+      style={{ width: size, height: size }}
+    />
+  );
+};
 
 export const UNIVERSAL_CAD_ICON_IDS = [
   // Draw (18)
   'LINE', 'PLINE', 'XLINE', 'RAY', 'MLINE', 'CIRCLE', 'ARC', 'ELLIPSE', 'RECTANG',
-  'POLYGON', 'SPLINE', 'POINT', 'HATCH', 'BOUNDARY', 'TEXT', 'MTEXT', 'BLOCK', 'INSERT',
+  'POLYGON', 'SPLINE', 'POINT', 'HATCH', 'BHATCH', 'GRADIENT', 'BOUNDARY', 'TEXT', 'MTEXT', 'BLOCK', 'INSERT',
   // Modify (18)
   'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'OFFSET', 'TRIM', 'EXTEND', 'FILLET',
   'CHAMFER', 'STRETCH', 'BREAK', 'JOIN', 'EXPLODE', 'ARRAY', 'ALIGN', 'LENGTHEN', 'ERASE',
@@ -24,12 +52,20 @@ export const UNIVERSAL_CAD_ICON_IDS = [
   'TABLE', 'REVCLOUD', 'WIPEOUT', 'CENTERMARK', 'CENTERLINE',
   'TEXTEDIT', 'ADD_LEADER', 'REMOVE_LEADER', 'MLEADER_ALIGN', 'MLEADER_COLLECT',
   'STYLE', 'MLEADERSTYLE', 'CANNOSCALE', 'HATCHEDIT', 'TABLEEDIT',
-  // View / Navigation / Viewports (13)
+  // View / Navigation / Viewports (26)
   'PAN', 'ZOOM_EXTENTS', 'ZOOM_WINDOW', 'ZOOM_IN', 'ZOOM_OUT',
   'VIEW', 'VIEW_PREV', 'VIEW_NEXT', 'MVIEW', 'VPORTS', 'MSPACE', 'PSPACE', 'VISUALSTYLES',
-  // Blocks / Refs / Layers / Properties / Groups (14)
+  'REDRAW', 'REGEN', 'REGENALL', 'STEERINGWHEELS', 'SHOWMOTION', 'CAMERA', 'WALK', 'FLY',
+  'HIDE', 'RENDER', 'ANIPATH', 'UCSICON', 'CLEANSCREEN',
+  // Blocks / Refs / Layers / Properties / Groups (26)
   'BEDIT', 'WBLOCK', 'ATTDEF', 'EATTEDIT', 'XREF', 'ATTACH',
-  'LAYER', 'LAYERSTATE', 'LTYPE', 'LWEIGHT', 'PROPERTIES', 'MATCHPROP', 'GROUP', 'UNGROUP',
+  'DWGATTACH', 'DWFATTACH', 'DGNATTACH', 'PDFATTACH', 'IMAGEATTACH', 'FIELD',
+  '3DSIN', 'ACISIN', 'DXBIN', 'WMFIN', 'INSERTOBJ', 'HYPERLINK',
+  'LAYER', 'LAYERSTATE', 'LAYISO', 'LAYUNISO', 'LAYFRZ', 'LAYOFF', 'LAYON', 'LAYTHW',
+  'LAYLCK', 'LAYULK', 'LAYMCUR', 'LAYCUR', 'LAYERP',
+  'LTYPE', 'LWEIGHT', 'COLOR', 'CETRANSPARENCY', 'SCALELISTEDIT', 'TABLESTYLE',
+  'PLOTSTYLE', 'DDPTYPE', 'MLSTYLE', 'THICKNESS', 'LIMITS', 'RENAME',
+  'PROPERTIES', 'MATCHPROP', 'GROUP', 'UNGROUP',
   // Inquiry / Selection / Utilities (23)
   'DIST', 'AREA', 'ID', 'CALIBRATE', 'QSELECT', 'FILTER', 'SELECT', 'SELECTALL', 'DESELECT',
   'SELECTSIMILAR', 'FENCE', 'WPOLYGON', 'CPOLYGON', 'LASSO', 'SCYCLE',
@@ -539,6 +575,30 @@ export const CadToolIcon: React.FC<{
           <circle cx="17.5" cy="17.5" r="3" fill="#181c24" stroke="#f59e0b" strokeWidth="1.6" />
         </svg>
       );
+    case 'BHATCH':
+      return (
+        <svg {...p}>
+          <rect x="3" y="4" width="14" height="14" stroke="#e2e8f0" strokeWidth="1.5" />
+          <line x1="3" y1="10" x2="9" y2="4" stroke="#38bdf8" strokeWidth="1.3" />
+          <line x1="3" y1="16" x2="15" y2="4" stroke="#38bdf8" strokeWidth="1.3" />
+          <line x1="8" y1="18" x2="17" y2="9" stroke="#38bdf8" strokeWidth="1.3" />
+          <rect x="14" y="13" width="7" height="7" rx="1" fill="#181c24" stroke="#f59e0b" strokeWidth="1.4" />
+          <path d="M16 16.5H19M17.5 15V18" stroke="#f59e0b" strokeWidth="1.3" />
+        </svg>
+      );
+    case 'GRADIENT':
+      return (
+        <svg {...p}>
+          <defs>
+            <linearGradient id="cad_grad_icon" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#38bdf8" />
+              <stop offset="55%" stopColor="#2563eb" stopOpacity="0.65" />
+              <stop offset="100%" stopColor="#f59e0b" stopOpacity="0.85" />
+            </linearGradient>
+          </defs>
+          <rect x="3.5" y="4.5" width="17" height="15" rx="1.5" fill="url(#cad_grad_icon)" stroke="#e2e8f0" strokeWidth="1.5" />
+        </svg>
+      );
     case 'TABLEEDIT':
       return (
         <svg {...p}>
@@ -724,6 +784,98 @@ export const CadToolIcon: React.FC<{
           <line x1="12" y1="12" x2="12" y2="21" stroke="#38bdf8" strokeWidth="1.4" />
         </svg>
       );
+    case 'REDRAW':
+      return (
+        <svg {...p}>
+          <path d="M16 4L19 7L12 14L9 11Z" stroke="#f59e0b" strokeWidth="1.5" fill="rgba(245,158,11,0.2)" />
+          <path d="M9 11L4.5 17.5C6.5 19.5 9.5 19.5 12.5 17L12 14" stroke="#38bdf8" strokeWidth="1.5" />
+          <line x1="15" y1="19" x2="20.5" y2="19" stroke="#e2e8f0" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'REGEN':
+    case 'REGENALL':
+      return (
+        <svg {...p}>
+          <path d="M19 10A7 7 0 1 0 17.5 16.5" stroke="#38bdf8" strokeWidth="1.8" />
+          <polyline points="15.5,6.5 19.5,10 15.5,11.5" stroke="#38bdf8" strokeWidth="1.6" />
+          <circle cx="12" cy="12" r="2.2" fill="#f59e0b" />
+        </svg>
+      );
+    case 'STEERINGWHEELS':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="12" r="8.2" stroke="#38bdf8" strokeWidth="1.6" />
+          <circle cx="12" cy="12" r="3.4" stroke="#e2e8f0" strokeWidth="1.4" />
+          <line x1="12" y1="3.8" x2="12" y2="8.6" stroke="#f59e0b" strokeWidth="1.4" />
+          <line x1="12" y1="15.4" x2="12" y2="20.2" stroke="#f59e0b" strokeWidth="1.4" />
+          <line x1="3.8" y1="12" x2="8.6" y2="12" stroke="#f59e0b" strokeWidth="1.4" />
+          <line x1="15.4" y1="12" x2="20.2" y2="12" stroke="#f59e0b" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'SHOWMOTION':
+      return (
+        <svg {...p}>
+          <rect x="3" y="6" width="8" height="12" rx="1" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.16)" />
+          <rect x="8.5" y="4.5" width="8" height="12" rx="1" stroke="#e2e8f0" strokeWidth="1.4" />
+          <rect x="14" y="7" width="7" height="11" rx="1" stroke="#f59e0b" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'CAMERA':
+      return (
+        <svg {...p}>
+          <rect x="3" y="8" width="12.5" height="9" rx="1.5" stroke="#e2e8f0" strokeWidth="1.5" />
+          <polygon points="15.5,11 21,8.5 21,16.5 15.5,14" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.2)" />
+          <circle cx="8" cy="5.5" r="2" fill="#f59e0b" />
+        </svg>
+      );
+    case 'WALK':
+    case 'FLY':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="5.5" r="2" stroke="#f59e0b" strokeWidth="1.5" />
+          <path d="M12 8V14M12 10L8.5 12.5M12 10L15.5 12.5M12 14L9 19.5M12 14L15 19.5" stroke="#38bdf8" strokeWidth="1.6" />
+        </svg>
+      );
+    case 'HIDE':
+      return (
+        <svg {...p}>
+          <polygon points="12,3.5 19.5,7.5 19.5,16.5 12,20.5 4.5,16.5 4.5,7.5" stroke="#e2e8f0" strokeWidth="1.5" />
+          <polyline points="4.5,7.5 12,11.5 19.5,7.5" stroke="#38bdf8" strokeWidth="1.5" />
+          <line x1="12" y1="11.5" x2="12" y2="20.5" stroke="#38bdf8" strokeWidth="1.5" />
+        </svg>
+      );
+    case 'RENDER':
+      return (
+        <svg {...p}>
+          <path d="M5 17C5 13 8.5 10.5 12 10.5C15.5 10.5 19 13 19 17H5Z" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.22)" />
+          <path d="M16 5.5L17 8L19.5 9L17 10L16 12.5L15 10L12.5 9L15 8Z" fill="#f59e0b" />
+        </svg>
+      );
+    case 'ANIPATH':
+      return (
+        <svg {...p}>
+          <rect x="3" y="5" width="18" height="14" rx="1.2" stroke="#e2e8f0" strokeWidth="1.5" />
+          <line x1="7" y1="5" x2="7" y2="19" stroke="#94a3b8" strokeWidth="1.2" />
+          <line x1="17" y1="5" x2="17" y2="19" stroke="#94a3b8" strokeWidth="1.2" />
+          <polygon points="10.5,9 15.5,12 10.5,15" fill="#38bdf8" />
+        </svg>
+      );
+    case 'UCSICON':
+      return (
+        <svg {...p}>
+          <polyline points="6,4 6,18 20,18" stroke="#e2e8f0" strokeWidth="1.7" />
+          <polyline points="4,7 6,4 8,7" stroke="#22c55e" strokeWidth="1.5" />
+          <polyline points="17,16 20,18 17,20" stroke="#ef4444" strokeWidth="1.5" />
+          <rect x="4.5" y="16.5" width="3" height="3" stroke="#38bdf8" strokeWidth="1.3" />
+        </svg>
+      );
+    case 'CLEANSCREEN':
+      return (
+        <svg {...p}>
+          <path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15" stroke="#38bdf8" strokeWidth="1.8" />
+          <rect x="7" y="7" width="10" height="10" stroke="#f59e0b" strokeWidth="1.2" strokeDasharray="2 2" />
+        </svg>
+      );
 
     // --- BLOCKS / XREFS / LAYERS / PROPERTIES / GROUPS ---
     case 'BEDIT':
@@ -761,6 +913,96 @@ export const CadToolIcon: React.FC<{
         <svg {...p}>
           <path d="M10 13.5A4 4 0 0 0 15.7 13.5L18.5 10.7A4 4 0 0 0 12.8 5L11.2 6.6" stroke="#38bdf8" strokeWidth="1.7" />
           <path d="M14 10.5A4 4 0 0 0 8.3 10.5L5.5 13.3A4 4 0 0 0 11.2 19L12.8 17.4" stroke="#e2e8f0" strokeWidth="1.7" />
+        </svg>
+      );
+    case 'DWGATTACH':
+      return (
+        <svg {...p}>
+          <path d="M5 4H14L19 9V20H5V4Z" stroke="#e2e8f0" strokeWidth="1.5" />
+          <polyline points="14,4 14,9 19,9" stroke="#e2e8f0" strokeWidth="1.4" />
+          <rect x="7" y="12" width="10" height="5" rx="0.8" fill="#0284c7" />
+          <path d="M9 14.5H15" stroke="#ffffff" strokeWidth="1.3" />
+        </svg>
+      );
+    case 'DWFATTACH':
+    case 'DGNATTACH':
+      return (
+        <svg {...p}>
+          <path d="M5 4H14L19 9V20H5V4Z" stroke="#94a3b8" strokeWidth="1.5" />
+          <polyline points="14,4 14,9 19,9" stroke="#94a3b8" strokeWidth="1.4" />
+          <rect x="7" y="12" width="10" height="5" rx="0.8" fill={command === 'DWFATTACH' ? '#2563eb' : '#16a34a'} />
+          <circle cx="12" cy="14.5" r="1.4" fill="#ffffff" />
+        </svg>
+      );
+    case 'PDFATTACH':
+      return (
+        <svg {...p}>
+          <path d="M5 4H14L19 9V20H5V4Z" stroke="#e2e8f0" strokeWidth="1.5" />
+          <polyline points="14,4 14,9 19,9" stroke="#e2e8f0" strokeWidth="1.4" />
+          <rect x="6.5" y="12" width="11" height="5.5" rx="0.8" fill="#dc2626" />
+          <path d="M9 15.5V13.5H10.5M12.5 15.5V13.5H14M15.5 13.5H16.5" stroke="#ffffff" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'IMAGEATTACH':
+      return (
+        <svg {...p}>
+          <rect x="3.5" y="4.5" width="17" height="15" rx="1.2" stroke="#e2e8f0" strokeWidth="1.5" />
+          <circle cx="8.5" cy="9.5" r="1.7" fill="#f59e0b" />
+          <polyline points="4.5,18 9.5,12.5 13,15.5 16,12 19.5,18" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.22)" />
+        </svg>
+      );
+    case 'FIELD':
+      return (
+        <svg {...p}>
+          <rect x="3.5" y="5" width="17" height="14" rx="1.2" stroke="#94a3b8" strokeWidth="1.4" fill="rgba(148,163,184,0.18)" />
+          <path d="M7.5 15.5V9.5C7.5 8.5 8.2 8 9.2 8H10.5M7 11.5H10" stroke="#e2e8f0" strokeWidth="1.5" />
+          <path d="M13 10.5L17 15.5M17 10.5L13 15.5" stroke="#38bdf8" strokeWidth="1.5" />
+        </svg>
+      );
+    case '3DSIN':
+      return (
+        <svg {...p}>
+          <polygon points="12,3.5 20,7.8 20,16.2 12,20.5 4,16.2 4,7.8" stroke="#f59e0b" strokeWidth="1.5" fill="rgba(245,158,11,0.16)" />
+          <polyline points="4,7.8 12,12 20,7.8" stroke="#f59e0b" strokeWidth="1.4" />
+          <line x1="12" y1="12" x2="12" y2="20.5" stroke="#f59e0b" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'ACISIN':
+      return (
+        <svg {...p}>
+          <path d="M5 10L12 5L19 10V16.5L12 20.5L5 16.5V10Z" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.2)" />
+          <line x1="5" y1="10" x2="19" y2="16.5" stroke="#e2e8f0" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'DXBIN':
+      return (
+        <svg {...p}>
+          <rect x="4" y="4.5" width="16" height="15" rx="1" stroke="#e2e8f0" strokeWidth="1.5" />
+          <path d="M7.5 9H11M7.5 12H16.5M7.5 15H13.5" stroke="#38bdf8" strokeWidth="1.5" />
+          <rect x="13" y="7.5" width="3.5" height="3" fill="#f59e0b" />
+        </svg>
+      );
+    case 'WMFIN':
+      return (
+        <svg {...p}>
+          <rect x="4" y="4.5" width="16" height="15" rx="1" stroke="#e2e8f0" strokeWidth="1.5" />
+          <polygon points="7,16 10.5,8.5 14,14 16.5,11 18.5,16" stroke="#4ade80" strokeWidth="1.4" fill="rgba(74,222,128,0.22)" />
+        </svg>
+      );
+    case 'INSERTOBJ':
+      return (
+        <svg {...p}>
+          <rect x="4" y="5" width="11" height="11" stroke="#e2e8f0" strokeWidth="1.5" fill="rgba(226,232,240,0.12)" />
+          <circle cx="15" cy="14" r="5" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.2)" />
+        </svg>
+      );
+    case 'HYPERLINK':
+      return (
+        <svg {...p}>
+          <circle cx="10.5" cy="11" r="6.5" stroke="#38bdf8" strokeWidth="1.5" />
+          <ellipse cx="10.5" cy="11" rx="2.8" ry="6.5" stroke="#38bdf8" strokeWidth="1.2" />
+          <line x1="4" y1="11" x2="17" y2="11" stroke="#38bdf8" strokeWidth="1.2" />
+          <path d="M13.5 17.5L16.5 14.5A2.2 2.2 0 0 1 19.6 17.6L16.6 20.6A2.2 2.2 0 0 1 13.5 17.5Z" stroke="#f59e0b" strokeWidth="1.5" fill="#141820" />
         </svg>
       );
     case 'LAYER':
@@ -1775,6 +2017,119 @@ export const CadToolIcon: React.FC<{
           <line x1="3" y1="7" x2="3" y2="9.5" stroke="#38bdf8" strokeWidth="1.4" />
           <line x1="12" y1="7" x2="12" y2="9.5" stroke="#38bdf8" strokeWidth="1.4" />
           <line x1="21" y1="7" x2="21" y2="9.5" stroke="#38bdf8" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'COLOR':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="12" r="8" stroke="#e2e8f0" strokeWidth="1.4" />
+          <path d="M12 4A8 8 0 0 1 20 12H12V4Z" fill="#ef4444" />
+          <path d="M20 12A8 8 0 0 1 12 20V12H20Z" fill="#38bdf8" />
+          <path d="M12 20A8 8 0 0 1 4 12H12V20Z" fill="#4ade80" />
+          <path d="M4 12A8 8 0 0 1 12 4V12H4Z" fill="#f59e0b" />
+        </svg>
+      );
+    case 'CETRANSPARENCY':
+      return (
+        <svg {...p}>
+          <rect x="4" y="4" width="16" height="16" stroke="#94a3b8" strokeWidth="1.4" />
+          <rect x="5" y="5" width="4.5" height="4.5" fill="#e2e8f0" opacity="0.7" />
+          <rect x="14" y="5" width="4.5" height="4.5" fill="#e2e8f0" opacity="0.4" />
+          <rect x="9.5" y="9.5" width="4.5" height="4.5" fill="#38bdf8" opacity="0.7" />
+          <rect x="5" y="14" width="4.5" height="4.5" fill="#e2e8f0" opacity="0.3" />
+          <rect x="14" y="14" width="4.5" height="4.5" fill="#38bdf8" opacity="0.4" />
+        </svg>
+      );
+    case 'SCALELISTEDIT':
+      return (
+        <svg {...p}>
+          <polygon points="4,19 20,5 20,19" stroke="#f59e0b" strokeWidth="1.5" fill="rgba(245,158,11,0.18)" />
+          <line x1="8" y1="19" x2="8" y2="16.5" stroke="#e2e8f0" strokeWidth="1.3" />
+          <line x1="12" y1="19" x2="12" y2="15" stroke="#e2e8f0" strokeWidth="1.3" />
+          <line x1="16" y1="19" x2="16" y2="16.5" stroke="#e2e8f0" strokeWidth="1.3" />
+        </svg>
+      );
+    case 'TABLESTYLE':
+      return (
+        <svg {...p}>
+          <rect x="3.5" y="4.5" width="17" height="15" stroke="#e2e8f0" strokeWidth="1.4" />
+          <rect x="3.5" y="4.5" width="17" height="4" fill="rgba(56,189,248,0.35)" />
+          <line x1="3.5" y1="8.5" x2="20.5" y2="8.5" stroke="#38bdf8" strokeWidth="1.3" />
+          <line x1="3.5" y1="13.5" x2="20.5" y2="13.5" stroke="#94a3b8" strokeWidth="1.1" />
+          <line x1="9.5" y1="8.5" x2="9.5" y2="19.5" stroke="#94a3b8" strokeWidth="1.1" />
+          <line x1="15" y1="8.5" x2="15" y2="19.5" stroke="#94a3b8" strokeWidth="1.1" />
+        </svg>
+      );
+    case 'PLOTSTYLE':
+      return (
+        <svg {...p}>
+          <rect x="6" y="4" width="12" height="5" stroke="#94a3b8" strokeWidth="1.3" />
+          <rect x="4" y="9" width="16" height="7" stroke="#e2e8f0" strokeWidth="1.4" />
+          <rect x="6.5" y="13.5" width="11" height="6.5" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.3" />
+          <line x1="8.5" y1="16.5" x2="15.5" y2="16.5" stroke="#f59e0b" strokeWidth="1.3" />
+        </svg>
+      );
+    case 'DDPTYPE':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="12" r="6" stroke="#38bdf8" strokeWidth="1.5" />
+          <line x1="12" y1="3" x2="12" y2="21" stroke="#e2e8f0" strokeWidth="1.4" />
+          <line x1="3" y1="12" x2="21" y2="12" stroke="#e2e8f0" strokeWidth="1.4" />
+          <circle cx="12" cy="12" r="1.8" fill="#f59e0b" />
+        </svg>
+      );
+    case 'MLSTYLE':
+      return (
+        <svg {...p}>
+          <line x1="4" y1="7" x2="20" y2="7" stroke="#38bdf8" strokeWidth="1.7" />
+          <line x1="4" y1="12" x2="20" y2="12" stroke="#94a3b8" strokeWidth="1.1" strokeDasharray="2.5 2" />
+          <line x1="4" y1="17" x2="20" y2="17" stroke="#38bdf8" strokeWidth="1.7" />
+          <line x1="4" y1="7" x2="4" y2="17" stroke="#f59e0b" strokeWidth="1.5" />
+          <line x1="20" y1="7" x2="20" y2="17" stroke="#f59e0b" strokeWidth="1.5" />
+        </svg>
+      );
+    case 'THICKNESS':
+      return (
+        <svg {...p}>
+          <polygon points="4,9 14,5 20,8 10,12" stroke="#38bdf8" strokeWidth="1.4" fill="rgba(56,189,248,0.22)" />
+          <polygon points="4,9 10,12 10,19 4,16" stroke="#e2e8f0" strokeWidth="1.3" fill="rgba(148,163,184,0.2)" />
+          <polygon points="10,12 20,8 20,15 10,19" stroke="#e2e8f0" strokeWidth="1.3" />
+        </svg>
+      );
+    case 'LIMITS':
+      return (
+        <svg {...p}>
+          <rect x="4" y="5" width="16" height="14" stroke="#94a3b8" strokeWidth="1.3" strokeDasharray="3 1.5" />
+          <path d="M4 19L4 14M4 19L9 19" stroke="#38bdf8" strokeWidth="2" />
+          <path d="M20 5L15 5M20 5L20 10" stroke="#f59e0b" strokeWidth="2" />
+        </svg>
+      );
+    case 'RENAME':
+      return (
+        <svg {...p}>
+          <rect x="3.5" y="7" width="17" height="10" rx="1.5" stroke="#94a3b8" strokeWidth="1.4" />
+          <text x="6.5" y="14.5" fill="#e2e8f0" fontSize="7.5" fontWeight="700" fontFamily="monospace">Ab</text>
+          <line x1="16.5" y1="5" x2="16.5" y2="19" stroke="#38bdf8" strokeWidth="1.6" />
+          <line x1="14.5" y1="5" x2="18.5" y2="5" stroke="#38bdf8" strokeWidth="1.4" />
+          <line x1="14.5" y1="19" x2="18.5" y2="19" stroke="#38bdf8" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'LAYISO':
+    case 'LAYUNISO':
+    case 'LAYFRZ':
+    case 'LAYOFF':
+    case 'LAYON':
+    case 'LAYTHW':
+    case 'LAYLCK':
+    case 'LAYULK':
+    case 'LAYMCUR':
+    case 'LAYCUR':
+    case 'LAYERP':
+      return (
+        <svg {...p}>
+          <polygon points="12,4 20,8 12,12 4,8" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.2)" />
+          <polyline points="4,13 12,17 20,13" stroke={command === 'LAYFRZ' ? '#7dd3fc' : command === 'LAYOFF' ? '#64748b' : '#e2e8f0'} strokeWidth="1.4" />
+          <polyline points="4,17 12,21 20,17" stroke={command === 'LAYLCK' || command === 'LAYISO' ? '#f59e0b' : '#94a3b8'} strokeWidth="1.4" />
         </svg>
       );
     default:

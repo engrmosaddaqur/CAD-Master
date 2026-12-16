@@ -17,6 +17,8 @@ export type CadCommandId =
   | 'SPLINE'
   | 'POINT'
   | 'HATCH'
+  | 'BHATCH'
+  | 'GRADIENT'
   | 'BOUNDARY'
   | 'REVCLOUD'
   | 'WIPEOUT'
@@ -112,6 +114,19 @@ export type CadCommandId =
   | 'VIEW'
   | 'VIEW_PREV'
   | 'VIEW_NEXT'
+  | 'REDRAW'
+  | 'REGEN'
+  | 'REGENALL'
+  | 'STEERINGWHEELS'
+  | 'SHOWMOTION'
+  | 'CAMERA'
+  | 'WALK'
+  | 'FLY'
+  | 'HIDE'
+  | 'RENDER'
+  | 'ANIPATH'
+  | 'UCSICON'
+  | 'CLEANSCREEN'
   | 'VISUALSTYLES'
   | 'CANNOSCALE'
   | 'MVIEW'
@@ -147,12 +162,45 @@ export type CadCommandId =
   | 'OLELINKS'
   | 'LAYER'
   | 'LAYERSTATE'
+  | 'LAYISO'
+  | 'LAYUNISO'
+  | 'LAYFRZ'
+  | 'LAYOFF'
+  | 'LAYON'
+  | 'LAYTHW'
+  | 'LAYLCK'
+  | 'LAYULK'
+  | 'LAYMCUR'
+  | 'LAYCUR'
+  | 'LAYERP'
   | 'LTYPE'
   | 'LWEIGHT'
+  | 'COLOR'
+  | 'CETRANSPARENCY'
+  | 'SCALELISTEDIT'
+  | 'TABLESTYLE'
+  | 'PLOTSTYLE'
+  | 'DDPTYPE'
+  | 'MLSTYLE'
+  | 'THICKNESS'
+  | 'LIMITS'
+  | 'RENAME'
   | 'GROUP'
   | 'UNGROUP'
   | 'XREF'
   | 'ATTACH'
+  | 'DWGATTACH'
+  | 'DWFATTACH'
+  | 'DGNATTACH'
+  | 'PDFATTACH'
+  | 'IMAGEATTACH'
+  | 'FIELD'
+  | '3DSIN'
+  | 'ACISIN'
+  | 'DXBIN'
+  | 'WMFIN'
+  | 'INSERTOBJ'
+  | 'HYPERLINK'
   | 'PROPERTIES'
   | 'UNITS'
   | 'NEW'
@@ -361,15 +409,37 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'HATCH',
-    aliases: ['H', 'BH'],
+    aliases: ['H', '-HATCH'],
     category: 'draw',
     label: 'Hatch',
-    description: 'Fills any closed shape or enclosed line loop with an engineering pattern',
+    description: 'Fills closed boundaries or islands with 50+ AutoCAD patterns, Solid fill, or Gradient shading',
     steps: [
-      'Pick Pattern (ANSI31, GRID, BRICK, DOTS, SOLID) and Scale from the top HUD.',
-      'Click inside any closed rectangle, circle, polygon, or 4-line room loop (or pre-select boundaries).',
+      'Choose a Hatch pattern, scale, angle, or open Hatch & Gradient Settings from the top HUD.',
+      'Click inside any enclosed boundary/island region or pre-select closed shapes.',
     ],
-    tip: 'Hover inside a closed region to preview the hatch boundary before clicking.',
+    tip: 'Type BH or click Settings in the HUD for the full Hatch & Gradient Gallery.',
+  },
+  {
+    id: 'BHATCH',
+    aliases: ['BH', 'HATCHDLG', 'HATCHSETTINGS'],
+    category: 'draw',
+    label: 'Hatch & Gradient...',
+    description: 'Opens the full AutoCAD Hatch & Gradient dialog with pattern swatches, islands, origin & transparency',
+    steps: [
+      'Pick a pattern or gradient, configure scale, angle, origin, and island detection.',
+      'Click Pick Points or Apply to Selected Boundaries.',
+    ],
+  },
+  {
+    id: 'GRADIENT',
+    aliases: ['GD', 'GRAD'],
+    category: 'draw',
+    label: 'Gradient',
+    description: 'Fills enclosed boundaries with 1-color or 2-color smooth AutoCAD gradient shading',
+    steps: [
+      'Configure gradient colors & shape or pick inside any enclosed region.',
+      'Click inside a closed room or pre-select boundaries to apply gradient fill.',
+    ],
   },
   {
     id: 'BOUNDARY',
@@ -433,9 +503,9 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     aliases: ['I'],
     category: 'draw',
     label: 'Insert Block',
-    description: 'Inserts a saved block from the Blocks library into Model Space',
+    description: 'Inserts a saved SI (Metric) or FPS (Imperial) block with automatic INSUNITS scaling',
     steps: [
-      'Choose a block, scale, and rotation in the Blocks panel.',
+      'Choose a block, SI/FPS scale, and rotation in the Blocks panel.',
       'Click the insertion point on canvas.',
     ],
   },
@@ -1366,8 +1436,8 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     aliases: ['UBLOCKS', 'BLOCKLIB'],
     category: 'manage',
     label: 'Install Universal Blocks',
-    description: 'Installs categorized Architectural, Structural, Annotation, Electrical, Mechanical, and Civil preset blocks',
-    steps: ['Installs all missing universal preset block definitions into the current drawing.'],
+    description: 'Installs universal SI (Metric mm/ISO/IEC) and FPS (Imperial in/ft/AIA/AISC/ASME) preset blocks across all disciplines',
+    steps: ['Installs all missing SI and FPS universal preset block definitions into the current drawing.'],
   },
   {
     id: 'STYLE',
@@ -1536,6 +1606,110 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     label: 'Next View',
     description: 'Steps forward through viewport zoom/pan history',
     steps: ['Click Next View to step forward in viewport history.'],
+  },
+  {
+    id: 'REDRAW',
+    aliases: ['R'],
+    category: 'view',
+    label: 'Redraw',
+    description: 'Refreshes the current viewport display and clears temporary visual markers',
+    steps: ['Run REDRAW (R) to immediately refresh the active viewport canvas.'],
+  },
+  {
+    id: 'REGEN',
+    aliases: ['RE'],
+    category: 'view',
+    label: 'Regen',
+    description: 'Regenerates geometry, spatial index, hatches, and dimension caches for the active viewport',
+    steps: ['Run REGEN (RE) to recalculate tessellation and spatial index caches.'],
+  },
+  {
+    id: 'REGENALL',
+    aliases: ['REA'],
+    category: 'view',
+    label: 'Regen All',
+    description: 'Regenerates all Model Space and Paper Space viewports across the drawing',
+    steps: ['Run REGENALL (REA) to refresh every viewport and layout tab.'],
+  },
+  {
+    id: 'STEERINGWHEELS',
+    aliases: ['NAVSWHEEL'],
+    category: 'view',
+    label: 'SteeringWheels',
+    description: 'Toggles the floating Navigation Bar and ViewCube steering controls',
+    steps: ['Click to toggle in-canvas Navigation Bar & ViewCube steering controls.'],
+  },
+  {
+    id: 'SHOWMOTION',
+    aliases: ['NAVSMOTION'],
+    category: 'view',
+    label: 'ShowMotion',
+    description: 'Cycles through saved Named Views as a smooth camera storyboard tour',
+    steps: ['Save Named Views via VIEW, then run SHOWMOTION to step smoothly between views.'],
+  },
+  {
+    id: 'CAMERA',
+    aliases: ['CAM'],
+    category: 'view',
+    label: 'Create Camera',
+    description: 'Opens interactive 3D modeling perspective camera view positioned at the active model',
+    steps: ['Switches to 3D Perspective Camera view and focuses the 3D scene.'],
+  },
+  {
+    id: 'WALK',
+    aliases: ['3DWALK'],
+    category: 'view',
+    label: 'Walk',
+    description: 'Activates 3D first-person architectural walk navigation in Perspective mode',
+    steps: ['Switches to 3D Perspective view at eye-level for walkthrough inspection.'],
+  },
+  {
+    id: 'FLY',
+    aliases: ['3DFLY'],
+    category: 'view',
+    label: 'Fly',
+    description: 'Activates free-flight 3D camera navigation in Perspective mode',
+    steps: ['Switches to 3D Perspective free-flight orbit and zoom navigation.'],
+  },
+  {
+    id: 'HIDE',
+    aliases: ['HI'],
+    category: 'view',
+    label: 'Hide',
+    description: 'Displays 3D objects with hidden-line removal so back faces are obscured',
+    steps: ['Applies Hidden visual style in the 3D modeling viewport.'],
+  },
+  {
+    id: 'RENDER',
+    aliases: ['RR'],
+    category: 'view',
+    label: 'Render',
+    description: 'Renders the drawing with Realistic 3D shading and lighting in the 3D viewport',
+    steps: ['Switches to Realistic 3D Visual Style with studio lighting and shadows.'],
+  },
+  {
+    id: 'ANIPATH',
+    aliases: ['MOTIONPATH'],
+    category: 'view',
+    label: 'Motion Path Animations',
+    description: 'Animates a smooth camera fly-through across saved Named Views or 3D isometric angles',
+    steps: ['Runs a smooth multi-step camera motion tour across the model.'],
+  },
+  {
+    id: 'UCSICON',
+    aliases: [],
+    category: 'view',
+    label: 'UCS Icon Display',
+    description: 'Toggles display visibility of the X/Y User Coordinate System axis icon',
+    steps: ['Run UCSICON to toggle coordinate icon visibility in Model Space.'],
+  },
+  {
+    id: 'CLEANSCREEN',
+    aliases: ['CLEANSCREENON'],
+    category: 'view',
+    label: 'Clean Screen',
+    description: 'Maximizes canvas workspace by hiding Ribbon, toolbars, and docked palettes (Ctrl+0)',
+    steps: ['Press Ctrl+0 or run CLEANSCREEN to toggle full-canvas Clean Screen mode.'],
   },
   {
     id: 'MARKUP_CALLOUT',
@@ -2027,6 +2201,271 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     description: 'Customizes toolbars, docking positions, icon sizes, visible tools, and palette docking',
     steps: ['Configure toolbar visibility, docking side, tool order, and palette visibility.'],
   },
+  // Insert Menu References, Underlays, Fields & Imports
+  {
+    id: 'DWGATTACH',
+    aliases: ['DWGUNDERLAY'],
+    category: 'file',
+    label: 'DWG Reference',
+    description: 'Attaches an external DWG/DXF drawing file as an XREF underlay reference',
+    steps: ['Choose a .dwg or .dxf drawing file to attach as an external reference.'],
+  },
+  {
+    id: 'DWFATTACH',
+    aliases: ['DWFUNDERLAY'],
+    category: 'file',
+    label: 'DWF Underlay',
+    description: 'Attaches a DWF/DWFx design web format sheet as an underlay reference',
+    steps: ['Select a .dwf or .dwfx file to attach as an underlay in the current space.'],
+  },
+  {
+    id: 'DGNATTACH',
+    aliases: ['DGNUNDERLAY'],
+    category: 'file',
+    label: 'DGN Underlay',
+    description: 'Attaches a MicroStation DGN drawing file as an underlay reference',
+    steps: ['Select a .dgn file to attach as an underlay reference.'],
+  },
+  {
+    id: 'PDFATTACH',
+    aliases: ['PDFUNDERLAY', 'PDFA'],
+    category: 'file',
+    label: 'PDF Underlay',
+    description: 'Imports vector PDF paths or attaches a PDF sheet as a scaled drawing underlay',
+    steps: ['Select a .pdf file to import geometry and attach as a positioned underlay.'],
+  },
+  {
+    id: 'IMAGEATTACH',
+    aliases: ['IAT', 'IMAGE', 'RASTERIMAGE'],
+    category: 'file',
+    label: 'Raster Image Reference',
+    description: 'Attaches a PNG, JPG, WebP, BMP, or GIF raster image as a scaled drawing reference',
+    steps: ['Pick an image file to attach with fade, scale, rotation, and clipping controls.'],
+  },
+  {
+    id: 'FIELD',
+    aliases: ['UPDATEFIELD', 'INSERTFIELD'],
+    category: 'dimension',
+    label: 'Insert Field',
+    description: 'Inserts a dynamic CAD field (Date, Filename, Area, Length, Scale, Layer, or Author)',
+    steps: ['Select a field category, format, and text height, then insert into the drawing.'],
+  },
+  {
+    id: '3DSIN',
+    aliases: ['3DSIMPORT', 'OBJIN', 'STLIN'],
+    category: 'file',
+    label: 'Import 3D Studio / Mesh',
+    description: 'Imports 3D Studio (.3ds), Wavefront (.obj), or STL (.stl) mesh models into CAD geometry',
+    steps: ['Select a .3ds, .obj, or .stl file to import into Model Space.'],
+  },
+  {
+    id: 'ACISIN',
+    aliases: ['SATIN', 'IMPORTACIS'],
+    category: 'file',
+    label: 'Import ACIS File',
+    description: 'Imports ACIS solid model files (.sat / .sab) into 3D solids and CAD geometry',
+    steps: ['Select a .sat or .sab ACIS solid file to import.'],
+  },
+  {
+    id: 'DXBIN',
+    aliases: ['DXBIMPORT'],
+    category: 'file',
+    label: 'Import Drawing Exchange Binary',
+    description: 'Imports AutoCAD Drawing Exchange Binary (.dxb) or DXF/DWG vector geometry',
+    steps: ['Select a .dxb binary drawing exchange file to import lines, circles, arcs, and polylines.'],
+  },
+  {
+    id: 'WMFIN',
+    aliases: ['WMFIMPORT'],
+    category: 'file',
+    label: 'Import Windows Metafile',
+    description: 'Imports Windows Metafile (.wmf / .emf) or SVG vector graphics as CAD entities',
+    steps: ['Select a .wmf, .emf, or .svg file to import into the drawing.'],
+  },
+  {
+    id: 'INSERTOBJ',
+    aliases: ['IO', 'OLEOBJECT'],
+    category: 'manage',
+    label: 'Insert OLE Object',
+    description: 'Inserts or links external OLE documents, spreadsheets, images, and web references',
+    steps: ['Add or manage linked OLE objects in the OLE Links dialog.'],
+  },
+  {
+    id: 'HYPERLINK',
+    aliases: ['HL', 'ATTACHLINK'],
+    category: 'manage',
+    label: 'Insert Hyperlink',
+    description: 'Attaches a clickable URL or drawing-view hyperlink to selected objects or places a callout (Ctrl+K)',
+    steps: ['Enter the target URL or view coordinate link and apply to selected objects.'],
+  },
+  {
+    id: 'COLOR',
+    aliases: ['COL', 'CECOLOR', 'DDCOLOR'],
+    category: 'manage',
+    label: 'Select Color',
+    description: 'Sets the active drawing color (CECOLOR) or applies ACI/TrueColor to selected objects',
+    steps: ['Choose BYLAYER, BYBLOCK, Index Color, or True Color in the Color dialog.'],
+  },
+  {
+    id: 'CETRANSPARENCY',
+    aliases: ['TRANSPARENCY'],
+    category: 'manage',
+    label: 'Transparency',
+    description: 'Sets default transparency (CETRANSPARENCY) for new objects or updates selection opacity',
+    steps: ['Adjust transparency percentage (0–90%) or ByLayer in the Transparency dialog.'],
+  },
+  {
+    id: 'SCALELISTEDIT',
+    aliases: ['SCALELIST', 'EDITSCALES'],
+    category: 'manage',
+    label: 'Scale List',
+    description: 'Adds, edits, reorders, and resets drawing annotation and viewport scales',
+    steps: ['Manage drawing scale presets and active annotation scale.'],
+  },
+  {
+    id: 'TABLESTYLE',
+    aliases: ['TS', 'TBLSTYLE'],
+    category: 'dimension',
+    label: 'Table Style',
+    description: 'Creates, modifies, and sets the active AutoCAD Table Style',
+    steps: ['Configure header fills, borders, text heights, and cell margins for tables.'],
+  },
+  {
+    id: 'PLOTSTYLE',
+    aliases: ['STYLESMANAGER', 'CTB', 'STB'],
+    category: 'manage',
+    label: 'Plot Style',
+    description: 'Selects CTB/STB plot style tables and configures color/named plotting mode',
+    steps: ['Choose Color-Dependent (CTB) or Named (STB) plot style mode and configure table settings.'],
+  },
+  {
+    id: 'DDPTYPE',
+    aliases: ['PTYPE', 'POINTSTYLE'],
+    category: 'manage',
+    label: 'Point Style',
+    description: 'Sets PDMODE display geometry and PDSIZE point marker scaling',
+    steps: ['Choose a point marker symbol and point size, then click OK.'],
+  },
+  {
+    id: 'MLSTYLE',
+    aliases: ['MLST', 'MULTILINESTYLE'],
+    category: 'draw',
+    label: 'Multiline Style',
+    description: 'Creates, edits, and sets parallel multiline styles with offsets, colors, and end caps',
+    steps: ['Configure multiline elements and caps in the Multiline Style Manager.'],
+  },
+  {
+    id: 'THICKNESS',
+    aliases: ['TH', 'ELEV'],
+    category: 'manage',
+    label: 'Thickness',
+    description: 'Sets the default 3D extrusion thickness (THICKNESS) for new entities and 3D solids',
+    steps: ['Enter extrusion thickness value in drawing units.'],
+  },
+  {
+    id: 'LIMITS',
+    aliases: ['DRAWINGLIMITS'],
+    category: 'manage',
+    label: 'Drawing Limits',
+    description: 'Sets and displays rectangular Model Space drawing boundary limits (lower-left / upper-right)',
+    steps: ['Specify lower-left and upper-right drawing limits or choose a standard sheet size.'],
+  },
+  {
+    id: 'RENAME',
+    aliases: ['REN'],
+    category: 'manage',
+    label: 'Rename',
+    description: 'Renames named drawing objects including Layers, Blocks, Styles, Views, and Layouts',
+    steps: ['Select category and object name, type a new name, and click Rename.'],
+  },
+  {
+    id: 'LAYISO',
+    aliases: ['LAYERISOLATE'],
+    category: 'manage',
+    label: 'Layer Isolate',
+    description: 'Hides all layers except those of the selected objects',
+    steps: ['Select object(s) whose layers should remain visible.'],
+  },
+  {
+    id: 'LAYUNISO',
+    aliases: ['LAYERUNISOLATE'],
+    category: 'manage',
+    label: 'Layer Unisolate',
+    description: 'Restores layer visibility saved prior to Layer Isolate',
+    steps: ['Restores previously isolated layer states.'],
+  },
+  {
+    id: 'LAYFRZ',
+    aliases: ['LAYERFREEZE'],
+    category: 'manage',
+    label: 'Freeze Layer',
+    description: 'Freezes the layers of selected objects',
+    steps: ['Freezes layers belonging to selected entities.'],
+  },
+  {
+    id: 'LAYOFF',
+    aliases: ['LAYEROFF'],
+    category: 'manage',
+    label: 'Turn Layer Off',
+    description: 'Turns off visibility of layers belonging to selected objects',
+    steps: ['Turns off layers of selected entities.'],
+  },
+  {
+    id: 'LAYON',
+    aliases: ['ALLAYERSON'],
+    category: 'manage',
+    label: 'Turn All Layers On',
+    description: 'Turns on visibility for every layer in the drawing',
+    steps: ['Turns all layers visible.'],
+  },
+  {
+    id: 'LAYTHW',
+    aliases: ['THAWALL'],
+    category: 'manage',
+    label: 'Thaw All Layers',
+    description: 'Thaws every frozen layer in the drawing',
+    steps: ['Thaws all layers.'],
+  },
+  {
+    id: 'LAYLCK',
+    aliases: ['LAYERLOCK'],
+    category: 'manage',
+    label: 'Lock Layer',
+    description: 'Locks the layers of selected objects to prevent edits',
+    steps: ['Locks layers belonging to selected entities.'],
+  },
+  {
+    id: 'LAYULK',
+    aliases: ['LAYERUNLOCK'],
+    category: 'manage',
+    label: 'Unlock Layer',
+    description: 'Unlocks layers of selected objects or unlocks all layers if none selected',
+    steps: ['Unlocks layers.'],
+  },
+  {
+    id: 'LAYMCUR',
+    aliases: ['MAKECURRENT'],
+    category: 'manage',
+    label: 'Make Object Layer Current',
+    description: 'Sets the active drawing layer to match the selected object',
+    steps: ['Select an entity to make its layer current.'],
+  },
+  {
+    id: 'LAYCUR',
+    aliases: ['CHANGECURRENT'],
+    category: 'manage',
+    label: 'Change to Current Layer',
+    description: 'Moves selected objects onto the currently active layer',
+    steps: ['Select objects to move to the active layer.'],
+  },
+  {
+    id: 'LAYERP',
+    aliases: ['LAYERPREVIOUS'],
+    category: 'manage',
+    label: 'Layer Previous',
+    description: 'Reverts the most recent change to layer visibility, freeze, or lock settings',
+    steps: ['Restores previous layer settings snapshot.'],
+  },
 ];
 
 export function getCommandDefinition(id: CadCommandId): CommandDefinition | undefined {
@@ -2177,6 +2616,8 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   SPLINE: 'SPLINE',
   POINT: 'POINT',
   HATCH: 'HATCH',
+  BHATCH: 'BHATCH',
+  GRADIENT: 'GRADIENT',
   BOUNDARY: 'BND',
   REVCLOUD: 'CLOUD',
   WIPEOUT: 'WIPEOUT',
@@ -2261,10 +2702,43 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   LTYPE: 'LTYPE',
   LWEIGHT: 'LWEIGHT',
   LAYERSTATE: 'LAS',
+  LAYISO: 'LAYISO',
+  LAYUNISO: 'LAYUNISO',
+  LAYFRZ: 'LAYFRZ',
+  LAYOFF: 'LAYOFF',
+  LAYON: 'LAYON',
+  LAYTHW: 'LAYTHW',
+  LAYLCK: 'LAYLCK',
+  LAYULK: 'LAYULK',
+  LAYMCUR: 'LAYMCUR',
+  LAYCUR: 'LAYCUR',
+  LAYERP: 'LAYERP',
+  COLOR: 'COLOR',
+  CETRANSPARENCY: 'TRANSP',
+  SCALELISTEDIT: 'SCALELIST',
+  TABLESTYLE: 'TABLESTYLE',
+  PLOTSTYLE: 'PLOTSTYLE',
+  DDPTYPE: 'DDPTYPE',
+  MLSTYLE: 'MLSTYLE',
+  THICKNESS: 'THICKNESS',
+  LIMITS: 'LIMITS',
+  RENAME: 'RENAME',
   GROUP: 'GROUP',
   UNGROUP: 'UNGROUP',
   XREF: 'XREF',
   ATTACH: 'ATTACH',
+  DWGATTACH: 'DWG REF',
+  DWFATTACH: 'DWF REF',
+  DGNATTACH: 'DGN REF',
+  PDFATTACH: 'PDF REF',
+  IMAGEATTACH: 'IMAGE',
+  FIELD: 'FIELD',
+  '3DSIN': '3DS IN',
+  ACISIN: 'ACIS IN',
+  DXBIN: 'DXB IN',
+  WMFIN: 'WMF IN',
+  INSERTOBJ: 'OLE OBJ',
+  HYPERLINK: 'HYPERLINK',
   MLEADERSTYLE: 'MLS',
   ADD_LEADER: '+LEADER',
   REMOVE_LEADER: '-LEADER',
@@ -2277,6 +2751,19 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   VIEW: 'VIEW',
   VIEW_PREV: 'PREV',
   VIEW_NEXT: 'NEXT',
+  REDRAW: 'REDRAW',
+  REGEN: 'REGEN',
+  REGENALL: 'REGENALL',
+  STEERINGWHEELS: 'WHEEL',
+  SHOWMOTION: 'MOTION',
+  CAMERA: 'CAMERA',
+  WALK: 'WALK',
+  FLY: 'FLY',
+  HIDE: 'HIDE',
+  RENDER: 'RENDER',
+  ANIPATH: 'ANIPATH',
+  UCSICON: 'UCSICON',
+  CLEANSCREEN: 'CLEAN',
   MARKUP_CALLOUT: 'CALLOUT',
   MARKUP_HIGHLIGHT: 'HILITE',
   MARKUP_STAMP: 'STAMP',
@@ -2523,7 +3010,15 @@ export function getCommandStepPrompt(
     case 'POINT':
       return withHud(c.id, 'Specify point location (ESC or Enter when done):');
     case 'HATCH':
-      return withHud(c.id, 'Click inside a closed rectangle, polygon, circle, ellipse, or polyline:');
+    case 'BHATCH':
+    case 'GRADIENT':
+      return withHud(
+        c.id,
+        c.id === 'GRADIENT'
+          ? 'Click inside a closed shape or enclosed loop to apply Gradient fill (ESC to finish):'
+          : 'Click inside a closed shape or enclosed loop to hatch (ESC to finish):',
+        [{ label: 'Settings & Swatches (T)', value: 'SETTINGS' }]
+      );
     case 'BOUNDARY':
       return c.pointsCount === 0
         ? withHud(c.id, 'Click inside a closed shape or pick boundary vertices:')

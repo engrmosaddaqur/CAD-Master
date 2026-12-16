@@ -36,6 +36,7 @@ import type {
   TextEntity,
 } from '../engine/types';
 import type { CadCommandId } from '../engine/commands';
+import { HATCH_CATEGORIES, HATCH_PATTERN_CATALOG } from '../engine/hatchPatterns';
 
 export type SpotTextEntity =
   | TextEntity
@@ -67,15 +68,7 @@ const QUICK_LINETYPES: Array<{ value: LinetypeName | 'BYLAYER'; label: string }>
   { value: 'DashDot', label: 'DashDot' },
 ];
 
-const HATCH_PATTERNS: HatchPatternName[] = [
-  'SOLID',
-  'ANSI31',
-  'ANSI32',
-  'GRID',
-  'CROSS',
-  'DOTS',
-  'BRICK',
-];
+/* Universal pattern list sourced from HATCH_PATTERN_CATALOG */
 
 export function computeSpotAnchorPosition(
   anchor: { minX: number; minY: number; maxX: number; maxY: number },
@@ -1141,37 +1134,71 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
               title="Hatch Pattern"
               onChange={(e) =>
                 patchSingle((ent) =>
-                  ent.type === 'hatch' ? { ...ent, pattern: e.target.value as HatchPatternName } : ent
+                  ent.type === 'hatch'
+                    ? { ...ent, pattern: e.target.value as HatchPatternName, definitionLines: undefined }
+                    : ent
                 )
               }
-              className="bg-[#1a212e] border border-[#334055] rounded-xs px-1 py-[2px] text-[10px] text-white"
+              className="bg-[#1a212e] border border-[#334055] rounded-xs px-1 py-[2px] text-[10px] text-white max-w-[115px]"
             >
-              {HATCH_PATTERNS.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
+              {HATCH_CATEGORIES.filter((c) => c !== 'All').map((cat) => (
+                <optgroup key={cat} label={cat}>
+                  {HATCH_PATTERN_CATALOG.filter((p) => p.category === cat).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.id}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
-            <SpotNum
-              label="Scale"
-              value={Number(single.scale.toFixed(2))}
-              min={0.1}
-              step={25}
-              disabled={allLocked}
-              onChange={(sc) =>
-                patchSingle((ent) => (ent.type === 'hatch' ? { ...ent, scale: Math.max(0.1, sc) } : ent))
-              }
-            />
-            <SpotNum
-              label="Ang°"
-              value={Number(single.angle.toFixed(1))}
-              step={15}
-              widthClass="w-11"
-              disabled={allLocked}
-              onChange={(ang) =>
-                patchSingle((ent) => (ent.type === 'hatch' ? { ...ent, angle: ang } : ent))
-              }
-            />
+            {single.pattern !== 'SOLID' && single.pattern !== 'GRADIENT' && (
+              <SpotNum
+                label="Scale"
+                value={Number(single.scale.toFixed(2))}
+                min={0.1}
+                step={25}
+                disabled={allLocked}
+                onChange={(sc) =>
+                  patchSingle((ent) =>
+                    ent.type === 'hatch'
+                      ? { ...ent, scale: Math.max(0.1, sc), definitionLines: undefined }
+                      : ent
+                  )
+                }
+              />
+            )}
+            {single.pattern !== 'SOLID' && (
+              <SpotNum
+                label="Ang°"
+                value={Number((single.pattern === 'GRADIENT' ? (single.gradientAngle ?? single.angle) : single.angle).toFixed(1))}
+                step={15}
+                widthClass="w-11"
+                disabled={allLocked}
+                onChange={(ang) =>
+                  patchSingle((ent) =>
+                    ent.type === 'hatch'
+                      ? ent.pattern === 'GRADIENT'
+                        ? { ...ent, gradientAngle: ang }
+                        : { ...ent, angle: ang, definitionLines: undefined }
+                      : ent
+                  )
+                }
+              />
+            )}
+            {single.pattern !== 'SOLID' && single.pattern !== 'GRADIENT' && (
+              <SpotBtn
+                label="Double"
+                accent={Boolean(single.doubleHatch)}
+                disabled={allLocked}
+                onClick={() =>
+                  patchSingle((ent) =>
+                    ent.type === 'hatch'
+                      ? { ...ent, doubleHatch: !ent.doubleHatch, definitionLines: undefined }
+                      : ent
+                  )
+                }
+              />
+            )}
             <SpotBtn label="Edit..." accent onClick={() => onOpenSystemModal('hatchedit')} />
           </>
         );

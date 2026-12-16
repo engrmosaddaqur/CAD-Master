@@ -77,6 +77,11 @@ import {
 import type { CadCommandId } from '../engine/commands';
 import type { ActiveCadSystemModal } from './CadSystemModals';
 import {
+  GRADIENT_PRESET_CATALOG,
+  HATCH_CATEGORIES,
+  HATCH_PATTERN_CATALOG,
+} from '../engine/hatchPatterns';
+import {
   CAD_3D_MATERIAL_PRESETS,
   computeSolidGeometricMetrics,
 } from '../engine/solid3d';
@@ -115,7 +120,12 @@ import type {
   WorkspaceModuleMode,
 } from '../engine/types';
 import { getDocumentBBox } from '../engine/math';
-import { installUniversalPresetBlocks, UNIVERSAL_BLOCK_CATEGORIES } from '../engine/templates';
+import {
+  computeBlockInsertUnitFactor,
+  inferBlockUnitInfo,
+  installUniversalPresetBlocks,
+  UNIVERSAL_BLOCK_CATEGORIES,
+} from '../engine/templates';
 
 export type RightPanelTab =
   | 'layers'
@@ -199,30 +209,42 @@ const BlockPreviewThumb: React.FC<{ block: BlockDefinition }> = ({ block }) => {
         { x: e.center.x - e.radius, y: e.center.y - e.radius },
         { x: e.center.x + e.radius, y: e.center.y + e.radius }
       );
+    } else if (e.type === 'ellipse') {
+      const mr = Math.max(e.rx, e.ry);
+      pts.push(
+        { x: e.center.x - mr, y: e.center.y - mr },
+        { x: e.center.x + mr, y: e.center.y + mr }
+      );
     } else if (e.type === 'polyline' || e.type === 'mline') {
       pts.push(...e.points);
+    } else if (e.type === 'polygon') {
+      pts.push(
+        { x: e.center.x - e.radius, y: e.center.y - e.radius },
+        { x: e.center.x + e.radius, y: e.center.y + e.radius }
+      );
     } else if (e.type === 'text') {
       pts.push(e.position);
     }
   }
-  let minX = -100;
-  let minY = -100;
-  let maxX = 100;
-  let maxY = 100;
+  let minX = -10;
+  let minY = -10;
+  let maxX = 10;
+  let maxY = 10;
   if (pts.length > 0) {
     minX = Math.min(...pts.map((p) => p.x));
     maxX = Math.max(...pts.map((p) => p.x));
     minY = Math.min(...pts.map((p) => p.y));
     maxY = Math.max(...pts.map((p) => p.y));
   }
-  const spanX = Math.max(10, maxX - minX);
-  const spanY = Math.max(10, maxY - minY);
+  const spanX = Math.max(0.25, maxX - minX);
+  const spanY = Math.max(0.25, maxY - minY);
   const pad = Math.max(spanX, spanY) * 0.14;
   const vbX = minX - pad;
   const vbW = spanX + pad * 2;
   const vbH = spanY + pad * 2;
   const mapY = (y: number) => maxY + pad - (y - (minY - pad));
   const sw = Math.max(vbW, vbH) * 0.045;
+  const minGeom = sw * 0.25;
 
   return (
     <svg
@@ -257,8 +279,8 @@ const BlockPreviewThumb: React.FC<{ block: BlockDefinition }> = ({ block }) => {
               key={e.id || i}
               x={x}
               y={mapY(yTop)}
-              width={Math.max(1, Math.abs(e.p2.x - e.p1.x))}
-              height={Math.max(1, Math.abs(e.p2.y - e.p1.y))}
+              width={Math.max(minGeom, Math.abs(e.p2.x - e.p1.x))}
+              height={Math.max(minGeom, Math.abs(e.p2.y - e.p1.y))}
               fill="none"
               stroke={stroke}
               strokeWidth={sw}
@@ -272,7 +294,22 @@ const BlockPreviewThumb: React.FC<{ block: BlockDefinition }> = ({ block }) => {
               key={e.id || i}
               cx={e.center.x}
               cy={mapY(e.center.y)}
-              r={Math.max(1, e.radius)}
+              r={Math.max(minGeom, e.radius)}
+              fill="none"
+              stroke={stroke}
+              strokeWidth={sw}
+              strokeDasharray={dash}
+            />
+          );
+        }
+        if (e.type === 'ellipse') {
+          return (
+            <ellipse
+              key={e.id || i}
+              cx={e.center.x}
+              cy={mapY(e.center.y)}
+              rx={Math.max(minGeom, e.rx)}
+              ry={Math.max(minGeom, e.ry)}
               fill="none"
               stroke={stroke}
               strokeWidth={sw}
@@ -302,9 +339,20 @@ const BlockPreviewThumb: React.FC<{ block: BlockDefinition }> = ({ block }) => {
         if (e.type === 'polyline' && e.points.length > 1) {
           const pStr = e.points.map((p) => `${p.x},${mapY(p.y)}`).join(' ');
           return e.closed ? (
-            <polygon key={e.id || i} points={pStr} fill="none" stroke={stroke} strokeWidth={sw} />
+            <polygon key={e.id || i} points={pStr} fill="none" stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
           ) : (
-            <polyline key={e.id || i} points={pStr} fill="none" stroke={stroke} strokeWidth={sw} />
+            <polyline key={e.id || i} points={pStr} fill="none" stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
+          );
+        }
+        if (e.type === 'polygon' && e.sides >= 3) {
+          const polyPts: string[] = [];
+          const outerR = e.inscribed ? e.radius : e.radius / Math.cos(Math.PI / e.sides);
+          for (let k = 0; k < e.sides; k++) {
+            const ang = e.rotation + (k * Math.PI * 2) / e.sides;
+            polyPts.push(`${e.center.x + outerR * Math.cos(ang)},${mapY(e.center.y + outerR * Math.sin(ang))}`);
+          }
+          return (
+            <polygon key={e.id || i} points={polyPts.join(' ')} fill="none" stroke={stroke} strokeWidth={sw} strokeDasharray={dash} />
           );
         }
         return null;
@@ -358,6 +406,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   const [editingLayerName, setEditingLayerName] = useState('');
   const [blockScale, setBlockScale] = useState(1);
   const [blockRot, setBlockRot] = useState(0);
+  const [autoUnitScale, setAutoUnitScale] = useState(true);
+  const [blockUnitFilter, setBlockUnitFilter] = useState<'ALL' | 'SI' | 'FPS'>('ALL');
   const [blockCategoryFilter, setBlockCategoryFilter] = useState<'ALL' | BlockCategory>('ALL');
   const [blockSearch, setBlockSearch] = useState('');
   const [explorerFilter, setExplorerFilter] = useState('');
@@ -2598,7 +2648,29 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
           </div>
         )}
 
-        {activeTab === 'blocks' && (
+        {activeTab === 'blocks' && (() => {
+          const allBlocks = Object.values(doc.blocks);
+          const siCount = allBlocks.filter((b) => inferBlockUnitInfo(b).unitSystem === 'SI').length;
+          const fpsCount = allBlocks.filter((b) => inferBlockUnitInfo(b).unitSystem === 'FPS').length;
+          const filteredBlocks = allBlocks.filter((blk) => {
+            const info = inferBlockUnitInfo(blk);
+            if (blockUnitFilter === 'SI' && info.unitSystem !== 'SI') return false;
+            if (blockUnitFilter === 'FPS' && info.unitSystem !== 'FPS') return false;
+            const cat = blk.category || 'General';
+            if (blockCategoryFilter !== 'ALL' && cat !== blockCategoryFilter) return false;
+            const q = blockSearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              blk.name.toLowerCase().includes(q) ||
+              (blk.description || '').toLowerCase().includes(q) ||
+              (blk.standard || '').toLowerCase().includes(q) ||
+              info.unitSystem.toLowerCase().includes(q) ||
+              info.unit.toLowerCase().includes(q) ||
+              cat.toLowerCase().includes(q)
+            );
+          });
+
+          return (
           <div className="space-y-2.5">
             <div className="flex flex-col gap-1.5">
               <button
@@ -2637,70 +2709,129 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   </>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-1">
-                {onImportBlockFromFile && (
-                  <button
-                    type="button"
-                    onClick={onImportBlockFromFile}
-                    className="py-1.5 px-2 bg-[#1c232f] hover:bg-[#38bdf8]/20 border border-[#38bdf8]/45 text-[#7dd3fc] rounded font-medium text-[10.5px] transition-colors"
-                  >
-                    Import (.DWG/.DXF)
-                  </button>
-                )}
+              <div className="grid grid-cols-3 gap-1">
+                <button
+                  type="button"
+                  onClick={() => onUpdateDocument((prev) => installUniversalPresetBlocks(prev, false, 'SI').nextDoc, true)}
+                  className="py-1 px-1.5 bg-[#112432] hover:bg-[#193549] border border-[#0284c7]/50 text-[#7dd3fc] rounded text-[10px] font-medium whitespace-nowrap"
+                  title="Install Universal SI (Metric mm/ISO/IEC/UIC) block presets"
+                >
+                  + SI Blocks
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateDocument((prev) => installUniversalPresetBlocks(prev, false, 'FPS').nextDoc, true)}
+                  className="py-1 px-1.5 bg-[#231d12] hover:bg-[#332917] border border-[#f59e0b]/45 text-[#fcd34d] rounded text-[10px] font-medium whitespace-nowrap"
+                  title="Install Universal FPS (Imperial in/ft/AIA/AISC/ASME) block presets"
+                >
+                  + FPS Blocks
+                </button>
                 <button
                   type="button"
                   onClick={() => {
                     if (onRunCommand) {
                       onRunCommand('UNIVERSALBLOCKS');
                     } else {
-                      onUpdateDocument((prev) => installUniversalPresetBlocks(prev, false).nextDoc, true);
+                      onUpdateDocument((prev) => installUniversalPresetBlocks(prev, false, 'BOTH').nextDoc, true);
                     }
                   }}
-                  className={`py-1.5 px-2 bg-[#112432] hover:bg-[#193549] border border-[#0284c7]/55 text-[#7dd3fc] rounded font-medium text-[10.5px] transition-colors ${
-                    onImportBlockFromFile ? '' : 'col-span-2'
-                  }`}
-                  title="Install all pre-set Architectural, Structural, Annotation, Electrical, Mechanical, and Civil blocks"
+                  className="py-1 px-1.5 bg-[#1b222d] hover:bg-[#2a3444] border border-[#343d4d] text-[#e2e8f0] rounded text-[10px] font-medium whitespace-nowrap"
+                  title="Install all SI + FPS Universal Blocks across all engineering disciplines"
                 >
-                  Install Universal Blocks
+                  + All (SI+FPS)
                 </button>
+              </div>
+              {onImportBlockFromFile && (
+                <button
+                  type="button"
+                  onClick={onImportBlockFromFile}
+                  className="w-full py-1 px-2 bg-[#1c232f] hover:bg-[#38bdf8]/20 border border-[#38bdf8]/45 text-[#7dd3fc] rounded font-medium text-[10.5px] transition-colors"
+                >
+                  Import Block from File (.DWG / .DXF)
+                </button>
+              )}
+            </div>
+
+            <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
+                <label className="text-[10px] text-[#94a3b8]">
+                  Insert Scale
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0.01}
+                    value={blockScale}
+                    onChange={(e) => setBlockScale(Math.max(0.01, parseFloat(e.target.value) || 1))}
+                    className="mt-0.5 w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                  />
+                </label>
+                <label className="text-[10px] text-[#94a3b8]">
+                  Rotation (°)
+                  <input
+                    type="number"
+                    step={15}
+                    value={blockRot}
+                    onChange={(e) => setBlockRot(parseFloat(e.target.value) || 0)}
+                    className="mt-0.5 w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                  />
+                </label>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#28303d] text-[10px]">
+                <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1]">
+                  <input
+                    type="checkbox"
+                    checked={autoUnitScale}
+                    onChange={(e) => setAutoUnitScale(e.target.checked)}
+                    className="accent-[#38bdf8]"
+                  />
+                  <span>Auto-Scale Units (INSUNITS)</span>
+                </label>
+                <span className="text-[#94a3b8] tabular-nums">
+                  Doc: {doc.settings.units}
+                </span>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 bg-[#1b1f27] border border-[#2f3643] rounded p-2">
-              <label className="text-[10px] text-[#94a3b8]">
-                Insert Scale
-                <input
-                  type="number"
-                  step={0.1}
-                  min={0.01}
-                  value={blockScale}
-                  onChange={(e) => setBlockScale(Math.max(0.01, parseFloat(e.target.value) || 1))}
-                  className="mt-0.5 w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
-                />
-              </label>
-              <label className="text-[10px] text-[#94a3b8]">
-                Rotation (°)
-                <input
-                  type="number"
-                  step={15}
-                  value={blockRot}
-                  onChange={(e) => setBlockRot(parseFloat(e.target.value) || 0)}
-                  className="mt-0.5 w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
-                />
-              </label>
-            </div>
-
             <div className="space-y-1.5">
+              <div className="grid grid-cols-3 gap-1 bg-[#13161c] p-0.5 rounded border border-[#2c3340]">
+                {(
+                  [
+                    { id: 'ALL', label: `All (${allBlocks.length})` },
+                    { id: 'SI', label: `SI Metric (${siCount})` },
+                    { id: 'FPS', label: `FPS Imp (${fpsCount})` },
+                  ] as const
+                ).map((tab) => {
+                  const active = blockUnitFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setBlockUnitFilter(tab.id)}
+                      className={`py-1 px-1 rounded text-[10px] font-medium transition-colors tabular-nums whitespace-nowrap ${
+                        active
+                          ? tab.id === 'FPS'
+                            ? 'bg-[#f59e0b]/20 text-[#fde68a]'
+                            : 'bg-[#38bdf8]/20 text-white'
+                          : 'text-[#94a3b8] hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="relative">
                 <Search size={11} className="absolute left-2 top-1/2 -translate-y-1/2 text-[#64748b]" />
                 <input
                   type="text"
                   value={blockSearch}
                   onChange={(e) => setBlockSearch(e.target.value)}
-                  placeholder="Search blocks..."
+                  placeholder="Search SI/FPS blocks or standards..."
                   className="w-full bg-[#13161c] border border-[#2f3643] rounded pl-6 pr-2 py-1 text-[11px] text-white placeholder:text-[#64748b]"
                 />
               </div>
+
               <div className="flex flex-wrap gap-1">
                 {(['ALL', ...UNIVERSAL_BLOCK_CATEGORIES] as const).map((cat) => {
                   const active = blockCategoryFilter === cat;
@@ -2715,7 +2846,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           : 'bg-[#171b22] border-[#2c3340] text-[#94a3b8] hover:text-white'
                       }`}
                     >
-                      {cat === 'ALL' ? 'All' : cat}
+                      {cat === 'ALL' ? 'All Disciplines' : cat}
                     </button>
                   );
                 })}
@@ -2723,61 +2854,86 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              {Object.values(doc.blocks)
-                .filter((blk) => {
-                  const cat = blk.category || 'General';
-                  if (blockCategoryFilter !== 'ALL' && cat !== blockCategoryFilter) return false;
-                  const q = blockSearch.trim().toLowerCase();
-                  if (!q) return true;
+              {filteredBlocks.length === 0 ? (
+                <div className="text-[11px] text-[#64748b] py-4 text-center border border-dashed border-[#2c3340] rounded">
+                  No blocks match current SI/FPS or discipline filter.
+                </div>
+              ) : (
+                filteredBlocks.map((blk) => {
+                  const unitInfo = inferBlockUnitInfo(blk);
+                  const insFactor = computeBlockInsertUnitFactor(blk, doc.settings.units);
+                  const effectiveScale = blockScale * (autoUnitScale ? insFactor : 1);
+                  const hasUnitScaling = autoUnitScale && Math.abs(insFactor - 1) > 1e-4;
+                  const metaLine = [
+                    blk.category || 'General',
+                    `${unitInfo.unitSystem} · ${unitInfo.unit}`,
+                    `${blk.entities.length} obj`,
+                    (blk.attributes?.length || 0) > 0 ? `${blk.attributes!.length} attr` : null,
+                    hasUnitScaling ? `×${Number(insFactor.toPrecision(4))}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+
                   return (
-                    blk.name.toLowerCase().includes(q) ||
-                    (blk.description || '').toLowerCase().includes(q) ||
-                    cat.toLowerCase().includes(q)
-                  );
-                })
-                .map((blk) => (
-                  <div
-                    key={blk.name}
-                    className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 flex items-center justify-between gap-2"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <BlockPreviewThumb block={blk} />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-semibold text-[#e2e8f0] text-[11px] truncate">{blk.name}</span>
-                          {blk.category && (
-                            <span className="px-1 py-0 rounded border border-[#334155] bg-[#131820] text-[9px] text-[#94a3b8] shrink-0">
-                              {blk.category}
+                    <div
+                      key={blk.name}
+                      className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <BlockPreviewThumb block={blk} />
+                        <div className="min-w-0">
+                          <div className="flex items-baseline gap-1.5 min-w-0">
+                            <span className="font-semibold text-[#e2e8f0] text-[11px] truncate">{blk.name}</span>
+                            <span
+                              className={`text-[9.5px] font-medium shrink-0 ${
+                                unitInfo.unitSystem === 'FPS'
+                                  ? 'text-[#fbbf24]'
+                                  : unitInfo.unitSystem === 'SI'
+                                    ? 'text-[#38bdf8]'
+                                    : 'text-[#94a3b8]'
+                              }`}
+                            >
+                              {unitInfo.unitSystem}
                             </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-[#94a3b8] truncate">
-                          {blk.entities.length} obj{(blk.attributes?.length || 0) > 0 ? ` · ${blk.attributes!.length} attr` : ''} · {blk.description || 'Reusable block'}
+                          </div>
+                          <div className="text-[9.5px] text-[#7c8ea6] truncate tabular-nums">
+                            {metaLine}
+                          </div>
+                          <div className="text-[10px] text-[#94a3b8] truncate">
+                            {blk.description || 'Reusable block'}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {onOpenSystemModal && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        {onOpenSystemModal && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenSystemModal('bedit', { blockName: blk.name })}
+                            className="px-1.5 py-1 bg-[#242b38] hover:bg-[#323c4e] text-[#cbd5e1] rounded text-[10px]"
+                          >
+                            Edit
+                          </button>
+                        )}
                         <button
-                          type="button"
-                          onClick={() => onOpenSystemModal('bedit', { blockName: blk.name })}
-                          className="px-1.5 py-1 bg-[#242b38] hover:bg-[#323c4e] text-[#cbd5e1] rounded text-[10px]"
+                          onClick={() => onInsertBlock(blk.name, effectiveScale, blockRot)}
+                          title={
+                            hasUnitScaling
+                              ? `Insert ${blk.name} (${unitInfo.unit} -> ${doc.settings.units}, scale ${Number(effectiveScale.toPrecision(4))})`
+                              : `Insert ${blk.name} (${unitInfo.unit})`
+                          }
+                          className="px-2 py-1 bg-[#38bdf8]/15 hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0f172a] border border-[#38bdf8]/40 rounded text-[11px] font-medium shrink-0 transition-colors"
                         >
-                          Edit
+                          Insert
                         </button>
-                      )}
-                      <button
-                        onClick={() => onInsertBlock(blk.name, blockScale, blockRot)}
-                        className="px-2 py-1 bg-[#38bdf8]/15 hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0f172a] border border-[#38bdf8]/40 rounded text-[11px] font-medium shrink-0 transition-colors"
-                      >
-                        Insert
-                      </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })
+              )}
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {activeTab === 'groups' && (
           <div className="space-y-2.5">
@@ -5300,31 +5456,92 @@ const GeometryInspector: React.FC<{
                 <select
                   value={entity.pattern}
                   onChange={(e) =>
-                    onChange({ ...entity, pattern: e.target.value as HatchPatternName })
+                    onChange({
+                      ...entity,
+                      pattern: e.target.value as HatchPatternName,
+                      definitionLines: undefined,
+                    })
                   }
                   className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
                 >
-                  {(['SOLID', 'ANSI31', 'ANSI32', 'GRID', 'CROSS', 'DOTS', 'BRICK'] as const).map((pt) => (
-                    <option key={pt} value={pt}>
-                      {pt}
-                    </option>
+                  {HATCH_CATEGORIES.filter((c) => c !== 'All').map((cat) => (
+                    <optgroup key={cat} label={cat}>
+                      {HATCH_PATTERN_CATALOG.filter((p) => p.category === cat).map((pt) => (
+                        <option key={pt.id} value={pt.id}>
+                          {pt.label}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </PropRow>
-              <PropRow label="Scale">
-                <NumInput
-                  value={entity.scale}
-                  precision={2}
-                  onCommit={(scale) => onChange({ ...entity, scale: Math.max(0.01, scale) })}
-                />
-              </PropRow>
-              <PropRow label="Angle (°)">
-                <NumInput
-                  value={entity.angle}
-                  precision={1}
-                  onCommit={(angle) => onChange({ ...entity, angle })}
-                />
-              </PropRow>
+              {entity.pattern === 'GRADIENT' ? (
+                <>
+                  <PropRow label="Grad Shape">
+                    <select
+                      value={entity.gradientType || 'linear'}
+                      onChange={(e) =>
+                        onChange({ ...entity, gradientType: e.target.value as any })
+                      }
+                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                    >
+                      {GRADIENT_PRESET_CATALOG.map((gp) => (
+                        <option key={gp.id} value={gp.id}>
+                          {gp.label}
+                        </option>
+                      ))}
+                    </select>
+                  </PropRow>
+                  <PropRow label="Grad Angle">
+                    <NumInput
+                      value={entity.gradientAngle ?? entity.angle}
+                      precision={1}
+                      onCommit={(a) => onChange({ ...entity, gradientAngle: a })}
+                    />
+                  </PropRow>
+                </>
+              ) : (
+                <>
+                  <PropRow label={entity.pattern === 'USER' ? 'Spacing' : 'Scale'}>
+                    <NumInput
+                      value={entity.pattern === 'USER' ? (entity.customSpacing ?? entity.scale) : entity.scale}
+                      precision={2}
+                      onCommit={(v) =>
+                        onChange(
+                          entity.pattern === 'USER'
+                            ? { ...entity, customSpacing: Math.max(0.1, v), definitionLines: undefined }
+                            : { ...entity, scale: Math.max(0.01, v), definitionLines: undefined }
+                        )
+                      }
+                    />
+                  </PropRow>
+                  <PropRow label="Angle (°)">
+                    <NumInput
+                      value={entity.angle}
+                      precision={1}
+                      onCommit={(angle) => onChange({ ...entity, angle, definitionLines: undefined })}
+                    />
+                  </PropRow>
+                  {entity.pattern !== 'SOLID' && (
+                    <PropRow label="Double">
+                      <label className="flex items-center gap-1.5 text-white cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(entity.doubleHatch)}
+                          onChange={(e) =>
+                            onChange({
+                              ...entity,
+                              doubleHatch: e.target.checked,
+                              definitionLines: undefined,
+                            })
+                          }
+                        />
+                        <span>+90° Cross</span>
+                      </label>
+                    </PropRow>
+                  )}
+                </>
+              )}
               <PropRow label="Island Mode">
                 <select
                   value={entity.hatchStyle ?? 0}
@@ -5355,9 +5572,36 @@ const GeometryInspector: React.FC<{
                   )}
                 </div>
               </PropRow>
+              <PropRow label="Origin X">
+                <NumInput
+                  value={entity.origin?.x ?? 0}
+                  precision={1}
+                  onCommit={(ox) =>
+                    onChange({
+                      ...entity,
+                      origin: { x: ox, y: entity.origin?.y ?? 0 },
+                      definitionLines: undefined,
+                    })
+                  }
+                />
+              </PropRow>
+              <PropRow label="Origin Y">
+                <NumInput
+                  value={entity.origin?.y ?? 0}
+                  precision={1}
+                  onCommit={(oy) =>
+                    onChange({
+                      ...entity,
+                      origin: { x: entity.origin?.x ?? 0, y: oy },
+                      definitionLines: undefined,
+                    })
+                  }
+                />
+              </PropRow>
               <PropRow label="Boundary Pts">
                 <span className="text-white font-mono-cad tabular-nums">
                   {entity.boundary.length}
+                  {entity.holes && entity.holes.length > 0 ? ` (${entity.holes.length} islands)` : ''}
                 </span>
               </PropRow>
               {onOpenSystemModal && (
@@ -5366,7 +5610,7 @@ const GeometryInspector: React.FC<{
                   onClick={() => onOpenSystemModal('hatchedit', { entityId: entity.id })}
                   className="w-full py-1 px-2 rounded bg-[#0f2936] hover:bg-[#173e52] border border-[#0284c7]/50 text-[#7dd3fc] text-[10.5px]"
                 >
-                  Open Hatch Editor (HATCHEDIT)...
+                  Open Hatch & Gradient Editor (HATCHEDIT)...
                 </button>
               )}
             </>

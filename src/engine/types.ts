@@ -115,12 +115,75 @@ export type LinetypeName =
 
 export type HatchPatternName =
   | 'SOLID'
+  | 'GRADIENT'
   | 'ANSI31'
   | 'ANSI32'
-  | 'GRID'
+  | 'ANSI33'
+  | 'ANSI34'
+  | 'ANSI35'
+  | 'ANSI36'
+  | 'ANSI37'
+  | 'ANSI38'
+  | 'ISO02W100'
+  | 'ISO03W100'
+  | 'ISO04W100'
+  | 'ISO07W100'
+  | 'BRICK'
+  | 'AR-B816'
+  | 'AR-B816C'
+  | 'AR-B88'
+  | 'AR-BRSTD'
+  | 'AR-CONC'
+  | 'AR-HBONE'
+  | 'AR-PARQ1'
+  | 'AR-RROOF'
+  | 'AR-RSHKE'
+  | 'AR-SAND'
+  | 'BOX'
   | 'CROSS'
+  | 'DASH'
+  | 'DOLMIT'
   | 'DOTS'
-  | 'BRICK';
+  | 'EARTH'
+  | 'FLEX'
+  | 'GRASS'
+  | 'GRATE'
+  | 'GRAVEL'
+  | 'GRID'
+  | 'HEX'
+  | 'HONEY'
+  | 'HOUND'
+  | 'INSUL'
+  | 'LINE'
+  | 'MUDST'
+  | 'NET'
+  | 'NET3'
+  | 'PLAST'
+  | 'PLASTI'
+  | 'SACNCR'
+  | 'SQUARE'
+  | 'STEEL'
+  | 'SWAMP'
+  | 'TRANS'
+  | 'TRIANG'
+  | 'ZIGZAG'
+  | 'USER';
+
+export type HatchGradientType =
+  | 'linear'
+  | 'cylindrical'
+  | 'invcylindrical'
+  | 'spherical'
+  | 'hemispherical'
+  | 'curved';
+
+export type HatchOriginMode =
+  | 'current'
+  | 'bottom_left'
+  | 'bottom_right'
+  | 'top_left'
+  | 'top_right'
+  | 'center';
 
 export type UnitName = 'mm' | 'cm' | 'm' | 'km' | 'um' | 'in' | 'ft' | 'yd' | 'mi' | 'unitless';
 
@@ -318,8 +381,19 @@ export interface HatchEntity extends BaseEntity {
   origin?: Point2D;
   backgroundColor?: string;
   definitionLines?: HatchDefinitionLine[];
-  hatchStyle?: number; // 0 = Normal, 1 = Outer, 2 = Ignore
+  hatchStyle?: number; // 0 = Normal (Outer+Inner alternating), 1 = Outer, 2 = Ignore
   associative?: boolean;
+  doubleHatch?: boolean; // Mirror pattern +90 deg (User Defined / cross hatch)
+  customSpacing?: number; // Spacing override for USER pattern
+  retainBoundary?: boolean;
+  gapTolerance?: number;
+  gradientType?: HatchGradientType;
+  gradientColor1?: string;
+  gradientColor2?: string;
+  gradientAngle?: number; // degrees
+  gradientCentered?: boolean;
+  gradientOneColor?: boolean;
+  gradientTint?: number; // 0..100 shade/tint percentage
 }
 
 export interface TextEntity extends BaseEntity {
@@ -612,6 +686,11 @@ export interface ExternalReference {
   name: string;
   fileName: string;
   type: 'attach' | 'overlay';
+  refKind?: 'dwg' | 'dwf' | 'dgn' | 'pdf' | 'image';
+  imageDataUrl?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+  pageLabel?: string;
   status: 'loaded' | 'unloaded' | 'not_found';
   position: Point2D;
   scaleX: number;
@@ -668,6 +747,43 @@ export interface MLeaderStyle {
   defaultText?: string;
 }
 
+export interface TableStyle {
+  id: string;
+  name: string;
+  flowDirection: 'down' | 'up';
+  titleRow: boolean;
+  headerRow: boolean;
+  headerFill: string;
+  titleFill: string;
+  dataFill?: string;
+  borderColor: string;
+  textColor: string;
+  textHeight: number;
+  rowHeight: number;
+  colWidth: number;
+  cellMargin: number;
+  textStyleId?: string;
+}
+
+export interface MultilineElement {
+  offset: number;
+  color: string;
+  linetype: LinetypeName;
+}
+
+export interface MultilineStyle {
+  id: string;
+  name: string;
+  description?: string;
+  fillColor?: string;
+  startCapLine: boolean;
+  endCapLine: boolean;
+  startCapArc: boolean;
+  endCapArc: boolean;
+  capAngleDeg: number;
+  elements: MultilineElement[];
+}
+
 export interface NamedView {
   id: string;
   name: string;
@@ -693,13 +809,17 @@ export interface BlockAttributeDef {
   styleId?: string;
 }
 
+export type BlockUnitSystem = 'SI' | 'FPS' | 'Unitless';
+
 export type BlockCategory =
   | 'Architectural'
   | 'Structural'
   | 'Annotation'
   | 'Electrical'
+  | 'Plumbing & HVAC'
   | 'Mechanical'
   | 'Civil'
+  | 'Railway & Transport'
   | 'General';
 
 export interface BlockDefinition {
@@ -710,6 +830,10 @@ export interface BlockDefinition {
   attributes?: BlockAttributeDef[];
   annotative?: boolean;
   category?: BlockCategory;
+  unitSystem?: BlockUnitSystem;
+  unit?: UnitName;
+  insunits?: number;
+  standard?: string;
   isUniversalPreset?: boolean;
 }
 
@@ -827,7 +951,17 @@ export interface DraftingSettings {
   snapSpacing: number;
   ltscale?: number;
   celtscale?: number;
+  cecolor?: string;
+  cetransparency?: number;
   pdmode?: number;
+  pdsize?: number;
+  thickness?: number;
+  limitsMin?: Point2D;
+  limitsMax?: Point2D;
+  limitsVisible?: boolean;
+  limitsCheck?: boolean;
+  plotStyleMode?: 'CTB' | 'STB';
+  activePlotStyle?: string;
   osnapModes: Record<OSnapMode, boolean>;
   backgroundColor: string;
   paperBackgroundColor?: string;
@@ -870,8 +1004,31 @@ export interface DraftingSettings {
   viewRotationDeg?: number;
   viewCubeVisible?: boolean;
   navBarVisible?: boolean;
+  ucsIconVisible?: boolean;
+  ucsIconAtOrigin?: boolean;
   pickStyleGroup?: boolean;
   showMarkups?: boolean;
+  // Universal Hatch & Gradient creation defaults (AutoCAD HPNAME, HPSCALE, HPANG, etc.)
+  hatchPattern?: HatchPatternName;
+  hatchScale?: number;
+  hatchAngle?: number;
+  hatchStyle?: 0 | 1 | 2;
+  hatchDouble?: boolean;
+  hatchTransparency?: number;
+  hatchBackgroundColor?: string;
+  hatchOriginMode?: HatchOriginMode;
+  hatchAssociative?: boolean;
+  hatchRetainBoundary?: boolean;
+  hatchSeparate?: boolean;
+  hatchGapTolerance?: number;
+  hatchCustomSpacing?: number;
+  hatchGradientType?: HatchGradientType;
+  hatchGradientColor1?: string;
+  hatchGradientColor2?: string;
+  hatchGradientAngle?: number;
+  hatchGradientCentered?: boolean;
+  hatchGradientOneColor?: boolean;
+  hatchGradientTint?: number;
   visualStyle3d?: Cad3DVisualStyle;
   projection3d?: 'perspective' | 'orthographic';
   extrudeDefaultHeight?: number;
@@ -934,6 +1091,7 @@ export interface DrawingDocument {
   linetypes?: Record<string, number[]>;
   linetypeDefs?: LinetypeDefinition[];
   layerStates?: LayerStateSnapshot[];
+  layerHistoryStack?: LayerStateSnapshot[];
   blocks: Record<string, BlockDefinition>;
   groups?: EntityGroup[];
   xrefs?: ExternalReference[];
@@ -944,6 +1102,10 @@ export interface DrawingDocument {
   activeTextStyleId: string;
   mleaderStyles?: MLeaderStyle[];
   activeMLeaderStyleId?: string;
+  tableStyles?: TableStyle[];
+  activeTableStyleId?: string;
+  mlineStyles?: MultilineStyle[];
+  activeMlineStyleId?: string;
   namedViews?: NamedView[];
   annoScaleList?: Array<{ name: string; ratio: number }>;
   viewportScaleList?: Array<{

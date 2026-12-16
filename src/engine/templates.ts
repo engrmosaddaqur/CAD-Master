@@ -1,6 +1,15 @@
 import { createId } from './math';
+import {
+  computeBlockInsertUnitFactor,
+  createUniversalFPSBlocks,
+  createUniversalPresetBlocks,
+  createUniversalSIBlocks,
+  inferBlockUnitInfo,
+  scaleBlockDefinition,
+  UNIVERSAL_BLOCK_CATEGORIES,
+  unitNameToBlockSystem,
+} from './universalBlocks';
 import type {
-  BlockCategory,
   BlockDefinition,
   CadEntity,
   DimensionStyle,
@@ -12,6 +21,17 @@ import type {
   MLeaderStyle,
   TextStyle,
 } from './types';
+
+export {
+  computeBlockInsertUnitFactor,
+  createUniversalFPSBlocks,
+  createUniversalPresetBlocks,
+  createUniversalSIBlocks,
+  inferBlockUnitInfo,
+  scaleBlockDefinition,
+  UNIVERSAL_BLOCK_CATEGORIES,
+  unitNameToBlockSystem,
+};
 
 export const DEFAULT_SETTINGS: DraftingSettings = {
   snap: false,
@@ -78,8 +98,18 @@ export const DEFAULT_SETTINGS: DraftingSettings = {
   ucsAngle: 0,
   ltscale: 1,
   celtscale: 1,
+  cecolor: 'BYLAYER',
+  cetransparency: 0,
   lwDefault: 0.25,
   pdmode: 34,
+  pdsize: 6,
+  thickness: 0,
+  limitsMin: { x: 0, y: 0 },
+  limitsMax: { x: 42000, y: 29700 },
+  limitsVisible: false,
+  limitsCheck: false,
+  plotStyleMode: 'CTB',
+  activePlotStyle: 'acad',
   annoScale: '1:1',
   annoScaleRatio: 1,
   annoAllVisible: true,
@@ -91,6 +121,26 @@ export const DEFAULT_SETTINGS: DraftingSettings = {
   navBarVisible: true,
   pickStyleGroup: true,
   showMarkups: true,
+  hatchPattern: 'ANSI31',
+  hatchScale: 200,
+  hatchAngle: 0,
+  hatchStyle: 0,
+  hatchDouble: false,
+  hatchTransparency: 0,
+  hatchBackgroundColor: '',
+  hatchOriginMode: 'current',
+  hatchAssociative: true,
+  hatchRetainBoundary: false,
+  hatchSeparate: false,
+  hatchGapTolerance: 0.5,
+  hatchCustomSpacing: 150,
+  hatchGradientType: 'linear',
+  hatchGradientColor1: '#2563eb',
+  hatchGradientColor2: '#f8fafc',
+  hatchGradientAngle: 0,
+  hatchGradientCentered: true,
+  hatchGradientOneColor: false,
+  hatchGradientTint: 78,
 };
 
 export const DEFAULT_DIM_STYLES: DimensionStyle[] = [
@@ -332,678 +382,20 @@ export const DEFAULT_ANNO_SCALES: Array<{ name: string; ratio: number }> = [
   { name: '1:500', ratio: 500 },
 ];
 
-export const UNIVERSAL_BLOCK_CATEGORIES: readonly BlockCategory[] = [
-  'Architectural',
-  'Structural',
-  'Annotation',
-  'Electrical',
-  'Mechanical',
-  'Civil',
-  'General',
-];
-
-function blkLine(
-  id: string,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  linetype: 'Continuous' | 'Dashed' | 'Center' = 'Continuous',
-  lineweight = 0.18
-): CadEntity {
-  return {
-    id,
-    type: 'line',
-    layerId: '0',
-    color: 'BYLAYER',
-    linetype,
-    lineweight,
-    transparency: 0,
-    p1: { x: x1, y: y1 },
-    p2: { x: x2, y: y2 },
-  };
-}
-
-function blkRect(
-  id: string,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  linetype: 'Continuous' | 'Dashed' | 'Center' = 'Continuous',
-  lineweight = 0.25
-): CadEntity {
-  return {
-    id,
-    type: 'rect',
-    layerId: '0',
-    color: 'BYLAYER',
-    linetype,
-    lineweight,
-    transparency: 0,
-    p1: { x: x1, y: y1 },
-    p2: { x: x2, y: y2 },
-  };
-}
-
-function blkCircle(
-  id: string,
-  cx: number,
-  cy: number,
-  radius: number,
-  linetype: 'Continuous' | 'Dashed' | 'Center' = 'Continuous',
-  lineweight = 0.25
-): CadEntity {
-  return {
-    id,
-    type: 'circle',
-    layerId: '0',
-    color: 'BYLAYER',
-    linetype,
-    lineweight,
-    transparency: 0,
-    center: { x: cx, y: cy },
-    radius,
-  };
-}
-
-function blkArc(
-  id: string,
-  cx: number,
-  cy: number,
-  radius: number,
-  startAngle: number,
-  endAngle: number,
-  linetype: 'Continuous' | 'Dashed' | 'Center' = 'Continuous',
-  lineweight = 0.13
-): CadEntity {
-  return {
-    id,
-    type: 'arc',
-    layerId: '0',
-    color: 'BYLAYER',
-    linetype,
-    lineweight,
-    transparency: 0,
-    center: { x: cx, y: cy },
-    radius,
-    startAngle,
-    endAngle,
-  };
-}
-
-function blkPolyline(
-  id: string,
-  points: Array<{ x: number; y: number }>,
-  closed = true,
-  linetype: 'Continuous' | 'Dashed' | 'Center' = 'Continuous',
-  lineweight = 0.25
-): CadEntity {
-  return {
-    id,
-    type: 'polyline',
-    layerId: '0',
-    color: 'BYLAYER',
-    linetype,
-    lineweight,
-    transparency: 0,
-    points,
-    closed,
-  };
-}
-
-function blkText(
-  id: string,
-  x: number,
-  y: number,
-  text: string,
-  height = 120,
-  align: 'left' | 'center' | 'right' = 'center'
-): CadEntity {
-  return {
-    id,
-    type: 'text',
-    layerId: '0',
-    color: 'BYLAYER',
-    linetype: 'Continuous',
-    lineweight: 0.18,
-    transparency: 0,
-    position: { x, y },
-    text,
-    height,
-    rotation: 0,
-    align,
-    styleId: 'txt_standard',
-  };
-}
-
-export function createUniversalPresetBlocks(): Record<string, BlockDefinition> {
-  return {
-    DOOR_900: {
-      name: 'DOOR_900',
-      category: 'Architectural',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Standard 900mm architectural swing door',
-      attributes: [{ tag: 'DOOR_NO', prompt: 'Door Tag', defaultValue: 'D1' }],
-      entities: [
-        blkRect('blk_door_leaf', 0, 0, 45, 900, 'Continuous', 0.25),
-        blkArc('blk_door_swing', 0, 0, 900, 0, Math.PI / 2, 'Dashed', 0.13),
-      ],
-    },
-    DOOR_DOUBLE_1800: {
-      name: 'DOOR_DOUBLE_1800',
-      category: 'Architectural',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: '1800mm double-leaf architectural swing door',
-      attributes: [{ tag: 'DOOR_NO', prompt: 'Door Tag', defaultValue: 'D2' }],
-      entities: [
-        blkRect('blk_dd_leaf_l', 0, 0, 45, 900, 'Continuous', 0.25),
-        blkArc('blk_dd_swing_l', 0, 0, 900, 0, Math.PI / 2, 'Dashed', 0.13),
-        blkRect('blk_dd_leaf_r', 1755, 0, 1800, 900, 'Continuous', 0.25),
-        blkArc('blk_dd_swing_r', 1800, 0, 900, Math.PI / 2, Math.PI, 'Dashed', 0.13),
-      ],
-    },
-    WINDOW_1500: {
-      name: 'WINDOW_1500',
-      category: 'Architectural',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: '1500mm double-glazed window assembly',
-      entities: [
-        blkRect('blk_win_frame', 0, -100, 1500, 100, 'Continuous', 0.25),
-        blkLine('blk_win_glaze1', 0, -25, 1500, -25, 'Continuous', 0.18),
-        blkLine('blk_win_glaze2', 0, 25, 1500, 25, 'Continuous', 0.18),
-      ],
-    },
-    DESK_WORKSTATION: {
-      name: 'DESK_WORKSTATION',
-      category: 'Architectural',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: '1600x800mm engineering desk and chair',
-      entities: [
-        blkRect('blk_desk_top', 0, 0, 1600, 800, 'Continuous', 0.18),
-        blkCircle('blk_chair', 800, -320, 260, 'Continuous', 0.18),
-      ],
-    },
-    WC_TOILET: {
-      name: 'WC_TOILET',
-      category: 'Architectural',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Architectural WC / water closet plan fixture',
-      entities: [
-        blkRect('blk_wc_tank', -210, 0, 210, 190, 'Continuous', 0.25),
-        blkPolyline(
-          'blk_wc_bowl',
-          [
-            { x: -165, y: 190 },
-            { x: 165, y: 190 },
-            { x: 190, y: 420 },
-            { x: 140, y: 630 },
-            { x: 0, y: 700 },
-            { x: -140, y: 630 },
-            { x: -190, y: 420 },
-          ],
-          true,
-          'Continuous',
-          0.25
-        ),
-        blkCircle('blk_wc_seat', 0, 440, 120, 'Dashed', 0.13),
-      ],
-    },
-    BASIN_SINK: {
-      name: 'BASIN_SINK',
-      category: 'Architectural',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: '550x420mm washbasin / vanity sink plan symbol',
-      entities: [
-        blkRect('blk_sink_outer', -275, 0, 275, 420, 'Continuous', 0.25),
-        blkRect('blk_sink_bowl', -220, 75, 220, 365, 'Continuous', 0.18),
-        blkCircle('blk_sink_drain', 0, 195, 28, 'Continuous', 0.18),
-        blkLine('blk_sink_tap', 0, 35, 0, 115, 'Continuous', 0.25),
-      ],
-    },
-    STAIR_ARROW: {
-      name: 'STAIR_ARROW',
-      category: 'Architectural',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Staircase direction & UP run indicator',
-      attributes: [{ tag: 'DIR', prompt: 'Direction', defaultValue: 'UP' }],
-      entities: [
-        blkCircle('blk_st_dot', 0, 0, 50, 'Continuous', 0.25),
-        blkLine('blk_st_shaft', 0, 0, 1200, 0, 'Continuous', 0.25),
-        blkPolyline(
-          'blk_st_head',
-          [
-            { x: 1200, y: 0 },
-            { x: 960, y: 120 },
-            { x: 960, y: -120 },
-          ],
-          true,
-          'Continuous',
-          0.25
-        ),
-        blkText('blk_st_lbl', 520, 80, 'UP', 140, 'center'),
-      ],
-    },
-    COLUMN_400: {
-      name: 'COLUMN_400',
-      category: 'Structural',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: '400x400mm reinforced concrete structural column',
-      entities: [
-        blkRect('blk_col_rect', -200, -200, 200, 200, 'Continuous', 0.35),
-        blkLine('blk_col_x1', -200, -200, 200, 200, 'Continuous', 0.13),
-        blkLine('blk_col_x2', -200, 200, 200, -200, 'Continuous', 0.13),
-      ],
-    },
-    STEEL_BEAM_I: {
-      name: 'STEEL_BEAM_I',
-      category: 'Structural',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Standard 300x150mm structural I-beam section',
-      entities: [
-        blkPolyline(
-          'blk_ibeam_prof',
-          [
-            { x: -75, y: 150 },
-            { x: 75, y: 150 },
-            { x: 75, y: 125 },
-            { x: 10, y: 125 },
-            { x: 10, y: -125 },
-            { x: 75, y: -125 },
-            { x: 75, y: -150 },
-            { x: -75, y: -150 },
-            { x: -75, y: -125 },
-            { x: -10, y: -125 },
-            { x: -10, y: 125 },
-            { x: -75, y: 125 },
-          ],
-          true,
-          'Continuous',
-          0.35
-        ),
-        blkLine('blk_ibeam_clv', 0, -180, 0, 180, 'Center', 0.13),
-        blkLine('blk_ibeam_clh', -105, 0, 105, 0, 'Center', 0.13),
-      ],
-    },
-    GRID_BUBBLE: {
-      name: 'GRID_BUBBLE',
-      category: 'Structural',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Structural axis grid bubble marker (Ø700)',
-      attributes: [{ tag: 'GRID_ID', prompt: 'Grid Axis Label', defaultValue: 'A' }],
-      entities: [
-        blkCircle('blk_gb_ring', 0, 0, 350, 'Continuous', 0.25),
-        blkCircle('blk_gb_inner', 0, 0, 310, 'Continuous', 0.13),
-      ],
-    },
-    NORTH_ARROW: {
-      name: 'NORTH_ARROW',
-      category: 'Annotation',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Surveyor North Compass Symbol',
-      entities: [
-        blkCircle('blk_na_circ', 0, 0, 400, 'Continuous', 0.25),
-        blkPolyline(
-          'blk_na_tri',
-          [
-            { x: 0, y: 550 },
-            { x: -160, y: -250 },
-            { x: 0, y: -120 },
-            { x: 160, y: -250 },
-          ],
-          true,
-          'Continuous',
-          0.35
-        ),
-      ],
-    },
-    DETAIL_CALLOUT: {
-      name: 'DETAIL_CALLOUT',
-      category: 'Annotation',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Detail callout split-circle tag with number and sheet',
-      attributes: [
-        { tag: 'DETAIL_NO', prompt: 'Detail No.', defaultValue: '1' },
-        { tag: 'SHEET', prompt: 'Sheet Ref', defaultValue: 'A-501' },
-      ],
-      entities: [
-        blkCircle('blk_det_c', 0, 0, 320, 'Continuous', 0.25),
-        blkLine('blk_det_div', -320, 0, 320, 0, 'Continuous', 0.18),
-      ],
-    },
-    SECTION_MARKER: {
-      name: 'SECTION_MARKER',
-      category: 'Annotation',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Architectural section cut arrow & tag bubble',
-      attributes: [
-        { tag: 'SEC_ID', prompt: 'Section Mark', defaultValue: 'A' },
-        { tag: 'SHEET', prompt: 'Sheet Ref', defaultValue: 'A-301' },
-      ],
-      entities: [
-        blkCircle('blk_sec_c', 0, 0, 300, 'Continuous', 0.25),
-        blkLine('blk_sec_div', -300, 0, 300, 0, 'Continuous', 0.18),
-        blkPolyline(
-          'blk_sec_arr',
-          [
-            { x: 0, y: 460 },
-            { x: -300, y: 0 },
-            { x: 300, y: 0 },
-          ],
-          true,
-          'Continuous',
-          0.3
-        ),
-      ],
-    },
-    ELEVATION_MARKER: {
-      name: 'ELEVATION_MARKER',
-      category: 'Annotation',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Interior/exterior elevation directional tag',
-      attributes: [
-        { tag: 'ELEV', prompt: 'Elevation No.', defaultValue: '1' },
-        { tag: 'SHEET', prompt: 'Sheet Ref', defaultValue: 'A-201' },
-      ],
-      entities: [
-        blkCircle('blk_elv_c', 0, 0, 260, 'Continuous', 0.25),
-        blkPolyline(
-          'blk_elv_ptr',
-          [
-            { x: 0, y: 400 },
-            { x: -240, y: 100 },
-            { x: 240, y: 100 },
-          ],
-          true,
-          'Continuous',
-          0.25
-        ),
-      ],
-    },
-    DATUM_TRIANGLE: {
-      name: 'DATUM_TRIANGLE',
-      category: 'Annotation',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Elevation level datum triangle & target bar',
-      attributes: [{ tag: 'LEVEL', prompt: 'Datum Elevation', defaultValue: '+0.000m' }],
-      entities: [
-        blkPolyline(
-          'blk_dat_tri',
-          [
-            { x: 0, y: 0 },
-            { x: -160, y: 240 },
-            { x: 160, y: 240 },
-          ],
-          true,
-          'Continuous',
-          0.25
-        ),
-        blkLine('blk_dat_bar', -200, 0, 700, 0, 'Continuous', 0.18),
-      ],
-    },
-    REVISION_TRIANGLE: {
-      name: 'REVISION_TRIANGLE',
-      category: 'Annotation',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Drawing revision delta triangle tag',
-      attributes: [{ tag: 'REV', prompt: 'Revision', defaultValue: 'R1' }],
-      entities: [
-        blkPolyline(
-          'blk_rev_tri',
-          [
-            { x: 0, y: 260 },
-            { x: -225, y: -130 },
-            { x: 225, y: -130 },
-          ],
-          true,
-          'Continuous',
-          0.25
-        ),
-      ],
-    },
-    GRAPHIC_SCALE_BAR: {
-      name: 'GRAPHIC_SCALE_BAR',
-      category: 'Annotation',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Metric 0–1000–2000mm graphic scale bar',
-      entities: [
-        blkRect('blk_gs_outer', 0, 0, 2000, 120, 'Continuous', 0.25),
-        blkLine('blk_gs_m1', 500, 0, 500, 120, 'Continuous', 0.18),
-        blkLine('blk_gs_m2', 1000, 0, 1000, 120, 'Continuous', 0.18),
-        blkLine('blk_gs_mid', 0, 60, 2000, 60, 'Continuous', 0.13),
-        blkText('blk_gs_0', 0, 175, '0', 110, 'center'),
-        blkText('blk_gs_1', 1000, 175, '1000', 110, 'center'),
-        blkText('blk_gs_2', 2000, 175, '2000mm', 110, 'center'),
-      ],
-    },
-    ELEC_OUTLET_DUPLEX: {
-      name: 'ELEC_OUTLET_DUPLEX',
-      category: 'Electrical',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Duplex power outlet receptacle symbol',
-      entities: [
-        blkCircle('blk_eo_c', 0, 0, 150, 'Continuous', 0.25),
-        blkLine('blk_eo_p1', -65, -180, -65, 180, 'Continuous', 0.18),
-        blkLine('blk_eo_p2', 65, -180, 65, 180, 'Continuous', 0.18),
-      ],
-    },
-    ELEC_SWITCH_1G: {
-      name: 'ELEC_SWITCH_1G',
-      category: 'Electrical',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Single-pole lighting switch symbol',
-      entities: [
-        blkCircle('blk_sw_c', 0, 0, 90, 'Continuous', 0.25),
-        blkLine('blk_sw_arm', 45, 78, 220, 280, 'Continuous', 0.25),
-        blkLine('blk_sw_tip', 220, 280, 300, 235, 'Continuous', 0.25),
-      ],
-    },
-    ELEC_CEILING_LIGHT: {
-      name: 'ELEC_CEILING_LIGHT',
-      category: 'Electrical',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Recessed ceiling luminaire Ø400mm fixture',
-      entities: [
-        blkCircle('blk_cl_c', 0, 0, 200, 'Continuous', 0.25),
-        blkLine('blk_cl_x1', -141, -141, 141, 141, 'Continuous', 0.18),
-        blkLine('blk_cl_x2', -141, 141, 141, -141, 'Continuous', 0.18),
-      ],
-    },
-    VALVE_GATE: {
-      name: 'VALVE_GATE',
-      category: 'Electrical',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'MEP inline gate valve bowtie symbol',
-      entities: [
-        blkPolyline(
-          'blk_vg_body',
-          [
-            { x: -180, y: 120 },
-            { x: -180, y: -120 },
-            { x: 180, y: 120 },
-            { x: 180, y: -120 },
-          ],
-          true,
-          'Continuous',
-          0.25
-        ),
-        blkLine('blk_vg_stem', 0, 0, 0, 170, 'Continuous', 0.25),
-        blkLine('blk_vg_wheel', -90, 170, 90, 170, 'Continuous', 0.25),
-      ],
-    },
-    PUMP_CENTRIFUGAL: {
-      name: 'PUMP_CENTRIFUGAL',
-      category: 'Electrical',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'MEP centrifugal pump symbol',
-      entities: [
-        blkCircle('blk_pmp_c', 0, 0, 220, 'Continuous', 0.25),
-        blkPolyline(
-          'blk_pmp_tri',
-          [
-            { x: 220, y: 0 },
-            { x: -110, y: 190 },
-            { x: -110, y: -190 },
-          ],
-          true,
-          'Continuous',
-          0.25
-        ),
-      ],
-    },
-    HEX_BOLT_M16: {
-      name: 'HEX_BOLT_M16',
-      category: 'Mechanical',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'M16 hexagon bolt head top-view symbol',
-      entities: [
-        blkPolyline(
-          'blk_hb_hex',
-          [
-            { x: 24, y: 0 },
-            { x: 12, y: 20.78 },
-            { x: -12, y: 20.78 },
-            { x: -24, y: 0 },
-            { x: -12, y: -20.78 },
-            { x: 12, y: -20.78 },
-          ],
-          true,
-          'Continuous',
-          0.25
-        ),
-        blkCircle('blk_hb_chamf', 0, 0, 20.5, 'Continuous', 0.13),
-        blkCircle('blk_hb_shank', 0, 0, 8, 'Dashed', 0.13),
-      ],
-    },
-    WELD_SYMBOL_FILLET: {
-      name: 'WELD_SYMBOL_FILLET',
-      category: 'Mechanical',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'AWS/ISO fillet weld reference symbol',
-      entities: [
-        blkLine('blk_wld_ref', 0, 0, 420, 0, 'Continuous', 0.25),
-        blkLine('blk_wld_tail1', 420, 0, 520, 100, 'Continuous', 0.18),
-        blkLine('blk_wld_tail2', 420, 0, 520, -100, 'Continuous', 0.18),
-        blkPolyline(
-          'blk_wld_tri',
-          [
-            { x: 120, y: 0 },
-            { x: 120, y: -130 },
-            { x: 250, y: 0 },
-          ],
-          true,
-          'Continuous',
-          0.25
-        ),
-      ],
-    },
-    CENTER_CROSS: {
-      name: 'CENTER_CROSS',
-      category: 'Mechanical',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Precision datum crosshair & target circle',
-      entities: [
-        blkCircle('blk_cc_c', 0, 0, 120, 'Continuous', 0.18),
-        blkLine('blk_cc_h', -220, 0, 220, 0, 'Center', 0.13),
-        blkLine('blk_cc_v', 0, -220, 0, 220, 'Center', 0.13),
-      ],
-    },
-    BENCHMARK_BM: {
-      name: 'BENCHMARK_BM',
-      category: 'Civil',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Survey control benchmark / monument target',
-      attributes: [{ tag: 'EL', prompt: 'Benchmark Elevation', defaultValue: 'BM 100.00' }],
-      entities: [
-        blkCircle('blk_bm_c', 0, 0, 240, 'Continuous', 0.25),
-        blkLine('blk_bm_h', -340, 0, 340, 0, 'Continuous', 0.18),
-        blkLine('blk_bm_v', 0, -340, 0, 340, 'Continuous', 0.18),
-        blkPolyline(
-          'blk_bm_q1',
-          [
-            { x: 0, y: 0 },
-            { x: 240, y: 0 },
-            { x: 0, y: 240 },
-          ],
-          true,
-          'Continuous',
-          0.25
-        ),
-      ],
-    },
-    TREE_CANOPY: {
-      name: 'TREE_CANOPY',
-      category: 'Civil',
-      isUniversalPreset: true,
-      basePoint: { x: 0, y: 0 },
-      description: 'Site & landscape tree canopy symbol (Ø2400mm)',
-      entities: [
-        blkCircle('blk_tr_trunk', 0, 0, 160, 'Continuous', 0.3),
-        blkPolyline(
-          'blk_tr_canopy',
-          [
-            { x: 1200, y: 0 },
-            { x: 1080, y: 520 },
-            { x: 740, y: 920 },
-            { x: 260, y: 1170 },
-            { x: -320, y: 1150 },
-            { x: -820, y: 860 },
-            { x: -1140, y: 380 },
-            { x: -1160, y: -240 },
-            { x: -880, y: -790 },
-            { x: -380, y: -1120 },
-            { x: 240, y: -1160 },
-            { x: 790, y: -880 },
-            { x: 1120, y: -420 },
-          ],
-          true,
-          'Continuous',
-          0.25
-        ),
-      ],
-    },
-  };
-}
-
 export function createDefaultBlocks(): Record<string, BlockDefinition> {
-  return createUniversalPresetBlocks();
+  return createUniversalPresetBlocks('BOTH');
 }
 
 export function installUniversalPresetBlocks(
   doc: DrawingDocument,
-  overwrite = false
+  overwrite = false,
+  system: 'SI' | 'FPS' | 'BOTH' = 'BOTH'
 ): {
   nextDoc: DrawingDocument;
   addedCount: number;
   updatedCount: number;
 } {
-  const presets = createUniversalPresetBlocks();
+  const presets = createUniversalPresetBlocks(system);
   const nextBlocks: Record<string, BlockDefinition> = { ...(doc.blocks || {}) };
   let addedCount = 0;
   let updatedCount = 0;
@@ -1021,8 +413,20 @@ export function installUniversalPresetBlocks(
         ...existing,
         category: existing.category || preset.category,
         isUniversalPreset: true,
+        unitSystem: existing.unitSystem || preset.unitSystem,
+        unit: existing.unit || preset.unit,
+        insunits: existing.insunits ?? preset.insunits,
+        standard: existing.standard || preset.standard,
       };
       updatedCount += 1;
+    } else if (!existing.unitSystem || !existing.unit || existing.insunits === undefined) {
+      nextBlocks[name] = {
+        ...existing,
+        unitSystem: existing.unitSystem || preset.unitSystem,
+        unit: existing.unit || preset.unit,
+        insunits: existing.insunits ?? preset.insunits,
+        standard: existing.standard || preset.standard,
+      };
     }
   }
 
@@ -1601,4 +1005,121 @@ export function createRailwayLayoutDocument(): DrawingDocument {
     { id: 'rail_lbl', type: 'text', layerId: 'A-ANNO-TEXT', color: 'BYLAYER', linetype: 'Continuous', lineweight: -1, transparency: 0, position: { x: 30, y: -4.2 }, text: '1676mm BROAD GAUGE MAIN LINE (1 IN 12 TURNOUT)', height: 1.1, rotation: 0, align: 'center', styleId: 'txt_standard' },
   ];
   return doc;
+}
+
+export function createBlankImperialDocument(
+  filename = 'Drawing_FPS.cadmaster',
+  unit: 'in' | 'ft' = 'in'
+): DrawingDocument {
+  const isInches = unit === 'in';
+  const now = new Date().toISOString();
+  const baseLayouts = createDefaultLayouts(
+    isInches ? 'UNTITLED IMPERIAL ARCH DRAWING (FPS IN)' : 'UNTITLED IMPERIAL CIVIL DRAWING (FPS FT)'
+  ).map((lay) =>
+    lay.isModel
+      ? lay
+      : {
+          ...lay,
+          paperSize: 'ArchD' as const,
+          orientation: 'landscape' as const,
+          titleBlock: {
+            ...lay.titleBlock,
+            scaleLabel: isInches ? '1/4" = 1\'-0"' : '1" = 20\'-0"',
+          },
+          viewports: lay.viewports.map((vp) => ({
+            ...vp,
+            modelCenter: isInches ? { x: 240, y: 160 } : { x: 40, y: 30 },
+            modelScale: isInches ? 0.5 : 1,
+          })),
+        }
+  );
+
+  return {
+    version: '1.0.0',
+    metadata: {
+      filename,
+      author: 'User',
+      description: isInches ? 'Blank Imperial FPS Drawing (Inches / ft-in)' : 'Blank Imperial FPS Drawing (Feet)',
+      createdAt: now,
+      modifiedAt: now,
+      templateName: isInches ? 'Blank Imperial FPS (Inches)' : 'Blank Imperial FPS (Feet)',
+    },
+    entities: [],
+    layers: createDefaultLayers(),
+    activeLayerId: '0',
+    linetypeDefs: JSON.parse(JSON.stringify(DEFAULT_LINETYPE_DEFS)),
+    layerStates: [],
+    blocks: createDefaultBlocks(),
+    groups: [],
+    xrefs: [],
+    dimStyles: [
+      {
+        id: 'dim_fps_arch',
+        name: isInches ? 'Imperial-Arch' : 'Imperial-Eng',
+        textHeight: isInches ? 6 : 0.75,
+        arrowSize: isInches ? 4 : 0.5,
+        extLineOffset: isInches ? 2 : 0.25,
+        extLineExtend: isInches ? 3 : 0.4,
+        dimLineGap: isInches ? 2 : 0.25,
+        precision: 2,
+        decimalSeparator: '.',
+        unitFormat: isInches ? 'Architectural' : 'Engineering',
+        unitSuffix: '',
+        scaleFactor: 1,
+        color: '#fbbf24',
+        textPlacement: 'centered',
+      },
+      ...JSON.parse(JSON.stringify(DEFAULT_DIM_STYLES)),
+    ],
+    activeDimStyleId: 'dim_fps_arch',
+    textStyles: [
+      {
+        id: 'txt_standard',
+        name: 'Standard',
+        fontFamily: 'Plus Jakarta Sans, sans-serif',
+        height: isInches ? 6 : 0.75,
+        widthFactor: 1,
+        obliqueAngle: 0,
+        backwards: false,
+        upsideDown: false,
+        vertical: false,
+        annotative: false,
+        paperTextHeight: 0.125,
+      },
+      {
+        id: 'txt_tech',
+        name: 'Technical Mono',
+        fontFamily: 'JetBrains Mono, monospace',
+        height: isInches ? 5 : 0.65,
+        widthFactor: 1,
+        obliqueAngle: 0,
+        backwards: false,
+        upsideDown: false,
+        vertical: false,
+        annotative: false,
+        paperTextHeight: 0.1,
+      },
+    ],
+    activeTextStyleId: 'txt_standard',
+    mleaderStyles: JSON.parse(JSON.stringify(DEFAULT_MLEADER_STYLES)),
+    activeMLeaderStyleId: 'ml_standard',
+    namedViews: [],
+    annoScaleList: JSON.parse(JSON.stringify(DEFAULT_ANNO_SCALES)),
+    layouts: baseLayouts,
+    activeLayoutId: 'model',
+    settings: {
+      ...JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
+      units: unit,
+      measurementSystem: 'imperial',
+      linearUnitFormat: isInches ? 'Architectural' : 'Engineering',
+      precision: 2,
+      fractionPrecision: 16,
+      gridSpacing: isInches ? 12 : 5,
+      snapSpacing: 1,
+      limitsMin: { x: 0, y: 0 },
+      limitsMax: isInches ? { x: 576, y: 384 } : { x: 200, y: 150 },
+      hatchScale: isInches ? 8 : 1,
+      hatchCustomSpacing: isInches ? 6 : 0.5,
+    },
+  };
 }
