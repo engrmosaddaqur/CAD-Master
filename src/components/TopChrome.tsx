@@ -1239,7 +1239,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     return (
       <div
         style={{ left: clampedLeft, top: Math.min(openMenu.top, vh - 180), width: dropdownWidth }}
-        className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 max-h-[84vh] overflow-y-auto text-[#1e242d]"
+        className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 max-h-[84vh] overflow-y-auto text-[#1e242d] cad-anim-menu"
       >
         {items.map((item, idx) => {
           const hasSub = Boolean(item.submenu && item.submenu.length > 0);
@@ -1359,7 +1359,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                         top: subTop,
                         width: subWidth,
                       }}
-                      className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 max-h-[80vh] overflow-y-auto text-[#1e242d]"
+                      className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 max-h-[80vh] overflow-y-auto text-[#1e242d] cad-anim-menu"
                     >
                       {activeSubItem.submenu.map((sub, sIdx) => {
                         const hasSub2 = Boolean(sub.submenu && sub.submenu.length > 0);
@@ -1411,7 +1411,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                           top: Math.min(subTop + Math.min((openSub2Idx ?? 0) * 24, 240), vh - 200),
                           width: 200,
                         }}
-                        className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 max-h-[75vh] overflow-y-auto text-[#1e242d]"
+                        className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 max-h-[75vh] overflow-y-auto text-[#1e242d] cad-anim-menu"
                       >
                         {activeSub2Item.submenu.map((sub2, s2Idx) => (
                           <React.Fragment key={`${sub2.label}_${s2Idx}`}>
@@ -1593,7 +1593,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         {renderMenuDropdown()}
 
         {phoneMenuOpen && (
-          <div className="fixed left-2 top-11 z-50 w-64 max-h-[78vh] overflow-y-auto cad-scroll bg-[#1e232d] border border-[#3c4556] rounded shadow-2xl py-1 text-xs">
+          <div className="fixed left-2 top-11 z-50 w-64 max-h-[78vh] overflow-y-auto cad-scroll bg-[#1e232d] border border-[#3c4556] rounded shadow-2xl py-1 text-xs cad-anim-menu">
             {[
               { label: 'New Drawing', action: () => onFileAction('new_dwg') },
               { label: 'New from Template...', action: () => onFileAction('templates') },
@@ -1710,7 +1710,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           >
             <Settings size={11} className="text-[#94a3b8] shrink-0" />
             <span className="truncate">{activeWsLabel}</span>
-            <ChevronDown size={11} className="text-[#94a3b8] shrink-0" />
+            <ChevronDown size={11} className={`text-[#94a3b8] shrink-0 transition-transform duration-150 ${wsDropdownOpen ? 'rotate-180' : ''}`} />
           </button>
 
           <PortalDropdown
@@ -1839,7 +1839,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             </div>
 
             {toolSearchFocused && searchResults.length > 0 && (
-              <div className="absolute right-0 top-full mt-1 z-50 w-64 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-2xl py-1 text-[#1e242d]">
+              <div className="absolute right-0 top-full mt-1 z-50 w-64 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-2xl py-1 text-[#1e242d] cad-anim-menu">
                 {searchResults.map((cmd, idx) => (
                   <button
                     key={cmd.id}

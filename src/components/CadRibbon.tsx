@@ -3211,76 +3211,78 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           aria-label="Ribbon Panel Row"
           className="flex flex-nowrap items-stretch h-[82px] bg-[#343b46] border-t border-[#454e5d] px-1 overflow-hidden"
         >
-          {visiblePanels.map((panel, index) => {
-            const isLast = index === visiblePanels.length - 1 && overflowPanels.length === 0;
-            const isCollapsed = collapsedPanelIds.has(panel.id);
-            if (isCollapsed) {
+          <div key={activeTab} className="flex flex-nowrap items-stretch w-full min-w-0 cad-anim-panel">
+            {visiblePanels.map((panel, index) => {
+              const isLast = index === visiblePanels.length - 1 && overflowPanels.length === 0;
+              const isCollapsed = collapsedPanelIds.has(panel.id);
+              if (isCollapsed) {
+                return (
+                  <CollapsedPanelTile
+                    key={panel.id}
+                    panelId={panel.id}
+                    title={panel.title}
+                    icon={panel.collapsedIcon}
+                    open={openPopover?.id === panel.id}
+                    last={isLast}
+                    onClick={(btn) => {
+                      if (openPopover?.id === panel.id) {
+                        setOpenPopover(null);
+                      } else {
+                        const rect = btn.getBoundingClientRect();
+                        const maxLeft =
+                          typeof window !== 'undefined'
+                            ? Math.max(8, window.innerWidth - panel.expandedWidth - 16)
+                            : rect.left;
+                        setOpenPopover({
+                          id: panel.id,
+                          left: Math.min(rect.left, maxLeft),
+                          top: rect.bottom + 1,
+                        });
+                      }
+                    }}
+                  />
+                );
+              }
               return (
-                <CollapsedPanelTile
-                  key={panel.id}
-                  panelId={panel.id}
-                  title={panel.title}
-                  icon={panel.collapsedIcon}
-                  open={openPopover?.id === panel.id}
-                  last={isLast}
-                  onClick={(btn) => {
-                    if (openPopover?.id === panel.id) {
-                      setOpenPopover(null);
-                    } else {
-                      const rect = btn.getBoundingClientRect();
-                      const maxLeft =
-                        typeof window !== 'undefined'
-                          ? Math.max(8, window.innerWidth - panel.expandedWidth - 16)
-                          : rect.left;
-                      setOpenPopover({
-                        id: panel.id,
-                        left: Math.min(rect.left, maxLeft),
-                        top: rect.bottom + 1,
-                      });
-                    }
-                  }}
-                />
+                <RibbonGroup key={panel.id} panelId={panel.id} title={panel.title} last={isLast}>
+                  {panel.renderContent()}
+                </RibbonGroup>
               );
-            }
-            return (
-              <RibbonGroup key={panel.id} panelId={panel.id} title={panel.title} last={isLast}>
-                {panel.renderContent()}
-              </RibbonGroup>
-            );
-          })}
+            })}
 
-          {overflowPanels.length > 0 && (
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                const btn = e.currentTarget;
-                btn.blur();
-                if (openPopover?.id === '__ribbon_overflow__') {
-                  setOpenPopover(null);
-                } else {
-                  const rect = btn.getBoundingClientRect();
-                  setOpenPopover({
-                    id: '__ribbon_overflow__',
-                    left: Math.max(8, rect.right - 280),
-                    top: rect.bottom + 1,
-                  });
-                }
-              }}
-              aria-label="More Ribbon Panels"
-              aria-expanded={openPopover?.id === '__ribbon_overflow__'}
-              title={`Show ${overflowPanels.length} overflow ribbon panel(s)`}
-              className={`ml-auto px-2 h-full flex flex-col items-center justify-center border-l border-[#4a5364] transition-colors shrink-0 ${
-                openPopover?.id === '__ribbon_overflow__'
-                  ? 'bg-[#38bdf8]/25 text-white'
-                  : 'bg-[#2c323c] hover:bg-[#424b59] text-[#e2e8f0] hover:text-white'
-              }`}
-            >
-              <span className="font-mono-cad text-[12px] font-bold tracking-tighter leading-none">
-                &gt;&gt;
-              </span>
-            </button>
-          )}
+            {overflowPanels.length > 0 && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  const btn = e.currentTarget;
+                  btn.blur();
+                  if (openPopover?.id === '__ribbon_overflow__') {
+                    setOpenPopover(null);
+                  } else {
+                    const rect = btn.getBoundingClientRect();
+                    setOpenPopover({
+                      id: '__ribbon_overflow__',
+                      left: Math.max(8, rect.right - 280),
+                      top: rect.bottom + 1,
+                    });
+                  }
+                }}
+                aria-label="More Ribbon Panels"
+                aria-expanded={openPopover?.id === '__ribbon_overflow__'}
+                title={`Show ${overflowPanels.length} overflow ribbon panel(s)`}
+                className={`ml-auto px-2 h-full flex flex-col items-center justify-center border-l border-[#4a5364] transition-colors shrink-0 ${
+                  openPopover?.id === '__ribbon_overflow__'
+                    ? 'bg-[#38bdf8]/25 text-white'
+                    : 'bg-[#2c323c] hover:bg-[#424b59] text-[#e2e8f0] hover:text-white'
+                }`}
+              >
+                <span className="font-mono-cad text-[12px] font-bold tracking-tighter leading-none">
+                  &gt;&gt;
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -3296,7 +3298,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               setOpenPopover(null);
             }
           }}
-          className="fixed z-50 bg-[#343b46] border border-[#5b6678] rounded-xs shadow-2xl px-2 pt-1.5 pb-1 flex flex-col justify-between"
+          className="fixed z-50 bg-[#343b46] border border-[#5b6678] rounded-xs shadow-2xl px-2 pt-1.5 pb-1 flex flex-col justify-between cad-anim-menu"
         >
           <div className="flex items-stretch min-h-[58px] pb-1">
             {activePopoverPanel.renderContent()}
@@ -3319,7 +3321,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               setOpenPopover(null);
             }
           }}
-          className="fixed z-50 max-w-[94vw] overflow-x-auto bg-[#343b46] border border-[#5b6678] rounded-xs shadow-2xl p-1 flex flex-nowrap items-stretch gap-1"
+          className="fixed z-50 max-w-[94vw] overflow-x-auto bg-[#343b46] border border-[#5b6678] rounded-xs shadow-2xl p-1 flex flex-nowrap items-stretch gap-1 cad-anim-menu"
         >
           {overflowPanels.map((panel, idx) => (
             <RibbonGroup

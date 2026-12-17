@@ -465,9 +465,30 @@ export interface BlockRefEntity extends BaseEntity {
   attributeMeta?: Record<string, BlockRefAttributeMeta>;
 }
 
-export type DimensionArrowStyle = 'closed' | 'open' | 'tick' | 'dot' | 'none';
+export type DimensionArrowStyle =
+  | 'closed'
+  | 'closed_blank'
+  | 'closed_hollow'
+  | 'open'
+  | 'open_30'
+  | 'right_angle'
+  | 'tick'
+  | 'oblique'
+  | 'dot'
+  | 'dot_small'
+  | 'dot_blank'
+  | 'origin'
+  | 'origin2'
+  | 'box_filled'
+  | 'box_blank'
+  | 'datum_filled'
+  | 'datum_blank'
+  | 'integral'
+  | 'none';
 
 export type DimensionToleranceMode = 'none' | 'symmetrical' | 'deviation' | 'limits';
+export type DimensionFitMode = 'best' | 'arrows' | 'text' | 'both' | 'always_inside';
+export type DimensionCenterMarkMode = 'mark' | 'line' | 'none';
 
 export type DimensionSubtype =
   | 'linear'
@@ -499,15 +520,29 @@ export interface DimensionEntity extends BaseEntity {
   textPrefix?: string;
   textSuffix?: string;
   textHeight?: number;
+  textStyleId?: string;
   arrowSize?: number;
   arrowStyle?: DimensionArrowStyle;
+  arrowStyle2?: DimensionArrowStyle;
+  leaderArrowStyle?: DimensionArrowStyle;
   extLineOffset?: number;
   extLineExtend?: number;
+  dimLineExtendBeyondTicks?: number;
   dimLineGap?: number;
+  baselineSpacing?: number;
+  fixedExtLineLength?: boolean;
+  fixedExtLineLen?: number;
+  centerMarkMode?: DimensionCenterMarkMode;
+  centerMarkSize?: number;
   precision?: number;
   decimalSeparator?: '.' | ',';
   unitFormat?: LinearUnitFormat;
   scaleFactor?: number;
+  overallScale?: number;
+  zeroSuppressionLeading?: boolean;
+  zeroSuppressionTrailing?: boolean;
+  angularFormat?: AngularUnitFormat;
+  angularPrecision?: number;
   textPlacement?: 'above' | 'centered' | 'below';
   textRotation?: 'aligned' | 'horizontal' | 'custom';
   textRotationDeg?: number;
@@ -516,6 +551,8 @@ export interface DimensionEntity extends BaseEntity {
   dimLineColor?: string;
   extLineColor?: string;
   textBackgroundMask?: boolean;
+  textBackgroundColor?: string;
+  fitMode?: DimensionFitMode;
   suppressDimLine1?: boolean;
   suppressDimLine2?: boolean;
   suppressExtLine1?: boolean;
@@ -525,9 +562,14 @@ export interface DimensionEntity extends BaseEntity {
   alternateMultiplier?: number;
   alternateSuffix?: string;
   alternatePrecision?: number;
+  alternateFormat?: LinearUnitFormat;
+  alternatePlacement?: 'after' | 'below';
   toleranceMode?: DimensionToleranceMode;
   toleranceUpper?: number;
   toleranceLower?: number;
+  tolerancePrecision?: number;
+  toleranceHeightScale?: number;
+  toleranceVerticalPos?: 'top' | 'middle' | 'bottom';
 }
 
 export type LeaderLineType = 'straight' | 'spline' | 'none';
@@ -550,8 +592,13 @@ export interface LeaderEntity extends BaseEntity {
   hasDogleg?: boolean;
   doglegLength?: number;
   landingGap?: number;
+  overallScale?: number;
+  extendLeaderToText?: boolean;
+  breakSize?: number;
   contentType?: 'mtext' | 'block' | 'none';
   blockName?: string;
+  blockScale?: number;
+  blockRotation?: number;
   tagShape?: LeaderTagShape;
   tagSize?: number;
   styleId?: string;
@@ -742,6 +789,11 @@ export interface MLeaderStyle {
   boxed?: boolean;
   backgroundMask?: boolean;
   backgroundMaskColor?: string;
+  overallScale?: number;
+  extendLeaderToText?: boolean;
+  breakSize?: number;
+  blockScale?: number;
+  blockRotation?: number;
   annotative?: boolean;
   maxPoints?: number;
   defaultText?: string;
@@ -841,23 +893,60 @@ export interface DimensionStyle {
   id: string;
   name: string;
   textHeight: number;
+  textStyleId?: string;
   arrowSize: number;
   arrowStyle?: DimensionArrowStyle;
+  arrowStyle2?: DimensionArrowStyle;
+  leaderArrowStyle?: DimensionArrowStyle;
+  centerMarkMode?: DimensionCenterMarkMode;
+  centerMarkSize?: number;
   extLineOffset: number;
   extLineExtend: number;
+  dimLineExtendBeyondTicks?: number;
   dimLineGap: number;
+  baselineSpacing?: number;
+  fixedExtLineLength?: boolean;
+  fixedExtLineLen?: number;
+  suppressDimLine1?: boolean;
+  suppressDimLine2?: boolean;
+  suppressExtLine1?: boolean;
+  suppressExtLine2?: boolean;
   precision: number;
   decimalSeparator: '.' | ',';
   unitFormat: LinearUnitFormat;
   unitSuffix: string;
+  textPrefix?: string;
+  textSuffix?: string;
   scaleFactor: number;
+  overallScale?: number;
+  zeroSuppressionLeading?: boolean;
+  zeroSuppressionTrailing?: boolean;
+  angularFormat?: AngularUnitFormat;
+  angularPrecision?: number;
   color: string;
-  textPlacement: 'above' | 'centered';
+  dimLineColor?: string;
+  extLineColor?: string;
+  textColor?: string;
+  textBackgroundMask?: boolean;
+  textBackgroundColor?: string;
+  textPlacement: 'above' | 'centered' | 'below';
   textRotation?: 'aligned' | 'horizontal' | 'custom';
+  textRotationDeg?: number;
+  textOffset?: number;
+  fitMode?: DimensionFitMode;
+  flipArrows?: boolean;
   alternateUnits?: boolean;
   alternateMultiplier?: number;
   alternateSuffix?: string;
   alternatePrecision?: number;
+  alternateFormat?: LinearUnitFormat;
+  alternatePlacement?: 'after' | 'below';
+  toleranceMode?: DimensionToleranceMode;
+  toleranceUpper?: number;
+  toleranceLower?: number;
+  tolerancePrecision?: number;
+  toleranceHeightScale?: number;
+  toleranceVerticalPos?: 'top' | 'middle' | 'bottom';
   annotative?: boolean;
 }
 

@@ -124,11 +124,125 @@
   animation: cadLayoutSlideOutRight 230ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Precision CAD UI Compositor Animations (<= 180ms, transform + opacity only) */
+@keyframes cadBackdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes cadWindowEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cadMenuEnterDown {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cadMenuEnterUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cadSheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cadToastEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cadPanelReveal {
+  from {
+    opacity: 0.45;
+    transform: translate3d(0, 2px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.cad-anim-backdrop {
+  animation: cadBackdropFade 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cad-anim-window {
+  animation: cadWindowEnter 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: center top;
+}
+
+.cad-anim-menu {
+  animation: cadMenuEnterDown 120ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: top left;
+}
+
+.cad-anim-menu-up {
+  animation: cadMenuEnterUp 120ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: bottom center;
+}
+
+.cad-anim-sheet-up {
+  animation: cadSheetSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cad-anim-toast {
+  animation: cadToastEnter 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cad-anim-panel {
+  animation: cadPanelReveal 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cad-layout-slide-in-right,
   .cad-layout-slide-in-left,
   .cad-layout-slide-out-left,
-  .cad-layout-slide-out-right {
+  .cad-layout-slide-out-right,
+  .cad-anim-backdrop,
+  .cad-anim-window,
+  .cad-anim-menu,
+  .cad-anim-menu-up,
+  .cad-anim-sheet-up,
+  .cad-anim-toast,
+  .cad-anim-panel {
     animation: none !important;
   }
 }

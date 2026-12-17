@@ -85,6 +85,8 @@ import {
   CAD_3D_MATERIAL_PRESETS,
   computeSolidGeometricMetrics,
 } from '../engine/solid3d';
+import { ArrowStylePicker } from './ArrowStylePicker';
+import { getArrowStyleLabel } from '../engine/arrowheads';
 import type {
   AngularUnitFormat,
   BlockCategory,
@@ -93,7 +95,9 @@ import type {
   Cad3DViewPreset,
   CadEntity,
   DimensionArrowStyle,
+  DimensionCenterMarkMode,
   DimensionEntity,
+  DimensionFitMode,
   DimensionStyle,
   DimensionToleranceMode,
   DraftingSettings,
@@ -4946,23 +4950,31 @@ const GeometryInspector: React.FC<{
                   </label>
                 </PropRow>
                 <PropRow label="Arrow Style">
-                  <select
+                  <ArrowStylePicker
+                    compact
+                    alignMenuRight
+                    ariaLabel="Leader Arrowhead Style"
                     value={entity.arrowStyle || activeStyle?.arrowStyle || 'closed'}
-                    onChange={(e) => onChange({ ...entity, arrowStyle: e.target.value as DimensionArrowStyle })}
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
-                  >
-                    <option value="closed">Closed Filled</option>
-                    <option value="open">Open Arrow</option>
-                    <option value="tick">Tick</option>
-                    <option value="dot">Dot</option>
-                    <option value="none">None</option>
-                  </select>
+                    includeInheritOption={{
+                      label: `Style (${getArrowStyleLabel(activeStyle?.arrowStyle)})`,
+                      isInherited: entity.arrowStyle === undefined,
+                      onSelectInherit: () => onChange({ ...entity, arrowStyle: undefined }),
+                    }}
+                    onChange={(v) => onChange({ ...entity, arrowStyle: v, hasArrowhead: v !== 'none' })}
+                  />
                 </PropRow>
                 <PropRow label="Arrow Size">
                   <NumInput
                     value={entity.arrowSize ?? activeStyle?.arrowSize ?? Number((entity.textHeight * 0.72).toFixed(2))}
                     precision={2}
                     onCommit={(v) => onChange({ ...entity, arrowSize: Math.max(0.01, v) })}
+                  />
+                </PropRow>
+                <PropRow label="Overall Sc">
+                  <NumInput
+                    value={entity.overallScale ?? activeStyle?.overallScale ?? 1}
+                    precision={2}
+                    onCommit={(v) => onChange({ ...entity, overallScale: Math.max(0.05, v) })}
                   />
                 </PropRow>
                 <PropRow label="Dogleg">
@@ -4989,6 +5001,16 @@ const GeometryInspector: React.FC<{
                     precision={2}
                     onCommit={(v) => onChange({ ...entity, landingGap: Math.max(0, v) })}
                   />
+                </PropRow>
+                <PropRow label="Extend Line">
+                  <label className="flex items-center gap-1.5 text-[10.5px] text-[#cbd5e1] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(entity.extendLeaderToText ?? activeStyle?.extendLeaderToText)}
+                      onChange={(e) => onChange({ ...entity, extendLeaderToText: e.target.checked })}
+                    />
+                    <span>Extend to Text</span>
+                  </label>
                 </PropRow>
                 <PropRow label="Text Side">
                   <div className="flex items-center gap-1">
@@ -5045,6 +5067,20 @@ const GeometryInspector: React.FC<{
                         precision={2}
                         onCommit={(v) => onChange({ ...entity, tagSize: Math.max(0.01, v) })}
                       />
+                    </PropRow>
+                    <PropRow label="Block Sc / R">
+                      <div className="grid grid-cols-2 gap-1">
+                        <NumInput
+                          value={entity.blockScale ?? activeStyle?.blockScale ?? 1}
+                          precision={2}
+                          onCommit={(v) => onChange({ ...entity, blockScale: Math.max(0.05, v) })}
+                        />
+                        <NumInput
+                          value={entity.blockRotation ?? activeStyle?.blockRotation ?? 0}
+                          precision={1}
+                          onCommit={(v) => onChange({ ...entity, blockRotation: v })}
+                        />
+                      </div>
                     </PropRow>
                     {(entity.tagShape || activeStyle?.tagShape) === 'block' && (
                       <PropRow label="Block">
@@ -5694,12 +5730,22 @@ const GeometryInspector: React.FC<{
             entity.textHeight !== undefined ||
             entity.arrowSize !== undefined ||
             entity.arrowStyle !== undefined ||
+            entity.arrowStyle2 !== undefined ||
+            entity.leaderArrowStyle !== undefined ||
+            entity.overallScale !== undefined ||
             entity.extLineOffset !== undefined ||
             entity.extLineExtend !== undefined ||
+            entity.dimLineExtendBeyondTicks !== undefined ||
             entity.dimLineGap !== undefined ||
+            entity.fixedExtLineLength !== undefined ||
+            entity.fixedExtLineLen !== undefined ||
+            entity.centerMarkMode !== undefined ||
+            entity.centerMarkSize !== undefined ||
             entity.precision !== undefined ||
             entity.decimalSeparator !== undefined ||
             entity.unitFormat !== undefined ||
+            entity.zeroSuppressionLeading !== undefined ||
+            entity.zeroSuppressionTrailing !== undefined ||
             entity.scaleFactor !== undefined ||
             entity.textPlacement !== undefined ||
             entity.textRotation !== undefined ||
@@ -5709,6 +5755,7 @@ const GeometryInspector: React.FC<{
             entity.dimLineColor !== undefined ||
             entity.extLineColor !== undefined ||
             entity.textBackgroundMask ||
+            entity.fitMode !== undefined ||
             entity.suppressDimLine1 ||
             entity.suppressDimLine2 ||
             entity.suppressExtLine1 ||
@@ -5726,12 +5773,22 @@ const GeometryInspector: React.FC<{
             textHeight: undefined,
             arrowSize: undefined,
             arrowStyle: undefined,
+            arrowStyle2: undefined,
+            leaderArrowStyle: undefined,
+            overallScale: undefined,
             extLineOffset: undefined,
             extLineExtend: undefined,
+            dimLineExtendBeyondTicks: undefined,
             dimLineGap: undefined,
+            fixedExtLineLength: undefined,
+            fixedExtLineLen: undefined,
+            centerMarkMode: undefined,
+            centerMarkSize: undefined,
             precision: undefined,
             decimalSeparator: undefined,
             unitFormat: undefined,
+            zeroSuppressionLeading: undefined,
+            zeroSuppressionTrailing: undefined,
             scaleFactor: undefined,
             textPlacement: undefined,
             textRotation: undefined,
@@ -5741,6 +5798,7 @@ const GeometryInspector: React.FC<{
             dimLineColor: undefined,
             extLineColor: undefined,
             textBackgroundMask: undefined,
+            fitMode: undefined,
             suppressDimLine1: undefined,
             suppressDimLine2: undefined,
             suppressExtLine1: undefined,
@@ -5957,6 +6015,28 @@ const GeometryInspector: React.FC<{
                   onCommit={(v) => patchDim({ scaleFactor: Math.max(0.0001, v) })}
                 />
               </PropRow>
+              <PropRow label="Zero Supp">
+                <div className="flex items-center gap-3 text-[10px] text-[#cbd5e1]">
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eff.zeroSuppressionLeading}
+                      onChange={(e) => patchDim({ zeroSuppressionLeading: e.target.checked })}
+                      className="accent-[#38bdf8]"
+                    />
+                    <span>Leading</span>
+                  </label>
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eff.zeroSuppressionTrailing}
+                      onChange={(e) => patchDim({ zeroSuppressionTrailing: e.target.checked })}
+                      className="accent-[#38bdf8]"
+                    />
+                    <span>Trailing</span>
+                  </label>
+                </div>
+              </PropRow>
               <PropRow label="Dual Units">
                 <select
                   value={
@@ -6095,20 +6175,47 @@ const GeometryInspector: React.FC<{
             {/* Lines & Arrows */}
             <div className="space-y-1.5 pt-1.5 border-t border-[#2c3340]">
               <div className="text-[10px] font-semibold text-[#94a3b8]">LINES &amp; ARROWS</div>
-              <PropRow label="Arrow Style">
-                <select
+              <PropRow label="Arrow 1">
+                <ArrowStylePicker
+                  compact
+                  alignMenuRight
+                  ariaLabel="First Arrowhead Style"
                   value={eff.arrowStyle}
-                  onChange={(e) =>
-                    patchDim({ arrowStyle: e.target.value as DimensionArrowStyle })
-                  }
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
-                >
-                  <option value="closed">Closed Filled</option>
-                  <option value="open">Open Arrow</option>
-                  <option value="tick">Architectural Tick</option>
-                  <option value="dot">Dot</option>
-                  <option value="none">None</option>
-                </select>
+                  includeInheritOption={{
+                    label: `Style (${getArrowStyleLabel(baseStyle?.arrowStyle)})`,
+                    isInherited: entity.arrowStyle === undefined,
+                    onSelectInherit: () => patchDim({ arrowStyle: undefined }),
+                  }}
+                  onChange={(v) => patchDim({ arrowStyle: v })}
+                />
+              </PropRow>
+              <PropRow label="Arrow 2">
+                <ArrowStylePicker
+                  compact
+                  alignMenuRight
+                  ariaLabel="Second Arrowhead Style"
+                  value={eff.arrowStyle2}
+                  includeInheritOption={{
+                    label: `Match 1 (${getArrowStyleLabel(eff.arrowStyle)})`,
+                    isInherited: entity.arrowStyle2 === undefined,
+                    onSelectInherit: () => patchDim({ arrowStyle2: undefined }),
+                  }}
+                  onChange={(v) => patchDim({ arrowStyle2: v })}
+                />
+              </PropRow>
+              <PropRow label="Leader Arr">
+                <ArrowStylePicker
+                  compact
+                  alignMenuRight
+                  ariaLabel="Radial Leader Arrowhead Style"
+                  value={eff.leaderArrowStyle}
+                  includeInheritOption={{
+                    label: `Style (${getArrowStyleLabel(baseStyle?.leaderArrowStyle || baseStyle?.arrowStyle)})`,
+                    isInherited: entity.leaderArrowStyle === undefined,
+                    onSelectInherit: () => patchDim({ leaderArrowStyle: undefined }),
+                  }}
+                  onChange={(v) => patchDim({ leaderArrowStyle: v })}
+                />
               </PropRow>
               <PropRow label="Arrow Size">
                 <div className="flex items-center gap-1.5">
@@ -6130,6 +6237,46 @@ const GeometryInspector: React.FC<{
                   </label>
                 </div>
               </PropRow>
+              <PropRow label="Overall Sc">
+                <NumInput
+                  value={eff.overallScale}
+                  precision={2}
+                  onCommit={(v) => patchDim({ overallScale: Math.max(0.05, v) })}
+                />
+              </PropRow>
+              <PropRow label="Fit Mode">
+                <select
+                  value={eff.fitMode}
+                  onChange={(e) => patchDim({ fitMode: e.target.value as DimensionFitMode })}
+                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                >
+                  <option value="best">Best Fit</option>
+                  <option value="arrows">Arrows Outside First</option>
+                  <option value="text">Text Outside First</option>
+                  <option value="both">Both Outside</option>
+                  <option value="always_inside">Always Inside</option>
+                </select>
+              </PropRow>
+              {(entity.subtype === 'radius' || entity.subtype === 'diameter' || entity.subtype === 'arcLength') && (
+                <PropRow label="Center Mark">
+                  <div className="grid grid-cols-[1fr_54px] gap-1">
+                    <select
+                      value={eff.centerMarkMode}
+                      onChange={(e) => patchDim({ centerMarkMode: e.target.value as DimensionCenterMarkMode })}
+                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-white"
+                    >
+                      <option value="mark">Mark</option>
+                      <option value="line">Centerline</option>
+                      <option value="none">None</option>
+                    </select>
+                    <NumInput
+                      value={eff.centerMarkSize}
+                      precision={precision}
+                      onCommit={(v) => patchDim({ centerMarkSize: Math.max(0, v) })}
+                    />
+                  </div>
+                </PropRow>
+              )}
               <PropRow label="DimLine Clr">
                 <div className="flex items-center gap-1">
                   <input
@@ -6187,6 +6334,30 @@ const GeometryInspector: React.FC<{
                     onCommit={(v) => patchDim({ extLineExtend: Math.max(0, v) })}
                   />
                 </div>
+              </PropRow>
+              <PropRow label="Fixed Ext">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={eff.fixedExtLineLength}
+                    onChange={(e) => patchDim({ fixedExtLineLength: e.target.checked })}
+                    className="accent-[#38bdf8]"
+                  />
+                  <div className="flex-1">
+                    <NumInput
+                      value={eff.fixedExtLineLen}
+                      precision={precision}
+                      onCommit={(v) => patchDim({ fixedExtLineLength: true, fixedExtLineLen: Math.max(0.01, v) })}
+                    />
+                  </div>
+                </div>
+              </PropRow>
+              <PropRow label="Ext Ticks">
+                <NumInput
+                  value={eff.dimLineExtendBeyondTicks}
+                  precision={precision}
+                  onCommit={(v) => patchDim({ dimLineExtendBeyondTicks: Math.max(0, v) })}
+                />
               </PropRow>
               <PropRow label="Dim Line Gap">
                 <NumInput

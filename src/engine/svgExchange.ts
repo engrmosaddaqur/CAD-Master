@@ -12,11 +12,12 @@ import {
 import { getTableGridAndTextGeometry, tessellatePolylinePoints } from './drawingTools';
 import { generateHatchVectorSegments, resolveGradientStops } from './hatchPatterns';
 import { buildTagShapePolygon, computeLeaderLayout } from './leaderGeometry';
+import { buildArrowheadPrimitives } from './arrowheads';
 import type { DxfConversionReport } from './dxf';
 import { renderCadViewport } from './renderer';
 import { createBlankMetricDocument } from './templates';
 import { createId } from './math';
-import type { CadEntity, DrawingDocument, Layer, LinetypeName, Point2D } from './types';
+import type { CadEntity, DimensionArrowStyle, DrawingDocument, Layer, LinetypeName, Point2D } from './types';
 
 function escapeXml(str: string): string {
   return str
@@ -329,33 +330,36 @@ export function exportToSvg(
         const ldrCommon = common.replace(/stroke="[^"]*"/, `stroke="${escapeXml(ldrStroke)}"`);
         const maskFill = layout.backgroundMaskColor || (bg === 'light' ? '#ffffff' : '#0b0e14');
 
+        const pushArrowheadSvg = (fromWorld: Point2D, tipWorld: Point2D, size: number, style: DimensionArrowStyle, clr: string) => {
+          const prims = buildArrowheadPrimitives(
+            { x: fromWorld.x, y: -fromWorld.y },
+            { x: tipWorld.x, y: -tipWorld.y },
+            size,
+            style
+          );
+          for (const pr of prims) {
+            if (pr.kind === 'circle') {
+              const fill = pr.fill === 'foreground' ? clr : pr.fill === 'background' ? maskFill : 'none';
+              const sc = pr.stroke ? ` stroke="${escapeXml(clr)}" stroke-width="${(Number(sw) * (pr.strokeWidthMul ?? 1)).toFixed(3)}"` : '';
+              out.push(`<circle cx="${pr.center.x.toFixed(3)}" cy="${pr.center.y.toFixed(3)}" r="${pr.radius.toFixed(3)}" fill="${escapeXml(fill)}"${sc} />`);
+            } else if (pr.kind === 'polyline') {
+              const pts = pr.points.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(' ');
+              out.push(`<polyline points="${pts}" fill="none" stroke="${escapeXml(clr)}" stroke-width="${(Number(sw) * (pr.strokeWidthMul ?? 1)).toFixed(3)}" stroke-linecap="round" stroke-linejoin="round" />`);
+            } else if (pr.kind === 'polygon') {
+              const pts = pr.points.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(' ');
+              const fill = pr.fill === 'foreground' ? clr : pr.fill === 'background' ? maskFill : 'none';
+              const sc = pr.stroke ? ` stroke="${escapeXml(clr)}" stroke-width="${(Number(sw) * (pr.strokeWidthMul ?? 1)).toFixed(3)}"` : '';
+              out.push(`<polygon points="${pts}" fill="${escapeXml(fill)}"${sc} />`);
+            }
+          }
+        };
+
         for (const arm of layout.arms) {
           if (arm.strokePts.length < 2) continue;
           const ptsAttr = arm.strokePts.map((p) => `${p.x.toFixed(3)},${(-p.y).toFixed(3)}`).join(' ');
           out.push(`<polyline points="${ptsAttr}" ${ldrCommon} />`);
           if (layout.hasArrowhead && layout.arrowStyle !== 'none') {
-            const ang = Math.atan2(-(arm.arrowTip.y - arm.arrowFrom.y), arm.arrowTip.x - arm.arrowFrom.x);
-            const tx = arm.arrowTip.x;
-            const ty = -arm.arrowTip.y;
-            const sz = layout.arrowSize;
-            const spread = 0.28;
-            if (layout.arrowStyle === 'dot') {
-              out.push(`<circle cx="${tx.toFixed(3)}" cy="${ty.toFixed(3)}" r="${(sz * 0.26).toFixed(3)}" fill="${escapeXml(ldrStroke)}" />`);
-            } else if (layout.arrowStyle === 'tick') {
-              const r = sz * 0.55;
-              const ta = ang + Math.PI / 4;
-              out.push(`<line x1="${(tx - r * Math.cos(ta)).toFixed(3)}" y1="${(ty - r * Math.sin(ta)).toFixed(3)}" x2="${(tx + r * Math.cos(ta)).toFixed(3)}" y2="${(ty + r * Math.sin(ta)).toFixed(3)}" stroke="${escapeXml(ldrStroke)}" stroke-width="${(Number(sw) * 1.4).toFixed(3)}" />`);
-            } else {
-              const x1 = tx - sz * Math.cos(ang - spread);
-              const y1 = ty - sz * Math.sin(ang - spread);
-              const x2 = tx - sz * Math.cos(ang + spread);
-              const y2 = ty - sz * Math.sin(ang + spread);
-              if (layout.arrowStyle === 'open') {
-                out.push(`<polyline points="${x1.toFixed(3)},${y1.toFixed(3)} ${tx.toFixed(3)},${ty.toFixed(3)} ${x2.toFixed(3)},${y2.toFixed(3)}" fill="none" stroke="${escapeXml(ldrStroke)}" stroke-width="${sw}" />`);
-              } else {
-                out.push(`<polygon points="${tx.toFixed(3)},${ty.toFixed(3)} ${x1.toFixed(3)},${y1.toFixed(3)} ${x2.toFixed(3)},${y2.toFixed(3)}" fill="${escapeXml(ldrStroke)}" />`);
-              }
-            }
+            pushArrowheadSvg(arm.arrowFrom, arm.arrowTip, layout.arrowSize, layout.arrowStyle, ldrStroke);
           }
         }
         if (layout.underlineSeg) {
@@ -404,17 +408,46 @@ export function exportToSvg(
       case 'dimension': {
         const style = dimMap.get(ent.styleId) || doc.dimStyles[0];
         const eff = resolveEffectiveDimStyle(ent, style);
+        const overallScale = eff.overallScale || 1;
         const normalizeSvgClr = (c: string) =>
           bg === 'light' && c.toLowerCase() === '#ffffff' ? '#0f172a' : c;
         const dimLineClr = normalizeSvgClr(eff.dimLineColor || stroke);
         const extLineClr = normalizeSvgClr(eff.extLineColor || stroke);
         const textClr = normalizeSvgClr(eff.textColor || stroke);
+        const maskFill = eff.textBackgroundColor || (bg === 'light' ? '#ffffff' : '#0b0e14');
         const geom = getDimensionGeometry(ent);
         const label = formatDimensionText(ent, style, doc.settings.units, doc.settings);
         const th =
           ent.textHeight !== undefined
-            ? Math.max(0.01, eff.textHeight)
-            : Math.min(Math.max(0.01, span * 0.035), eff.textHeight || Math.max(0.01, span * 0.015));
+            ? Math.max(0.01, eff.textHeight * overallScale)
+            : Math.min(Math.max(0.01, span * 0.035), (eff.textHeight * overallScale) || Math.max(0.01, span * 0.015));
+        const arrSz = Math.max(0.01, eff.arrowSize * overallScale);
+
+        const pushDimArrowSvg = (fromWorld: Point2D, tipWorld: Point2D, aStyle: DimensionArrowStyle) => {
+          if (aStyle === 'none') return;
+          const prims = buildArrowheadPrimitives(
+            { x: fromWorld.x, y: -fromWorld.y },
+            { x: tipWorld.x, y: -tipWorld.y },
+            arrSz,
+            aStyle
+          );
+          for (const pr of prims) {
+            if (pr.kind === 'circle') {
+              const fill = pr.fill === 'foreground' ? dimLineClr : pr.fill === 'background' ? maskFill : 'none';
+              const sc = pr.stroke ? ` stroke="${escapeXml(dimLineClr)}" stroke-width="${(Number(sw) * (pr.strokeWidthMul ?? 1)).toFixed(3)}"` : '';
+              out.push(`<circle cx="${pr.center.x.toFixed(3)}" cy="${pr.center.y.toFixed(3)}" r="${pr.radius.toFixed(3)}" fill="${escapeXml(fill)}"${sc} />`);
+            } else if (pr.kind === 'polyline') {
+              const pts = pr.points.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(' ');
+              out.push(`<polyline points="${pts}" fill="none" stroke="${escapeXml(dimLineClr)}" stroke-width="${(Number(sw) * (pr.strokeWidthMul ?? 1)).toFixed(3)}" stroke-linecap="round" stroke-linejoin="round" />`);
+            } else if (pr.kind === 'polygon') {
+              const pts = pr.points.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(' ');
+              const fill = pr.fill === 'foreground' ? dimLineClr : pr.fill === 'background' ? maskFill : 'none';
+              const sc = pr.stroke ? ` stroke="${escapeXml(dimLineClr)}" stroke-width="${(Number(sw) * (pr.strokeWidthMul ?? 1)).toFixed(3)}"` : '';
+              out.push(`<polygon points="${pts}" fill="${escapeXml(fill)}"${sc} />`);
+            }
+          }
+        };
+
         if ((ent.subtype === 'linear' || ent.subtype === 'aligned') && geom.d1 && geom.d2) {
           if (!eff.suppressExtLine1) {
             out.push(
@@ -432,9 +465,9 @@ export function exportToSvg(
           const approxW = Math.max(th, label.length * th * 0.65 + th * 0.5);
           const isCentered = eff.textPlacement === 'centered';
           const gapHalf = isCentered ? Math.min(lineLen * 0.42, approxW / 2) : 0;
+          const ux = lineLen > 1e-6 ? dx / lineLen : 1;
+          const uy = lineLen > 1e-6 ? dy / lineLen : 0;
           if (gapHalf > 0 && lineLen > gapHalf * 2 + th * 0.2) {
-            const ux = dx / lineLen;
-            const uy = dy / lineLen;
             if (!eff.suppressDimLine1) {
               out.push(
                 `<line x1="${geom.d1.x.toFixed(3)}" y1="${(-geom.d1.y).toFixed(3)}" x2="${(geom.textCenter.x - ux * gapHalf).toFixed(3)}" y2="${(-(geom.textCenter.y - uy * gapHalf)).toFixed(3)}" stroke="${escapeXml(dimLineClr)}" stroke-width="${sw}" fill="none" />`
@@ -457,6 +490,24 @@ export function exportToSvg(
               );
             }
           }
+          if (lineLen > 1e-4) {
+            if (eff.flipArrows) {
+              const tail = Math.max(arrSz * 1.4, th * 0.8);
+              const out1 = { x: geom.d1.x - ux * tail, y: geom.d1.y - uy * tail };
+              const out2 = { x: geom.d2.x + ux * tail, y: geom.d2.y + uy * tail };
+              if (!eff.suppressDimLine1) {
+                out.push(`<line x1="${out1.x.toFixed(3)}" y1="${(-out1.y).toFixed(3)}" x2="${geom.d1.x.toFixed(3)}" y2="${(-geom.d1.y).toFixed(3)}" stroke="${escapeXml(dimLineClr)}" stroke-width="${sw}" fill="none" />`);
+                pushDimArrowSvg(out1, geom.d1, eff.arrowStyle);
+              }
+              if (!eff.suppressDimLine2) {
+                out.push(`<line x1="${geom.d2.x.toFixed(3)}" y1="${(-geom.d2.y).toFixed(3)}" x2="${out2.x.toFixed(3)}" y2="${(-out2.y).toFixed(3)}" stroke="${escapeXml(dimLineClr)}" stroke-width="${sw}" fill="none" />`);
+                pushDimArrowSvg(out2, geom.d2, eff.arrowStyle2 ?? eff.arrowStyle);
+              }
+            } else {
+              if (!eff.suppressDimLine1) pushDimArrowSvg(geom.d2, geom.d1, eff.arrowStyle);
+              if (!eff.suppressDimLine2) pushDimArrowSvg(geom.d1, geom.d2, eff.arrowStyle2 ?? eff.arrowStyle);
+            }
+          }
           let deg =
             eff.textRotation === 'horizontal'
               ? 0
@@ -474,6 +525,14 @@ export function exportToSvg(
             out.push(
               `<line x1="${a.x.toFixed(3)}" y1="${(-a.y).toFixed(3)}" x2="${b.x.toFixed(3)}" y2="${(-b.y).toFixed(3)}" stroke="${escapeXml(dimLineClr)}" stroke-width="${sw}" fill="none" />`
             );
+          }
+          if (ent.subtype === 'radius' || ent.subtype === 'diameter') {
+            const radArrow = eff.leaderArrowStyle || eff.arrowStyle;
+            pushDimArrowSvg(ent.p1, ent.p2, radArrow);
+            if (ent.subtype === 'diameter') {
+              const opp = { x: 2 * ent.p1.x - ent.p2.x, y: 2 * ent.p1.y - ent.p2.y };
+              pushDimArrowSvg(ent.p1, opp, radArrow);
+            }
           }
           out.push(
             `<text x="${geom.textCenter.x.toFixed(3)}" y="${(-geom.textCenter.y).toFixed(3)}" font-size="${th.toFixed(2)}" font-family="sans-serif" fill="${escapeXml(textClr)}" text-anchor="middle" dominant-baseline="central">${escapeXml(label)}</text>`

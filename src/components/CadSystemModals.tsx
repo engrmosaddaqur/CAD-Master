@@ -28,7 +28,6 @@ import type {
   BlockRefEntity,
   BlockUnitSystem,
   CadEntity,
-  DimensionArrowStyle,
   DraftingSettings,
   DrawingDocument,
   EntityGroup,
@@ -90,6 +89,7 @@ import {
   resolveEffectiveFrameStyle,
 } from '../engine/leaderGeometry';
 import { LeaderPreviewSvg } from './LeaderEditorModal';
+import { ArrowStylePicker } from './ArrowStylePicker';
 import { FormatModalRouter, type FormatModalId } from './FormatModals';
 import { HatchDialog } from './HatchDialog';
 
@@ -183,7 +183,6 @@ const LINEWEIGHT_LIST = [
   1.58, 2.0, 2.11,
 ];
 
-const ARROW_STYLES: DimensionArrowStyle[] = ['closed', 'open', 'tick', 'dot', 'none'];
 
 const VISUAL_STYLES: Array<{ id: VisualStyleId; name: string; desc: string }> = [
   { id: '2d_wireframe', name: '2D Wireframe', desc: 'Classic sharp CAD vectors on dark drafting background.' },
@@ -1755,6 +1754,7 @@ const MLeaderStyleModal: React.FC<{
   const blockNames = useMemo(() => Object.keys(doc.blocks || {}).sort(), [doc.blocks]);
   const [selectedId, setSelectedId] = useState<string>(doc.activeMLeaderStyleId || styles[0]?.id || '');
   const [newName, setNewName] = useState('');
+  const [activeTab, setActiveTab] = useState<'format' | 'structure' | 'content'>('format');
   const active = styles.find((s) => s.id === selectedId) || styles[0];
 
   const patch = (p: Partial<MLeaderStyle>) => {
@@ -1812,10 +1812,11 @@ const MLeaderStyleModal: React.FC<{
   return (
     <SysModalShell
       title="Multileader Style Manager (MLEADERSTYLE)"
-      subtitle="Control leader line curve, arrowhead, dogleg, attachment, text frame, mask, and tag bubble options"
+      subtitle="Configure AutoCAD leader format, structure, arrowhead symbol, scale, and MText/block content"
+      width="max-w-4xl"
       onClose={onClose}
     >
-      <div className="grid grid-cols-1 md:grid-cols-[195px_1fr] gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-3">
         <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-2">
           <div className="space-y-1 max-h-72 overflow-y-auto cad-scroll">
             {styles.map((s) => (
@@ -1854,6 +1855,11 @@ const MLeaderStyleModal: React.FC<{
                     hasDogleg: true,
                     doglegLength: 300,
                     landingGap: 100,
+                    overallScale: 1,
+                    extendLeaderToText: false,
+                    breakSize: 0,
+                    blockScale: 1,
+                    blockRotation: 0,
                     textHeight: 200,
                     textColor: '#f8fafc',
                     leaderColor: 'BYLAYER',
@@ -1929,456 +1935,553 @@ const MLeaderStyleModal: React.FC<{
               isMulti
               side="right"
               doc={doc}
-              height={102}
+              height={112}
             />
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Leader Line Type</span>
-                <select
-                  value={active.leaderType || 'straight'}
-                  onChange={(e) => patch({ leaderType: e.target.value as LeaderLineType })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+            <div className="flex items-center gap-1 border-b border-[#263040] bg-[#0e1218] px-1 pt-1 rounded-t">
+              {(
+                [
+                  { id: 'format', label: 'Leader Format' },
+                  { id: 'structure', label: 'Leader Structure' },
+                  { id: 'content', label: 'Content' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`px-3 py-1.5 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                    activeTab === tab.id
+                      ? 'border-[#38bdf8] text-white bg-[#141a24]'
+                      : 'border-transparent text-[#94a3b8] hover:text-white'
+                  }`}
                 >
-                  <option value="straight">Straight</option>
-                  <option value="spline">Spline</option>
-                  <option value="none">None</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Max Leader Points</span>
-                <select
-                  value={active.maxPoints ?? 2}
-                  onChange={(e) => patch({ maxPoints: Number(e.target.value) })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                >
-                  <option value={2}>2 Points (Quick)</option>
-                  <option value={3}>3 Points (Bend)</option>
-                  <option value={0}>Unlimited (Enter)</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Arrowhead</span>
-                <select
-                  value={active.arrowStyle}
-                  onChange={(e) => patch({ arrowStyle: e.target.value as DimensionArrowStyle })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                >
-                  {ARROW_STYLES.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Arrow Size</span>
-                <input
-                  type="number"
-                  min="1"
-                  step="20"
-                  value={active.arrowSize}
-                  onChange={(e) => patch({ arrowSize: Math.max(0.1, Number(e.target.value) || 180) })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Dogleg Length</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="50"
-                  disabled={active.hasDogleg === false}
-                  value={active.doglegLength}
-                  onChange={(e) => patch({ doglegLength: Math.max(0, Number(e.target.value) || 0) })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad disabled:opacity-45"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Landing Gap</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="25"
-                  value={active.landingGap}
-                  onChange={(e) => patch({ landingGap: Math.max(0, Number(e.target.value) || 0) })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Content Type</span>
-                <select
-                  value={active.contentType}
-                  onChange={(e) => patch({ contentType: e.target.value as MLeaderStyle['contentType'] })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                >
-                  <option value="mtext">MText</option>
-                  <option value="block">Tag Bubble / Block</option>
-                  <option value="none">None</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Text Style</span>
-                <select
-                  value={active.textStyleId || doc.activeTextStyleId || 'txt_standard'}
-                  onChange={(e) => patch({ textStyleId: e.target.value })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                >
-                  {textStyles.map((ts) => (
-                    <option key={ts.id} value={ts.id}>
-                      {ts.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Text Height</span>
-                <input
-                  type="number"
-                  min="1"
-                  step="20"
-                  value={active.textHeight}
-                  onChange={(e) => patch({ textHeight: Math.max(0.1, Number(e.target.value) || 200) })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Attachment</span>
-                <select
-                  value={active.textAttachment || 'middle'}
-                  onChange={(e) => patch({ textAttachment: e.target.value as LeaderAttachmentMode })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                >
-                  <option value="top">Top Line</option>
-                  <option value="middle">Middle</option>
-                  <option value="bottom">Bottom Line</option>
-                  <option value="underline_top">Underline Top</option>
-                  <option value="underline_bottom">Underline Bottom</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Text Align</span>
-                <select
-                  value={active.textAlign || 'auto'}
-                  onChange={(e) => patch({ textAlign: e.target.value as NonNullable<MLeaderStyle['textAlign']> })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                >
-                  <option value="auto">Auto</option>
-                  <option value="left">Left</option>
-                  <option value="center">Center</option>
-                  <option value="right">Right</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Frame Style</span>
-                <select
-                  value={activeFrame}
-                  onChange={(e) => {
-                    const fs = e.target.value as LeaderFrameStyle;
-                    patch({ frameStyle: fs, boxed: fs !== 'none' });
-                  }}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                >
-                  <option value="none">None</option>
-                  <option value="rect">Rectangle</option>
-                  <option value="rounded">Rounded</option>
-                  <option value="capsule">Capsule</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Wrap Width (0 = off)</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="100"
-                  value={active.textWidth ?? 0}
-                  onChange={(e) => patch({ textWidth: Math.max(0, Number(e.target.value) || 0) })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Line Spacing</span>
-                <input
-                  type="number"
-                  min="0.8"
-                  max="3"
-                  step="0.05"
-                  value={active.lineSpacingFactor ?? 1.25}
-                  onChange={(e) =>
-                    patch({ lineSpacingFactor: Math.max(0.8, Math.min(3, Number(e.target.value) || 1.25)) })
-                  }
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Vertical Align</span>
-                <select
-                  value={active.textVerticalAlign || 'middle'}
-                  onChange={(e) => patch({ textVerticalAlign: e.target.value as 'top' | 'middle' | 'bottom' })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                >
-                  <option value="top">Top</option>
-                  <option value="middle">Middle</option>
-                  <option value="bottom">Bottom</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Arm Angle Preset</span>
-                <select
-                  value={active.leaderAnglePreset == null ? 'free' : String(active.leaderAnglePreset)}
-                  onChange={(e) =>
-                    patch({ leaderAnglePreset: e.target.value === 'free' ? null : Number(e.target.value) })
-                  }
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                >
-                  {LEADER_ANGLE_PRESETS.map((ang) => (
-                    <option key={ang === null ? 'free' : ang} value={ang === null ? 'free' : String(ang)}>
-                      {ang === null ? 'Free Angle' : `${ang}°`}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Text Rotation (°)</span>
-                <select
-                  value={String(active.textRotation ?? 0)}
-                  onChange={(e) => patch({ textRotation: Number(e.target.value) || 0 })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
-                >
-                  {LEADER_TEXT_ROTATION_PRESETS.map((ang) => (
-                    <option key={ang} value={String(ang)}>
-                      {ang}°
-                    </option>
-                  ))}
-                  {!LEADER_TEXT_ROTATION_PRESETS.includes(active.textRotation ?? 0) && (
-                    <option value={String(active.textRotation ?? 0)}>{active.textRotation}°</option>
-                  )}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Default Text</span>
-                <input
-                  type="text"
-                  value={active.defaultText || ''}
-                  placeholder="DETAIL CALLOUT"
-                  onChange={(e) => patch({ defaultText: e.target.value })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Prefix Field</span>
-                <input
-                  type="text"
-                  value={active.textPrefix || ''}
-                  placeholder="e.g. NOTE: "
-                  onChange={(e) => patch({ textPrefix: e.target.value })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Suffix Field</span>
-                <input
-                  type="text"
-                  value={active.textSuffix || ''}
-                  placeholder="e.g.  (TYP.)"
-                  onChange={(e) => patch({ textSuffix: e.target.value })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#94a3b8]">Affix Scope</span>
-                <select
-                  value={active.prefixSuffixMode || 'callout'}
-                  onChange={(e) => patch({ prefixSuffixMode: e.target.value as LeaderPrefixSuffixMode })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                >
-                  <option value="callout">Whole Callout</option>
-                  <option value="each_line">Every Line</option>
-                </select>
-              </label>
+                  {tab.label}
+                </button>
+              ))}
+            </div>
 
-              {active.contentType === 'block' && (
-                <>
+            {activeTab === 'format' && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-[11px]">
+                <label className="space-y-1">
+                  <span className="text-[#94a3b8]">Leader Line Type</span>
+                  <select
+                    value={active.leaderType || 'straight'}
+                    onChange={(e) => patch({ leaderType: e.target.value as LeaderLineType })}
+                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  >
+                    <option value="straight">Straight</option>
+                    <option value="spline">Spline</option>
+                    <option value="none">None</option>
+                  </select>
+                </label>
+                <div className="space-y-1">
+                  <span className="text-[#94a3b8] block">Arrowhead Symbol</span>
+                  <ArrowStylePicker
+                    ariaLabel="Multileader Arrowhead Symbol"
+                    value={active.hasArrowhead !== false ? active.arrowStyle : 'none'}
+                    onChange={(v) => patch({ arrowStyle: v, hasArrowhead: v !== 'none' })}
+                  />
+                </div>
+                <label className="space-y-1">
+                  <span className="text-[#94a3b8]">Arrow Size</span>
+                  <input
+                    type="number"
+                    min="0.1"
+                    step="20"
+                    value={active.arrowSize}
+                    onChange={(e) => patch({ arrowSize: Math.max(0.05, Number(e.target.value) || 180) })}
+                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[#94a3b8]">Break Size</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="10"
+                    value={active.breakSize ?? 0}
+                    onChange={(e) => patch({ breakSize: Math.max(0, Number(e.target.value) || 0) })}
+                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                  />
+                </label>
+                <div className="space-y-1">
+                  <span className="text-[#94a3b8] block">Leader Color</span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      value={active.leaderColor.startsWith('#') ? active.leaderColor : '#38bdf8'}
+                      onChange={(e) => patch({ leaderColor: e.target.value })}
+                      className="w-7 h-6 bg-[#0e1116] border border-[#333c4d] rounded p-0.5 cursor-pointer"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => patch({ leaderColor: 'BYLAYER' })}
+                      className={`px-2 py-1 rounded text-[10px] border ${
+                        active.leaderColor === 'BYLAYER'
+                          ? 'border-[#38bdf8] bg-[#38bdf8]/15 text-white'
+                          : 'border-[#333c4d] text-[#94a3b8]'
+                      }`}
+                    >
+                      ByLayer
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-end pb-1">
+                  <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1]">
+                    <input
+                      type="checkbox"
+                      checked={active.hasArrowhead !== false}
+                      onChange={(e) => patch({ hasArrowhead: e.target.checked })}
+                    />
+                    <span>Show Arrowhead</span>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'structure' && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-[11px]">
+                <label className="space-y-1">
+                  <span className="text-[#94a3b8]">Max Leader Points</span>
+                  <select
+                    value={active.maxPoints ?? 2}
+                    onChange={(e) => patch({ maxPoints: Number(e.target.value) })}
+                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  >
+                    <option value={2}>2 Points (Quick)</option>
+                    <option value={3}>3 Points (Bend)</option>
+                    <option value={0}>Unlimited (Enter)</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[#94a3b8]">Arm Angle Preset</span>
+                  <select
+                    value={active.leaderAnglePreset == null ? 'free' : String(active.leaderAnglePreset)}
+                    onChange={(e) =>
+                      patch({ leaderAnglePreset: e.target.value === 'free' ? null : Number(e.target.value) })
+                    }
+                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  >
+                    {LEADER_ANGLE_PRESETS.map((ang) => (
+                      <option key={ang === null ? 'free' : ang} value={ang === null ? 'free' : String(ang)}>
+                        {ang === null ? 'Free Angle' : `${ang}°`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[#94a3b8]">Overall Scale</span>
+                  <input
+                    type="number"
+                    min="0.05"
+                    step="0.25"
+                    value={active.overallScale ?? 1}
+                    onChange={(e) => patch({ overallScale: Math.max(0.05, Number(e.target.value) || 1) })}
+                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[#94a3b8]">Dogleg Distance</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="50"
+                    disabled={active.hasDogleg === false}
+                    value={active.doglegLength}
+                    onChange={(e) => patch({ doglegLength: Math.max(0, Number(e.target.value) || 0) })}
+                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums disabled:opacity-45"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[#94a3b8]">Landing Gap</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="25"
+                    value={active.landingGap}
+                    onChange={(e) => patch({ landingGap: Math.max(0, Number(e.target.value) || 0) })}
+                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                  />
+                </label>
+                <div className="flex flex-col justify-end gap-1.5 pb-0.5">
+                  <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1]">
+                    <input
+                      type="checkbox"
+                      checked={active.hasDogleg !== false}
+                      onChange={(e) => patch({ hasDogleg: e.target.checked })}
+                    />
+                    <span>Include Dogleg Landing</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1]">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(active.annotative)}
+                      onChange={(e) => patch({ annotative: e.target.checked })}
+                    />
+                    <span>Annotative Scale</span>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'content' && (
+              <div className="space-y-3 text-[11px]">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Tag Shape</span>
+                    <span className="text-[#94a3b8]">Multileader Type</span>
                     <select
-                      value={active.tagShape || 'circle'}
-                      onChange={(e) => patch({ tagShape: e.target.value as LeaderTagShape })}
+                      value={active.contentType}
+                      onChange={(e) => patch({ contentType: e.target.value as MLeaderStyle['contentType'] })}
                       className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
                     >
-                      <option value="circle">Circle</option>
-                      <option value="hexagon">Hexagon</option>
-                      <option value="square">Square</option>
-                      <option value="triangle">Triangle</option>
-                      <option value="diamond">Diamond</option>
-                      <option value="slot">Slot</option>
-                      <option value="block">Drawing Block</option>
+                      <option value="mtext">MText</option>
+                      <option value="block">Tag Bubble / Block</option>
+                      <option value="none">None</option>
                     </select>
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[#94a3b8]">Tag Size</span>
+                    <span className="text-[#94a3b8]">Text Style</span>
+                    <select
+                      value={active.textStyleId || doc.activeTextStyleId || 'txt_standard'}
+                      onChange={(e) => patch({ textStyleId: e.target.value })}
+                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                    >
+                      {textStyles.map((ts) => (
+                        <option key={ts.id} value={ts.id}>
+                          {ts.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#94a3b8]">Text Height</span>
                     <input
                       type="number"
-                      min="1"
+                      min="0.1"
                       step="20"
-                      value={active.tagSize ?? Math.round(active.textHeight * 1.1)}
-                      onChange={(e) => patch({ tagSize: Math.max(0.1, Number(e.target.value) || active.textHeight) })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                      value={active.textHeight}
+                      onChange={(e) => patch({ textHeight: Math.max(0.05, Number(e.target.value) || 200) })}
+                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
                     />
                   </label>
-                  {active.tagShape === 'block' && (
-                    <label className="space-y-1">
-                      <span className="text-[#94a3b8]">Block Name</span>
-                      <select
-                        value={active.blockName || ''}
-                        onChange={(e) => patch({ blockName: e.target.value || undefined })}
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                      >
-                        <option value="">-- Select block --</option>
-                        {blockNames.map((bn) => (
-                          <option key={bn} value={bn}>
-                            {bn}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                </>
-              )}
-            </div>
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1.5 border-t border-[#242c39] text-[11px]">
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={active.hasArrowhead !== false}
-                  onChange={(e) => patch({ hasArrowhead: e.target.checked })}
-                />
-                <span>Arrowhead</span>
-              </label>
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={active.hasDogleg !== false}
-                  onChange={(e) => patch({ hasDogleg: e.target.checked })}
-                />
-                <span>Dogleg</span>
-              </label>
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(active.backgroundMask)}
-                  onChange={(e) => patch({ backgroundMask: e.target.checked })}
-                />
-                <span>Background Mask</span>
-              </label>
-              {active.backgroundMask && (
-                <div className="flex items-center gap-1">
-                  <input
-                    type="color"
-                    value={active.backgroundMaskColor?.startsWith('#') ? active.backgroundMaskColor : '#0e1116'}
-                    onChange={(e) => patch({ backgroundMaskColor: e.target.value })}
-                    className="w-6 h-5 bg-transparent border-0 cursor-pointer"
-                  />
-                  {active.backgroundMaskColor && (
-                    <button
-                      type="button"
-                      onClick={() => patch({ backgroundMaskColor: undefined })}
-                      className="text-[10px] text-[#94a3b8] hover:text-white underline"
-                    >
-                      Auto
-                    </button>
+                  {active.contentType === 'mtext' && (
+                    <>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Leader Connection</span>
+                        <select
+                          value={active.textAttachment || 'middle'}
+                          onChange={(e) => patch({ textAttachment: e.target.value as LeaderAttachmentMode })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                        >
+                          <option value="top">Middle of Top Line</option>
+                          <option value="middle">Middle of Text</option>
+                          <option value="bottom">Middle of Bottom Line</option>
+                          <option value="underline_top">Underline Top Line</option>
+                          <option value="underline_bottom">Underline Bottom Line</option>
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Text Justification</span>
+                        <select
+                          value={active.textAlign || 'auto'}
+                          onChange={(e) => patch({ textAlign: e.target.value as NonNullable<MLeaderStyle['textAlign']> })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                        >
+                          <option value="auto">Auto</option>
+                          <option value="left">Left</option>
+                          <option value="center">Center</option>
+                          <option value="right">Right</option>
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Frame Style</span>
+                        <select
+                          value={activeFrame}
+                          onChange={(e) => {
+                            const fs = e.target.value as LeaderFrameStyle;
+                            patch({ frameStyle: fs, boxed: fs !== 'none' });
+                          }}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                        >
+                          <option value="none">None</option>
+                          <option value="rect">Rectangle</option>
+                          <option value="rounded">Rounded</option>
+                          <option value="capsule">Capsule</option>
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Wrap Width (0 = off)</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="100"
+                          value={active.textWidth ?? 0}
+                          onChange={(e) => patch({ textWidth: Math.max(0, Number(e.target.value) || 0) })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Line Spacing</span>
+                        <input
+                          type="number"
+                          min="0.8"
+                          max="3"
+                          step="0.05"
+                          value={active.lineSpacingFactor ?? 1.25}
+                          onChange={(e) =>
+                            patch({ lineSpacingFactor: Math.max(0.8, Math.min(3, Number(e.target.value) || 1.25)) })
+                          }
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Text Rotation (°)</span>
+                        <select
+                          value={String(active.textRotation ?? 0)}
+                          onChange={(e) => patch({ textRotation: Number(e.target.value) || 0 })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                        >
+                          {LEADER_TEXT_ROTATION_PRESETS.map((ang) => (
+                            <option key={ang} value={String(ang)}>
+                              {ang}°
+                            </option>
+                          ))}
+                          {!LEADER_TEXT_ROTATION_PRESETS.includes(active.textRotation ?? 0) && (
+                            <option value={String(active.textRotation ?? 0)}>{active.textRotation}°</option>
+                          )}
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Default Text</span>
+                        <input
+                          type="text"
+                          value={active.defaultText || ''}
+                          placeholder="DETAIL CALLOUT"
+                          onChange={(e) => patch({ defaultText: e.target.value })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Prefix Field</span>
+                        <input
+                          type="text"
+                          value={active.textPrefix || ''}
+                          placeholder="e.g. NOTE: "
+                          onChange={(e) => patch({ textPrefix: e.target.value })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Suffix Field</span>
+                        <input
+                          type="text"
+                          value={active.textSuffix || ''}
+                          placeholder="e.g.  (TYP.)"
+                          onChange={(e) => patch({ textSuffix: e.target.value })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Affix Scope</span>
+                        <select
+                          value={active.prefixSuffixMode || 'callout'}
+                          onChange={(e) => patch({ prefixSuffixMode: e.target.value as LeaderPrefixSuffixMode })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                        >
+                          <option value="callout">Whole Callout</option>
+                          <option value="each_line">Every Line</option>
+                        </select>
+                      </label>
+                    </>
+                  )}
+
+                  {active.contentType === 'block' && (
+                    <>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Tag / Block Shape</span>
+                        <select
+                          value={active.tagShape || 'circle'}
+                          onChange={(e) => patch({ tagShape: e.target.value as LeaderTagShape })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                        >
+                          <option value="circle">Circle Bubble</option>
+                          <option value="hexagon">Hexagon Tag</option>
+                          <option value="square">Square Box</option>
+                          <option value="triangle">Triangle Callout</option>
+                          <option value="diamond">Diamond Mark</option>
+                          <option value="slot">Slot / Stadium</option>
+                          <option value="block">Drawing Block</option>
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Tag Size</span>
+                        <input
+                          type="number"
+                          min="0.1"
+                          step="20"
+                          value={active.tagSize ?? Math.round(active.textHeight * 1.1)}
+                          onChange={(e) => patch({ tagSize: Math.max(0.1, Number(e.target.value) || active.textHeight) })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Block Scale</span>
+                        <input
+                          type="number"
+                          min="0.05"
+                          step="0.25"
+                          value={active.blockScale ?? 1}
+                          onChange={(e) => patch({ blockScale: Math.max(0.05, Number(e.target.value) || 1) })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Block Rotation (°)</span>
+                        <input
+                          type="number"
+                          step="15"
+                          value={active.blockRotation ?? 0}
+                          onChange={(e) => patch({ blockRotation: Number(e.target.value) || 0 })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[#94a3b8]">Default Tag Value</span>
+                        <input
+                          type="text"
+                          value={active.defaultText || ''}
+                          placeholder="A1"
+                          onChange={(e) => patch({ defaultText: e.target.value })}
+                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+                        />
+                      </label>
+                      {active.tagShape === 'block' && (
+                        <label className="space-y-1">
+                          <span className="text-[#94a3b8]">Source Block</span>
+                          <select
+                            value={active.blockName || ''}
+                            onChange={(e) => patch({ blockName: e.target.value || undefined })}
+                            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                          >
+                            <option value="">-- Select block --</option>
+                            {blockNames.map((bn) => (
+                              <option key={bn} value={bn}>
+                                {bn}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </>
                   )}
                 </div>
-              )}
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(active.annotative)}
-                  onChange={(e) => patch({ annotative: e.target.checked })}
-                />
-                <span>Annotative</span>
-              </label>
-              <div className="flex items-center gap-1">
-                <span className="text-[#94a3b8]">Leader:</span>
-                <input
-                  type="color"
-                  value={active.leaderColor.startsWith('#') ? active.leaderColor : '#38bdf8'}
-                  onChange={(e) => patch({ leaderColor: e.target.value })}
-                  className="w-6 h-5 bg-transparent border-0 cursor-pointer"
-                />
-                <button
-                  type="button"
-                  onClick={() => patch({ leaderColor: 'BYLAYER' })}
-                  className={`px-1.5 py-0.5 rounded text-[10px] border ${
-                    active.leaderColor === 'BYLAYER'
-                      ? 'border-[#38bdf8] text-white'
-                      : 'border-[#333c4d] text-[#94a3b8]'
-                  }`}
-                >
-                  ByLayer
-                </button>
+
+                {active.contentType !== 'none' && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2 border-t border-[#242c39]">
+                    {active.contentType === 'mtext' && (
+                      <label className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(active.extendLeaderToText)}
+                          onChange={(e) => patch({ extendLeaderToText: e.target.checked })}
+                        />
+                        <span>Extend Leader to Text</span>
+                      </label>
+                    )}
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(active.backgroundMask)}
+                        onChange={(e) => patch({ backgroundMask: e.target.checked })}
+                      />
+                      <span>Background Mask</span>
+                    </label>
+                    {active.backgroundMask && (
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="color"
+                          value={active.backgroundMaskColor?.startsWith('#') ? active.backgroundMaskColor : '#0e1116'}
+                          onChange={(e) => patch({ backgroundMaskColor: e.target.value })}
+                          className="w-6 h-5 bg-transparent border-0 cursor-pointer"
+                        />
+                        {active.backgroundMaskColor && (
+                          <button
+                            type="button"
+                            onClick={() => patch({ backgroundMaskColor: undefined })}
+                            className="text-[10px] text-[#94a3b8] hover:text-white underline"
+                          >
+                            Auto
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {active.contentType === 'mtext' && (
+                      <div className="flex items-center gap-1">
+                        <span className="text-[#94a3b8] mr-0.5">Format:</span>
+                        <button
+                          type="button"
+                          onClick={() => patch({ fontBold: !active.fontBold })}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                            active.fontBold ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
+                          }`}
+                        >
+                          B
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => patch({ fontItalic: !active.fontItalic })}
+                          className={`px-1.5 py-0.5 rounded text-[10px] italic border ${
+                            active.fontItalic ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
+                          }`}
+                        >
+                          I
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => patch({ fontUnderline: !active.fontUnderline })}
+                          className={`px-1.5 py-0.5 rounded text-[10px] underline border ${
+                            active.fontUnderline ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
+                          }`}
+                        >
+                          U
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => patch({ fontStrikethrough: !active.fontStrikethrough })}
+                          className={`px-1.5 py-0.5 rounded text-[10px] line-through border ${
+                            active.fontStrikethrough ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
+                          }`}
+                        >
+                          S
+                        </button>
+                      </div>
+                    )}
+                    <div className="flex items-center gap-1">
+                      <span className="text-[#94a3b8]">Text Color:</span>
+                      <input
+                        type="color"
+                        value={active.textColor.startsWith('#') ? active.textColor : '#f8fafc'}
+                        onChange={(e) => patch({ textColor: e.target.value })}
+                        className="w-6 h-5 bg-transparent border-0 cursor-pointer"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => patch({ textColor: 'BYLAYER' })}
+                        className={`px-1.5 py-0.5 rounded text-[10px] border ${
+                          active.textColor === 'BYLAYER'
+                            ? 'border-[#38bdf8] text-white'
+                            : 'border-[#333c4d] text-[#94a3b8]'
+                        }`}
+                      >
+                        ByLayer
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="flex items-center gap-1">
-                <span className="text-[#94a3b8] mr-0.5">Format:</span>
-                <button
-                  type="button"
-                  onClick={() => patch({ fontBold: !active.fontBold })}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
-                    active.fontBold ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
-                  }`}
-                >
-                  B
-                </button>
-                <button
-                  type="button"
-                  onClick={() => patch({ fontItalic: !active.fontItalic })}
-                  className={`px-1.5 py-0.5 rounded text-[10px] italic border ${
-                    active.fontItalic ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
-                  }`}
-                >
-                  I
-                </button>
-                <button
-                  type="button"
-                  onClick={() => patch({ fontUnderline: !active.fontUnderline })}
-                  className={`px-1.5 py-0.5 rounded text-[10px] underline border ${
-                    active.fontUnderline ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
-                  }`}
-                >
-                  U
-                </button>
-                <button
-                  type="button"
-                  onClick={() => patch({ fontStrikethrough: !active.fontStrikethrough })}
-                  className={`px-1.5 py-0.5 rounded text-[10px] line-through border ${
-                    active.fontStrikethrough ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
-                  }`}
-                >
-                  S
-                </button>
-              </div>
-              <div className="flex items-center gap-1">
-                <span className="text-[#94a3b8]">Text:</span>
-                <input
-                  type="color"
-                  value={active.textColor.startsWith('#') ? active.textColor : '#f8fafc'}
-                  onChange={(e) => patch({ textColor: e.target.value })}
-                  className="w-6 h-5 bg-transparent border-0 cursor-pointer"
-                />
-                <button
-                  type="button"
-                  onClick={() => patch({ textColor: 'BYLAYER' })}
-                  className={`px-1.5 py-0.5 rounded text-[10px] border ${
-                    active.textColor === 'BYLAYER'
-                      ? 'border-[#38bdf8] text-white'
-                      : 'border-[#333c4d] text-[#94a3b8]'
-                  }`}
-                >
-                  ByLayer
-                </button>
-              </div>
-            </div>
+            )}
           </div>
         )}
       </div>

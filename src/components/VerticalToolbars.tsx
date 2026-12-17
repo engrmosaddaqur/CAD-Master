@@ -82,7 +82,7 @@ const ToolUsageCard: React.FC<{ hovered: HoveredToolState | null }> = ({ hovered
           ? { right: Math.max(8, hovered.left), top: hovered.top }
           : { left: Math.max(8, hovered.left), top: hovered.top }
       }
-      className="fixed z-50 w-64 pointer-events-none bg-[#181c24]/95 backdrop-blur-xs border border-[#3d4758] rounded-md shadow-2xl p-2.5 text-[11px] space-y-1.5"
+      className="fixed z-50 w-64 pointer-events-none bg-[#181c24]/95 backdrop-blur-xs border border-[#3d4758] rounded-md shadow-2xl p-2.5 text-[11px] space-y-1.5 cad-anim-toast"
     >
       <div className="flex items-center justify-between gap-2 border-b border-[#2e3543] pb-1">
         <span className="font-semibold text-white truncate">{hoveredDef.label}</span>

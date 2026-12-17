@@ -665,9 +665,11 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
         }
         break;
       }
-      case 'dimension':
+      case 'dimension': {
+        const dStyle = doc.dimStyles.find((ds) => ds.id === ent.styleId);
         pair(0, 'DIMENSION');
         writeCommon();
+        if (dStyle?.name) pair(3, dStyle.name);
         pair(10, ent.textPos.x.toFixed(6));
         pair(20, ent.textPos.y.toFixed(6));
         pair(11, ent.textPos.x.toFixed(6));
@@ -695,7 +697,38 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
                     : 0
         );
         if (ent.overrideText) pair(1, ent.overrideText);
+        const dimMeta: Record<string, unknown> = {
+          ...(ent.styleId ? { styleId: ent.styleId } : {}),
+          ...(ent.arrowStyle ? { arrowStyle: ent.arrowStyle } : {}),
+          ...(ent.arrowStyle2 ? { arrowStyle2: ent.arrowStyle2 } : {}),
+          ...(ent.leaderArrowStyle ? { leaderArrowStyle: ent.leaderArrowStyle } : {}),
+          ...(ent.arrowSize !== undefined ? { arrowSize: ent.arrowSize } : {}),
+          ...(ent.textHeight !== undefined ? { textHeight: ent.textHeight } : {}),
+          ...(ent.overallScale !== undefined ? { overallScale: ent.overallScale } : {}),
+          ...(ent.textPrefix ? { textPrefix: ent.textPrefix } : {}),
+          ...(ent.textSuffix ? { textSuffix: ent.textSuffix } : {}),
+          ...(ent.textPlacement ? { textPlacement: ent.textPlacement } : {}),
+          ...(ent.textRotation ? { textRotation: ent.textRotation } : {}),
+          ...(ent.toleranceMode ? { toleranceMode: ent.toleranceMode } : {}),
+          ...(ent.toleranceUpper !== undefined ? { toleranceUpper: ent.toleranceUpper } : {}),
+          ...(ent.toleranceLower !== undefined ? { toleranceLower: ent.toleranceLower } : {}),
+          ...(ent.zeroSuppressionLeading ? { zeroSuppressionLeading: true } : {}),
+          ...(ent.zeroSuppressionTrailing ? { zeroSuppressionTrailing: true } : {}),
+          ...(ent.dimLineColor ? { dimLineColor: ent.dimLineColor } : {}),
+          ...(ent.extLineColor ? { extLineColor: ent.extLineColor } : {}),
+          ...(ent.textColor ? { textColor: ent.textColor } : {}),
+          ...(ent.flipArrows ? { flipArrows: true } : {}),
+          ...(ent.suppressDimLine1 ? { suppressDimLine1: true } : {}),
+          ...(ent.suppressDimLine2 ? { suppressDimLine2: true } : {}),
+          ...(ent.suppressExtLine1 ? { suppressExtLine1: true } : {}),
+          ...(ent.suppressExtLine2 ? { suppressExtLine2: true } : {}),
+        };
+        if (Object.keys(dimMeta).length > 0) {
+          pair(1001, 'CADMASTER_DIM');
+          pair(1000, JSON.stringify(dimMeta));
+        }
         break;
+      }
       case 'hatch': {
         pair(0, 'HATCH');
         writeCommon();
@@ -798,6 +831,11 @@ export function exportToDxf(doc: DrawingDocument, options?: DxfExportOptions): D
           textColor: ent.textColor,
           leaderColor: ent.leaderColor,
           textHeight: ent.textHeight,
+          overallScale: ent.overallScale,
+          extendLeaderToText: ent.extendLeaderToText,
+          breakSize: ent.breakSize,
+          blockScale: ent.blockScale,
+          blockRotation: ent.blockRotation,
         });
         pair(0, 'LEADER');
         writeCommon();
@@ -1242,6 +1280,16 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
                     ? 'ordinate'
                     : 'linear';
         const hasP3 = props.some((pr) => pr.code === 15);
+        const cmDimIdx = props.findIndex((pr) => pr.code === 1001 && pr.value === 'CADMASTER_DIM');
+        const cmDimJson = cmDimIdx >= 0 ? props.slice(cmDimIdx + 1).find((pr) => pr.code === 1000)?.value : undefined;
+        let dimMeta: Record<string, unknown> | null = null;
+        if (cmDimJson) {
+          try {
+            dimMeta = JSON.parse(cmDimJson) as Record<string, unknown>;
+          } catch {
+            dimMeta = null;
+          }
+        }
         return {
           entity: {
             ...base,
@@ -1254,7 +1302,30 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
             ordinateAxis: dimType === 6 ? ((rawFlag & 64) === 64 ? 'X' : 'Y') : undefined,
             textPos: { x: num(11, num(10)), y: num(21, num(20)) },
             overrideText: first(1) || undefined,
-            styleId: 'dim_iso25',
+            styleId: typeof dimMeta?.styleId === 'string' ? dimMeta.styleId : 'dim_iso25',
+            ...(dimMeta?.arrowStyle ? { arrowStyle: dimMeta.arrowStyle as Extract<CadEntity, { type: 'dimension' }>['arrowStyle'] } : {}),
+            ...(dimMeta?.arrowStyle2 ? { arrowStyle2: dimMeta.arrowStyle2 as Extract<CadEntity, { type: 'dimension' }>['arrowStyle2'] } : {}),
+            ...(dimMeta?.leaderArrowStyle ? { leaderArrowStyle: dimMeta.leaderArrowStyle as Extract<CadEntity, { type: 'dimension' }>['leaderArrowStyle'] } : {}),
+            ...(typeof dimMeta?.arrowSize === 'number' ? { arrowSize: dimMeta.arrowSize } : {}),
+            ...(typeof dimMeta?.textHeight === 'number' ? { textHeight: dimMeta.textHeight } : {}),
+            ...(typeof dimMeta?.overallScale === 'number' ? { overallScale: dimMeta.overallScale } : {}),
+            ...(typeof dimMeta?.textPrefix === 'string' ? { textPrefix: dimMeta.textPrefix } : {}),
+            ...(typeof dimMeta?.textSuffix === 'string' ? { textSuffix: dimMeta.textSuffix } : {}),
+            ...(dimMeta?.textPlacement ? { textPlacement: dimMeta.textPlacement as 'above' | 'centered' | 'below' } : {}),
+            ...(dimMeta?.textRotation ? { textRotation: dimMeta.textRotation as 'aligned' | 'horizontal' | 'custom' } : {}),
+            ...(dimMeta?.toleranceMode ? { toleranceMode: dimMeta.toleranceMode as Extract<CadEntity, { type: 'dimension' }>['toleranceMode'] } : {}),
+            ...(typeof dimMeta?.toleranceUpper === 'number' ? { toleranceUpper: dimMeta.toleranceUpper } : {}),
+            ...(typeof dimMeta?.toleranceLower === 'number' ? { toleranceLower: dimMeta.toleranceLower } : {}),
+            ...(typeof dimMeta?.zeroSuppressionLeading === 'boolean' ? { zeroSuppressionLeading: dimMeta.zeroSuppressionLeading } : {}),
+            ...(typeof dimMeta?.zeroSuppressionTrailing === 'boolean' ? { zeroSuppressionTrailing: dimMeta.zeroSuppressionTrailing } : {}),
+            ...(typeof dimMeta?.dimLineColor === 'string' ? { dimLineColor: dimMeta.dimLineColor } : {}),
+            ...(typeof dimMeta?.extLineColor === 'string' ? { extLineColor: dimMeta.extLineColor } : {}),
+            ...(typeof dimMeta?.textColor === 'string' ? { textColor: dimMeta.textColor } : {}),
+            ...(typeof dimMeta?.flipArrows === 'boolean' ? { flipArrows: dimMeta.flipArrows } : {}),
+            ...(typeof dimMeta?.suppressDimLine1 === 'boolean' ? { suppressDimLine1: dimMeta.suppressDimLine1 } : {}),
+            ...(typeof dimMeta?.suppressDimLine2 === 'boolean' ? { suppressDimLine2: dimMeta.suppressDimLine2 } : {}),
+            ...(typeof dimMeta?.suppressExtLine1 === 'boolean' ? { suppressExtLine1: dimMeta.suppressExtLine1 } : {}),
+            ...(typeof dimMeta?.suppressExtLine2 === 'boolean' ? { suppressExtLine2: dimMeta.suppressExtLine2 } : {}),
           },
           nextIdx: j,
         };
@@ -1436,6 +1507,11 @@ export function importFromDxf(dxfText: string, filename = 'Imported.dxf'): DxfCo
           ...(typeof meta?.backgroundMaskColor === 'string' ? { backgroundMaskColor: meta.backgroundMaskColor } : {}),
           ...(typeof meta?.textColor === 'string' ? { textColor: meta.textColor } : {}),
           ...(typeof meta?.leaderColor === 'string' ? { leaderColor: meta.leaderColor } : {}),
+          ...(typeof meta?.overallScale === 'number' ? { overallScale: meta.overallScale } : {}),
+          ...(typeof meta?.extendLeaderToText === 'boolean' ? { extendLeaderToText: meta.extendLeaderToText } : {}),
+          ...(typeof meta?.breakSize === 'number' ? { breakSize: meta.breakSize } : {}),
+          ...(typeof meta?.blockScale === 'number' ? { blockScale: meta.blockScale } : {}),
+          ...(typeof meta?.blockRotation === 'number' ? { blockRotation: meta.blockRotation } : {}),
         };
         if (meta && typeof meta.gid === 'string') {
           leaderGroupMap.set(meta.gid, leaderEnt);

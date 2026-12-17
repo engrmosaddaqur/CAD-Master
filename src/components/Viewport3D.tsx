@@ -28,6 +28,10 @@ import {
   InCanvasViewportControls,
   STYLE_3D_OPTIONS,
 } from './ViewportHudControls';
+import {
+  easeOutCubic,
+  interpolateSphericalOffset3D,
+} from '../engine/cameraAnimation';
 
 export interface Viewport3DProps {
   doc: DrawingDocument;
@@ -47,6 +51,8 @@ export interface Viewport3DProps {
   sectionPlane: { enabled: boolean; axis: 'x' | 'y' | 'z'; offset: number; flipped: boolean };
   onSectionPlaneChange: (sec: { enabled: boolean; axis: 'x' | 'y' | 'z'; offset: number; flipped: boolean }) => void;
   viewPresetRequest?: { preset: Cad3DViewPreset; seq: number } | null;
+  continuousOrbit?: boolean;
+  onContinuousOrbitChange?: (orbiting: boolean) => void;
   onRunCommand: (cmd: CadCommandId) => void;
   isSplitPane?: boolean;
   onSwitchModuleMode?: (mode: WorkspaceModuleMode) => void;
@@ -67,6 +73,7 @@ const _center = new THREE.Vector3();
 const _size = new THREE.Vector3();
 const _targetPos = new THREE.Vector3();
 const _targetLook = new THREE.Vector3();
+const _yAxis = new THREE.Vector3(0, 1, 0);
 
 function detectSoftwareWebGLRenderer(): boolean {
   if (typeof document === 'undefined') return false;
@@ -302,6 +309,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   sectionPlane,
   onSectionPlaneChange,
   viewPresetRequest,
+  continuousOrbit,
+  onContinuousOrbitChange,
   onRunCommand,
   isSplitPane,
   onSwitchModuleMode,
@@ -319,6 +328,25 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [dockExpanded, setDockExpanded] = useState(true);
   const [activePresetLabel, setActivePresetLabel] = useState<string>('SW Isometric');
   const [compassDeg, setCompassDeg] = useState<number>(45);
+  const [localTurntable, setLocalTurntable] = useState(false);
+  const isTurntableActive = continuousOrbit ?? localTurntable;
+  const turntableRef = useRef(isTurntableActive);
+  turntableRef.current = isTurntableActive;
+  const turntableLastTsRef = useRef<number>(0);
+  const onContinuousOrbitRef = useRef(onContinuousOrbitChange);
+  onContinuousOrbitRef.current = onContinuousOrbitChange;
+  const reducedMotionRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotionRef.current = mq.matches;
+    const onChange = (ev: MediaQueryListEvent) => {
+      reducedMotionRef.current = ev.matches;
+    };
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
 
   const isSoftwareGlRef = useRef<boolean>(detectSoftwareWebGLRenderer());
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -335,7 +363,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const clippingPlaneRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(0, -1, 0), 100));
   const needsRenderRef = useRef<boolean>(false);
   const rafRef = useRef<number | null>(null);
-  const animCameraRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
+  const animCameraRef = useRef<{
+    startOffset: THREE.Vector3;
+    endOffset: THREE.Vector3;
+    startTarget: THREE.Vector3;
+    endTarget: THREE.Vector3;
+    startTime: number;
+    durationMs: number;
+  } | null>(null);
   const orthoHalfHeightRef = useRef<number>(60);
   const initialFramedRef = useRef<boolean>(false);
 
@@ -361,18 +396,43 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       if (!renderer || !scene || !cam || !orbit) return;
 
       let keepAnimating = false;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       if (animCameraRef.current) {
-        const dest = animCameraRef.current;
-        cam.position.lerp(dest.pos, 0.22);
-        orbit.target.lerp(dest.target, 0.22);
-        if (cam.position.distanceTo(dest.pos) < 0.05 && orbit.target.distanceTo(dest.target) < 0.05) {
-          cam.position.copy(dest.pos);
-          orbit.target.copy(dest.target);
+        const anim = animCameraRef.current;
+        const rawT = reducedMotionRef.current
+          ? 1
+          : Math.min(1, Math.max(0, (now - anim.startTime) / anim.durationMs));
+        const easeT = easeOutCubic(rawT);
+        const nextTarget = anim.startTarget.clone().lerp(anim.endTarget, easeT);
+        const nextOffset = interpolateSphericalOffset3D(
+          anim.startOffset,
+          anim.endOffset,
+          rawT,
+          easeOutCubic
+        );
+        orbit.target.copy(nextTarget);
+        cam.position.set(
+          nextTarget.x + nextOffset.x,
+          nextTarget.y + nextOffset.y,
+          nextTarget.z + nextOffset.z
+        );
+        if (rawT >= 1) {
           animCameraRef.current = null;
         } else {
           keepAnimating = true;
         }
         orbit.update();
+      } else if (turntableRef.current && !reducedMotionRef.current) {
+        const prevTs = turntableLastTsRef.current || now;
+        const dtSec = Math.min(0.05, Math.max(0, (now - prevTs) / 1000));
+        turntableLastTsRef.current = now;
+        const offset = cam.position.clone().sub(orbit.target);
+        offset.applyAxisAngle(_yAxis, dtSec * 0.48);
+        cam.position.copy(orbit.target).add(offset);
+        orbit.update();
+        keepAnimating = true;
+      } else {
+        turntableLastTsRef.current = 0;
       }
 
       if (needsRenderRef.current || keepAnimating) {
@@ -398,6 +458,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
     });
   }, []);
+
+  useEffect(() => {
+    if (isTurntableActive) {
+      turntableLastTsRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      scheduleRender();
+    } else {
+      turntableLastTsRef.current = 0;
+    }
+  }, [isTurntableActive, scheduleRender]);
 
   const applyViewPreset = useCallback(
     (preset: Cad3DViewPreset, immediate = false) => {
@@ -468,13 +537,24 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         }
       }
 
-      if (immediate) {
+      if (immediate || reducedMotionRef.current) {
         cam.position.copy(_targetPos);
         orbitRef.current.target.copy(_targetLook);
         orbitRef.current.update();
         animCameraRef.current = null;
       } else {
-        animCameraRef.current = { pos: _targetPos.clone(), target: _targetLook.clone() };
+        const startTarget = orbitRef.current.target.clone();
+        const startOffset = cam.position.clone().sub(startTarget);
+        const endTarget = _targetLook.clone();
+        const endOffset = _targetPos.clone().sub(_targetLook);
+        animCameraRef.current = {
+          startOffset,
+          endOffset,
+          startTarget,
+          endTarget,
+          startTime: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+          durationMs: 340,
+        };
       }
       scheduleRender();
     },
@@ -486,12 +566,25 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const cam = activeCameraRef.current;
       const orbit = orbitRef.current;
       if (!cam || !orbit) return;
-      const offset = cam.position.clone().sub(orbit.target);
-      offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(deltaDeg));
-      animCameraRef.current = {
-        pos: orbit.target.clone().add(offset),
-        target: orbit.target.clone(),
-      };
+      const startTarget = orbit.target.clone();
+      const startOffset = cam.position.clone().sub(startTarget);
+      const endOffset = startOffset
+        .clone()
+        .applyAxisAngle(_yAxis, THREE.MathUtils.degToRad(deltaDeg));
+      if (reducedMotionRef.current) {
+        cam.position.copy(startTarget).add(endOffset);
+        orbit.update();
+        animCameraRef.current = null;
+      } else {
+        animCameraRef.current = {
+          startOffset,
+          endOffset,
+          startTarget,
+          endTarget: startTarget.clone(),
+          startTime: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+          durationMs: 260,
+        };
+      }
       scheduleRender();
     },
     [scheduleRender]
@@ -601,6 +694,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     const handleOrbitStart = () => {
       animCameraRef.current = null;
+      if (turntableRef.current) {
+        setLocalTurntable(false);
+        onContinuousOrbitRef.current?.(false);
+      }
       scheduleRender();
     };
     const handleOrbitChange = () => {
@@ -1143,7 +1240,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               <button
                 type="button"
                 onClick={onToggleEdges}
-                className={`px-1.5 py-0.5 rounded text-[10px] border ${
+                className={`px-1.5 py-0.5 rounded text-[10px] border transition-colors ${
                   showEdges
                     ? 'bg-sky-600/70 border-sky-400 text-white'
                     : 'bg-[#1a1f29] border-[#2c3342] text-slate-400'
@@ -1152,11 +1249,28 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               >
                 Edges
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !isTurntableActive;
+                  setLocalTurntable(next);
+                  onContinuousOrbitChange?.(next);
+                }}
+                aria-pressed={isTurntableActive}
+                className={`px-1.5 py-0.5 rounded text-[10px] border transition-colors ${
+                  isTurntableActive
+                    ? 'bg-sky-600/75 border-sky-400 text-white'
+                    : 'bg-[#1a1f29] border-[#2c3342] text-slate-400 hover:text-slate-200'
+                }`}
+                title="Toggle 360° Turntable Orbit"
+              >
+                Orbit
+              </button>
             </div>
           </div>
 
           {dockExpanded && (
-            <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-[#252c3a]">
+            <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-[#252c3a] cad-anim-panel">
               {/* Primitives Quick Add */}
               {(['BOX', 'CYLINDER', 'CONE', 'SPHERE', 'PYRAMID', 'WEDGE', 'TORUS', 'HELIX'] as CadCommandId[]).map(
                 (cmd) => (
@@ -1243,7 +1357,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 <span>Section</span>
               </button>
               {sectionPlane.enabled && (
-                <div className="flex items-center gap-1 pl-1">
+                <div className="flex items-center gap-1 pl-1 cad-anim-menu">
                   <select
                     value={sectionPlane.axis}
                     onChange={(e) =>

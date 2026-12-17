@@ -64,6 +64,11 @@ export interface LeaderDraftOptions {
   backgroundMaskColor: string;
   textColor: string;
   leaderColor: string;
+  overallScale: number;
+  extendLeaderToText: boolean;
+  breakSize: number;
+  blockScale: number;
+  blockRotation: number;
   annotative: boolean;
   defaultText: string;
 }
@@ -127,6 +132,11 @@ export function leaderOptionsFromStyle(
     backgroundMaskColor: style?.backgroundMaskColor || '',
     textColor: style?.textColor || 'BYLAYER',
     leaderColor: style?.leaderColor || 'BYLAYER',
+    overallScale: Math.max(0.05, style?.overallScale ?? 1),
+    extendLeaderToText: Boolean(style?.extendLeaderToText),
+    breakSize: Math.max(0, style?.breakSize ?? 0),
+    blockScale: Math.max(0.05, style?.blockScale ?? 1),
+    blockRotation: style?.blockRotation ?? 0,
     annotative: Boolean(style?.annotative),
     defaultText: style?.defaultText || (isMulti ? 'DETAIL CALLOUT' : 'LEADER NOTE'),
   };
@@ -185,6 +195,11 @@ export function leaderOptionsFromEntity(
     backgroundMaskColor: ent.backgroundMaskColor ?? base.backgroundMaskColor,
     textColor: ent.textColor ?? base.textColor,
     leaderColor: ent.leaderColor ?? base.leaderColor,
+    overallScale: ent.overallScale ?? base.overallScale,
+    extendLeaderToText: ent.extendLeaderToText ?? base.extendLeaderToText,
+    breakSize: ent.breakSize ?? base.breakSize,
+    blockScale: ent.blockScale ?? base.blockScale,
+    blockRotation: ent.blockRotation ?? base.blockRotation,
     annotative: ent.annotative !== undefined ? ent.annotative : base.annotative,
     defaultText: ent.text,
   };
@@ -227,6 +242,11 @@ export function applyOptionsToLeaderFields(opts: LeaderDraftOptions): Partial<Le
     backgroundMaskColor: opts.backgroundMaskColor || undefined,
     textColor: opts.textColor === 'BYLAYER' ? undefined : opts.textColor,
     leaderColor: opts.leaderColor === 'BYLAYER' ? undefined : opts.leaderColor,
+    overallScale: Math.abs((opts.overallScale ?? 1) - 1) > 1e-4 ? opts.overallScale : undefined,
+    extendLeaderToText: opts.extendLeaderToText || undefined,
+    breakSize: opts.breakSize > 0 ? opts.breakSize : undefined,
+    blockScale: Math.abs((opts.blockScale ?? 1) - 1) > 1e-4 ? opts.blockScale : undefined,
+    blockRotation: Math.abs(opts.blockRotation || 0) > 1e-4 ? opts.blockRotation : undefined,
     annotative: opts.annotative,
   };
 }
@@ -258,6 +278,11 @@ export function applyStyleToLeaderEntity(leader: LeaderEntity, style: MLeaderSty
     lineSpacingFactor: style.lineSpacingFactor ?? 1.25,
     textRotation: style.textRotation,
     leaderAnglePreset: style.leaderAnglePreset ?? undefined,
+    overallScale: style.overallScale,
+    extendLeaderToText: style.extendLeaderToText,
+    breakSize: style.breakSize,
+    blockScale: style.blockScale,
+    blockRotation: style.blockRotation,
     fontBold: style.fontBold || undefined,
     fontItalic: style.fontItalic || undefined,
     fontUnderline: style.fontUnderline || undefined,
@@ -757,17 +782,19 @@ export function computeLeaderLayout(
       : ent.annotative && doc?.settings?.annoScaleRatio && doc.settings.annoScaleRatio !== 1
         ? Math.max(0.05, Math.min(500, doc.settings.annoScaleRatio / 10))
         : 1;
+  const styleScale = Math.max(0.05, Math.min(100, ent.overallScale ?? style?.overallScale ?? 1));
+  const totalMul = annoMul * styleScale;
 
   const leaderType: LeaderLineType = ent.leaderType ?? style?.leaderType ?? 'straight';
   const hasArrowhead = ent.hasArrowhead !== undefined ? ent.hasArrowhead : style?.hasArrowhead !== false;
   const arrowStyle: DimensionArrowStyle = ent.arrowStyle ?? style?.arrowStyle ?? 'closed';
-  const effectiveTextHeight = Math.max(0.01, (ent.textHeight || style?.textHeight || 180) * annoMul);
-  const arrowSize = Math.max(0.01, (ent.arrowSize ?? style?.arrowSize ?? (ent.textHeight || 180) * 0.72) * annoMul);
+  const effectiveTextHeight = Math.max(0.01, (ent.textHeight || style?.textHeight || 180) * totalMul);
+  const arrowSize = Math.max(0.01, (ent.arrowSize ?? style?.arrowSize ?? (ent.textHeight || 180) * 0.72) * totalMul);
   const contentType: 'mtext' | 'block' | 'none' = ent.contentType ?? style?.contentType ?? 'mtext';
   const rawGap = ent.landingGap !== undefined ? ent.landingGap : (style?.landingGap ?? (ent.textHeight || 180) * 0.35);
   const landingGap = contentType === 'block' && ent.landingGap === undefined && style?.landingGap === undefined
     ? 0
-    : Math.max(0, rawGap * annoMul);
+    : Math.max(0, rawGap * totalMul);
   const lineSpacingFactor = Math.max(0.8, Math.min(3, ent.lineSpacingFactor ?? style?.lineSpacingFactor ?? 1.25));
   const lineStep = effectiveTextHeight * lineSpacingFactor;
   const textAttachment: LeaderAttachmentMode = ent.textAttachment ?? style?.textAttachment ?? 'middle';
@@ -865,7 +892,8 @@ export function computeLeaderLayout(
   if (contentType === 'block') {
     const label = displayText.trim();
     lines = label ? [label] : [];
-    const baseR = Math.max(effectiveTextHeight * 0.72, (ent.tagSize ?? style?.tagSize ?? (ent.textHeight || 180) * 1.1) * annoMul);
+    const blkMul = Math.max(0.1, ent.blockScale ?? style?.blockScale ?? 1);
+    const baseR = Math.max(effectiveTextHeight * 0.72, (ent.tagSize ?? style?.tagSize ?? (ent.textHeight || 180) * 1.1) * totalMul * blkMul);
     const estW = label
       ? measureTextWidthWorld
         ? measureTextWidthWorld(label, effectiveTextHeight * 0.86, fontFamily)
@@ -891,7 +919,7 @@ export function computeLeaderLayout(
       maxY: tagCenter.y + edgeOffset,
     };
     oppositeAnchor = {
-      x: tagCenter.x + dirX * (edgeOffset + landingGap + (ent.doglegLength ?? style?.doglegLength ?? effectiveTextHeight * 0.9) * annoMul),
+      x: tagCenter.x + dirX * (edgeOffset + landingGap + (ent.doglegLength ?? style?.doglegLength ?? effectiveTextHeight * 0.9) * totalMul),
       y: landingPoint.y,
     };
   } else if (contentType === 'mtext' && displayText.length > 0) {
@@ -940,11 +968,17 @@ export function computeLeaderLayout(
       maxY: topY + padY,
     };
 
+    const extendToText = Boolean(ent.extendLeaderToText ?? style?.extendLeaderToText);
     if (textAttachment === 'underline_top' || textAttachment === 'underline_bottom') {
       const farX = side === 'right' ? boxRight + padX * 0.35 : boxLeft - padX * 0.35;
       underlineSeg = [
         { x: landingPoint.x, y: landingPoint.y },
         { x: farX, y: landingPoint.y },
+      ];
+    } else if (extendToText && landingGap > 0.01) {
+      underlineSeg = [
+        { x: landingPoint.x, y: landingPoint.y },
+        { x: nearEdgeX, y: landingPoint.y },
       ];
     }
     const oppositeEdgeX = side === 'right' ? frameBox.maxX : frameBox.minX;

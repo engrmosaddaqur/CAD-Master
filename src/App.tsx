@@ -115,7 +115,18 @@ import {
   Snowflake,
   Hand,
   ScanSearch,
+  Play,
+  Pause,
+  Square,
+  Repeat,
+  RotateCw,
 } from 'lucide-react';
+import {
+  ANIPATH_3D_TOUR,
+  interpolateCamera2D,
+  sampleAnipathNamedViews,
+  shouldSkipCameraAnimation,
+} from './engine/cameraAnimation';
 import { resolveSnapPoint } from './engine/snapping';
 import {
   findViewportAtPaperWorldPoint,
@@ -250,7 +261,6 @@ import type {
   BBox,
   BlockDefinition,
   CadEntity,
-  DimensionArrowStyle,
   DimensionEntity,
   DraftingSettings,
   DrawingDocument,
@@ -297,6 +307,7 @@ import {
   performBooleanCsgOnSolids,
 } from './engine/solid3d';
 import { Viewport3D } from './components/Viewport3D';
+import { ArrowStylePicker } from './components/ArrowStylePicker';
 import { TopChrome, type WorkspacePlatformMode, type WorkspacePreset } from './components/TopChrome';
 import type { CommandLaunchOptions, LayoutRibbonAction, RibbonTabId } from './components/CadRibbon';
 import { UniversalWindow } from './components/UniversalWindow';
@@ -1964,6 +1975,31 @@ function CadMasterApp() {
       : spotTextEdit?.entityId || null;
   const reducedMotionRef = useRef<boolean>(false);
   const scheduleCanvasRenderRef = useRef<(() => void) | null>(null);
+  const renderNowRef = useRef<(() => void) | null>(null);
+  const cameraAnimRef = useRef<{
+    from: ViewportCamera;
+    to: ViewportCamera;
+    startMs: number;
+    durationMs: number;
+  } | null>(null);
+  const cameraAnimRafRef = useRef<number | null>(null);
+  const searchPingUntilRef = useRef<number>(0);
+  const [anipathState, setAnipathState] = useState<{
+    active: boolean;
+    mode: '2d' | '3d';
+    paused: boolean;
+    loop: boolean;
+    index: number;
+    total: number;
+    label: string;
+  } | null>(null);
+  const anipathStateRef = useRef(anipathState);
+  anipathStateRef.current = anipathState;
+  const anipathRafRef = useRef<number | null>(null);
+  const anipathClockRef = useRef<{ elapsedMs: number; lastTs: number }>({
+    elapsedMs: 0,
+    lastTs: 0,
+  });
   const leaderHoverAnimRef = useRef<{
     entityId: string;
     armIndex: number;
@@ -2756,8 +2792,151 @@ function CadMasterApp() {
     };
   }, []);
 
+  const cancelCameraAnimation = useCallback((syncReact = false) => {
+    const hadAnim = cameraAnimRef.current !== null || cameraAnimRafRef.current !== null;
+    if (cameraAnimRafRef.current !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(cameraAnimRafRef.current);
+      cameraAnimRafRef.current = null;
+    }
+    cameraAnimRef.current = null;
+    if (hadAnim && syncReact) {
+      setCamera({ ...cameraRef.current });
+    }
+  }, []);
+
+  const stopAnipath = useCallback(() => {
+    if (anipathRafRef.current !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(anipathRafRef.current);
+      anipathRafRef.current = null;
+    }
+    anipathStateRef.current = null;
+    setAnipathState(null);
+  }, []);
+
+  const animateCameraTo = useCallback(
+    (targetCam: ViewportCamera, opts?: { durationMs?: number; immediate?: boolean }) => {
+      cancelCameraAnimation(false);
+      const fromCam = { ...cameraRef.current };
+      if (
+        opts?.immediate ||
+        shouldSkipCameraAnimation(fromCam, targetCam, reducedMotionRef.current) ||
+        typeof window === 'undefined' ||
+        typeof window.requestAnimationFrame !== 'function'
+      ) {
+        cameraRef.current = targetCam;
+        setCamera(targetCam);
+        scheduleCanvasRenderRef.current?.();
+        return;
+      }
+
+      const rect = containerRef.current?.getBoundingClientRect();
+      const vw = rect && rect.width > 0 ? rect.width : 1024;
+      const vh = rect && rect.height > 0 ? rect.height : 680;
+      const durationMs = Math.max(80, opts?.durationMs ?? 210);
+      const startMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      cameraAnimRef.current = { from: fromCam, to: targetCam, startMs, durationMs };
+
+      const step = (now: number) => {
+        const anim = cameraAnimRef.current;
+        if (!anim) {
+          cameraAnimRafRef.current = null;
+          return;
+        }
+        const rawT = Math.min(1, Math.max(0, (now - anim.startMs) / anim.durationMs));
+        const rNow = containerRef.current?.getBoundingClientRect();
+        const wNow = rNow && rNow.width > 0 ? rNow.width : vw;
+        const hNow = rNow && rNow.height > 0 ? rNow.height : vh;
+        const nextCam = interpolateCamera2D(anim.from, anim.to, rawT, wNow, hNow);
+        cameraRef.current = nextCam;
+        renderNowRef.current?.();
+
+        if (rawT >= 1) {
+          cameraAnimRef.current = null;
+          cameraAnimRafRef.current = null;
+          cameraRef.current = anim.to;
+          setCamera(anim.to);
+          return;
+        }
+        cameraAnimRafRef.current = window.requestAnimationFrame(step);
+      };
+
+      cameraAnimRafRef.current = window.requestAnimationFrame(step);
+    },
+    [cancelCameraAnimation]
+  );
+
+  const runAnipathLoop = useCallback(() => {
+    if (anipathRafRef.current !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(anipathRafRef.current);
+      anipathRafRef.current = null;
+    }
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
+
+    const tick = (now: number) => {
+      const state = anipathStateRef.current;
+      if (!state || !state.active || state.mode !== '2d') {
+        anipathRafRef.current = null;
+        return;
+      }
+      if (state.paused) {
+        anipathClockRef.current.lastTs = now;
+        anipathRafRef.current = null;
+        return;
+      }
+      const views = docRef.current.namedViews || [];
+      if (views.length < 2) {
+        stopAnipath();
+        return;
+      }
+      const dt = anipathClockRef.current.lastTs > 0 ? Math.min(64, Math.max(0, now - anipathClockRef.current.lastTs)) : 16;
+      anipathClockRef.current.lastTs = now;
+      anipathClockRef.current.elapsedMs += dt;
+
+      const rect = containerRef.current?.getBoundingClientRect();
+      const vw = rect && rect.width > 0 ? rect.width : 1024;
+      const vh = rect && rect.height > 0 ? rect.height : 680;
+      const sample = sampleAnipathNamedViews(
+        views,
+        anipathClockRef.current.elapsedMs,
+        reducedMotionRef.current ? 450 : 1100,
+        vw,
+        vh,
+        state.loop
+      );
+      if (!sample) {
+        stopAnipath();
+        return;
+      }
+
+      cameraRef.current = sample.camera;
+      renderNowRef.current?.();
+
+      const nextIdx = sample.segmentIndex;
+      const nextLabel = views[(nextIdx + (sample.completed ? 0 : 1)) % views.length]?.name || `View ${nextIdx + 1}`;
+      if (nextIdx !== state.index || nextLabel !== state.label) {
+        setAnipathState((prev) =>
+          prev ? { ...prev, index: nextIdx, total: views.length, label: nextLabel } : prev
+        );
+      }
+
+      if (sample.completed) {
+        setCamera(sample.camera);
+        anipathRafRef.current = null;
+        setAnipathState(null);
+        return;
+      }
+
+      anipathRafRef.current = window.requestAnimationFrame(tick);
+    };
+
+    anipathClockRef.current.lastTs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    anipathRafRef.current = window.requestAnimationFrame(tick);
+  }, [stopAnipath]);
+
   const switchLayout = useCallback(
     (targetLayoutId: string, overrideDoc?: DrawingDocument) => {
+      cancelCameraAnimation(false);
+      stopAnipath();
       const currentDoc = overrideDoc || docRef.current;
       const targetLayout = currentDoc.layouts.find((l) => l.id === targetLayoutId);
       if (!targetLayout) return;
@@ -2888,8 +3067,10 @@ function CadMasterApp() {
       if (layoutSlideTimerRef.current !== null) {
         window.clearTimeout(layoutSlideTimerRef.current);
       }
+      cancelCameraAnimation(false);
+      stopAnipath();
     };
-  }, []);
+  }, [cancelCameraAnimation, stopAnipath]);
 
   const exitMaximizedViewport = useCallback(
     (restorePaperCamera = true) => {
@@ -2898,8 +3079,6 @@ function CadMasterApp() {
       maximizedViewportIdRef.current = null;
       setMaximizedViewportId(null);
       if (saved && restorePaperCamera && docRef.current.activeLayoutId === saved.layoutId) {
-        cameraRef.current = saved.camera;
-        setCamera(saved.camera);
         if (saved.prevActiveVpId === null) {
           activeViewportIdRef.current = null;
           setActiveViewportId(null);
@@ -2907,10 +3086,10 @@ function CadMasterApp() {
           activeViewportIdRef.current = saved.prevActiveVpId;
           setActiveViewportId(saved.prevActiveVpId);
         }
-        scheduleCanvasRenderRef.current?.();
+        animateCameraTo(saved.camera, { durationMs: 210 });
       }
     },
-    []
+    [animateCameraTo]
   );
 
   const maximizeViewportById = useCallback(
@@ -2957,8 +3136,6 @@ function CadMasterApp() {
         panX: vw / 2 - cxPaper * zoom,
         panY: vh / 2 + cyPaper * zoom,
       };
-      cameraRef.current = nextCam;
-      setCamera(nextCam);
       activeViewportIdRef.current = vp.id;
       selectedViewportIdRef.current = null;
       setActiveViewportId(vp.id);
@@ -2966,10 +3143,10 @@ function CadMasterApp() {
       setSelectedIds(new Set());
       maximizedViewportIdRef.current = vp.id;
       setMaximizedViewportId(vp.id);
-      scheduleCanvasRenderRef.current?.();
+      animateCameraTo(nextCam, { durationMs: 210 });
       appendLog(`VPMAX: Maximized viewport "${vp.name || 'Viewport'}" (click VPMIN or run PSPACE to restore).`, 'info');
     },
-    [appendLog, exitMaximizedViewport]
+    [animateCameraTo, appendLog, exitMaximizedViewport]
   );
 
   const createNewPaperLayout = useCallback(() => {
@@ -3521,7 +3698,7 @@ function CadMasterApp() {
   }, [appendLog]);
 
   const zoomExtents = useCallback(
-    (targetDoc?: DrawingDocument) => {
+    (targetDoc?: DrawingDocument, immediate = false) => {
       const container = containerRef.current;
       if (!container) return;
       const d = targetDoc || docRef.current;
@@ -3565,22 +3742,20 @@ function CadMasterApp() {
           }
         }
         const sheetCam = getPaperSheetFitCamera(lay, rect.width, rect.height);
-        cameraRef.current = sheetCam;
-        setCamera(sheetCam);
+        animateCameraTo(sheetCam, { immediate: immediate || Boolean(targetDoc), durationMs: 220 });
         return;
       }
 
       const nextCam = computeModelFitCamera(d, rect.width, rect.height);
       if (!targetDoc) recordCameraHistory(cameraRef.current);
-      cameraRef.current = nextCam;
-      setCamera(nextCam);
+      animateCameraTo(nextCam, { immediate: immediate || Boolean(targetDoc), durationMs: 220 });
     },
-    [computeModelFitCamera, recordCameraHistory, updateDocument]
+    [animateCameraTo, computeModelFitCamera, recordCameraHistory, updateDocument]
   );
 
   // Fit initial Building Plan cleanly on mount
   useEffect(() => {
-    const id = window.setTimeout(() => zoomExtents(), 60);
+    const id = window.setTimeout(() => zoomExtents(undefined, true), 60);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -3867,6 +4042,7 @@ function CadMasterApp() {
       touchAnchorScreen: touchAnchorScreenRef.current,
       touchCrosshairMode,
       searchHighlightWorld,
+      searchPingActive: Boolean(searchHighlightWorld) && searchPingUntilRef.current > animNow,
       cursorMode: spec.mode,
       activeCommandId: cmd?.id ?? null,
       activeViewportId: vpId,
@@ -3879,16 +4055,20 @@ function CadMasterApp() {
       reducedMotion: isReducedMotion,
     });
 
+    const isSearchPinging = Boolean(searchHighlightWorld) && searchPingUntilRef.current > animNow;
     const keepLeaderAnimRunning =
       !isReducedMotion &&
       !isPanningRef.current &&
       ((animState.progress > 0.005 && animState.progress < 0.999) ||
         Boolean(hoveredLeaderArmPayload) ||
-        Boolean(editingLeaderId));
+        Boolean(editingLeaderId) ||
+        isSearchPinging);
     if (keepLeaderAnimRunning) {
       scheduleCanvasRenderRef.current?.();
     }
   }, [getEffectiveCamera, getSpaceEntities, resolvedPlatform, searchHighlightWorld, touchCrosshairMode]);
+
+  renderNowRef.current = renderNow;
 
   const scheduleCanvasRender = useCallback(() => {
     if (rafIdRef.current !== null) return;
@@ -4021,9 +4201,8 @@ function CadMasterApp() {
       panY: rect.height / 2 + cy * zoom,
     };
     recordCameraHistory(cameraRef.current);
-    cameraRef.current = nextCam;
-    setCamera(nextCam);
-  }, [doc.blocks, recordCameraHistory]);
+    animateCameraTo(nextCam, { durationMs: 240 });
+  }, [animateCameraTo, doc.blocks, recordCameraHistory]);
 
   const baseEntityProps = useCallback(
     () => ({
@@ -5925,8 +6104,7 @@ function CadMasterApp() {
           const prevCam = viewHistory[viewHistory.length - 1];
           setViewFuture((f) => [...f, { ...cameraRef.current }]);
           setViewHistory((h) => h.slice(0, -1));
-          cameraRef.current = prevCam;
-          setCamera(prevCam);
+          animateCameraTo(prevCam, { durationMs: 210 });
           appendLog('VIEW_PREV: Restored previous camera view.', 'info');
         } else {
           appendLog('VIEW_PREV: No previous view in history.', 'info');
@@ -5938,8 +6116,7 @@ function CadMasterApp() {
           const nextCam = viewFuture[viewFuture.length - 1];
           setViewHistory((h) => [...h, { ...cameraRef.current }]);
           setViewFuture((f) => f.slice(0, -1));
-          cameraRef.current = nextCam;
-          setCamera(nextCam);
+          animateCameraTo(nextCam, { durationMs: 210 });
           appendLog('VIEW_NEXT: Restored next camera view.', 'info');
         } else {
           appendLog('VIEW_NEXT: Already at newest view.', 'info');
@@ -6023,8 +6200,7 @@ function CadMasterApp() {
           panY: h / 2 + nextView.center.y * nextView.zoom,
         };
         recordCameraHistory(curCam);
-        cameraRef.current = nextCam;
-        setCamera(nextCam);
+        animateCameraTo(nextCam, { durationMs: 320 });
         appendLog(`SHOWMOTION: Transitioned to Named View "${nextView.name}".`, 'command');
         return;
       }
@@ -6071,32 +6247,40 @@ function CadMasterApp() {
         return;
       }
       if (cmdId === 'ANIPATH') {
+        stopAnipath();
         const views = currentDoc.namedViews || [];
-        if (views.length >= 2) {
-          const rect = containerRef.current?.getBoundingClientRect();
-          const w = rect?.width || 800;
-          const h = rect?.height || 600;
-          views.forEach((nv, idx) => {
-            window.setTimeout(() => {
-              const cam: ViewportCamera = {
-                zoom: nv.zoom,
-                panX: w / 2 - nv.center.x * nv.zoom,
-                panY: h / 2 + nv.center.y * nv.zoom,
-              };
-              cameraRef.current = cam;
-              setCamera(cam);
-            }, idx * 550);
-          });
+        if (views.length >= 2 && moduleMode !== '3d') {
+          anipathClockRef.current = {
+            elapsedMs: 0,
+            lastTs: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+          };
+          const nextState = {
+            active: true,
+            mode: '2d' as const,
+            paused: false,
+            loop: false,
+            index: 0,
+            total: views.length,
+            label: views[0].name,
+          };
+          anipathStateRef.current = nextState;
+          setAnipathState(nextState);
+          runAnipathLoop();
           appendLog(`ANIPATH: Playing motion path across ${views.length} Named View(s).`, 'command');
           return;
         }
         if (moduleMode === '2d') changeModuleMode('3d');
-        const tour: Cad3DViewPreset[] = ['sw_iso', 'se_iso', 'ne_iso', 'nw_iso'];
-        tour.forEach((preset, idx) => {
-          window.setTimeout(() => {
-            requestView3dPreset(preset);
-          }, idx * 600);
-        });
+        const next3d = {
+          active: true,
+          mode: '3d' as const,
+          paused: false,
+          loop: true,
+          index: 0,
+          total: ANIPATH_3D_TOUR.length,
+          label: '360° Turntable',
+        };
+        anipathStateRef.current = next3d;
+        setAnipathState(next3d);
         appendLog('ANIPATH: Playing 360° isometric camera motion path preview.', 'command');
         return;
       }
@@ -8353,20 +8537,28 @@ function CadMasterApp() {
           const baseGeom = getDimensionGeometry(baseDim);
           const bd1 = baseGeom.d1 ?? baseDim.p1;
           const bd2 = baseGeom.d2 ?? baseDim.p2;
+          const activeDimSt =
+            doc.dimStyles.find((s) => s.id === (baseDim.styleId || doc.activeDimStyleId)) ||
+            doc.dimStyles[0];
+          const baselineStep = Math.max(
+            20,
+            (activeDimSt?.baselineSpacing ?? Math.max(150, (activeDimSt?.textHeight ?? 180) * 2.5)) *
+              (activeDimSt?.overallScale ?? 1)
+          );
           let nextTextPos: Point2D;
           if (baseDim.subtype === 'linear') {
             const axis = baseGeom.linearAxis || baseDim.linearAxis || 'horizontal';
             if (axis === 'vertical') {
               const signX = Math.sign(bd1.x - baseDim.p1.x) || 1;
               nextTextPos = {
-                x: bd1.x + (isCont ? 0 : signX * 450),
+                x: bd1.x + (isCont ? 0 : signX * baselineStep),
                 y: (newP1.y + pt.y) / 2,
               };
             } else {
               const signY = Math.sign(bd1.y - baseDim.p1.y) || 1;
               nextTextPos = {
                 x: (newP1.x + pt.x) / 2,
-                y: bd1.y + (isCont ? 0 : signY * 450),
+                y: bd1.y + (isCont ? 0 : signY * baselineStep),
               };
             }
           } else {
@@ -8375,7 +8567,7 @@ function CadMasterApp() {
             let n = perp(u);
             if (dot(n, sub(bd1, baseDim.p1)) < 0) n = scaleVec(n, -1);
             const baseOff = Math.max(200, Math.abs(dot(sub(bd1, baseDim.p1), n)));
-            const totalOff = isCont ? baseOff : baseOff + 450;
+            const totalOff = isCont ? baseOff : baseOff + baselineStep;
             nextTextPos = add(midNew, scaleVec(n, totalOff));
             void bd2;
           }
@@ -8618,8 +8810,7 @@ function CadMasterApp() {
               const cx = (c.points[0].x + pt.x) / 2;
               const cy = (c.points[0].y + pt.y) / 2;
               const nextCam = { zoom, panX: rect.width / 2 - cx * zoom, panY: rect.height / 2 + cy * zoom };
-              cameraRef.current = nextCam;
-              setCamera(nextCam);
+              animateCameraTo(nextCam, { durationMs: 220 });
             }
             setActiveCommand(null);
           }
@@ -10185,6 +10376,11 @@ function CadMasterApp() {
       );
 
       if (e.key === 'Escape') {
+        cancelCameraAnimation(true);
+        if (anipathStateRef.current?.active) {
+          stopAnipath();
+          appendLog('ANIPATH: Motion path playback stopped.', 'info');
+        }
         setContextMenu(null);
         setLayoutContextMenu(null);
         setEditingLayoutId(null);
@@ -10739,6 +10935,8 @@ function CadMasterApp() {
     // Middle click or active PAN tool -> Pan viewport
     if (e.button === 1 || (e.button === 0 && activeCommand?.id === 'PAN')) {
       e.preventDefault();
+      cancelCameraAnimation(false);
+      stopAnipath();
       if (selectionBoxRef.current || selectionLassoRef.current) {
         selectionBoxRef.current = null;
         selectionLassoRef.current = null;
@@ -11351,6 +11549,8 @@ function CadMasterApp() {
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    cancelCameraAnimation(false);
+    stopAnipath();
     const scr = getCanvasPoint(e.clientX, e.clientY);
     const factor = e.deltaY < 0 ? 1.14 : 0.87;
     if (docRef.current.entities.length > 3500) {
@@ -11372,6 +11572,8 @@ function CadMasterApp() {
     setContextMenu(null);
     setLayoutContextMenu(null);
     if (e.touches.length >= 2) {
+      cancelCameraAnimation(false);
+      stopAnipath();
       if (touchStateRef.current.longPressTimer) {
         window.clearTimeout(touchStateRef.current.longPressTimer);
         touchStateRef.current.longPressTimer = null;
@@ -12302,13 +12504,14 @@ function CadMasterApp() {
           panX: rect.width / 2 - match.worldPos.x * zoom,
           panY: rect.height / 2 + match.worldPos.y * zoom,
         };
-        cameraRef.current = nextCam;
-        setCamera(nextCam);
+        animateCameraTo(nextCam, { durationMs: 220 });
       }
+      searchPingUntilRef.current =
+        (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 1800;
       setSearchHighlightWorld(match.worldPos);
       setSelectedIds(new Set([match.entityId]));
     },
-    [findMatches]
+    [animateCameraTo, findMatches]
   );
 
   useEffect(() => {
@@ -12860,8 +13063,7 @@ function CadMasterApp() {
             panX: cameraRef.current.panX + dxFactor * w * 0.25,
             panY: cameraRef.current.panY + dyFactor * h * 0.25,
           };
-          cameraRef.current = nextCam;
-          setCamera(nextCam);
+          animateCameraTo(nextCam, { durationMs: 160 });
         }}
         onZoomToSelected={() => {
           const spaceEnts = getSpaceEntities(docRef.current);
@@ -12900,8 +13102,7 @@ function CadMasterApp() {
             panX: rect.width / 2 - cx * zoom,
             panY: rect.height / 2 + cy * zoom,
           };
-          cameraRef.current = nextCam;
-          setCamera(nextCam);
+          animateCameraTo(nextCam, { durationMs: 220 });
         }}
         onApplyViewportPresetCount={(count) => {
           const cur = docRef.current;
@@ -13228,7 +13429,7 @@ function CadMasterApp() {
           <div className="flex-1 flex flex-col sm:flex-row relative overflow-hidden min-w-0 min-h-0">
             {saveToast && (
               <div
-                className={`pointer-events-auto absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded border shadow-xl flex items-center gap-2 text-xs font-medium ${
+                className={`pointer-events-auto absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded border shadow-xl flex items-center gap-2 text-xs font-medium cad-anim-toast ${
                   saveToast.kind === 'error'
                     ? 'bg-[#2a1519]/95 border-[#ef4444]/60 text-[#fecaca]'
                     : 'bg-[#11241d]/95 border-[#22c55e]/60 text-[#bbf7d0]'
@@ -13243,6 +13444,68 @@ function CadMasterApp() {
                   aria-label="Dismiss save notice"
                 >
                   <X size={12} />
+                </button>
+              </div>
+            )}
+            {anipathState?.active && (
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                className="pointer-events-auto absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-2.5 py-1.5 rounded-md border border-[#38bdf8]/65 bg-[#121720]/95 shadow-2xl flex items-center gap-2 text-[11px] text-[#e2e8f0] cad-anim-toast"
+              >
+                <RotateCw
+                  size={13}
+                  className={`text-[#38bdf8] shrink-0 ${anipathState.paused ? '' : 'animate-spin'}`}
+                  style={{ animationDuration: '2.4s' }}
+                />
+                <span className="font-semibold text-[#7dd3fc] whitespace-nowrap">ANIPATH</span>
+                <span className="text-[#cbd5e1] truncate max-w-[140px]">
+                  {anipathState.label}
+                  {anipathState.mode === '2d' ? ` (${anipathState.index + 1}/${anipathState.total})` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextPaused = !anipathState.paused;
+                    const updated = { ...anipathState, paused: nextPaused };
+                    anipathStateRef.current = updated;
+                    setAnipathState(updated);
+                    if (updated.mode === '2d' && !nextPaused) {
+                      runAnipathLoop();
+                    }
+                  }}
+                  title={anipathState.paused ? 'Resume Motion Path' : 'Pause Motion Path'}
+                  className="p-1 rounded bg-[#232b38] hover:bg-[#313b4d] text-white"
+                >
+                  {anipathState.paused ? <Play size={12} /> : <Pause size={12} />}
+                </button>
+                {anipathState.mode === '2d' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const updated = { ...anipathState, loop: !anipathState.loop };
+                      anipathStateRef.current = updated;
+                      setAnipathState(updated);
+                    }}
+                    title={anipathState.loop ? 'Loop: ON' : 'Loop: OFF'}
+                    className={`p-1 rounded border transition-colors ${
+                      anipathState.loop
+                        ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#7dd3fc]'
+                        : 'bg-[#232b38] border-transparent text-[#94a3b8] hover:text-white'
+                    }`}
+                  >
+                    <Repeat size={12} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopAnipath();
+                    appendLog('ANIPATH: Motion path playback stopped.', 'info');
+                  }}
+                  title="Stop Motion Path (Esc)"
+                  className="p-1 rounded bg-[#3a2026] hover:bg-[#7f1d1d] text-[#fecaca]"
+                >
+                  <Square size={12} />
                 </button>
               </div>
             )}
@@ -13351,8 +13614,7 @@ function CadMasterApp() {
                     panX: cameraRef.current.panX + dxFactor * w * 0.25,
                     panY: cameraRef.current.panY + dyFactor * h * 0.25,
                   };
-                  cameraRef.current = nextCam;
-                  setCamera(nextCam);
+                  animateCameraTo(nextCam, { durationMs: 160 });
                 }}
                 onZoomExtents={() => zoomExtents()}
                 onRotateView={(deltaDeg) => {
@@ -13840,23 +14102,16 @@ function CadMasterApp() {
                     >
                       {leaderDraftOpts.leaderType === 'spline' ? 'Spline (S)' : 'Straight (S)'}
                     </button>
-                    <select
-                      aria-label="Arrowhead Style"
+                    <ArrowStylePicker
+                      compact
+                      ariaLabel="Arrowhead Style"
                       value={leaderDraftOpts.hasArrowhead ? leaderDraftOpts.arrowStyle : 'none'}
-                      onChange={(e) => {
-                        const v = e.target.value as DimensionArrowStyle;
+                      onChange={(v) => {
                         updateLeaderDraftOpts((prev) => ({ ...prev, hasArrowhead: v !== 'none', arrowStyle: v }));
                         scheduleCanvasRender();
                       }}
-                      className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
-                      title="Arrowhead style"
-                    >
-                      <option value="closed">Arrow: Closed</option>
-                      <option value="open">Arrow: Open</option>
-                      <option value="tick">Arrow: Tick</option>
-                      <option value="dot">Arrow: Dot</option>
-                      <option value="none">Arrow: None</option>
-                    </select>
+                      className="w-[148px]"
+                    />
                     <select
                       aria-label="Content Type"
                       value={leaderDraftOpts.contentType}
@@ -14770,7 +15025,7 @@ function CadMasterApp() {
             {findBarOpen && (
               <div
                 onMouseDown={(e) => e.stopPropagation()}
-                className="absolute top-2.5 right-3 z-30 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#161a21]/95 border border-[#38bdf8]/60 shadow-xl text-xs"
+                className="absolute top-2.5 right-3 z-30 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#161a21]/95 border border-[#38bdf8]/60 shadow-xl text-xs cad-anim-toast"
               >
                 <Search size={13} className="text-[#38bdf8] shrink-0" />
                 <input
@@ -14920,7 +15175,7 @@ function CadMasterApp() {
                   left: Math.max(8, Math.min(selectionCycleMenu.screenX + 12, window.innerWidth - 236)),
                   top: Math.max(8, Math.min(selectionCycleMenu.screenY + 12, window.innerHeight - 240)),
                 }}
-                className="fixed z-50 w-56 bg-[#171b23]/98 border border-[#38bdf8]/65 rounded shadow-2xl overflow-hidden text-xs"
+                className="fixed z-50 w-56 bg-[#171b23]/98 border border-[#38bdf8]/65 rounded shadow-2xl overflow-hidden text-xs cad-anim-menu"
               >
                 <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#1e2430] border-b border-[#2e3543]">
                   <span className="font-semibold text-[11px] text-[#e2e8f0]">
@@ -14999,7 +15254,7 @@ function CadMasterApp() {
             {contextMenu && (
               <div
                 style={{ left: Math.min(contextMenu.x, window.innerWidth - 196), top: Math.min(contextMenu.y, window.innerHeight - 320) }}
-                className="fixed z-50 w-52 bg-[#1f242e] border border-[#3c4556] rounded shadow-2xl py-1 text-xs"
+                className="fixed z-50 w-52 bg-[#1f242e] border border-[#3c4556] rounded shadow-2xl py-1 text-xs cad-anim-menu"
               >
                 <CtxItem
                   label={`Repeat ${lastCommandId}`}
@@ -15370,7 +15625,7 @@ function CadMasterApp() {
                       left: Math.min(layoutContextMenu.x, window.innerWidth - 200),
                       top: Math.max(8, layoutContextMenu.y - 210),
                     }}
-                    className="fixed z-50 w-48 bg-[#1f242e] border border-[#3c4556] rounded shadow-2xl py-1 text-xs"
+                    className="fixed z-50 w-48 bg-[#1f242e] border border-[#3c4556] rounded shadow-2xl py-1 text-xs cad-anim-menu-up"
                   >
                     <CtxItem
                       label="New Layout"
@@ -15550,6 +15805,12 @@ function CadMasterApp() {
                     )
                   }
                   viewPresetRequest={view3dPresetRequest}
+                  continuousOrbit={Boolean(anipathState?.active && anipathState.mode === '3d' && !anipathState.paused)}
+                  onContinuousOrbitChange={(orbiting) => {
+                    if (!orbiting && anipathStateRef.current?.mode === '3d') {
+                      stopAnipath();
+                    }
+                  }}
                   onRunCommand={(cmd) => startCommand(cmd)}
                   isSplitPane={moduleMode === 'split'}
                   onSwitchModuleMode={changeModuleMode}
@@ -16582,8 +16843,7 @@ function CadMasterApp() {
           }}
           onApplyCamera={(cam) => {
             recordCameraHistory(cameraRef.current);
-            cameraRef.current = cam;
-            setCamera(cam);
+            animateCameraTo(cam, { durationMs: 240 });
           }}
           onPasteFromSpecial={({ mode, insertPt, scale, rotationDeg, blockName, textPayload }) => {
             if (mode === 'entities') {

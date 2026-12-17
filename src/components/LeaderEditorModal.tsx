@@ -42,6 +42,8 @@ import {
   type LeaderDraftOptions,
   type LeaderPlacementOrder,
 } from '../engine/leaderGeometry';
+import { buildArrowheadPrimitives } from '../engine/arrowheads';
+import { ArrowStylePicker } from './ArrowStylePicker';
 
 const CAD_SYMBOLS: Array<{ label: string; value: string; title: string }> = [
   { label: '°', value: '°', title: 'Degree' },
@@ -64,13 +66,6 @@ const CAD_SYMBOLS: Array<{ label: string; value: string; title: string }> = [
   { label: 'EQ.', value: ' EQ.', title: 'Equal' },
 ];
 
-const ARROW_OPTIONS: Array<{ value: DimensionArrowStyle; label: string }> = [
-  { value: 'closed', label: 'Closed Filled' },
-  { value: 'open', label: 'Open Arrow' },
-  { value: 'tick', label: 'Architectural Tick' },
-  { value: 'dot', label: 'Origin Dot' },
-  { value: 'none', label: 'None' },
-];
 
 const ATTACHMENT_OPTIONS: Array<{ value: LeaderAttachmentMode; label: string }> = [
   { value: 'top', label: 'Middle of Top Line' },
@@ -124,49 +119,60 @@ function renderArrowSvg(
   size: number,
   style: DimensionArrowStyle,
   color: string,
+  bgColor: string,
   key: string
 ): React.ReactNode {
-  if (style === 'none' || size <= 0.01) return null;
-  const dx = from.x - tip.x;
-  const dy = from.y - tip.y;
-  const len = Math.hypot(dx, dy);
-  if (len < 1e-5) return null;
-  const ux = dx / len;
-  const uy = dy / len;
-  const px = -uy;
-  const py = ux;
-  const tx = tip.x;
-  const ty = -tip.y;
-
-  if (style === 'dot') {
-    return <circle key={key} cx={tx} cy={ty} r={size * 0.28} fill={color} />;
-  }
-  if (style === 'tick') {
-    const half = size * 0.48;
-    const angle = Math.atan2(uy, ux) + Math.PI / 4;
-    const ax = tip.x - Math.cos(angle) * half;
-    const ay = tip.y - Math.sin(angle) * half;
-    const bx = tip.x + Math.cos(angle) * half;
-    const by = tip.y + Math.sin(angle) * half;
-    return <line key={key} x1={ax} y1={-ay} x2={bx} y2={-by} stroke={color} strokeWidth={1.6} />;
-  }
-  const w = size * 0.34;
-  const p1 = { x: tip.x + ux * size + px * w, y: -(tip.y + uy * size + py * w) };
-  const p2 = { x: tip.x + ux * size - px * w, y: -(tip.y + uy * size - py * w) };
-  if (style === 'open') {
-    return (
-      <polyline
-        key={key}
-        points={`${p1.x},${p1.y} ${tx},${ty} ${p2.x},${p2.y}`}
-        fill="none"
-        stroke={color}
-        strokeWidth={1.35}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-    );
-  }
-  return <polygon key={key} points={`${tx},${ty} ${p1.x},${p1.y} ${p2.x},${p2.y}`} fill={color} />;
+  const prims = buildArrowheadPrimitives(from, tip, size, style);
+  if (prims.length === 0) return null;
+  return (
+    <g key={key}>
+      {prims.map((p, idx) => {
+        if (p.kind === 'polygon') {
+          const pts = p.points.map((pt) => `${pt.x.toFixed(2)},${(-pt.y).toFixed(2)}`).join(' ');
+          const fill = p.fill === 'foreground' ? color : p.fill === 'background' ? bgColor : 'none';
+          return (
+            <polygon
+              key={idx}
+              points={pts}
+              fill={fill}
+              stroke={p.stroke ? color : 'none'}
+              strokeWidth={p.stroke ? 1.25 * (p.strokeWidthMul ?? 1) : 0}
+              strokeLinejoin="round"
+            />
+          );
+        }
+        if (p.kind === 'polyline') {
+          const pts = p.points.map((pt) => `${pt.x.toFixed(2)},${(-pt.y).toFixed(2)}`).join(' ');
+          return (
+            <polyline
+              key={idx}
+              points={pts}
+              fill="none"
+              stroke={color}
+              strokeWidth={1.3 * (p.strokeWidthMul ?? 1)}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+          );
+        }
+        if (p.kind === 'circle') {
+          const fill = p.fill === 'foreground' ? color : p.fill === 'background' ? bgColor : 'none';
+          return (
+            <circle
+              key={idx}
+              cx={p.center.x}
+              cy={-p.center.y}
+              r={p.radius}
+              fill={fill}
+              stroke={p.stroke ? color : 'none'}
+              strokeWidth={p.stroke ? 1.25 * (p.strokeWidthMul ?? 1) : 0}
+            />
+          );
+        }
+        return null;
+      })}
+    </g>
+  );
 }
 
 export interface LeaderPreviewSvgProps {
@@ -339,6 +345,7 @@ export const LeaderPreviewSvg: React.FC<LeaderPreviewSvgProps> = ({
                 layout.arrowSize,
                 layout.arrowStyle,
                 strokeColor,
+                maskColor,
                 `arr-${idx}`
               )}
           </g>
@@ -1350,20 +1357,14 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         <option value="none">None (Text Only)</option>
                       </select>
                     </label>
-                    <label className="space-y-1">
-                      <span className="text-[#94a3b8]">Arrowhead Style</span>
-                      <select
-                        value={options.arrowStyle}
-                        onChange={(e) => patch({ arrowStyle: e.target.value as DimensionArrowStyle })}
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
-                      >
-                        {ARROW_OPTIONS.map((a) => (
-                          <option key={a.value} value={a.value}>
-                            {a.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <div className="space-y-1">
+                      <span className="text-[#94a3b8] block">Arrowhead Style</span>
+                      <ArrowStylePicker
+                        ariaLabel="Arrowhead Style"
+                        value={options.hasArrowhead ? options.arrowStyle : 'none'}
+                        onChange={(v) => patch({ arrowStyle: v, hasArrowhead: v !== 'none' })}
+                      />
+                    </div>
                     <label className="space-y-1">
                       <span className="text-[#94a3b8]">Arrow Size</span>
                       <input
@@ -1372,6 +1373,17 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         step="10"
                         value={options.arrowSize}
                         onChange={(e) => patch({ arrowSize: Math.max(0.01, Number(e.target.value) || 1) })}
+                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#94a3b8]">Overall Scale</span>
+                      <input
+                        type="number"
+                        min="0.05"
+                        step="0.25"
+                        value={options.overallScale}
+                        onChange={(e) => patch({ overallScale: Math.max(0.05, Number(e.target.value) || 1) })}
                         className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
                       />
                     </label>
@@ -1395,6 +1407,17 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         step="10"
                         value={options.landingGap}
                         onChange={(e) => patch({ landingGap: Math.max(0, Number(e.target.value) || 0) })}
+                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#94a3b8]">Break Size</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="10"
+                        value={options.breakSize}
+                        onChange={(e) => patch({ breakSize: Math.max(0, Number(e.target.value) || 0) })}
                         className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
                       />
                     </label>
@@ -1435,6 +1458,14 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         onChange={(e) => patch({ hasDogleg: e.target.checked })}
                       />
                       <span>Include Dogleg Landing</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1] pt-1">
+                      <input
+                        type="checkbox"
+                        checked={options.extendLeaderToText}
+                        onChange={(e) => patch({ extendLeaderToText: e.target.checked })}
+                      />
+                      <span>Extend Leader to Text</span>
                     </label>
                     {mode === 'create' && (
                       <label className="space-y-1">
@@ -1623,6 +1654,27 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                             step="20"
                             value={options.tagSize}
                             onChange={(e) => patch({ tagSize: Math.max(0.01, Number(e.target.value) || 1) })}
+                            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[#94a3b8]">Block / Tag Scale</span>
+                          <input
+                            type="number"
+                            min="0.05"
+                            step="0.25"
+                            value={options.blockScale}
+                            onChange={(e) => patch({ blockScale: Math.max(0.05, Number(e.target.value) || 1) })}
+                            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[#94a3b8]">Block Rotation (°)</span>
+                          <input
+                            type="number"
+                            step="15"
+                            value={options.blockRotation}
+                            onChange={(e) => patch({ blockRotation: Number(e.target.value) || 0 })}
                             className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
                           />
                         </label>

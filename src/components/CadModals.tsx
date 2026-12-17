@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft, Trash2, ArrowUp, ArrowDown, RotateCcw, SlidersHorizontal, Share2, Clock, HardDrive, FolderOpen, FileText, Monitor, Save, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Eye } from 'lucide-react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { X, Download, Printer, Check, FileCode, Layers, Search, Play, Compass, ArrowRightLeft, Trash2, ArrowUp, ArrowDown, RotateCcw, SlidersHorizontal, Share2, Clock, HardDrive, FolderOpen, FileText, Monitor, Save, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Eye, Plus, RefreshCw } from 'lucide-react';
 import {
   generateVectorPdf,
   PAPER_DIMENSIONS_MM,
@@ -16,7 +16,9 @@ import {
 import { exportToSvg } from '../engine/svgExchange';
 import { saveLocalFileWithPicker, shareLocalFile } from '../engine/localFile';
 import { renderCadViewport } from '../engine/renderer';
-import { formatDimensionText, getDocumentBBox } from '../engine/math';
+import { createId, formatDimensionText, getDocumentBBox, resolveEffectiveDimStyle } from '../engine/math';
+import { buildArrowheadPrimitives } from '../engine/arrowheads';
+import { ArrowStylePicker } from './ArrowStylePicker';
 import {
   DEFAULT_SELECT_SIMILAR_SETTINGS,
   evaluateSelectionFilter,
@@ -79,7 +81,12 @@ import type {
   AngleBaseDirection,
   AngularUnitFormat,
   CadEntity,
+  DimensionArrowStyle,
+  DimensionCenterMarkMode,
+  DimensionEntity,
+  DimensionFitMode,
   DimensionStyle,
+  DimensionToleranceMode,
   DraftingSettings,
   DrawingDocument,
   Layer,
@@ -90,6 +97,7 @@ import type {
   PlotQuality,
   PlotStyleTableId,
   PlotterId,
+  Point2D,
   ShadePlotMode,
   UnitName,
 } from '../engine/types';
@@ -124,243 +132,1174 @@ export interface ApplyUnitSystemPayload {
   rescaleGridAndSnap: boolean;
 }
 
+type DimStyleTabId =
+  | 'lines'
+  | 'symbols'
+  | 'text'
+  | 'fit'
+  | 'primary'
+  | 'alternate'
+  | 'tolerances';
+
+const DIM_STYLE_TABS: Array<{ id: DimStyleTabId; label: string }> = [
+  { id: 'lines', label: 'Lines' },
+  { id: 'symbols', label: 'Symbols & Arrows' },
+  { id: 'text', label: 'Text' },
+  { id: 'fit', label: 'Fit' },
+  { id: 'primary', label: 'Primary Units' },
+  { id: 'alternate', label: 'Alternate Units' },
+  { id: 'tolerances', label: 'Tolerances' },
+];
+
+const DimPreviewSvg: React.FC<{
+  style: DimensionStyle;
+  doc: DrawingDocument;
+}> = ({ style, doc }) => {
+  const patternId = useId().replace(/:/g, '_');
+  const sampleLinear: DimensionEntity = {
+    id: '_preview_lin',
+    type: 'dimension',
+    layerId: '0',
+    color: 'BYLAYER',
+    linetype: 'Continuous',
+    lineweight: -1,
+    transparency: 0,
+    subtype: 'linear',
+    styleId: style.id,
+    p1: { x: 0, y: 0 },
+    p2: { x: 1000, y: 0 },
+    textPos: { x: 500, y: 100 },
+  };
+  const sampleRadius: DimensionEntity = {
+    id: '_preview_rad',
+    type: 'dimension',
+    layerId: '0',
+    color: 'BYLAYER',
+    linetype: 'Continuous',
+    lineweight: -1,
+    transparency: 0,
+    subtype: 'radius',
+    styleId: style.id,
+    p1: { x: 0, y: 0 },
+    p2: { x: 150, y: 0 },
+    textPos: { x: 200, y: 50 },
+  };
+
+  const eff = resolveEffectiveDimStyle(sampleLinear, style);
+  const linearLabel = formatDimensionText(sampleLinear, style, doc.settings.units, doc.settings);
+  const radLabel = formatDimensionText(sampleRadius, style, doc.settings.units, doc.settings);
+
+  const dimClr = eff.dimLineColor || eff.color || '#22d3ee';
+  const extClr = eff.extLineColor || eff.color || '#22d3ee';
+  const txtClr = eff.textColor || '#f8fafc';
+  const bgFill = eff.textBackgroundColor || '#0b0f15';
+
+  // Normalized preview geometry (viewBox 0..380 x 0..108)
+  const x1 = 42;
+  const x2 = 218;
+  const dimY = 30;
+  const objY = 82;
+  const arrSz = Math.max(7, Math.min(18, 12));
+  const extOff = Math.min(16, Math.max(2, eff.extLineOffset * 0.08));
+  const extExt = Math.min(14, Math.max(2, eff.extLineExtend * 0.07));
+  const tickExt = eff.dimLineExtendBeyondTicks > 0 ? Math.min(12, Math.max(3, eff.dimLineExtendBeyondTicks * 0.07)) : 0;
+
+  const midX = (x1 + x2) / 2;
+  const isCentered = eff.textPlacement === 'centered';
+  const textY =
+    eff.textPlacement === 'above'
+      ? dimY - 10
+      : eff.textPlacement === 'below'
+        ? dimY + 12
+        : dimY;
+  const gapHalf = isCentered ? Math.min((x2 - x1) * 0.36, Math.max(24, linearLabel.length * 3.8 + 8)) : 0;
+
+  const renderArrow = (from: Point2D, tip: Point2D, aStyle: DimensionArrowStyle, clr: string, keyPrefix: string) => {
+    const prims = buildArrowheadPrimitives(from, tip, arrSz, aStyle);
+    return prims.map((p, idx) => {
+      if (p.kind === 'polygon') {
+        const pts = p.points.map((pt) => `${pt.x.toFixed(2)},${pt.y.toFixed(2)}`).join(' ');
+        const fill = p.fill === 'foreground' ? clr : p.fill === 'background' ? bgFill : 'none';
+        return (
+          <polygon
+            key={`${keyPrefix}-${idx}`}
+            points={pts}
+            fill={fill}
+            stroke={p.stroke ? clr : 'none'}
+            strokeWidth={p.stroke ? 1.1 * (p.strokeWidthMul ?? 1) : 0}
+          />
+        );
+      }
+      if (p.kind === 'polyline') {
+        const pts = p.points.map((pt) => `${pt.x.toFixed(2)},${pt.y.toFixed(2)}`).join(' ');
+        return (
+          <polyline
+            key={`${keyPrefix}-${idx}`}
+            points={pts}
+            fill="none"
+            stroke={clr}
+            strokeWidth={1.25 * (p.strokeWidthMul ?? 1)}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        );
+      }
+      if (p.kind === 'circle') {
+        const fill = p.fill === 'foreground' ? clr : p.fill === 'background' ? bgFill : 'none';
+        return (
+          <circle
+            key={`${keyPrefix}-${idx}`}
+            cx={p.center.x}
+            cy={p.center.y}
+            r={p.radius}
+            fill={fill}
+            stroke={p.stroke ? clr : 'none'}
+            strokeWidth={p.stroke ? 1.15 * (p.strokeWidthMul ?? 1) : 0}
+          />
+        );
+      }
+      return null;
+    });
+  };
+
+  // Sample radial circle on the right side
+  const cx = 292;
+  const cy = 62;
+  const radR = 26;
+  const edgeX = cx + radR * Math.cos(-Math.PI / 5);
+  const edgeY = cy + radR * Math.sin(-Math.PI / 5);
+
+  return (
+    <div className="rounded border border-[#2a3240] bg-[#0b0f15] overflow-hidden">
+      <svg viewBox="0 0 380 104" className="w-full h-[106px] block">
+        <defs>
+          <pattern id={patternId} width="14" height="14" patternUnits="userSpaceOnUse">
+            <path d="M 14 0 L 0 0 0 14" fill="none" stroke="#18202c" strokeWidth="0.7" />
+          </pattern>
+        </defs>
+        <rect x="0" y="0" width="380" height="104" fill={`url(#${patternId})`} />
+
+        {/* Sample part silhouette (rectangle + hole) */}
+        <rect x={x1} y={objY - 12} width={x2 - x1} height={20} fill="#151d28" stroke="#475569" strokeWidth={1.2} />
+        <circle cx={cx} cy={cy} r={radR} fill="#151d28" stroke="#475569" strokeWidth={1.2} />
+
+        {/* Center Mark */}
+        {eff.centerMarkMode !== 'none' && (
+          <g stroke={extClr} strokeWidth={0.9}>
+            <line x1={cx - 6} y1={cy} x2={cx + 6} y2={cy} />
+            <line x1={cx} y1={cy - 6} x2={cx} y2={cy + 6} />
+            {eff.centerMarkMode === 'line' && (
+              <>
+                <line x1={cx - radR - 5} y1={cy} x2={cx - 9} y2={cy} strokeDasharray="3 2" />
+                <line x1={cx + 9} y1={cy} x2={cx + radR + 5} y2={cy} strokeDasharray="3 2" />
+                <line x1={cx} y1={cy - radR - 5} x2={cx} y2={cy - 9} strokeDasharray="3 2" />
+                <line x1={cx} y1={cy + 9} x2={cx} y2={cy + radR + 5} strokeDasharray="3 2" />
+              </>
+            )}
+          </g>
+        )}
+
+        {/* Extension Lines */}
+        {!eff.suppressExtLine1 && (
+          <line x1={x1} y1={objY - 12 - extOff} x2={x1} y2={dimY - extExt} stroke={extClr} strokeWidth={1.1} />
+        )}
+        {!eff.suppressExtLine2 && (
+          <line x1={x2} y1={objY - 12 - extOff} x2={x2} y2={dimY - extExt} stroke={extClr} strokeWidth={1.1} />
+        )}
+
+        {/* Dimension Lines */}
+        {!eff.suppressDimLine1 && (
+          <line x1={x1 - tickExt} y1={dimY} x2={gapHalf > 0 ? midX - gapHalf : midX} y2={dimY} stroke={dimClr} strokeWidth={1.15} />
+        )}
+        {!eff.suppressDimLine2 && (
+          <line x1={gapHalf > 0 ? midX + gapHalf : midX} y1={dimY} x2={x2 + tickExt} y2={dimY} stroke={dimClr} strokeWidth={1.15} />
+        )}
+
+        {/* Arrowheads */}
+        {!eff.suppressDimLine1 &&
+          renderArrow(
+            eff.flipArrows ? { x: x1 - 24, y: dimY } : { x: x2, y: dimY },
+            { x: x1, y: dimY },
+            eff.arrowStyle,
+            dimClr,
+            'a1'
+          )}
+        {!eff.suppressDimLine2 &&
+          renderArrow(
+            eff.flipArrows ? { x: x2 + 24, y: dimY } : { x: x1, y: dimY },
+            { x: x2, y: dimY },
+            eff.arrowStyle2 ?? eff.arrowStyle,
+            dimClr,
+            'a2'
+          )}
+
+        {/* Linear Dim Text */}
+        {eff.textBackgroundMask && (
+          <rect
+            x={midX - Math.max(20, linearLabel.length * 3.4) - 3}
+            y={textY - 7}
+            width={Math.max(40, linearLabel.length * 6.8) + 6}
+            height={14}
+            fill={bgFill}
+          />
+        )}
+        <text
+          x={midX}
+          y={textY}
+          fill={txtClr}
+          fontSize={10.5}
+          fontFamily="JetBrains Mono, monospace"
+          textAnchor="middle"
+          dominantBaseline="central"
+        >
+          {linearLabel}
+        </text>
+
+        {/* Radial leader dim preview */}
+        <polyline
+          points={`${cx},${cy} ${edgeX.toFixed(1)},${edgeY.toFixed(1)} 338,${edgeY.toFixed(1)}`}
+          fill="none"
+          stroke={dimClr}
+          strokeWidth={1.1}
+        />
+        {renderArrow({ x: cx, y: cy }, { x: edgeX, y: edgeY }, eff.leaderArrowStyle || eff.arrowStyle, dimClr, 'rad')}
+        <text
+          x={341}
+          y={edgeY}
+          fill={txtClr}
+          fontSize={9.5}
+          fontFamily="JetBrains Mono, monospace"
+          textAnchor="start"
+          dominantBaseline="central"
+        >
+          {radLabel}
+        </text>
+      </svg>
+    </div>
+  );
+};
+
 export const DimStyleModal: React.FC<{
   doc: DrawingDocument;
   onUpdate: (updater: (prev: DrawingDocument) => DrawingDocument) => void;
   onClose: () => void;
 }> = ({ doc, onUpdate, onClose }) => {
   const [selectedId, setSelectedId] = useState(doc.activeDimStyleId);
+  const [activeTab, setActiveTab] = useState<DimStyleTabId>('symbols');
+  const [newName, setNewName] = useState('');
+  const [appliedBanner, setAppliedBanner] = useState<string | null>(null);
   const style = doc.dimStyles.find((s) => s.id === selectedId) || doc.dimStyles[0];
 
   const updateStyle = (patch: Partial<DimensionStyle>) => {
+    setAppliedBanner(null);
     onUpdate((prev) => ({
       ...prev,
       dimStyles: prev.dimStyles.map((s) => (s.id === style.id ? { ...s, ...patch } : s)),
     }));
   };
 
+  const createStyle = () => {
+    const clean = newName.trim() || `DimStyle_${doc.dimStyles.length + 1}`;
+    const created: DimensionStyle = {
+      ...style,
+      id: createId('dimstyle'),
+      name: clean,
+    };
+    onUpdate((prev) => ({
+      ...prev,
+      dimStyles: [...prev.dimStyles, created],
+      activeDimStyleId: created.id,
+    }));
+    setSelectedId(created.id);
+    setNewName('');
+    setAppliedBanner(`Created and activated "${clean}"`);
+  };
+
+  const deleteStyle = () => {
+    if (doc.dimStyles.length <= 1) return;
+    const remaining = doc.dimStyles.filter((s) => s.id !== style.id);
+    const fallback = remaining[0];
+    onUpdate((prev) => ({
+      ...prev,
+      dimStyles: remaining,
+      activeDimStyleId: prev.activeDimStyleId === style.id ? fallback.id : prev.activeDimStyleId,
+    }));
+    setSelectedId(fallback.id);
+  };
+
+  const applyToExistingDimensions = () => {
+    let updated = 0;
+    const clearOverridesForStyle = (ent: CadEntity): CadEntity => {
+      if (ent.type === 'dimension' && ent.styleId === style.id) {
+        updated += 1;
+        return {
+          ...ent,
+          arrowStyle: undefined,
+          arrowStyle2: undefined,
+          leaderArrowStyle: undefined,
+          arrowSize: undefined,
+          textHeight: undefined,
+          textColor: undefined,
+          dimLineColor: undefined,
+          extLineColor: undefined,
+          extLineOffset: undefined,
+          extLineExtend: undefined,
+          dimLineExtendBeyondTicks: undefined,
+          dimLineGap: undefined,
+          precision: undefined,
+          decimalSeparator: undefined,
+          unitFormat: undefined,
+          scaleFactor: undefined,
+          overallScale: undefined,
+          textPlacement: undefined,
+          textRotation: undefined,
+          textBackgroundMask: undefined,
+          zeroSuppressionLeading: undefined,
+          zeroSuppressionTrailing: undefined,
+          toleranceMode: undefined,
+          toleranceUpper: undefined,
+          toleranceLower: undefined,
+          tolerancePrecision: undefined,
+        };
+      }
+      return ent;
+    };
+    onUpdate((prev) => ({
+      ...prev,
+      entities: prev.entities.map(clearOverridesForStyle),
+      layouts: prev.layouts.map((l) =>
+        l.paperEntities ? { ...l, paperEntities: l.paperEntities.map(clearOverridesForStyle) } : l
+      ),
+    }));
+    setAppliedBanner(
+      updated > 0
+        ? `Synced ${updated} existing dimension${updated === 1 ? '' : 's'} to "${style.name}"`
+        : `No existing dimensions currently reference "${style.name}"`
+    );
+  };
+
+  const inputCls = 'w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white text-[11px] tabular-nums';
+
   return (
-    <ModalShell title="Dimension Style Manager" onClose={onClose} width="max-w-xl">
-      <div className="grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-4">
-        <div className="space-y-2 border-r border-[#333a47] pr-3">
-          <div className="text-[11px] font-semibold text-[#94a3b8]">STYLES</div>
-          <div className="space-y-1">
-            {doc.dimStyles.map((s) => (
+    <ModalShell
+      title="Dimension Style Manager (DIMSTYLE)"
+      subtitle="AutoCAD universal lines, symbols & arrows, text, fit, units, alternate units & tolerances"
+      onClose={onClose}
+      width="max-w-4xl"
+    >
+      <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-3.5 text-xs">
+        {/* Left Style List & Actions */}
+        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 flex flex-col justify-between gap-2.5">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#94a3b8]">
+                Styles ({doc.dimStyles.length})
+              </span>
+              {doc.dimStyles.length > 1 && (
+                <button
+                  type="button"
+                  onClick={deleteStyle}
+                  title="Delete selected style"
+                  className="p-1 rounded bg-[#231920] hover:bg-[#3f1f29] text-[#fca5a5]"
+                >
+                  <Trash2 size={11} />
+                </button>
+              )}
+            </div>
+            <div className="space-y-1 max-h-[210px] overflow-y-auto cad-scroll">
+              {doc.dimStyles.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedId(s.id);
+                    setAppliedBanner(null);
+                  }}
+                  className={`w-full text-left px-2 py-1.5 rounded text-[11px] flex items-center justify-between gap-1.5 ${
+                    s.id === style.id
+                      ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60'
+                      : 'bg-[#171c24] text-[#cbd5e1] hover:bg-[#1f2632] border border-transparent'
+                  }`}
+                >
+                  <span className="truncate">{s.name}</span>
+                  {doc.activeDimStyleId === s.id && <Check size={12} className="text-[#38bdf8] shrink-0" />}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-1 pt-1 border-t border-[#262e3b]">
+              <input
+                type="text"
+                placeholder="New style name..."
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                className="flex-1 min-w-0 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px] text-white"
+              />
               <button
-                key={s.id}
-                onClick={() => setSelectedId(s.id)}
-                className={`w-full text-left px-2.5 py-1.5 rounded text-xs flex items-center justify-between ${
-                  s.id === style.id
-                    ? 'bg-[#38bdf8]/20 text-[#38bdf8] border border-[#38bdf8]/50'
-                    : 'bg-[#1a1e26] text-[#cbd5e1] hover:bg-[#252a35]'
+                type="button"
+                onClick={createStyle}
+                title="Create new style from selected"
+                className="px-2 py-1 rounded bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0f172a] font-semibold shrink-0"
+              >
+                <Plus size={12} />
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5 pt-2 border-t border-[#262e3b]">
+            <button
+              type="button"
+              onClick={() => {
+                onUpdate((prev) => ({ ...prev, activeDimStyleId: style.id }));
+                setAppliedBanner(`"${style.name}" is now Current`);
+              }}
+              className="w-full py-1.5 px-2 bg-[#0f2936] hover:bg-[#163a4d] border border-[#0284c7]/60 text-[#7dd3fc] rounded text-[11px] font-medium whitespace-nowrap"
+            >
+              Set Current
+            </button>
+            <button
+              type="button"
+              onClick={applyToExistingDimensions}
+              className="w-full py-1.5 px-2 bg-[#1c2432] hover:bg-[#263144] border border-[#334155] text-[#e2e8f0] rounded text-[11px] flex items-center justify-center gap-1.5 whitespace-nowrap"
+            >
+              <RefreshCw size={11} /> Apply to Existing
+            </button>
+          </div>
+        </div>
+
+        {/* Right Tabs + Live Preview + Controls */}
+        <div className="space-y-2.5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[11px] font-semibold text-white truncate">{style.name}</span>
+              <span className="text-[10.5px] text-[#64748b] tabular-nums whitespace-nowrap">
+                Scale {style.overallScale ?? 1}x · {style.unitFormat}
+              </span>
+            </div>
+            {appliedBanner && (
+              <span className="text-[10.5px] text-[#38bdf8] truncate">{appliedBanner}</span>
+            )}
+          </div>
+
+          <DimPreviewSvg style={style} doc={doc} />
+
+          {/* AutoCAD Tab Bar */}
+          <div className="flex items-center gap-1 overflow-x-auto cad-scroll border-b border-[#272f3d] pb-1.5">
+            {DIM_STYLE_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`px-2.5 py-1 rounded text-[11px] whitespace-nowrap shrink-0 border transition-colors ${
+                  activeTab === t.id
+                    ? 'bg-[#38bdf8]/20 text-[#7dd3fc] border-[#38bdf8]/60 font-medium'
+                    : 'bg-[#151a22] text-[#94a3b8] border-transparent hover:text-white hover:bg-[#1c222d]'
                 }`}
               >
-                <span className="truncate">{s.name}</span>
-                {doc.activeDimStyleId === s.id && <Check size={12} />}
+                {t.label}
               </button>
             ))}
           </div>
-          <button
-            onClick={() =>
-              onUpdate((prev) => ({ ...prev, activeDimStyleId: style.id }))
-            }
-            className="w-full py-1.5 px-2 bg-[#2c3442] hover:bg-[#38bdf8] hover:text-[#0f172a] rounded text-xs font-medium transition-colors"
-          >
-            Set Current
-          </button>
-        </div>
 
-        <div className="grid grid-cols-2 gap-3 text-xs">
-          <Field label="Text Height">
-            <input
-              type="number"
-              step="any"
-              value={style.textHeight}
-              onChange={(e) => updateStyle({ textHeight: Math.max(0.001, parseFloat(e.target.value) || 0.25) })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
-            />
-          </Field>
-          <Field label="Arrow Size">
-            <input
-              type="number"
-              step="any"
-              value={style.arrowSize}
-              onChange={(e) => updateStyle({ arrowSize: Math.max(0.001, parseFloat(e.target.value) || 0.15) })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
-            />
-          </Field>
-          <Field label="Ext Line Offset">
-            <input
-              type="number"
-              step="any"
-              value={style.extLineOffset}
-              onChange={(e) => updateStyle({ extLineOffset: Math.max(0, parseFloat(e.target.value) || 0) })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
-            />
-          </Field>
-          <Field label="Ext Line Extend">
-            <input
-              type="number"
-              step="any"
-              value={style.extLineExtend}
-              onChange={(e) => updateStyle({ extLineExtend: Math.max(0, parseFloat(e.target.value) || 0) })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
-            />
-          </Field>
-          <Field label="Precision (Decimals)">
-            <input
-              type="number"
-              min={0}
-              max={6}
-              value={style.precision}
-              onChange={(e) => updateStyle({ precision: Math.max(0, Math.min(6, parseInt(e.target.value, 10) || 0)) })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
-            />
-          </Field>
-          <Field label="Scale Factor">
-            <input
-              type="number"
-              step="0.1"
-              value={style.scaleFactor}
-              onChange={(e) => updateStyle({ scaleFactor: Math.max(0.001, parseFloat(e.target.value) || 1) })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
-            />
-          </Field>
-          <Field label="Unit Format">
-            <select
-              value={style.unitFormat}
-              onChange={(e) => updateStyle({ unitFormat: e.target.value as DimensionStyle['unitFormat'] })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white"
-            >
-              <option value="Decimal">Decimal</option>
-              <option value="Architectural">Architectural (ft-in)</option>
-              <option value="Engineering">Engineering (ft-dec in)</option>
-              <option value="Fractional">Fractional</option>
-              <option value="Scientific">Scientific</option>
-            </select>
-          </Field>
-          <Field label="Decimal Separator">
-            <select
-              value={style.decimalSeparator}
-              onChange={(e) => updateStyle({ decimalSeparator: e.target.value as '.' | ',' })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white"
-            >
-              <option value=".">Period (.)</option>
-              <option value=",">Comma (,)</option>
-            </select>
-          </Field>
-          <Field label="Unit Suffix">
-            <input
-              type="text"
-              value={style.unitSuffix}
-              onChange={(e) => updateStyle({ unitSuffix: e.target.value })}
-              placeholder="e.g. mm"
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white"
-            />
-          </Field>
-          <Field label="Text Placement">
-            <select
-              value={style.textPlacement}
-              onChange={(e) => updateStyle({ textPlacement: e.target.value as 'above' | 'centered' })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white"
-            >
-              <option value="above">Above Line</option>
-              <option value="centered">Centered</option>
-            </select>
-          </Field>
-          <Field label="Dimension Color">
-            <input
-              type="color"
-              value={style.color}
-              onChange={(e) => updateStyle({ color: e.target.value })}
-              className="w-full h-7 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
-            />
-          </Field>
-          <div className="col-span-2 mt-1 pt-2.5 border-t border-[#333a47] space-y-2">
-            <label className="flex items-center justify-between gap-2 cursor-pointer">
-              <span className="font-semibold text-[#e2e8f0]">Display Alternate Units [Dual]</span>
-              <input
-                type="checkbox"
-                checked={Boolean(style.alternateUnits)}
-                onChange={(e) => {
-                  const enabled = e.target.checked;
-                  const def = getUnitDefinition(doc.settings.units);
-                  const secDef = getUnitDefinition(def.secondaryUnit);
-                  updateStyle({
-                    alternateUnits: enabled,
-                    alternateMultiplier:
-                      style.alternateMultiplier ?? getUnitScaleFactor(doc.settings.units, secDef.id),
-                    alternateSuffix: style.alternateSuffix ?? ` ${secDef.shortLabel}`,
-                    alternatePrecision: style.alternatePrecision ?? 2,
-                  });
-                }}
-                className="accent-[#38bdf8]"
-              />
-            </label>
-            {style.alternateUnits && (
-              <div className="grid grid-cols-3 gap-2">
-                <Field label="Alt Multiplier">
-                  <input
-                    type="number"
-                    step="any"
-                    value={style.alternateMultiplier ?? 0.03937}
-                    onChange={(e) =>
+          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 min-h-[210px]">
+            {activeTab === 'lines' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#94a3b8]">
+                    Dimension Lines
+                  </div>
+                  <Field label="Dimension Line Color">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        value={style.dimLineColor || style.color || '#22d3ee'}
+                        onChange={(e) => updateStyle({ dimLineColor: e.target.value })}
+                        className="w-8 h-6 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
+                      />
+                      <span className="text-[10.5px] font-mono-cad text-[#cbd5e1] flex-1">
+                        {style.dimLineColor || 'ByStyle'}
+                      </span>
+                      {style.dimLineColor && (
+                        <button
+                          type="button"
+                          onClick={() => updateStyle({ dimLineColor: undefined })}
+                          className="text-[10px] text-[#94a3b8] hover:text-white underline"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </Field>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label="Extend Beyond Ticks">
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={style.dimLineExtendBeyondTicks ?? 0}
+                        onChange={(e) =>
+                          updateStyle({ dimLineExtendBeyondTicks: Math.max(0, parseFloat(e.target.value) || 0) })
+                        }
+                        className={inputCls}
+                      />
+                    </Field>
+                    <Field label="Baseline Spacing">
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={style.baselineSpacing ?? Math.round(style.textHeight * 2.5)}
+                        onChange={(e) =>
+                          updateStyle({ baselineSpacing: Math.max(0, parseFloat(e.target.value) || 0) })
+                        }
+                        className={inputCls}
+                      />
+                    </Field>
+                  </div>
+                  <div className="flex items-center gap-4 pt-1">
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(style.suppressDimLine1)}
+                        onChange={(e) => updateStyle({ suppressDimLine1: e.target.checked })}
+                        className="accent-[#38bdf8]"
+                      />
+                      Suppress Dim Line 1
+                    </label>
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(style.suppressDimLine2)}
+                        onChange={(e) => updateStyle({ suppressDimLine2: e.target.checked })}
+                        className="accent-[#38bdf8]"
+                      />
+                      Suppress Dim Line 2
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#94a3b8]">
+                    Extension Lines
+                  </div>
+                  <Field label="Extension Line Color">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        value={style.extLineColor || style.color || '#22d3ee'}
+                        onChange={(e) => updateStyle({ extLineColor: e.target.value })}
+                        className="w-8 h-6 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
+                      />
+                      <span className="text-[10.5px] font-mono-cad text-[#cbd5e1] flex-1">
+                        {style.extLineColor || 'ByStyle'}
+                      </span>
+                      {style.extLineColor && (
+                        <button
+                          type="button"
+                          onClick={() => updateStyle({ extLineColor: undefined })}
+                          className="text-[10px] text-[#94a3b8] hover:text-white underline"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </Field>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label="Extend Beyond Dim">
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={style.extLineExtend}
+                        onChange={(e) =>
+                          updateStyle({ extLineExtend: Math.max(0, parseFloat(e.target.value) || 0) })
+                        }
+                        className={inputCls}
+                      />
+                    </Field>
+                    <Field label="Offset From Origin">
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={style.extLineOffset}
+                        onChange={(e) =>
+                          updateStyle({ extLineOffset: Math.max(0, parseFloat(e.target.value) || 0) })
+                        }
+                        className={inputCls}
+                      />
+                    </Field>
+                  </div>
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(style.fixedExtLineLength)}
+                        onChange={(e) => updateStyle({ fixedExtLineLength: e.target.checked })}
+                        className="accent-[#38bdf8]"
+                      />
+                      Fixed Length Ext Lines
+                    </label>
+                    {style.fixedExtLineLength && (
+                      <input
+                        type="number"
+                        min={0.1}
+                        step="any"
+                        value={style.fixedExtLineLen ?? Math.max(style.extLineExtend * 4, style.textHeight * 3)}
+                        onChange={(e) =>
+                          updateStyle({ fixedExtLineLen: Math.max(0.1, parseFloat(e.target.value) || 1) })
+                        }
+                        className={inputCls}
+                      />
+                    )}
+                  </div>
+                  <div className="flex items-center gap-4 pt-0.5">
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(style.suppressExtLine1)}
+                        onChange={(e) => updateStyle({ suppressExtLine1: e.target.checked })}
+                        className="accent-[#38bdf8]"
+                      />
+                      Suppress Ext Line 1
+                    </label>
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(style.suppressExtLine2)}
+                        onChange={(e) => updateStyle({ suppressExtLine2: e.target.checked })}
+                        className="accent-[#38bdf8]"
+                      />
+                      Suppress Ext Line 2
+                    </label>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'symbols' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Field label="First Arrowhead (Arrow 1)">
+                  <ArrowStylePicker
+                    ariaLabel="First arrowhead"
+                    value={style.arrowStyle || 'closed'}
+                    onChange={(next) =>
                       updateStyle({
-                        alternateMultiplier: Math.max(1e-9, parseFloat(e.target.value) || 1),
+                        arrowStyle: next,
+                        ...(style.arrowStyle2 === style.arrowStyle ? { arrowStyle2: next } : {}),
                       })
                     }
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
                   />
                 </Field>
-                <Field label="Alt Precision">
+                <Field label="Second Arrowhead (Arrow 2)">
+                  <ArrowStylePicker
+                    ariaLabel="Second arrowhead"
+                    value={style.arrowStyle2 ?? style.arrowStyle ?? 'closed'}
+                    onChange={(next) => updateStyle({ arrowStyle2: next })}
+                    alignMenuRight
+                  />
+                </Field>
+                <Field label="Radial / Leader Arrowhead">
+                  <ArrowStylePicker
+                    ariaLabel="Leader arrowhead"
+                    value={style.leaderArrowStyle ?? style.arrowStyle ?? 'closed'}
+                    onChange={(next) => updateStyle({ leaderArrowStyle: next })}
+                  />
+                </Field>
+                <Field label="Arrow Size">
+                  <input
+                    type="number"
+                    min={0.001}
+                    step="any"
+                    value={style.arrowSize}
+                    onChange={(e) =>
+                      updateStyle({ arrowSize: Math.max(0.001, parseFloat(e.target.value) || 0.15) })
+                    }
+                    className={inputCls}
+                  />
+                </Field>
+                <Field label="Center Marks">
+                  <select
+                    value={style.centerMarkMode || 'mark'}
+                    onChange={(e) => updateStyle({ centerMarkMode: e.target.value as DimensionCenterMarkMode })}
+                    className={inputCls}
+                  >
+                    <option value="mark">Mark (Crosshair)</option>
+                    <option value="line">Line (Centerlines)</option>
+                    <option value="none">None</option>
+                  </select>
+                </Field>
+                <Field label="Center Mark Size">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      disabled={(style.centerMarkMode || 'mark') === 'none'}
+                      value={style.centerMarkSize ?? Math.round(style.arrowSize * 0.8)}
+                      onChange={(e) =>
+                        updateStyle({ centerMarkSize: Math.max(0, parseFloat(e.target.value) || 0) })
+                      }
+                      className={`${inputCls} disabled:opacity-45`}
+                    />
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#cbd5e1] cursor-pointer whitespace-nowrap shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(style.flipArrows)}
+                        onChange={(e) => updateStyle({ flipArrows: e.target.checked })}
+                        className="accent-[#38bdf8]"
+                      />
+                      Flip Arrows
+                    </label>
+                  </div>
+                </Field>
+              </div>
+            )}
+
+            {activeTab === 'text' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Field label="Text Style">
+                  <select
+                    value={style.textStyleId || doc.activeTextStyleId || doc.textStyles[0]?.id || 'txt_standard'}
+                    onChange={(e) => updateStyle({ textStyleId: e.target.value })}
+                    className={inputCls}
+                  >
+                    {doc.textStyles.map((ts) => (
+                      <option key={ts.id} value={ts.id}>
+                        {ts.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Text Color">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      value={style.textColor || style.color || '#22d3ee'}
+                      onChange={(e) => updateStyle({ textColor: e.target.value })}
+                      className="w-8 h-6 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
+                    />
+                    <span className="text-[10.5px] font-mono-cad text-[#cbd5e1] flex-1 truncate">
+                      {style.textColor || 'ByStyle'}
+                    </span>
+                    {style.textColor && (
+                      <button
+                        type="button"
+                        onClick={() => updateStyle({ textColor: undefined })}
+                        className="text-[10px] text-[#94a3b8] hover:text-white underline"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </Field>
+                <Field label="Base Style Color">
+                  <input
+                    type="color"
+                    value={style.color}
+                    onChange={(e) => updateStyle({ color: e.target.value })}
+                    className="w-full h-6 bg-[#13161c] border border-[#343b48] rounded cursor-pointer"
+                  />
+                </Field>
+                <Field label="Text Height">
+                  <input
+                    type="number"
+                    min={0.001}
+                    step="any"
+                    value={style.textHeight}
+                    onChange={(e) =>
+                      updateStyle({ textHeight: Math.max(0.001, parseFloat(e.target.value) || 0.25) })
+                    }
+                    className={inputCls}
+                  />
+                </Field>
+                <Field label="Vertical Placement">
+                  <select
+                    value={style.textPlacement}
+                    onChange={(e) =>
+                      updateStyle({ textPlacement: e.target.value as 'above' | 'centered' | 'below' })
+                    }
+                    className={inputCls}
+                  >
+                    <option value="centered">Centered (Break Line)</option>
+                    <option value="above">Above Dimension Line</option>
+                    <option value="below">Below Dimension Line</option>
+                  </select>
+                </Field>
+                <Field label="Offset from Dim Line">
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={style.dimLineGap}
+                    onChange={(e) =>
+                      updateStyle({ dimLineGap: Math.max(0, parseFloat(e.target.value) || 0) })
+                    }
+                    className={inputCls}
+                  />
+                </Field>
+                <Field label="Text Alignment">
+                  <select
+                    value={style.textRotation || 'aligned'}
+                    onChange={(e) =>
+                      updateStyle({ textRotation: e.target.value as 'aligned' | 'horizontal' | 'custom' })
+                    }
+                    className={inputCls}
+                  >
+                    <option value="aligned">Aligned with Dimension Line</option>
+                    <option value="horizontal">Always Horizontal</option>
+                    <option value="custom">Custom Angle</option>
+                  </select>
+                </Field>
+                {style.textRotation === 'custom' && (
+                  <Field label="Custom Rotation (°)">
+                    <input
+                      type="number"
+                      step="1"
+                      value={style.textRotationDeg ?? 0}
+                      onChange={(e) => updateStyle({ textRotationDeg: parseFloat(e.target.value) || 0 })}
+                      className={inputCls}
+                    />
+                  </Field>
+                )}
+                <Field label="Text Background Mask">
+                  <div className="flex items-center gap-2 h-6">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(style.textBackgroundMask)}
+                      onChange={(e) => updateStyle({ textBackgroundMask: e.target.checked })}
+                      className="accent-[#38bdf8]"
+                    />
+                    <span className="text-[11px] text-[#cbd5e1]">Fill Behind Text</span>
+                    {style.textBackgroundMask && (
+                      <input
+                        type="color"
+                        value={style.textBackgroundColor || '#0b0e14'}
+                        onChange={(e) => updateStyle({ textBackgroundColor: e.target.value })}
+                        className="w-6 h-5 bg-transparent border-0 cursor-pointer"
+                      />
+                    )}
+                  </div>
+                </Field>
+              </div>
+            )}
+
+            {activeTab === 'fit' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Field label="Fit Option (When Space Is Limited)">
+                  <select
+                    value={style.fitMode || 'best'}
+                    onChange={(e) => updateStyle({ fitMode: e.target.value as DimensionFitMode })}
+                    className={inputCls}
+                  >
+                    <option value="best">Best Fit (Either Text or Arrows)</option>
+                    <option value="arrows">Arrows First Outside</option>
+                    <option value="text">Text First Outside</option>
+                    <option value="both">Both Text & Arrows Outside</option>
+                    <option value="always_inside">Always Keep Text Between Ext Lines</option>
+                  </select>
+                </Field>
+                <Field label="Use Overall Scale Of (DIMSCALE)">
+                  <input
+                    type="number"
+                    min={0.01}
+                    step="0.1"
+                    value={style.overallScale ?? 1}
+                    onChange={(e) =>
+                      updateStyle({ overallScale: Math.max(0.01, parseFloat(e.target.value) || 1) })
+                    }
+                    className={inputCls}
+                  />
+                </Field>
+                <div className="sm:col-span-2 pt-1">
+                  <label className="flex items-center gap-2 text-[11px] text-[#cbd5e1] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(style.annotative)}
+                      onChange={(e) => updateStyle({ annotative: e.target.checked })}
+                      className="accent-[#38bdf8]"
+                    />
+                    Annotative Dimension Style (Scale automatically with CANNOSCALE / viewport scale)
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'primary' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Field label="Unit Format">
+                  <select
+                    value={style.unitFormat}
+                    onChange={(e) => updateStyle({ unitFormat: e.target.value as DimensionStyle['unitFormat'] })}
+                    className={inputCls}
+                  >
+                    <option value="Decimal">Decimal</option>
+                    <option value="Architectural">Architectural (ft-in)</option>
+                    <option value="Engineering">Engineering (ft-dec in)</option>
+                    <option value="Fractional">Fractional</option>
+                    <option value="Scientific">Scientific</option>
+                  </select>
+                </Field>
+                <Field label="Precision">
+                  <select
+                    value={style.precision}
+                    onChange={(e) => updateStyle({ precision: parseInt(e.target.value, 10) || 0 })}
+                    className={inputCls}
+                  >
+                    {[0, 1, 2, 3, 4, 5, 6].map((p) => (
+                      <option key={p} value={p}>
+                        {p} decimal place{p === 1 ? '' : 's'}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Decimal Separator">
+                  <select
+                    value={style.decimalSeparator}
+                    onChange={(e) => updateStyle({ decimalSeparator: e.target.value as '.' | ',' })}
+                    className={inputCls}
+                  >
+                    <option value=".">Period (.)</option>
+                    <option value=",">Comma (,)</option>
+                  </select>
+                </Field>
+                <Field label="Text Prefix">
+                  <input
+                    type="text"
+                    value={style.textPrefix ?? ''}
+                    onChange={(e) => updateStyle({ textPrefix: e.target.value })}
+                    placeholder="e.g. Ø or TYP "
+                    className={inputCls}
+                  />
+                </Field>
+                <Field label="Unit / Text Suffix">
+                  <input
+                    type="text"
+                    value={style.unitSuffix}
+                    onChange={(e) => updateStyle({ unitSuffix: e.target.value })}
+                    placeholder="e.g. mm"
+                    className={inputCls}
+                  />
+                </Field>
+                <Field label="Measurement Scale Factor">
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={style.scaleFactor}
+                    onChange={(e) =>
+                      updateStyle({ scaleFactor: Math.max(0.0001, parseFloat(e.target.value) || 1) })
+                    }
+                    className={inputCls}
+                  />
+                </Field>
+                <Field label="Angular Units">
+                  <select
+                    value={style.angularFormat || 'DecimalDegrees'}
+                    onChange={(e) => updateStyle({ angularFormat: e.target.value as AngularUnitFormat })}
+                    className={inputCls}
+                  >
+                    <option value="DecimalDegrees">Decimal Degrees</option>
+                    <option value="DegreesMinutesSeconds">Deg/Min/Sec</option>
+                    <option value="Gradians">Gradians</option>
+                    <option value="Radians">Radians</option>
+                  </select>
+                </Field>
+                <Field label="Angular Precision">
                   <input
                     type="number"
                     min={0}
                     max={6}
-                    value={style.alternatePrecision ?? 2}
+                    value={style.angularPrecision ?? style.precision}
                     onChange={(e) =>
-                      updateStyle({
-                        alternatePrecision: Math.max(0, Math.min(6, parseInt(e.target.value, 10) || 0)),
-                      })
+                      updateStyle({ angularPrecision: Math.max(0, Math.min(6, parseInt(e.target.value, 10) || 0)) })
                     }
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white tabular-nums"
+                    className={inputCls}
                   />
                 </Field>
-                <Field label="Alt Suffix">
-                  <input
-                    type="text"
-                    value={style.alternateSuffix ?? ''}
-                    onChange={(e) => updateStyle({ alternateSuffix: e.target.value })}
-                    placeholder="e.g. in"
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white"
-                  />
+                <Field label="Zero Suppression">
+                  <div className="flex items-center gap-3 h-6 text-[11px] text-[#cbd5e1]">
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(style.zeroSuppressionLeading)}
+                        onChange={(e) => updateStyle({ zeroSuppressionLeading: e.target.checked })}
+                        className="accent-[#38bdf8]"
+                      />
+                      Leading
+                    </label>
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(style.zeroSuppressionTrailing)}
+                        onChange={(e) => updateStyle({ zeroSuppressionTrailing: e.target.checked })}
+                        className="accent-[#38bdf8]"
+                      />
+                      Trailing
+                    </label>
+                  </div>
                 </Field>
               </div>
             )}
-            <div className="px-2.5 py-1.5 rounded bg-[#141820] border border-[#2d3442] flex items-center justify-between text-[11px]">
-              <span className="text-[#94a3b8]">Sample Dimension Preview:</span>
-              <span className="font-mono-cad font-semibold text-[#38bdf8]">
-                {formatDimensionText(
-                  {
-                    id: '_preview',
-                    type: 'dimension',
-                    layerId: '0',
-                    color: 'BYLAYER',
-                    linetype: 'Continuous',
-                    lineweight: -1,
-                    transparency: 0,
-                    subtype: 'linear',
-                    styleId: style.id,
-                    p1: { x: 0, y: 0 },
-                    p2: { x: 1000, y: 0 },
-                    textPos: { x: 500, y: 100 },
-                  },
-                  style,
-                  doc.settings.units,
-                  doc.settings
+
+            {activeTab === 'alternate' && (
+              <div className="space-y-3">
+                <label className="flex items-center gap-2 cursor-pointer text-[#e2e8f0] font-medium">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(style.alternateUnits)}
+                    onChange={(e) => {
+                      const enabled = e.target.checked;
+                      const def = getUnitDefinition(doc.settings.units);
+                      const secDef = getUnitDefinition(def.secondaryUnit);
+                      updateStyle({
+                        alternateUnits: enabled,
+                        alternateMultiplier:
+                          style.alternateMultiplier ?? getUnitScaleFactor(doc.settings.units, secDef.id),
+                        alternateSuffix: style.alternateSuffix ?? ` ${secDef.shortLabel}`,
+                        alternatePrecision: style.alternatePrecision ?? 2,
+                      });
+                    }}
+                    className="accent-[#38bdf8]"
+                  />
+                  Display Alternate Units [Dual Dimensioning]
+                </label>
+                {style.alternateUnits && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <Field label="Multiplier">
+                      <input
+                        type="number"
+                        step="any"
+                        value={style.alternateMultiplier ?? 0.03937}
+                        onChange={(e) =>
+                          updateStyle({ alternateMultiplier: Math.max(1e-9, parseFloat(e.target.value) || 1) })
+                        }
+                        className={inputCls}
+                      />
+                    </Field>
+                    <Field label="Alt Precision">
+                      <input
+                        type="number"
+                        min={0}
+                        max={6}
+                        value={style.alternatePrecision ?? 2}
+                        onChange={(e) =>
+                          updateStyle({
+                            alternatePrecision: Math.max(0, Math.min(6, parseInt(e.target.value, 10) || 0)),
+                          })
+                        }
+                        className={inputCls}
+                      />
+                    </Field>
+                    <Field label="Alt Suffix">
+                      <input
+                        type="text"
+                        value={style.alternateSuffix ?? ''}
+                        onChange={(e) => updateStyle({ alternateSuffix: e.target.value })}
+                        placeholder="e.g. in"
+                        className={inputCls}
+                      />
+                    </Field>
+                    <Field label="Placement">
+                      <select
+                        value={style.alternatePlacement || 'after'}
+                        onChange={(e) =>
+                          updateStyle({ alternatePlacement: e.target.value as 'after' | 'below' })
+                        }
+                        className={inputCls}
+                      >
+                        <option value="after">After Primary Value</option>
+                        <option value="below">Below Primary Line</option>
+                      </select>
+                    </Field>
+                  </div>
                 )}
-              </span>
-            </div>
+              </div>
+            )}
+
+            {activeTab === 'tolerances' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Field label="Tolerance Method">
+                  <select
+                    value={style.toleranceMode || 'none'}
+                    onChange={(e) =>
+                      updateStyle({ toleranceMode: e.target.value as DimensionToleranceMode })
+                    }
+                    className={inputCls}
+                  >
+                    <option value="none">None</option>
+                    <option value="symmetrical">Symmetrical (±)</option>
+                    <option value="deviation">Deviation (+ / -)</option>
+                    <option value="limits">Limits (Min–Max)</option>
+                  </select>
+                </Field>
+                <Field label="Tolerance Precision">
+                  <select
+                    value={style.tolerancePrecision ?? style.precision}
+                    onChange={(e) => updateStyle({ tolerancePrecision: parseInt(e.target.value, 10) || 0 })}
+                    className={inputCls}
+                  >
+                    {[0, 1, 2, 3, 4, 5, 6].map((p) => (
+                      <option key={p} value={p}>
+                        {p} dec
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Upper Value">
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    disabled={(style.toleranceMode || 'none') === 'none'}
+                    value={style.toleranceUpper ?? 0.5}
+                    onChange={(e) =>
+                      updateStyle({ toleranceUpper: Math.max(0, parseFloat(e.target.value) || 0) })
+                    }
+                    className={`${inputCls} disabled:opacity-45`}
+                  />
+                </Field>
+                <Field label="Lower Value">
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    disabled={(style.toleranceMode || 'none') === 'none' || style.toleranceMode === 'symmetrical'}
+                    value={style.toleranceLower ?? 0.5}
+                    onChange={(e) =>
+                      updateStyle({ toleranceLower: Math.max(0, parseFloat(e.target.value) || 0) })
+                    }
+                    className={`${inputCls} disabled:opacity-45`}
+                  />
+                </Field>
+                <Field label="Scaling for Height">
+                  <input
+                    type="number"
+                    min={0.25}
+                    max={2}
+                    step="0.05"
+                    value={style.toleranceHeightScale ?? 0.75}
+                    onChange={(e) =>
+                      updateStyle({
+                        toleranceHeightScale: Math.max(0.25, Math.min(2, parseFloat(e.target.value) || 0.75)),
+                      })
+                    }
+                    className={inputCls}
+                  />
+                </Field>
+                <Field label="Vertical Position">
+                  <select
+                    value={style.toleranceVerticalPos || 'middle'}
+                    onChange={(e) =>
+                      updateStyle({ toleranceVerticalPos: e.target.value as 'top' | 'middle' | 'bottom' })
+                    }
+                    className={inputCls}
+                  >
+                    <option value="top">Top</option>
+                    <option value="middle">Middle</option>
+                    <option value="bottom">Bottom</option>
+                  </select>
+                </Field>
+              </div>
+            )}
           </div>
         </div>
       </div>

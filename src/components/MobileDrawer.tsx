@@ -236,7 +236,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
 
       {/* Stacked Active Command Action Bar (sits cleanly above CommandAndStatus, never overlapping) */}
       {activeCommand && !activeSheet && (
-        <div className="bg-[#1a1f28] border-t border-[#3a4354] px-2.5 py-1.5 flex items-center justify-between gap-2 shrink-0">
+        <div className="bg-[#1a1f28] border-t border-[#3a4354] px-2.5 py-1.5 flex items-center justify-between gap-2 shrink-0 cad-anim-toast">
           <div className="min-w-0 flex-1">
             {activePrompt && (
               <div className="text-[11px] text-[#cbd5e1] truncate">{activePrompt}</div>
@@ -299,7 +299,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
       {/* Expandable Bottom Sheet */}
       {activeSheet && (
         <div
-          className="fixed inset-x-0 bottom-14 z-30 bg-[#1e222b] border-t border-[#3b4454] rounded-t-2xl shadow-2xl max-h-[58vh] flex flex-col overflow-hidden"
+          className="fixed inset-x-0 bottom-14 z-30 bg-[#1e222b] border-t border-[#3b4454] rounded-t-2xl shadow-2xl max-h-[58vh] flex flex-col overflow-hidden cad-anim-sheet-up"
         >
           <div className="flex items-center justify-between px-4 py-2 bg-[#171a21] border-b border-[#2e3542]">
             <span className="text-xs font-semibold text-white uppercase tracking-wide">

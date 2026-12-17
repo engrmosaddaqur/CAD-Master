@@ -281,7 +281,7 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
           onCancel();
         }
       }}
-      className="absolute z-30 rounded-md border border-[#38bdf8] bg-[#141922]/96 backdrop-blur-xs shadow-[0_14px_38px_rgba(0,0,0,0.68)] text-[#e2e8f0] text-[11px] overflow-hidden"
+      className="absolute z-30 rounded-md border border-[#38bdf8] bg-[#141922]/96 backdrop-blur-xs shadow-[0_14px_38px_rgba(0,0,0,0.68)] text-[#e2e8f0] text-[11px] overflow-hidden cad-anim-toast"
     >
       {/* Contextual Spot Formatting Toolbar */}
       <div
@@ -1305,7 +1305,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
-      className="absolute z-20 rounded-md border border-[#3a4559] bg-[#141922]/94 backdrop-blur-xs shadow-[0_10px_28px_rgba(0,0,0,0.58)] text-[#e2e8f0] text-[10.5px] select-none overflow-hidden"
+      className="absolute z-20 rounded-md border border-[#3a4559] bg-[#141922]/94 backdrop-blur-xs shadow-[0_10px_28px_rgba(0,0,0,0.58)] text-[#e2e8f0] text-[10.5px] select-none overflow-hidden cad-anim-toast"
     >
       {/* Row 1: Type, Layer, Color, Linetype, Common Transform Actions */}
       <div

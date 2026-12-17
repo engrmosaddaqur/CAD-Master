@@ -16,6 +16,7 @@ import {
   type DxfConversionReport,
 } from './dxf';
 import { createId, getDocumentBBox, radToDeg, scaleEntity, translateEntity } from './math';
+import { mapDxfDimblkToArrowStyle } from './arrowheads';
 import { PAPER_DIMENSIONS_MM } from './pdfPrint';
 import { createBlankMetricDocument } from './templates';
 import { aunitsToFormat, lunitsToFormat } from './units';
@@ -316,24 +317,7 @@ interface DwgMappingContext {
 }
 
 function mapDwgArrowStyle(dimblk?: string, dimtsz?: number): DimensionArrowStyle {
-  if (typeof dimtsz === 'number' && Number.isFinite(dimtsz) && dimtsz > 0) {
-    return 'tick';
-  }
-  const b = String(dimblk || '').trim().toUpperCase();
-  if (!b) return 'closed';
-  if (b.includes('ARCHTICK') || b.includes('OBLIQUE') || b.includes('TICK') || b.includes('INTEGRAL')) {
-    return 'tick';
-  }
-  if (b.includes('DOT') || b.includes('ORIGIN')) {
-    return 'dot';
-  }
-  if (b.includes('OPEN')) {
-    return 'open';
-  }
-  if (b === 'NONE' || b.includes('NONE')) {
-    return 'none';
-  }
-  return 'closed';
+  return mapDxfDimblkToArrowStyle(dimblk, dimtsz);
 }
 
 function getUnitFallbackTextHeight(units: string): number {

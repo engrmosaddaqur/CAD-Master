@@ -6,6 +6,7 @@ import {
   getSplinePoints,
   polarPoint,
   radToDeg,
+  resolveEffectiveDimStyle,
 } from './math';
 import {
   generateHatchWorldSegments,
@@ -14,8 +15,10 @@ import {
 } from './drawingTools';
 import { resolveGradientStops } from './hatchPatterns';
 import { buildTagShapePolygon, computeLeaderLayout } from './leaderGeometry';
+import { buildArrowheadPrimitives } from './arrowheads';
 import type {
   CadEntity,
+  DimensionArrowStyle,
   DimensionStyle,
   DrawingDocument,
   Layer,
@@ -364,32 +367,68 @@ function buildPdfPageContent(
           : layout.textColor
             ? resolvePlotStyleColor(hexToRgbNorm(layout.textColor), setup)
             : [r, g, b];
+        const pushPdfArrowhead = (
+          fromWorld: Point2D,
+          tipWorld: Point2D,
+          sizePt: number,
+          aStyle: DimensionArrowStyle,
+          fgRgb: [number, number, number],
+          bgRgb: [number, number, number] = [1, 1, 1]
+        ) => {
+          if (aStyle === 'none' || sizePt <= 0.2) return;
+          const [fx, fy] = toPdf(fromWorld);
+          const [tx, ty] = toPdf(tipWorld);
+          const prims = buildArrowheadPrimitives({ x: fx, y: fy }, { x: tx, y: ty }, sizePt, aStyle);
+          const [fr, fg, fb] = fgRgb;
+          const [br, bgc, bb] = bgRgb;
+          for (const pr of prims) {
+            if (pr.kind === 'polygon' && pr.points.length >= 2) {
+              const pathOps = pr.points
+                .map((p, idx) => `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${idx === 0 ? 'm' : 'l'}`)
+                .join(' ') + ' h';
+              if (pr.fill !== 'none') {
+                const [rf, gf, bf] = pr.fill === 'background' ? [br, bgc, bb] : [fr, fg, fb];
+                ops.push(`q ${rf.toFixed(3)} ${gf.toFixed(3)} ${bf.toFixed(3)} rg ${pathOps} f Q`);
+              }
+              if (pr.stroke) {
+                ops.push(`${fr.toFixed(3)} ${fg.toFixed(3)} ${fb.toFixed(3)} RG ${pathOps} S`);
+              }
+            } else if (pr.kind === 'polyline' && pr.points.length >= 2) {
+              const pathOps = pr.points
+                .map((p, idx) => `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${idx === 0 ? 'm' : 'l'}`)
+                .join(' ');
+              ops.push(`${fr.toFixed(3)} ${fg.toFixed(3)} ${fb.toFixed(3)} RG ${pathOps} S`);
+            } else if (pr.kind === 'circle') {
+              const rad = Math.max(0.8, pr.radius);
+              const k = 0.5522847498 * rad;
+              const cx = pr.center.x;
+              const cy = pr.center.y;
+              const cPath = [
+                `${(cx + rad).toFixed(2)} ${cy.toFixed(2)} m`,
+                `${(cx + rad).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx + k).toFixed(2)} ${(cy + rad).toFixed(2)} ${cx.toFixed(2)} ${(cy + rad).toFixed(2)} c`,
+                `${(cx - k).toFixed(2)} ${(cy + rad).toFixed(2)} ${(cx - rad).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx - rad).toFixed(2)} ${cy.toFixed(2)} c`,
+                `${(cx - rad).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx - k).toFixed(2)} ${(cy - rad).toFixed(2)} ${cx.toFixed(2)} ${(cy - rad).toFixed(2)} c`,
+                `${(cx + k).toFixed(2)} ${(cy - rad).toFixed(2)} ${(cx + rad).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx + rad).toFixed(2)} ${cy.toFixed(2)} c`,
+              ].join(' ');
+              if (pr.fill !== 'none') {
+                const [rf, gf, bf] = pr.fill === 'background' ? [br, bgc, bb] : [fr, fg, fb];
+                ops.push(`q ${rf.toFixed(3)} ${gf.toFixed(3)} ${bf.toFixed(3)} rg ${cPath} f Q`);
+              }
+              if (pr.stroke) {
+                ops.push(`${fr.toFixed(3)} ${fg.toFixed(3)} ${fb.toFixed(3)} RG ${cPath} S`);
+              }
+            }
+          }
+        };
+
         ops.push(`q /${gsKey} gs ${lr.toFixed(3)} ${lg.toFixed(3)} ${lb.toFixed(3)} RG ${lr.toFixed(3)} ${lg.toFixed(3)} ${lb.toFixed(3)} rg`);
         for (const arm of layout.arms) {
           for (let i = 0; i < arm.strokePts.length - 1; i++) {
             drawSegment(arm.strokePts[i], arm.strokePts[i + 1]);
           }
           if (layout.hasArrowhead && layout.arrowStyle !== 'none') {
-            const [tx, ty] = toPdf(arm.arrowTip);
-            const [fx, fy] = toPdf(arm.arrowFrom);
-            const ang = Math.atan2(ty - fy, tx - fx);
             const sz = Math.max(2, Math.min(14, layout.arrowSize * scalePtPerUnit));
-            const spread = 0.28;
-            if (layout.arrowStyle === 'tick') {
-              const rad = sz * 0.55;
-              const ta = ang + Math.PI / 4;
-              ops.push(`${(tx - rad * Math.cos(ta)).toFixed(2)} ${(ty - rad * Math.sin(ta)).toFixed(2)} m ${(tx + rad * Math.cos(ta)).toFixed(2)} ${(ty + rad * Math.sin(ta)).toFixed(2)} l S`);
-            } else {
-              const x1 = tx - sz * Math.cos(ang - spread);
-              const y1 = ty - sz * Math.sin(ang - spread);
-              const x2 = tx - sz * Math.cos(ang + spread);
-              const y2 = ty - sz * Math.sin(ang + spread);
-              ops.push(
-                layout.arrowStyle === 'open'
-                  ? `${x1.toFixed(2)} ${y1.toFixed(2)} m ${tx.toFixed(2)} ${ty.toFixed(2)} l ${x2.toFixed(2)} ${y2.toFixed(2)} l S`
-                  : `${tx.toFixed(2)} ${ty.toFixed(2)} m ${x1.toFixed(2)} ${y1.toFixed(2)} l ${x2.toFixed(2)} ${y2.toFixed(2)} l f`
-              );
-            }
+            pushPdfArrowhead(arm.arrowFrom, arm.arrowTip, sz, layout.arrowStyle, [lr, lg, lb]);
           }
         }
         if (layout.underlineSeg) {
@@ -553,31 +592,88 @@ function buildPdfPageContent(
         }
         case 'dimension': {
           const style = dimStyleMap.get(ent.styleId) || doc.dimStyles[0];
+          const eff = resolveEffectiveDimStyle(ent, style);
+          const overallScale = eff.overallScale || 1;
           const label = formatDimensionText(ent, style, doc.settings.units, doc.settings);
           const geom = getDimensionGeometry(ent);
-          const fontPt = Math.max(6, Math.min(14, style.textHeight * scalePtPerUnit));
+          const fontPt = Math.max(6, Math.min(14, eff.textHeight * overallScale * scalePtPerUnit));
+          const arrowPt = Math.max(2.5, Math.min(14, eff.arrowSize * overallScale * scalePtPerUnit));
+          const drawDimArrowPdf = (fromW: Point2D, tipW: Point2D, aStyle: DimensionArrowStyle) => {
+            if (aStyle === 'none') return;
+            const [fx, fy] = toPdf(fromW);
+            const [tx, ty] = toPdf(tipW);
+            const prims = buildArrowheadPrimitives({ x: fx, y: fy }, { x: tx, y: ty }, arrowPt, aStyle);
+            for (const pr of prims) {
+              if (pr.kind === 'polygon' && pr.points.length >= 2) {
+                const pathOps = pr.points
+                  .map((p, idx) => `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${idx === 0 ? 'm' : 'l'}`)
+                  .join(' ') + ' h';
+                if (pr.fill !== 'none') {
+                  if (pr.fill === 'background') ops.push(`q 1.000 1.000 1.000 rg ${pathOps} f Q`);
+                  else ops.push(`q ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${pathOps} f Q`);
+                }
+                if (pr.stroke) ops.push(`${pathOps} S`);
+              } else if (pr.kind === 'polyline' && pr.points.length >= 2) {
+                const pathOps = pr.points
+                  .map((p, idx) => `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${idx === 0 ? 'm' : 'l'}`)
+                  .join(' ');
+                ops.push(`${pathOps} S`);
+              } else if (pr.kind === 'circle') {
+                const rad = Math.max(0.8, pr.radius);
+                const k = 0.5522847498 * rad;
+                const cx = pr.center.x;
+                const cy = pr.center.y;
+                const cPath = [
+                  `${(cx + rad).toFixed(2)} ${cy.toFixed(2)} m`,
+                  `${(cx + rad).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx + k).toFixed(2)} ${(cy + rad).toFixed(2)} ${cx.toFixed(2)} ${(cy + rad).toFixed(2)} c`,
+                  `${(cx - k).toFixed(2)} ${(cy + rad).toFixed(2)} ${(cx - rad).toFixed(2)} ${(cy + k).toFixed(2)} ${(cx - rad).toFixed(2)} ${cy.toFixed(2)} c`,
+                  `${(cx - rad).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx - k).toFixed(2)} ${(cy - rad).toFixed(2)} ${cx.toFixed(2)} ${(cy - rad).toFixed(2)} c`,
+                  `${(cx + k).toFixed(2)} ${(cy - rad).toFixed(2)} ${(cx + rad).toFixed(2)} ${(cy - k).toFixed(2)} ${(cx + rad).toFixed(2)} ${cy.toFixed(2)} c`,
+                ].join(' ');
+                if (pr.fill !== 'none') {
+                  if (pr.fill === 'background') ops.push(`q 1.000 1.000 1.000 rg ${cPath} f Q`);
+                  else ops.push(`q ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${cPath} f Q`);
+                }
+                if (pr.stroke) ops.push(`${cPath} S`);
+              }
+            }
+          };
+
           if ((ent.subtype === 'linear' || ent.subtype === 'aligned') && geom.d1 && geom.d2) {
-            drawSegment(ent.p1, geom.d1);
-            drawSegment(ent.p2, geom.d2);
+            if (!eff.suppressExtLine1) drawSegment(ent.p1, geom.d1);
+            if (!eff.suppressExtLine2) drawSegment(ent.p2, geom.d2);
             const [x1, y1] = toPdf(geom.d1);
             const [x2, y2] = toPdf(geom.d2);
             const [mx, my] = toPdf(geom.textCenter);
             const lineLenPt = Math.hypot(x2 - x1, y2 - y1);
             const approxTextW = Math.max(12, label.length * fontPt * 0.62);
-            const gapHalf = style?.textPlacement !== 'above' ? Math.min(lineLenPt * 0.42, approxTextW / 2 + 4) : 0;
+            const isCentered = eff.textPlacement === 'centered';
+            const gapHalf = isCentered ? Math.min(lineLenPt * 0.42, approxTextW / 2 + 4) : 0;
             if (gapHalf > 0 && lineLenPt > gapHalf * 2 + 4) {
               const ux = (x2 - x1) / lineLenPt;
               const uy = (y2 - y1) / lineLenPt;
-              ops.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${(mx - ux * gapHalf).toFixed(2)} ${(my - uy * gapHalf).toFixed(2)} l S`);
-              ops.push(`${(mx + ux * gapHalf).toFixed(2)} ${(my + uy * gapHalf).toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+              if (!eff.suppressDimLine1) {
+                ops.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${(mx - ux * gapHalf).toFixed(2)} ${(my - uy * gapHalf).toFixed(2)} l S`);
+              }
+              if (!eff.suppressDimLine2) {
+                ops.push(`${(mx + ux * gapHalf).toFixed(2)} ${(my + uy * gapHalf).toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+              }
             } else {
-              ops.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+              if (!eff.suppressDimLine1) ops.push(`${x1.toFixed(2)} ${y1.toFixed(2)} m ${mx.toFixed(2)} ${my.toFixed(2)} l S`);
+              if (!eff.suppressDimLine2) ops.push(`${mx.toFixed(2)} ${my.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
             }
-            let ang = Math.atan2(y2 - y1, x2 - x1);
-            if (ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI;
+            if (!eff.suppressDimLine1) drawDimArrowPdf(geom.d2, geom.d1, eff.arrowStyle);
+            if (!eff.suppressDimLine2) drawDimArrowPdf(geom.d1, geom.d2, eff.arrowStyle2 ?? eff.arrowStyle);
+            let ang = eff.textRotation === 'horizontal' ? 0 : Math.atan2(y2 - y1, x2 - x1);
+            if (eff.textRotation !== 'horizontal' && (ang > Math.PI / 2 || ang < -Math.PI / 2)) ang += Math.PI;
             const c = Math.cos(ang);
             const s = Math.sin(ang);
-            const yOff = style?.textPlacement === 'above' ? fontPt * 0.45 : -fontPt * 0.34;
+            const yOff =
+              eff.textPlacement === 'above'
+                ? fontPt * 0.45
+                : eff.textPlacement === 'below'
+                  ? -fontPt * 0.95
+                  : -fontPt * 0.34;
             const ox = -approxTextW / 2;
             const tx = mx + ox * c - yOff * s;
             const ty = my + ox * s + yOff * c;
@@ -586,6 +682,13 @@ function buildPdfPageContent(
             );
           } else {
             for (const [a, b] of geom.segments) drawSegment(a, b);
+            if (ent.subtype === 'radius' || ent.subtype === 'diameter') {
+              const radArrow = eff.leaderArrowStyle || eff.arrowStyle;
+              drawDimArrowPdf(ent.p1, ent.p2, radArrow);
+              if (ent.subtype === 'diameter') {
+                drawDimArrowPdf(ent.p1, { x: 2 * ent.p1.x - ent.p2.x, y: 2 * ent.p1.y - ent.p2.y }, radArrow);
+              }
+            }
             const [tx, ty] = toPdf(geom.textCenter);
             const approxTextW = Math.max(12, label.length * fontPt * 0.6);
             ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${(tx - approxTextW / 2).toFixed(2)} ${(ty - fontPt * 0.34).toFixed(2)} Td (${escapePdfText(label)}) Tj ET`);

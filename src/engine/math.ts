@@ -1,4 +1,5 @@
 import type {
+  AngularUnitFormat,
   ArcEntity,
   AttDefEntity,
   BlockDefinition,
@@ -7,7 +8,9 @@ import type {
   CadEntity,
   CircleEntity,
   DimensionArrowStyle,
+  DimensionCenterMarkMode,
   DimensionEntity,
+  DimensionFitMode,
   DimensionStyle,
   DimensionToleranceMode,
   DraftingSettings,
@@ -4843,16 +4846,30 @@ export function getDimensionGeometry(dim: DimensionEntity): DimensionGeometry {
 
 export interface ResolvedDimensionStyle {
   textHeight: number;
+  textStyleId?: string;
   arrowSize: number;
   arrowStyle: DimensionArrowStyle;
+  arrowStyle2: DimensionArrowStyle;
+  leaderArrowStyle: DimensionArrowStyle;
   extLineOffset: number;
   extLineExtend: number;
+  dimLineExtendBeyondTicks: number;
   dimLineGap: number;
+  baselineSpacing: number;
+  fixedExtLineLength: boolean;
+  fixedExtLineLen: number;
+  centerMarkMode: DimensionCenterMarkMode;
+  centerMarkSize: number;
   precision: number;
   decimalSeparator: '.' | ',';
   unitFormat: LinearUnitFormat;
   unitSuffix: string;
   scaleFactor: number;
+  overallScale: number;
+  zeroSuppressionLeading: boolean;
+  zeroSuppressionTrailing: boolean;
+  angularFormat?: AngularUnitFormat;
+  angularPrecision: number;
   color: string;
   dimLineColor: string;
   extLineColor: string;
@@ -4862,6 +4879,8 @@ export interface ResolvedDimensionStyle {
   textRotationDeg: number;
   textOffset: number;
   textBackgroundMask: boolean;
+  textBackgroundColor?: string;
+  fitMode: DimensionFitMode;
   suppressDimLine1: boolean;
   suppressDimLine2: boolean;
   suppressExtLine1: boolean;
@@ -4871,9 +4890,14 @@ export interface ResolvedDimensionStyle {
   alternateMultiplier?: number;
   alternateSuffix?: string;
   alternatePrecision?: number;
+  alternateFormat?: LinearUnitFormat;
+  alternatePlacement: 'after' | 'below';
   toleranceMode: DimensionToleranceMode;
   toleranceUpper: number;
   toleranceLower: number;
+  tolerancePrecision: number;
+  toleranceHeightScale: number;
+  toleranceVerticalPos: 'top' | 'middle' | 'bottom';
   textPrefix: string;
   textSuffix: string;
 }
@@ -4895,47 +4919,94 @@ const FALLBACK_DIM_STYLE: DimensionStyle = {
   textPlacement: 'centered',
 };
 
+function applyDecimalZeroSuppression(
+  valStr: string,
+  sep: '.' | ',',
+  suppressLeading: boolean,
+  suppressTrailing: boolean
+): string {
+  if (!suppressLeading && !suppressTrailing) return valStr;
+  const escSep = sep === ',' ? ',' : '\\.';
+  return valStr.replace(new RegExp(`(-?)(\\d*)(?:${escSep}(\\d+))?`), (_m, sign, intPart, fracPart) => {
+    let iPart = intPart ?? '';
+    let fPart = fracPart ?? '';
+    if (suppressLeading && iPart === '0' && fPart.length > 0) {
+      iPart = '';
+    }
+    if (suppressTrailing && fPart.length > 0) {
+      fPart = fPart.replace(/0+$/, '');
+    }
+    if (fPart.length > 0) {
+      return `${sign}${iPart}${sep}${fPart}`;
+    }
+    return `${sign}${iPart || '0'}`;
+  });
+}
+
 export function resolveEffectiveDimStyle(
   dim: DimensionEntity,
   baseStyle?: DimensionStyle
 ): ResolvedDimensionStyle {
   const s = baseStyle || FALLBACK_DIM_STYLE;
   const baseColor = dim.color && dim.color !== 'BYLAYER' && dim.color !== 'BYBLOCK' ? dim.color : s.color || '#22d3ee';
+  const primaryArrow = dim.arrowStyle ?? s.arrowStyle ?? 'closed';
+  const precision = dim.precision ?? s.precision;
   return {
     textHeight: dim.textHeight ?? s.textHeight,
+    textStyleId: dim.textStyleId ?? s.textStyleId,
     arrowSize: dim.arrowSize ?? s.arrowSize,
-    arrowStyle: dim.arrowStyle ?? s.arrowStyle ?? 'closed',
+    arrowStyle: primaryArrow,
+    arrowStyle2: dim.arrowStyle2 ?? s.arrowStyle2 ?? primaryArrow,
+    leaderArrowStyle: dim.leaderArrowStyle ?? s.leaderArrowStyle ?? primaryArrow,
     extLineOffset: dim.extLineOffset ?? s.extLineOffset,
     extLineExtend: dim.extLineExtend ?? s.extLineExtend,
+    dimLineExtendBeyondTicks: dim.dimLineExtendBeyondTicks ?? s.dimLineExtendBeyondTicks ?? 0,
     dimLineGap: dim.dimLineGap ?? s.dimLineGap,
-    precision: dim.precision ?? s.precision,
+    baselineSpacing: dim.baselineSpacing ?? s.baselineSpacing ?? Math.max(s.textHeight * 2.5, 1),
+    fixedExtLineLength: dim.fixedExtLineLength ?? Boolean(s.fixedExtLineLength),
+    fixedExtLineLen: dim.fixedExtLineLen ?? s.fixedExtLineLen ?? Math.max(s.extLineExtend * 4, s.textHeight * 3),
+    centerMarkMode: dim.centerMarkMode ?? s.centerMarkMode ?? 'mark',
+    centerMarkSize: dim.centerMarkSize ?? s.centerMarkSize ?? Math.max(s.arrowSize * 0.75, 1),
+    precision,
     decimalSeparator: dim.decimalSeparator ?? s.decimalSeparator,
     unitFormat: dim.unitFormat ?? s.unitFormat,
     unitSuffix: s.unitSuffix,
     scaleFactor: dim.scaleFactor ?? s.scaleFactor,
+    overallScale: Math.max(0.01, dim.overallScale ?? s.overallScale ?? 1),
+    zeroSuppressionLeading: dim.zeroSuppressionLeading ?? Boolean(s.zeroSuppressionLeading),
+    zeroSuppressionTrailing: dim.zeroSuppressionTrailing ?? Boolean(s.zeroSuppressionTrailing),
+    angularFormat: dim.angularFormat ?? s.angularFormat,
+    angularPrecision: dim.angularPrecision ?? s.angularPrecision ?? precision,
     color: baseColor,
-    dimLineColor: dim.dimLineColor || baseColor,
-    extLineColor: dim.extLineColor || baseColor,
-    textColor: dim.textColor || baseColor,
+    dimLineColor: dim.dimLineColor || s.dimLineColor || baseColor,
+    extLineColor: dim.extLineColor || s.extLineColor || baseColor,
+    textColor: dim.textColor || s.textColor || baseColor,
     textPlacement: dim.textPlacement ?? s.textPlacement ?? 'centered',
     textRotation: dim.textRotation ?? s.textRotation ?? 'aligned',
-    textRotationDeg: dim.textRotationDeg ?? 0,
-    textOffset: dim.textOffset ?? 0,
-    textBackgroundMask: dim.textBackgroundMask ?? false,
-    suppressDimLine1: dim.suppressDimLine1 ?? false,
-    suppressDimLine2: dim.suppressDimLine2 ?? false,
-    suppressExtLine1: dim.suppressExtLine1 ?? false,
-    suppressExtLine2: dim.suppressExtLine2 ?? false,
-    flipArrows: dim.flipArrows ?? false,
+    textRotationDeg: dim.textRotationDeg ?? s.textRotationDeg ?? 0,
+    textOffset: dim.textOffset ?? s.textOffset ?? 0,
+    textBackgroundMask: dim.textBackgroundMask ?? Boolean(s.textBackgroundMask),
+    textBackgroundColor: dim.textBackgroundColor ?? s.textBackgroundColor,
+    fitMode: dim.fitMode ?? s.fitMode ?? 'best',
+    suppressDimLine1: dim.suppressDimLine1 ?? Boolean(s.suppressDimLine1),
+    suppressDimLine2: dim.suppressDimLine2 ?? Boolean(s.suppressDimLine2),
+    suppressExtLine1: dim.suppressExtLine1 ?? Boolean(s.suppressExtLine1),
+    suppressExtLine2: dim.suppressExtLine2 ?? Boolean(s.suppressExtLine2),
+    flipArrows: dim.flipArrows ?? Boolean(s.flipArrows),
     alternateUnits: dim.alternateUnits ?? Boolean(s.alternateUnits),
     alternateMultiplier: dim.alternateMultiplier ?? s.alternateMultiplier,
     alternateSuffix: dim.alternateSuffix ?? s.alternateSuffix,
     alternatePrecision: dim.alternatePrecision ?? s.alternatePrecision,
-    toleranceMode: dim.toleranceMode ?? 'none',
-    toleranceUpper: dim.toleranceUpper ?? 0.5,
-    toleranceLower: dim.toleranceLower ?? 0.5,
-    textPrefix: dim.textPrefix ?? '',
-    textSuffix: dim.textSuffix ?? '',
+    alternateFormat: dim.alternateFormat ?? s.alternateFormat,
+    alternatePlacement: dim.alternatePlacement ?? s.alternatePlacement ?? 'after',
+    toleranceMode: dim.toleranceMode ?? s.toleranceMode ?? 'none',
+    toleranceUpper: dim.toleranceUpper ?? s.toleranceUpper ?? 0.5,
+    toleranceLower: dim.toleranceLower ?? s.toleranceLower ?? 0.5,
+    tolerancePrecision: dim.tolerancePrecision ?? s.tolerancePrecision ?? precision,
+    toleranceHeightScale: dim.toleranceHeightScale ?? s.toleranceHeightScale ?? 0.75,
+    toleranceVerticalPos: dim.toleranceVerticalPos ?? s.toleranceVerticalPos ?? 'middle',
+    textPrefix: dim.textPrefix ?? s.textPrefix ?? '',
+    textSuffix: dim.textSuffix ?? s.textSuffix ?? '',
   };
 }
 
@@ -4953,14 +5024,22 @@ export function formatDimensionText(
 
   let measuredStr: string;
   if (dim.subtype === 'angular') {
-    if (settings?.angularUnitFormat && settings.angularUnitFormat !== 'DecimalDegrees') {
+    const angFmt = eff.angularFormat || settings?.angularUnitFormat || 'DecimalDegrees';
+    const angPrec = eff.angularPrecision ?? eff.precision;
+    if (angFmt !== 'DecimalDegrees') {
       measuredStr = formatAngleValue(rawMeas, {
-        angularUnitFormat: settings.angularUnitFormat,
-        angularPrecision: eff.precision,
+        angularUnitFormat: angFmt,
+        angularPrecision: angPrec,
       });
     } else {
-      let angStr = rawMeas.toFixed(eff.precision);
+      let angStr = rawMeas.toFixed(angPrec);
       if (eff.decimalSeparator === ',') angStr = angStr.replace('.', ',');
+      angStr = applyDecimalZeroSuppression(
+        angStr,
+        eff.decimalSeparator,
+        eff.zeroSuppressionLeading,
+        eff.zeroSuppressionTrailing
+      );
       measuredStr = `${angStr}°`;
     }
   } else {
@@ -4974,7 +5053,19 @@ export function formatDimensionText(
       decimalSeparator: eff.decimalSeparator,
       includeUnitSuffix: false,
     };
-    const numStr = formatLinearValue(raw, fmtOpts);
+    const formatNum = (val: number) => {
+      const formatted = formatLinearValue(val, fmtOpts);
+      if (eff.unitFormat === 'Decimal') {
+        return applyDecimalZeroSuppression(
+          formatted,
+          eff.decimalSeparator,
+          eff.zeroSuppressionLeading,
+          eff.zeroSuppressionTrailing
+        );
+      }
+      return formatted;
+    };
+    const numStr = formatNum(raw);
     const suffix =
       (eff.unitFormat === 'Architectural' || eff.unitFormat === 'Engineering') &&
       eff.unitSuffix.trim() === ''
@@ -4982,22 +5073,26 @@ export function formatDimensionText(
         : eff.unitSuffix;
 
     let primary = `${numStr}${suffix}`;
+    const tolPrec = eff.tolerancePrecision ?? eff.precision;
+    const formatTol = (v: number) => {
+      let s = Math.abs(v).toFixed(tolPrec);
+      if (eff.decimalSeparator === ',') s = s.replace('.', ',');
+      return applyDecimalZeroSuppression(
+        s,
+        eff.decimalSeparator,
+        eff.zeroSuppressionLeading,
+        eff.zeroSuppressionTrailing
+      );
+    };
+
     if (eff.toleranceMode === 'limits') {
-      const hiStr = formatLinearValue(raw + eff.toleranceUpper, fmtOpts);
-      const loStr = formatLinearValue(raw - eff.toleranceLower, fmtOpts);
+      const hiStr = formatNum(raw + eff.toleranceUpper);
+      const loStr = formatNum(raw - eff.toleranceLower);
       primary = `${loStr}${suffix}–${hiStr}${suffix}`;
     } else if (eff.toleranceMode === 'symmetrical') {
-      let tStr = Math.abs(eff.toleranceUpper).toFixed(eff.precision);
-      if (eff.decimalSeparator === ',') tStr = tStr.replace('.', ',');
-      primary = `${primary} ±${tStr}`;
+      primary = `${primary} ±${formatTol(eff.toleranceUpper)}`;
     } else if (eff.toleranceMode === 'deviation') {
-      let upStr = Math.abs(eff.toleranceUpper).toFixed(eff.precision);
-      let loStr = Math.abs(eff.toleranceLower).toFixed(eff.precision);
-      if (eff.decimalSeparator === ',') {
-        upStr = upStr.replace('.', ',');
-        loStr = loStr.replace('.', ',');
-      }
-      primary = `${primary} +${upStr}/-${loStr}`;
+      primary = `${primary} +${formatTol(eff.toleranceUpper)}/-${formatTol(eff.toleranceLower)}`;
     }
 
     if (dim.subtype === 'radius') primary = `R${primary}`;
@@ -5010,6 +5105,12 @@ export function formatDimensionText(
       const altSuffix = eff.alternateSuffix ?? (docUnits === 'in' || docUnits === 'ft' ? ' mm' : '"');
       let altStr = (raw * altMult).toFixed(altPrec);
       if (eff.decimalSeparator === ',') altStr = altStr.replace('.', ',');
+      altStr = applyDecimalZeroSuppression(
+        altStr,
+        eff.decimalSeparator,
+        eff.zeroSuppressionLeading,
+        eff.zeroSuppressionTrailing
+      );
       primary = `${primary} [${altStr}${altSuffix}]`;
     }
     measuredStr = primary;

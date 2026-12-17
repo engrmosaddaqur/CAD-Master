@@ -316,7 +316,7 @@ export const UniversalWindow: React.FC<UniversalWindowProps> = ({
     <>
       {!floating && (
         <div
-          className={`fixed inset-0 ${zIndexClass} bg-black/58 backdrop-blur-[1px]`}
+          className={`fixed inset-0 ${zIndexClass} bg-black/58 backdrop-blur-[1px] cad-anim-backdrop`}
           style={{ zIndex: 109 + zBoost }}
           onMouseDown={(e) => {
             if (closeOnBackdrop && e.target === e.currentTarget) onClose();
@@ -338,8 +338,8 @@ export const UniversalWindow: React.FC<UniversalWindowProps> = ({
           onKeyDown?.(e);
         }}
         className={`flex flex-col rounded-md border bg-[#181c23] text-[#e2e8f0] shadow-[0_22px_58px_rgba(0,0,0,0.68)] overflow-hidden select-none ${
-          floating ? 'border-[#38bdf8]/75 ring-1 ring-[#38bdf8]/25' : 'border-[#3b4456]'
-        }`}
+          pos !== null || maximized ? 'cad-anim-window ' : ''
+        }${floating ? 'border-[#38bdf8]/75 ring-1 ring-[#38bdf8]/25' : 'border-[#3b4456]'}`}
       >
         {/* Universal Draggable Title Bar */}
         <div
@@ -584,7 +584,9 @@ export const PortalDropdown: React.FC<PortalDropdownProps> = ({
         maxHeight,
         visibility: coords.ready ? 'visible' : 'hidden',
       }}
-      className={`z-[180] bg-[#1a1f28] border border-[#3e485b] rounded-md shadow-[0_14px_38px_rgba(0,0,0,0.62)] py-1 overflow-y-auto cad-scroll text-[#e2e8f0] text-[11px] select-none ${className}`}
+      className={`z-[180] bg-[#1a1f28] border border-[#3e485b] rounded-md shadow-[0_14px_38px_rgba(0,0,0,0.62)] py-1 overflow-y-auto cad-scroll text-[#e2e8f0] text-[11px] select-none ${
+        coords.ready ? (placement.startsWith('top') ? 'cad-anim-menu-up' : 'cad-anim-menu') : ''
+      } ${className}`}
     >
       {children}
     </div>
