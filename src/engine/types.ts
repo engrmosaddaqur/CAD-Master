@@ -1129,6 +1129,69 @@ export interface DraftingSettings {
     offset: number;
     flipped: boolean;
   };
+  imageFrameMode?: 0 | 1 | 2;
+  imageQuality?: 'draft' | 'high';
+  imageTransparency?: boolean;
+  tabletMode?: boolean;
+  geoLocation?: GeographicLocationConfig;
+  standardsConfig?: CadStandardsConfig;
+}
+
+export interface NamedUcsPreset {
+  id: string;
+  name: string;
+  origin: Point2D;
+  angle: number;
+  description?: string;
+}
+
+export interface GeographicLocationConfig {
+  enabled: boolean;
+  latitude: number;
+  longitude: number;
+  elevation: number;
+  northAngleDeg: number;
+  coordinateSystem: string;
+  timeZone: string;
+  locationLabel: string;
+}
+
+export interface CadStandardsConfig {
+  enforceByLayer: boolean;
+  checkZeroLength: boolean;
+  checkUnusedStyles: boolean;
+  requiredLayers: string[];
+  standardFileName?: string;
+}
+
+export interface DataLinkEntry {
+  id: string;
+  name: string;
+  sourceName: string;
+  headers: string[];
+  rows: string[][];
+  tableEntityId?: string;
+  updatedAt: string;
+  autoSync?: boolean;
+}
+
+export interface ActionMacroEntry {
+  id: string;
+  name: string;
+  description?: string;
+  steps: Array<{
+    command: string;
+    param?: string;
+  }>;
+  createdAt: string;
+}
+
+export interface LoadedAppRoutine {
+  id: string;
+  name: string;
+  kind: 'lsp' | 'scr' | 'macro';
+  code: string;
+  loadedAt: string;
 }
 
 export interface DrawingMetadata {
@@ -1208,6 +1271,12 @@ export interface DrawingDocument {
   layouts: LayoutTab[];
   activeLayoutId: string;
   savedPageSetups?: Record<string, PageSetup>;
+  namedUcs?: NamedUcsPreset[];
+  activeUcsName?: string;
+  dataLinks?: DataLinkEntry[];
+  actionMacros?: ActionMacroEntry[];
+  loadedApps?: LoadedAppRoutine[];
+  customCommandAliases?: Record<string, string>;
   settings: DraftingSettings;
 }
 

@@ -94,6 +94,12 @@ import {
 } from './engine/drawingTools';
 import { applyLayerToolOperation, type LayerToolOp } from './engine/formatTools';
 import {
+  applyDrawOrder,
+  syncDataLinksInDocument,
+  updateDocumentFields,
+  type DrawOrderMode,
+} from './engine/toolsFeatures';
+import {
   Plus,
   FilePlus,
   X,
@@ -576,6 +582,15 @@ function isModelDraftingCommand(cmdId: CadCommandId): boolean {
     'VPOINT3D',
     'STLOUT',
     'OBJOUT',
+    'LIST',
+    'MASSPROP',
+    'TIME',
+    'STATUS',
+    'MEASURERADIUS',
+    'MEASUREANGLE',
+    'QUICKCALC',
+    'SPELL',
+    'SETVAR',
   ].includes(cmdId);
 }
 
@@ -1829,6 +1844,11 @@ function CadMasterApp() {
     },
     []
   );
+  const sessionStartMsRef = useRef<number>(Date.now());
+  const [actionRecording, setActionRecording] = useState(false);
+  const actionRecordingRef = useRef(false);
+  actionRecordingRef.current = actionRecording;
+  const [recordedSteps, setRecordedSteps] = useState<Array<{ command: string; param?: string }>>([]);
   const [viewHistory, setViewHistory] = useState<ViewportCamera[]>([]);
   const [viewFuture, setViewFuture] = useState<ViewportCamera[]>([]);
   const recordCameraHistory = useCallback((prevCam: ViewportCamera) => {
@@ -5156,6 +5176,18 @@ function CadMasterApp() {
       const activeLay = currentDoc.layouts.find((l) => l.id === currentDoc.activeLayoutId) || currentDoc.layouts[0];
       const spaceEnts = getSpaceEntities(currentDoc);
 
+      if (
+        actionRecordingRef.current &&
+        cmdId !== 'ACTRECORD' &&
+        cmdId !== 'ACTSTOP' &&
+        cmdId !== 'ACTPLAY'
+      ) {
+        setRecordedSteps((prev) => [
+          ...prev,
+          { command: cmdId, param: launchOpts?.textParam || undefined },
+        ]);
+      }
+
       if (cmdId === 'PSPACE') {
         if (!activeLay || activeLay.isModel) {
           const firstPaper = currentDoc.layouts.find((l) => !l.isModel);
@@ -6022,6 +6054,229 @@ function CadMasterApp() {
       if (cmdId === 'VIEW') { openSystemModal('view'); return; }
       if (cmdId === 'PASTESPEC') { openSystemModal('paste_special'); return; }
       if (cmdId === 'OLELINKS') { openSystemModal('ole_links'); return; }
+      if (cmdId === 'SPELL') { openSystemModal('spell'); return; }
+      if (cmdId === 'LIST') { openSystemModal('inquiry_list'); return; }
+      if (cmdId === 'MASSPROP') { openSystemModal('inquiry_massprop'); return; }
+      if (cmdId === 'TIME') { openSystemModal('inquiry_time'); return; }
+      if (cmdId === 'STATUS') { openSystemModal('inquiry_status'); return; }
+      if (cmdId === 'SETVAR') { openSystemModal('setvar'); return; }
+      if (cmdId === 'QUICKCALC') { openSystemModal('quickcalc'); return; }
+      if (cmdId === 'DATAEXTRACTION') { openSystemModal('dataextraction'); return; }
+      if (cmdId === 'DATALINK') { openSystemModal('datalink'); return; }
+      if (cmdId === 'DATALINKUPDATE') {
+        const res = syncDataLinksInDocument(currentDoc);
+        updateDocument(() => res.doc, true);
+        showSaveToast(
+          res.syncedCount > 0
+            ? `Updated ${res.syncedCount} Data Link(s).`
+            : 'No linked tables found in drawing.',
+          res.syncedCount > 0 ? 'success' : 'error'
+        );
+        appendLog(`DATALINKUPDATE: Updated ${res.syncedCount} data link(s).`, 'command');
+        return;
+      }
+      if (cmdId === 'UPDATEFIELD') {
+        const res = updateDocumentFields(currentDoc);
+        updateDocument(() => res.doc, true);
+        showSaveToast(`Updated ${res.updatedCount} field(s) across drawing.`, 'success');
+        appendLog(`UPDATEFIELD: Evaluated and refreshed ${res.updatedCount} dynamic field(s).`, 'command');
+        return;
+      }
+      if (cmdId === 'DRAWORDER') {
+        setLastCommandId('DRAWORDER');
+        setActiveCommand({
+          id: 'DRAWORDER',
+          step: 0,
+          points: [],
+          refs: [],
+          selectedIdsAtStart: Array.from(selectedIdsRef.current),
+          numericParam: 0,
+          numericParam2: 0,
+          textParam: '',
+          targetEntityIds: [],
+        });
+        appendLog('DRAWORDER: Choose Front (F), Back (B), Above (A), Under (U), Text Front (T), or Hatch Back (H).', 'command');
+        return;
+      }
+      if (cmdId === 'REFEDIT') {
+        const sid = selectedIdsRef.current.size === 1 ? Array.from(selectedIdsRef.current)[0] : null;
+        const selEnt = sid ? spaceEnts.find((e) => e.id === sid) : undefined;
+        if (selEnt?.type === 'blockref') {
+          openSystemModal('bedit', { blockName: selEnt.blockName });
+          return;
+        }
+        setLastCommandId('REFEDIT');
+        setActiveCommand({
+          id: 'REFEDIT',
+          step: 0,
+          points: [],
+          refs: [],
+          selectedIdsAtStart: [],
+          numericParam: 0,
+          numericParam2: 0,
+          textParam: '',
+          targetEntityIds: [],
+        });
+        appendLog('REFEDIT: Click a Block Reference on canvas to edit in-place.', 'command');
+        return;
+      }
+      if (cmdId === 'ACTRECORD') {
+        if (!actionRecordingRef.current) {
+          setRecordedSteps([]);
+          setActionRecording(true);
+          showSaveToast('Action Recorder active — run commands, then click Stop.', 'success');
+          appendLog('ACTRECORD: Recording started.', 'command');
+        } else {
+          openSystemModal('actionrecorder');
+        }
+        return;
+      }
+      if (cmdId === 'ACTSTOP') {
+        if (actionRecordingRef.current || recordedSteps.length > 0) {
+          setActionRecording(false);
+          if (recordedSteps.length > 0) {
+            const nextName = `Macro_${(currentDoc.actionMacros?.length || 0) + 1}`;
+            updateDocument(
+              (prev) => ({
+                ...prev,
+                actionMacros: [
+                  ...(prev.actionMacros || []),
+                  {
+                    id: createId('mac'),
+                    name: nextName,
+                    createdAt: new Date().toISOString(),
+                    steps: recordedSteps,
+                  },
+                ],
+              }),
+              true
+            );
+            showSaveToast(`Saved Action Macro "${nextName}" (${recordedSteps.length} steps).`, 'success');
+            appendLog(`ACTSTOP: Saved Action Macro "${nextName}" (${recordedSteps.length} step(s)).`, 'command');
+          } else {
+            appendLog('ACTSTOP: Recording stopped (no commands captured).', 'info');
+          }
+        } else {
+          openSystemModal('actionrecorder');
+        }
+        return;
+      }
+      if (cmdId === 'ACTPLAY') { openSystemModal('actionrecorder'); return; }
+      if (cmdId === 'APPLOAD') { openSystemModal('appload'); return; }
+      if (cmdId === 'SCRIPT') { openSystemModal('script_runner'); return; }
+      if (cmdId === 'VBARUN' || cmdId === 'VBAIDE') { openSystemModal('macro_ide'); return; }
+      if (cmdId === 'VLISP') { openSystemModal('vlisp'); return; }
+      if (cmdId === 'IMAGEADJUST') { openSystemModal('xref'); return; }
+      if (cmdId === 'IMAGEQUALITY') {
+        const nextQual = currentDoc.settings.imageQuality === 'draft' ? 'high' : 'draft';
+        updateDocument(
+          (prev) => ({ ...prev, settings: { ...prev.settings, imageQuality: nextQual } }),
+          false
+        );
+        scheduleCanvasRenderRef.current?.();
+        showSaveToast(`Image display quality: ${nextQual.toUpperCase()}.`, 'success');
+        appendLog(`IMAGEQUALITY: Set raster image quality to ${nextQual.toUpperCase()}.`, 'command');
+        return;
+      }
+      if (cmdId === 'IMAGEFRAME') {
+        const curFrame = currentDoc.settings.imageFrameMode ?? 1;
+        const nextFrame: 0 | 1 | 2 = curFrame === 1 ? 2 : curFrame === 2 ? 0 : 1;
+        updateDocument(
+          (prev) => ({ ...prev, settings: { ...prev.settings, imageFrameMode: nextFrame } }),
+          false
+        );
+        scheduleCanvasRenderRef.current?.();
+        const desc = nextFrame === 0 ? '0 (Hidden)' : nextFrame === 2 ? '2 (Display Only)' : '1 (Display & Plot)';
+        showSaveToast(`IMAGEFRAME: ${desc}.`, 'success');
+        appendLog(`IMAGEFRAME: Set to ${desc}.`, 'command');
+        return;
+      }
+      if (cmdId === 'UCS') {
+        setLastCommandId('UCS');
+        setActiveCommand({
+          id: 'UCS',
+          step: 0,
+          points: [],
+          refs: [],
+          selectedIdsAtStart: [],
+          numericParam: 0,
+          numericParam2: 0,
+          textParam: '',
+          targetEntityIds: [],
+        });
+        appendLog('UCS: Click new origin point on canvas, or choose World (W) / Rotate +90° (Z).', 'command');
+        return;
+      }
+      if (cmdId === 'UCSMAN') { openSystemModal('ucsman'); return; }
+      if (cmdId === 'GEOGRAPHICLOCATION') { openSystemModal('geo'); return; }
+      if (cmdId === 'STANDARDS') { openSystemModal('cadstandards'); return; }
+      if (cmdId === 'CHECKSTANDARDS') { openSystemModal('checkstandards'); return; }
+      if (cmdId === 'LAYTRANS') { openSystemModal('laytrans'); return; }
+      if (cmdId === 'LAYOUTWIZARD') { openSystemModal('layout_wizard'); return; }
+      if (cmdId === 'DSETTINGS') { openSystemModal('dsettings'); return; }
+      if (cmdId === 'ALIASEDIT') { openSystemModal('alias_edit'); return; }
+      if (cmdId === 'TABLET') {
+        const nextTab = !currentDoc.settings.tabletMode;
+        updateDocument(
+          (prev) => ({ ...prev, settings: { ...prev.settings, tabletMode: nextTab } }),
+          false
+        );
+        showSaveToast(`Tablet Digitizer Mode: ${nextTab ? 'ON' : 'OFF'}.`, 'success');
+        appendLog(`TABLET: Mode switched ${nextTab ? 'ON' : 'OFF'}.`, 'command');
+        return;
+      }
+      if (cmdId === 'MEASURERADIUS') {
+        if (selectedIdsRef.current.size === 1) {
+          const sid = Array.from(selectedIdsRef.current)[0];
+          const hit = spaceEnts.find((e) => e.id === sid);
+          if (hit && (hit.type === 'circle' || hit.type === 'arc')) {
+            const radStr = formatDualLength(hit.radius, currentDoc.settings);
+            const diaStr = formatDualLength(hit.radius * 2, currentDoc.settings);
+            const summary = `Radius = ${radStr} | Diameter = ${diaStr}`;
+            appendLog(`MEASURERADIUS: ${summary}`, 'info');
+            setMeasureCopied(false);
+            setMeasureResult({
+              title: 'Measure Radius & Diameter',
+              metrics: [
+                { label: 'Radius', value: radStr },
+                { label: 'Diameter', value: diaStr },
+              ],
+              copyText: summary,
+            });
+            return;
+          }
+        }
+        setLastCommandId('MEASURERADIUS');
+        setActiveCommand({
+          id: 'MEASURERADIUS',
+          step: 0,
+          points: [],
+          refs: [],
+          selectedIdsAtStart: [],
+          numericParam: 0,
+          numericParam2: 0,
+          textParam: '',
+          targetEntityIds: [],
+        });
+        appendLog('MEASURERADIUS: Click a Circle or Arc to inspect Radius & Diameter.', 'command');
+        return;
+      }
+      if (cmdId === 'MEASUREANGLE') {
+        setLastCommandId('MEASUREANGLE');
+        setActiveCommand({
+          id: 'MEASUREANGLE',
+          step: 0,
+          points: [],
+          refs: [],
+          selectedIdsAtStart: [],
+          numericParam: 0,
+          numericParam2: 0,
+          textParam: '',
+          targetEntityIds: [],
+        });
+        appendLog('MEASUREANGLE: Click vertex point, then two ray endpoints.', 'command');
+        return;
+      }
       if (cmdId === 'COPYLINK') {
         performCopyLink();
         setLastCommandId('COPYLINK');
@@ -7116,6 +7371,7 @@ function CadMasterApp() {
       performPasteAsHyperlink,
       performPasteAtPoint,
       performPasteOriginal,
+      recordedSteps,
       requestView3dPreset,
       runJoinForIds,
       saveDocumentAs,
@@ -8912,6 +9168,86 @@ function CadMasterApp() {
           break;
         }
 
+        case 'MEASURERADIUS': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
+          if (hit && (hit.type === 'circle' || hit.type === 'arc')) {
+            const radStr = formatDualLength(hit.radius, doc.settings);
+            const diaStr = formatDualLength(hit.radius * 2, doc.settings);
+            const summary = `Radius = ${radStr} | Diameter = ${diaStr}`;
+            appendLog(`MEASURERADIUS: ${summary}`, 'info');
+            setMeasureCopied(false);
+            setMeasureResult({
+              title: 'Measure Radius & Diameter',
+              metrics: [
+                { label: 'Radius', value: radStr },
+                { label: 'Diameter', value: diaStr },
+              ],
+              copyText: summary,
+            });
+            setActiveCommand(null);
+          } else {
+            appendLog('MEASURERADIUS: Click directly on a Circle or Arc.', 'error');
+          }
+          break;
+        }
+
+        case 'MEASUREANGLE': {
+          if (c.points.length < 2) {
+            setActiveCommand({ ...c, points: [...c.points, pt] });
+          } else {
+            const vertex = c.points[0];
+            const r1 = c.points[1];
+            const a1 = Math.atan2(r1.y - vertex.y, r1.x - vertex.x);
+            const a2 = Math.atan2(pt.y - vertex.y, pt.x - vertex.x);
+            let degDiff = Math.abs(radToDeg(a2 - a1)) % 360;
+            if (degDiff > 180) degDiff = 360 - degDiff;
+            const angStr = formatAngleValue(degDiff, doc.settings);
+            const reflexStr = formatAngleValue(360 - degDiff, doc.settings);
+            const summary = `Angle = ${angStr} (Reflex = ${reflexStr})`;
+            appendLog(`MEASUREANGLE: ${summary}`, 'info');
+            setMeasureCopied(false);
+            setMeasureResult({
+              title: 'Measure Angle',
+              metrics: [
+                { label: 'Interior Angle', value: angStr },
+                { label: 'Reflex Angle', value: reflexStr },
+              ],
+              copyText: summary,
+            });
+            setActiveCommand(null);
+          }
+          break;
+        }
+
+        case 'UCS': {
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              activeUcsName: 'Custom',
+              settings: {
+                ...prev.settings,
+                ucsOrigin: { x: pt.x, y: pt.y },
+              },
+            }),
+            true
+          );
+          scheduleCanvasRender();
+          appendLog(`UCS: Origin moved to (${pt.x.toFixed(2)}, ${pt.y.toFixed(2)}).`, 'info');
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'REFEDIT': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, doc.blocks);
+          if (hit?.type === 'blockref') {
+            openSystemModal('bedit', { blockName: hit.blockName });
+            setActiveCommand(null);
+          } else {
+            appendLog('REFEDIT: Click directly on a Block Reference.', 'error');
+          }
+          break;
+        }
+
         case 'REVCLOUD': {
           if (c.points.length === 0) {
             setActiveCommand({ ...c, points: [pt] });
@@ -9580,7 +9916,13 @@ function CadMasterApp() {
         if (resolved) {
           startCommand(resolved.id);
         } else {
-          appendLog(`Unknown command "${trimmed}".`, 'error');
+          const customTarget = docRef.current.customCommandAliases?.[trimmed.toUpperCase()];
+          const customResolved = customTarget ? resolveCommandInput(customTarget) : null;
+          if (customResolved) {
+            startCommand(customResolved.id);
+          } else {
+            appendLog(`Unknown command "${trimmed}".`, 'error');
+          }
         }
         return;
       }
@@ -10033,6 +10375,64 @@ function CadMasterApp() {
         if (up === 'S' || up === 'SPACE') {
           setActiveCommand({ ...c, textParam: 'space' });
           appendLog('MLEADER_COLLECT: Separator set to Space.', 'info');
+          return;
+        }
+      }
+      if (c.id === 'DRAWORDER') {
+        const modeMap: Record<string, DrawOrderMode> = {
+          F: 'front',
+          FRONT: 'front',
+          B: 'back',
+          BACK: 'back',
+          A: 'above',
+          ABOVE: 'above',
+          U: 'below',
+          UNDER: 'below',
+          BELOW: 'below',
+          T: 'text_front',
+          TEXT: 'text_front',
+          H: 'hatch_back',
+          HATCH: 'hatch_back',
+        };
+        const chosen = modeMap[up];
+        if (chosen) {
+          updateSpaceEntities((ents) => applyDrawOrder(ents, selectedIdsRef.current, chosen), true);
+          scheduleCanvasRender();
+          appendLog(`DRAWORDER: Applied "${chosen.replace('_', ' ')}".`, 'info');
+          setActiveCommand(null);
+          return;
+        }
+      }
+      if (c.id === 'UCS') {
+        if (up === 'W' || up === 'WORLD') {
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              activeUcsName: 'WCS',
+              settings: { ...prev.settings, ucsOrigin: { x: 0, y: 0 }, ucsAngle: 0 },
+            }),
+            true
+          );
+          scheduleCanvasRender();
+          appendLog('UCS: Restored World Coordinate System (WCS).', 'info');
+          setActiveCommand(null);
+          return;
+        }
+        if (up === 'Z') {
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              activeUcsName: 'Custom_Z',
+              settings: {
+                ...prev.settings,
+                ucsAngle: ((prev.settings.ucsAngle || 0) + 90) % 360,
+              },
+            }),
+            true
+          );
+          scheduleCanvasRender();
+          appendLog('UCS: Rotated Z axis by +90°.', 'info');
+          setActiveCommand(null);
           return;
         }
       }
@@ -12921,6 +13321,58 @@ function CadMasterApp() {
             scheduleCanvasRender();
             appendLog(`Active Multileader style: "${found.name}".`, 'info');
           }
+        }}
+        onDrawOrder={(mode) => {
+          if (
+            mode !== 'text_front' &&
+            mode !== 'hatch_back' &&
+            selectedIdsRef.current.size === 0
+          ) {
+            showSaveToast('Select objects first to change their draw order.', 'error');
+            appendLog('DRAWORDER: Select objects first, or use Bring Text to Front / Send Hatch to Back.', 'error');
+            return;
+          }
+          updateSpaceEntities((ents) => applyDrawOrder(ents, selectedIdsRef.current, mode), true);
+          scheduleCanvasRender();
+          appendLog(`DRAWORDER: Applied "${mode.replace('_', ' ')}".`, 'command');
+        }}
+        onUcsPreset={(mode) => {
+          updateDocument(
+            (prev) => {
+              const s = prev.settings;
+              if (mode === 'world') {
+                return { ...prev, activeUcsName: 'WCS', settings: { ...s, ucsOrigin: { x: 0, y: 0 }, ucsAngle: 0 } };
+              }
+              if (mode === 'origin') {
+                return { ...prev, activeUcsName: 'Custom_Origin', settings: { ...s, ucsOrigin: { x: 0, y: 0 } } };
+              }
+              const delta = mode === 'rot_pos90' ? 90 : mode === 'rot_neg90' ? -90 : 15;
+              return {
+                ...prev,
+                activeUcsName: 'Custom_Z',
+                settings: {
+                  ...s,
+                  ucsAngle: (((s.ucsAngle || 0) + delta) % 360 + 360) % 360,
+                },
+              };
+            },
+            true
+          );
+          scheduleCanvasRender();
+          appendLog(`UCS: Applied preset "${mode}".`, 'command');
+        }}
+        actionRecording={actionRecording}
+        onToggleActionRecording={() => startCommand('ACTRECORD')}
+        onStopActionRecording={() => startCommand('ACTSTOP')}
+        onToggleImageTransparency={() => {
+          const next = !docRef.current.settings.imageTransparency;
+          updateDocument(
+            (prev) => ({ ...prev, settings: { ...prev.settings, imageTransparency: next } }),
+            false
+          );
+          scheduleCanvasRender();
+          showSaveToast(`Image Transparency: ${next ? 'ON' : 'OFF'}.`, 'success');
+          appendLog(`IMAGE TRANSPARENCY: ${next ? 'ON' : 'OFF'}.`, 'command');
         }}
         onToggleShowMarkups={() =>
           updateDocument(
@@ -16948,6 +17400,59 @@ function CadMasterApp() {
             scheduleCanvasRender();
           }}
           onOpenPageSetup={() => setActiveModal('pagesetup')}
+          sessionStartMs={sessionStartMsRef.current}
+          actionRecording={actionRecording}
+          recordedSteps={recordedSteps}
+          onToggleActionRecording={() => startCommand('ACTRECORD')}
+          onStopActionRecording={(macroName) => {
+            setActionRecording(false);
+            if (recordedSteps.length > 0) {
+              const name = (macroName || '').trim() || `Macro_${(docRef.current.actionMacros?.length || 0) + 1}`;
+              updateDocument(
+                (prev) => ({
+                  ...prev,
+                  actionMacros: [
+                    ...(prev.actionMacros || []),
+                    {
+                      id: createId('mac'),
+                      name,
+                      createdAt: new Date().toISOString(),
+                      steps: recordedSteps,
+                    },
+                  ],
+                }),
+                true
+              );
+              showSaveToast(`Saved Action Macro "${name}" (${recordedSteps.length} steps).`, 'success');
+              appendLog(`ACTSTOP: Saved Action Macro "${name}" (${recordedSteps.length} steps).`, 'command');
+            }
+          }}
+          onPlayActionSteps={(steps) => {
+            const runLines = steps.map((st) => (st.param ? `${st.command} ${st.param}` : st.command));
+            const stepAt = (idx: number) => {
+              if (idx >= runLines.length) return;
+              handleCommandLineSubmit(runLines[idx]);
+              window.setTimeout(() => stepAt(idx + 1), 40);
+            };
+            stepAt(0);
+          }}
+          onExecuteScriptLines={(lines) => {
+            const stepAt = (idx: number) => {
+              if (idx >= lines.length) return;
+              handleCommandLineSubmit(lines[idx]);
+              window.setTimeout(() => stepAt(idx + 1), 40);
+            };
+            stepAt(0);
+          }}
+          onInsertResultToCmd={(val) => {
+            if (activeCommand) {
+              handleCommandLineSubmit(val);
+            } else {
+              appendLog(`QuickCalc Result: ${val}`, 'info');
+            }
+          }}
+          onSwitchLayout={switchLayout}
+          onExecuteCommand={(cId) => startCommand(cId)}
           onNotify={(msg, kind) => showSaveToast(msg, kind === 'error' ? 'error' : 'success')}
           onClose={() => setSystemModalState(null)}
         />

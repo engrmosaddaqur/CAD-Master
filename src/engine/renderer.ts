@@ -1644,12 +1644,22 @@ function drawDocumentEntities(
         ctx.translate(originScr.x, originScr.y);
         if (xref.rotation) ctx.rotate((-xref.rotation * Math.PI) / 180);
         ctx.globalAlpha = fadeAlpha;
+        if (doc.settings.imageQuality === 'draft') {
+          ctx.imageSmoothingEnabled = false;
+        }
         if (img.complete && img.naturalWidth > 0) {
+          if (doc.settings.imageTransparency) {
+            ctx.globalAlpha = fadeAlpha * 0.72;
+          }
           ctx.drawImage(img, 0, -drawH, drawW, drawH);
         }
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(0, -drawH, drawW, drawH);
+        const frameMode = doc.settings.imageFrameMode ?? 1;
+        if (frameMode !== 0) {
+          ctx.globalAlpha = fadeAlpha;
+          ctx.strokeStyle = frameMode === 2 ? '#7dd3fc' : '#38bdf8';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(0, -drawH, drawW, drawH);
+        }
         ctx.restore();
       }
 

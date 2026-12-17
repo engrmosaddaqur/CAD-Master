@@ -91,7 +91,9 @@ import {
 import { LeaderPreviewSvg } from './LeaderEditorModal';
 import { ArrowStylePicker } from './ArrowStylePicker';
 import { FormatModalRouter, type FormatModalId } from './FormatModals';
+import { ToolsModalRouter, type ToolsModalId } from './ToolsModals';
 import { HatchDialog } from './HatchDialog';
+import type { CadCommandId } from '../engine/commands';
 
 export type ActiveCadSystemModal =
   | 'style'
@@ -117,6 +119,7 @@ export type ActiveCadSystemModal =
   | 'field'
   | 'hyperlink'
   | FormatModalId
+  | ToolsModalId
   | null;
 
 export interface PasteSpecialPayload {
@@ -150,6 +153,16 @@ interface CadSystemModalsProps {
   onStartHatchPick?: (pattern: HatchPatternName, scale: number, settingsPatch: Partial<DraftingSettings>) => void;
   onApplyHatchToSelection?: (settingsPatch: Partial<DraftingSettings>) => void;
   onRecreateBoundary?: (hatch: HatchEntity) => void;
+  sessionStartMs?: number;
+  actionRecording?: boolean;
+  recordedSteps?: Array<{ command: string; param?: string }>;
+  onToggleActionRecording?: () => void;
+  onStopActionRecording?: (macroName?: string) => void;
+  onPlayActionSteps?: (steps: Array<{ command: string; param?: string }>) => void;
+  onExecuteScriptLines?: (lines: string[]) => void;
+  onInsertResultToCmd?: (val: string) => void;
+  onSwitchLayout?: (layoutId: string) => void;
+  onExecuteCommand?: (cmd: CadCommandId) => void;
   onNotify: (msg: string, kind?: 'success' | 'error') => void;
   onClose: () => void;
 }
@@ -215,6 +228,16 @@ export const CadSystemModals: React.FC<CadSystemModalsProps> = ({
   onStartHatchPick,
   onApplyHatchToSelection,
   onRecreateBoundary,
+  sessionStartMs,
+  actionRecording,
+  recordedSteps,
+  onToggleActionRecording,
+  onStopActionRecording,
+  onPlayActionSteps,
+  onExecuteScriptLines,
+  onInsertResultToCmd,
+  onSwitchLayout,
+  onExecuteCommand,
   onNotify,
   onClose,
 }) => {
@@ -423,6 +446,50 @@ export const CadSystemModals: React.FC<CadSystemModalsProps> = ({
           onUpdateSpaceEntities={onUpdateSpaceEntities}
           onApplyCamera={onApplyCamera}
           onOpenPageSetup={onOpenPageSetup}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
+    case 'spell':
+    case 'inquiry_list':
+    case 'inquiry_massprop':
+    case 'inquiry_time':
+    case 'inquiry_status':
+    case 'setvar':
+    case 'quickcalc':
+    case 'dataextraction':
+    case 'datalink':
+    case 'actionrecorder':
+    case 'appload':
+    case 'script_runner':
+    case 'macro_ide':
+    case 'vlisp':
+    case 'ucsman':
+    case 'geo':
+    case 'cadstandards':
+    case 'checkstandards':
+    case 'laytrans':
+    case 'layout_wizard':
+    case 'dsettings':
+    case 'alias_edit':
+      return (
+        <ToolsModalRouter
+          modal={modal}
+          doc={doc}
+          selectedIds={selectedIds}
+          sessionStartMs={sessionStartMs}
+          actionRecording={actionRecording}
+          recordedSteps={recordedSteps}
+          onToggleActionRecording={onToggleActionRecording}
+          onStopActionRecording={onStopActionRecording}
+          onPlayActionSteps={onPlayActionSteps}
+          onExecuteScriptLines={onExecuteScriptLines}
+          onInsertResultToCmd={onInsertResultToCmd}
+          onUpdate={onUpdate}
+          onUpdateSpaceEntities={onUpdateSpaceEntities}
+          onSelectIds={onSelectIds}
+          onSwitchLayout={onSwitchLayout}
+          onExecuteCommand={onExecuteCommand}
           onNotify={onNotify}
           onClose={onClose}
         />

@@ -248,7 +248,44 @@ export type CadCommandId =
   // Workspaces & UI Customization
   | 'WSSAVE'
   | 'WSSETTINGS'
-  | 'CUI';
+  | 'CUI'
+  // AutoCAD Tools Menu Commands
+  | 'SPELL'
+  | 'DRAWORDER'
+  | 'UPDATEFIELD'
+  | 'REFEDIT'
+  | 'DATAEXTRACTION'
+  | 'DATALINK'
+  | 'DATALINKUPDATE'
+  | 'ACTRECORD'
+  | 'ACTSTOP'
+  | 'ACTPLAY'
+  | 'APPLOAD'
+  | 'SCRIPT'
+  | 'VBARUN'
+  | 'VBAIDE'
+  | 'VLISP'
+  | 'IMAGEADJUST'
+  | 'IMAGEQUALITY'
+  | 'IMAGEFRAME'
+  | 'UCS'
+  | 'UCSMAN'
+  | 'GEOGRAPHICLOCATION'
+  | 'STANDARDS'
+  | 'CHECKSTANDARDS'
+  | 'LAYTRANS'
+  | 'LAYOUTWIZARD'
+  | 'DSETTINGS'
+  | 'TABLET'
+  | 'LIST'
+  | 'MASSPROP'
+  | 'TIME'
+  | 'STATUS'
+  | 'SETVAR'
+  | 'MEASURERADIUS'
+  | 'MEASUREANGLE'
+  | 'QUICKCALC'
+  | 'ALIASEDIT';
 
 export interface CommandDefinition {
   id: CadCommandId;
@@ -1417,7 +1454,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'BEDIT',
-    aliases: ['BE', 'REFEDIT'],
+    aliases: ['BE'],
     category: 'manage',
     label: 'Block Editor',
     description: 'Opens the interactive Block Definition Editor for base point, entities, attributes, and annotative state',
@@ -2244,7 +2281,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'FIELD',
-    aliases: ['UPDATEFIELD', 'INSERTFIELD'],
+    aliases: ['INSERTFIELD'],
     category: 'dimension',
     label: 'Insert Field',
     description: 'Inserts a dynamic CAD field (Date, Filename, Area, Length, Scale, Layer, or Author)',
@@ -2465,6 +2502,295 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     label: 'Layer Previous',
     description: 'Reverts the most recent change to layer visibility, freeze, or lock settings',
     steps: ['Restores previous layer settings snapshot.'],
+  },
+  // Tools Menu Commands
+  {
+    id: 'SPELL',
+    aliases: ['SP', 'SPELLCHECK'],
+    category: 'manage',
+    label: 'Spelling',
+    description: 'Checks spelling across single-line text, multiline text, attributes, dimensions, leaders, and tables',
+    steps: ['Review flagged words, accept suggestions or custom corrections, and apply across the drawing.'],
+  },
+  {
+    id: 'DRAWORDER',
+    aliases: ['DR', 'AI_DRAWORDER'],
+    category: 'modify',
+    label: 'Draw Order',
+    description: 'Changes the display stacking order of selected objects (Bring to Front, Send to Back, Above/Under)',
+    steps: ['Select objects and apply Bring to Front, Send to Back, Bring Text to Front, or Send Hatch to Back.'],
+  },
+  {
+    id: 'UPDATEFIELD',
+    aliases: ['UPDF', 'FIELDUPDATE'],
+    category: 'dimension',
+    label: 'Update Fields',
+    description: 'Recomputes dynamic document, date, scale, and geometry field values across text and tables',
+    steps: ['Updates all dynamic field tokens in the active drawing space.'],
+  },
+  {
+    id: 'REFEDIT',
+    aliases: ['REFE', 'EDITREF'],
+    category: 'manage',
+    label: 'Edit Reference In-Place',
+    description: 'Opens an in-place editor for the selected block reference or external XREF underlay',
+    steps: ['Select an inserted block reference or XREF and run REFEDIT.'],
+  },
+  {
+    id: 'DATAEXTRACTION',
+    aliases: ['DX', 'EATTEXT'],
+    category: 'manage',
+    label: 'Data Extraction',
+    description: 'Extracts entity counts, layers, block quantities, lengths, areas, and attributes to CSV or CAD Table',
+    steps: ['Inspect extracted schedule rows, export CSV, or insert directly into the drawing as a CAD Table.'],
+  },
+  {
+    id: 'DATALINK',
+    aliases: ['DL', 'DATALINKMGR'],
+    category: 'manage',
+    label: 'Data Link Manager',
+    description: 'Links CSV/TSV spreadsheet data into synchronized CAD schedule tables',
+    steps: ['Import or paste spreadsheet data, link it to the drawing, and insert a synced CAD Table.'],
+  },
+  {
+    id: 'DATALINKUPDATE',
+    aliases: ['DLU'],
+    category: 'manage',
+    label: 'Update Data Links',
+    description: 'Re-syncs all linked spreadsheet data tables in the current drawing',
+    steps: ['Refreshes linked CAD Table contents from stored data link sources.'],
+  },
+  {
+    id: 'ACTRECORD',
+    aliases: ['ACTR'],
+    category: 'manage',
+    label: 'Record Action Macro',
+    description: 'Toggles Action Recorder capture of CAD commands into a replayable macro sequence',
+    steps: ['Run ACTRECORD to start capturing commands, then ACTSTOP when finished.'],
+  },
+  {
+    id: 'ACTSTOP',
+    aliases: ['ACTS'],
+    category: 'manage',
+    label: 'Stop Action Recorder',
+    description: 'Stops recording and saves the captured Action Macro',
+    steps: ['Stops live action recording and saves the macro to the drawing.'],
+  },
+  {
+    id: 'ACTPLAY',
+    aliases: ['ACTP', 'ACTMANAGER'],
+    category: 'manage',
+    label: 'Action Macro Manager',
+    description: 'Manages, edits, and replays recorded Action Macros',
+    steps: ['Choose a saved Action Macro and click Play to execute its command sequence.'],
+  },
+  {
+    id: 'APPLOAD',
+    aliases: ['AP'],
+    category: 'manage',
+    label: 'Load Application',
+    description: 'Loads .LSP, .SCR, or automation macro routines into the active drawing session',
+    steps: ['Load AutoLISP or Script files or add startup routines for quick execution.'],
+  },
+  {
+    id: 'SCRIPT',
+    aliases: ['SCR', 'RUNSCRIPT'],
+    category: 'manage',
+    label: 'Run Script',
+    description: 'Executes a multi-line AutoCAD command script (.scr) sequentially against the active drawing',
+    steps: ['Enter or load script lines (commands + points/values) and run them against the drawing.'],
+  },
+  {
+    id: 'VBARUN',
+    aliases: ['VBA', 'MACRO'],
+    category: 'manage',
+    label: 'Macros',
+    description: 'Lists and runs saved CAD automation macros against the current document',
+    steps: ['Select a macro routine and run it.'],
+  },
+  {
+    id: 'VBAIDE',
+    aliases: ['MACROEDIT'],
+    category: 'manage',
+    label: 'Macro Editor',
+    description: 'Opens the interactive CAD automation Macro Editor & Runner',
+    steps: ['Write and execute parametric CAD automation routines.'],
+  },
+  {
+    id: 'VLISP',
+    aliases: ['LISP', 'VLIDE'],
+    category: 'manage',
+    label: 'Visual LISP Editor',
+    description: 'Interactive AutoLISP console & editor supporting (command), (setq), math, and entity creation',
+    steps: ['Enter AutoLISP expressions and click Evaluate to run directly in the drawing.'],
+  },
+  {
+    id: 'IMAGEADJUST',
+    aliases: ['IAD'],
+    category: 'manage',
+    label: 'Adjust Image Display',
+    description: 'Adjusts raster image fade, contrast, scale, and clip boundaries via XREF/Image Manager',
+    steps: ['Select an attached raster image to adjust fade, scale, or boundary clipping.'],
+  },
+  {
+    id: 'IMAGEQUALITY',
+    aliases: ['IQ'],
+    category: 'view',
+    label: 'Image Display Quality',
+    description: 'Toggles raster image rendering between Draft and High anti-aliased quality',
+    steps: ['Toggles image smoothing quality in the viewport.'],
+  },
+  {
+    id: 'IMAGEFRAME',
+    aliases: ['IMF'],
+    category: 'view',
+    label: 'Image Frame Display',
+    description: 'Cycles raster image frame border visibility (On / Off / Display but Do Not Plot)',
+    steps: ['Cycles IMAGEFRAME between 1 (On), 0 (Off), and 2 (Display Only).'],
+  },
+  {
+    id: 'UCS',
+    aliases: ['NEWUCS'],
+    category: 'manage',
+    label: 'User Coordinate System',
+    description: 'Sets a custom UCS origin point and rotation angle relative to World Coordinate System (WCS)',
+    steps: ['Click new UCS origin point on canvas (or reset to World / align to object).'],
+  },
+  {
+    id: 'UCSMAN',
+    aliases: ['UC', 'NAMEDUCS'],
+    category: 'manage',
+    label: 'Named UCS Manager',
+    description: 'Creates, saves, renames, activates, and deletes custom Named UCS coordinate systems',
+    steps: ['Choose World or create a custom origin/angle UCS preset and click Set Current.'],
+  },
+  {
+    id: 'GEOGRAPHICLOCATION',
+    aliases: ['GEO', 'GEOLOC'],
+    category: 'manage',
+    label: 'Geographic Location',
+    description: 'Sets drawing latitude, longitude, elevation, North angle, and GIS coordinate reference system',
+    steps: ['Specify site latitude/longitude, coordinate system, and North direction.'],
+  },
+  {
+    id: 'STANDARDS',
+    aliases: ['CADSTANDARDS'],
+    category: 'manage',
+    label: 'Configure CAD Standards',
+    description: 'Configures required layers, ByLayer enforcement rules, and drawing standard tolerances',
+    steps: ['Set standard rules and save configuration for automatic drawing checks.'],
+  },
+  {
+    id: 'CHECKSTANDARDS',
+    aliases: ['CHKSTD'],
+    category: 'manage',
+    label: 'Check CAD Standards',
+    description: 'Audits the drawing against CAD Standards for non-ByLayer overrides, missing layers, and zero geometry',
+    steps: ['Review detected standards violations and click Fix Selected or Fix All.'],
+  },
+  {
+    id: 'LAYTRANS',
+    aliases: ['LAYERTRANS'],
+    category: 'manage',
+    label: 'Layer Translator',
+    description: 'Translates and merges drawing layers into standardized target layer names and properties',
+    steps: ['Map source layers to target standard layers and click Translate.'],
+  },
+  {
+    id: 'LAYOUTWIZARD',
+    aliases: ['LWIZ', 'CREATELAYOUTWIZ'],
+    category: 'view',
+    label: 'Create Layout Wizard',
+    description: 'Guided wizard to create a Paper Space layout sheet with paper size, titleblock, and scaled viewport',
+    steps: ['Configure layout name, sheet size, orientation, titleblock, and viewport scale.'],
+  },
+  {
+    id: 'DSETTINGS',
+    aliases: ['DS', 'SE', 'OSNAP'],
+    category: 'manage',
+    label: 'Drafting Settings',
+    description: 'Configures Snap & Grid, Polar Tracking, Object Snap (OSNAP) modes, and Dynamic Input',
+    steps: ['Toggle OSNAP modes, snap/grid spacing, polar angle increments, and dynamic input.'],
+  },
+  {
+    id: 'TABLET',
+    aliases: ['TA', 'TOUCHTABLET'],
+    category: 'manage',
+    label: 'Tablet Mode',
+    description: 'Toggles Tablet / Touch digitizer crosshair precision mode for pointer input',
+    steps: ['Run TABLET to toggle high-precision touch/tablet drafting mode.'],
+  },
+  {
+    id: 'LIST',
+    aliases: ['LI', 'LS'],
+    category: 'view',
+    label: 'List Entity Properties',
+    description: 'Displays full geometric coordinates, lengths, areas, handles, and style data for selected objects',
+    steps: ['Select objects and run LIST to inspect full CAD database details.'],
+  },
+  {
+    id: 'MASSPROP',
+    aliases: ['MP', 'REGIONPROP'],
+    category: 'view',
+    label: 'Region / Mass Properties',
+    description: 'Calculates area, perimeter, bounding box, centroid, and moments of inertia for closed regions',
+    steps: ['Select closed shapes or polylines and run MASSPROP.'],
+  },
+  {
+    id: 'TIME',
+    aliases: ['DWGTIME'],
+    category: 'view',
+    label: 'Drawing Time & Statistics',
+    description: 'Displays drawing creation timestamp, last update, active editing duration, and autosave status',
+    steps: ['Inspect drawing clock and session timestamps.'],
+  },
+  {
+    id: 'STATUS',
+    aliases: ['DWGSTATUS'],
+    category: 'view',
+    label: 'Drawing Status',
+    description: 'Reports drawing limits, extents, current space, layers, blocks, memory usage, and drafting toggles',
+    steps: ['Inspect comprehensive drawing status report.'],
+  },
+  {
+    id: 'SETVAR',
+    aliases: ['SV'],
+    category: 'manage',
+    label: 'Set System Variable',
+    description: 'Views and modifies CAD system variables (LTSCALE, CELTSCALE, PDMODE, PICKFIRST, ORTHO, UCS)',
+    steps: ['Search any system variable, update its value, and apply immediately.'],
+  },
+  {
+    id: 'MEASURERADIUS',
+    aliases: ['MRAD'],
+    category: 'view',
+    label: 'Measure Radius & Diameter',
+    description: 'Inspects radius, diameter, circumference, and center of a picked Circle or Arc',
+    steps: ['Click directly on any Circle or Arc to inspect exact Radius and Diameter.'],
+  },
+  {
+    id: 'MEASUREANGLE',
+    aliases: ['MANG'],
+    category: 'view',
+    label: 'Measure Angle',
+    description: 'Measures exact interior and complementary angles between 3 picked points or 2 lines',
+    steps: ['Click vertex point, first ray point, and second ray point to measure the angle.'],
+  },
+  {
+    id: 'QUICKCALC',
+    aliases: ['QC', 'CALC'],
+    category: 'view',
+    label: 'QuickCalc Calculator',
+    description: 'Engineering scientific & CAD unit conversion calculator with trigonometry and feet-inch parsing',
+    steps: ['Evaluate expressions, convert units, or copy results to command bar inputs.'],
+  },
+  {
+    id: 'ALIASEDIT',
+    aliases: ['PGP', 'AI_EDITCUSTFILE'],
+    category: 'manage',
+    label: 'Edit Program Parameters (PGP)',
+    description: 'Customizes custom command aliases and shortcuts saved with the workspace',
+    steps: ['Add or inspect short command aliases mapped to full CAD commands.'],
   },
 ];
 
@@ -2810,6 +3136,42 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   WSSAVE: 'WS SAVE',
   WSSETTINGS: 'WS SETTINGS',
   CUI: 'CUSTOMIZE',
+  SPELL: 'SPELL',
+  DRAWORDER: 'ORDER',
+  UPDATEFIELD: 'UPD FIELD',
+  REFEDIT: 'REFEDIT',
+  DATAEXTRACTION: 'EXTRACT',
+  DATALINK: 'DATALINK',
+  DATALINKUPDATE: 'DL UPDATE',
+  ACTRECORD: 'RECORD',
+  ACTSTOP: 'STOP REC',
+  ACTPLAY: 'PLAY REC',
+  APPLOAD: 'APPLOAD',
+  SCRIPT: 'SCRIPT',
+  VBARUN: 'MACRO',
+  VBAIDE: 'MACRO IDE',
+  VLISP: 'VLISP',
+  IMAGEADJUST: 'IMG ADJ',
+  IMAGEQUALITY: 'IMG QUAL',
+  IMAGEFRAME: 'IMG FRAME',
+  UCS: 'NEW UCS',
+  UCSMAN: 'UCS MAN',
+  GEOGRAPHICLOCATION: 'GEO LOC',
+  STANDARDS: 'STD CFG',
+  CHECKSTANDARDS: 'CHK STD',
+  LAYTRANS: 'LAY TRANS',
+  LAYOUTWIZARD: 'LAY WIZ',
+  DSETTINGS: 'DSETTINGS',
+  TABLET: 'TABLET',
+  LIST: 'LIST',
+  MASSPROP: 'MASSPROP',
+  TIME: 'TIME',
+  STATUS: 'STATUS',
+  SETVAR: 'SETVAR',
+  MEASURERADIUS: 'RADIUS',
+  MEASUREANGLE: 'ANGLE',
+  QUICKCALC: 'CALC',
+  ALIASEDIT: 'PGP ALIAS',
 };
 
 /**
@@ -3488,6 +3850,28 @@ export function getCommandStepPrompt(
       return withHud(c.id, 'Specify insertion point for pasted objects:');
     case 'PASTEBLOCK':
       return withHud(c.id, 'Specify insertion point for pasted Block:');
+    case 'MEASURERADIUS':
+      return withHud(c.id, 'Select a Circle or Arc to measure radius & diameter:');
+    case 'MEASUREANGLE':
+      if (c.pointsCount === 0) return withHud(c.id, 'Click angle vertex point (center):');
+      if (c.pointsCount === 1) return withHud(c.id, 'Click first angle ray point:');
+      return withHud(c.id, 'Click second angle ray point:');
+    case 'UCS':
+      return withHud(c.id, 'Click new UCS origin point (or choose World/Rotate):', [
+        { label: 'World (W)', value: 'W' },
+        { label: 'Rotate +90° (Z)', value: 'Z' },
+      ]);
+    case 'DRAWORDER':
+      return withHud(c.id, 'Choose Draw Order mode:', [
+        { label: 'Front (F)', value: 'F' },
+        { label: 'Back (B)', value: 'B' },
+        { label: 'Above (A)', value: 'A' },
+        { label: 'Under (U)', value: 'U' },
+        { label: 'Text Front (T)', value: 'T' },
+        { label: 'Hatch Back (H)', value: 'H' },
+      ]);
+    case 'REFEDIT':
+      return withHud(c.id, 'Click a Block Reference to edit in-place:');
     default:
       return withHud(c.id, 'Specify point:');
   }
