@@ -35,7 +35,8 @@ export type DockingPanelTab =
   | 'xrefs'
   | 'markups'
   | 'design'
-  | 'explorer';
+  | 'explorer'
+  | 'civil3d';
 
 export interface WorkspacePanelDockConfig {
   visible: boolean;

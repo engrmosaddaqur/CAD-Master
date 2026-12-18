@@ -33,6 +33,15 @@ import {
   interpolateSphericalOffset3D,
 } from '../engine/cameraAnimation';
 
+import {
+  buildCivilCorridorGroup,
+  buildCivilTerrainGroup,
+  buildCogoStakesGroup,
+  computeCivilTerrainStats,
+  resolveCivil3DSettings,
+  sampleTerrainElevationAt,
+} from '../engine/civil3dWorld';
+
 export interface Viewport3DProps {
   doc: DrawingDocument;
   selectedSolidIds: Set<string>;
@@ -55,6 +64,7 @@ export interface Viewport3DProps {
   onContinuousOrbitChange?: (orbiting: boolean) => void;
   onRunCommand: (cmd: CadCommandId) => void;
   isSplitPane?: boolean;
+  isWorld3dWorkspace?: boolean;
   onSwitchModuleMode?: (mode: WorkspaceModuleMode) => void;
   onSelectVisualStyle2d?: (style: DrawingDocument['settings']['visualStyle']) => void;
   onToggleViewCube?: () => void;
@@ -147,6 +157,20 @@ function computeSceneBounds(doc: DrawingDocument): { center: THREE.Vector3; radi
     );
     b.expandByPoint(new THREE.Vector3(p.x - est * 0.6, p.y, p.z - est * 0.6));
     b.expandByPoint(new THREE.Vector3(p.x + est * 0.6, p.y + est, p.z + est * 0.6));
+  }
+  const cogo = doc.cogoPoints || [];
+  if (cogo.length > 0) {
+    const civilSettings = resolveCivil3DSettings(doc);
+    const vExag = Math.max(0.5, Math.min(12, civilSettings.verticalExaggeration || 2));
+    const minElev = cogo.reduce((m, pt) => Math.min(m, pt.elevation), Infinity);
+    for (const pt of cogo) {
+      b.expandByPoint(new THREE.Vector3(pt.easting, Math.max(0, (pt.elevation - minElev) * vExag), -pt.northing));
+    }
+  }
+  for (const al of doc.civilAlignments || []) {
+    for (const pi of al.pis || []) {
+      b.expandByPoint(new THREE.Vector3(pi.x, 4, -pi.y));
+    }
   }
   if (b.isEmpty()) {
     return { center: new THREE.Vector3(0, 8, 0), radius: 55 };
@@ -313,6 +337,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onContinuousOrbitChange,
   onRunCommand,
   isSplitPane,
+  isWorld3dWorkspace = false,
   onSwitchModuleMode,
   onSelectVisualStyle2d,
   onToggleViewCube,
@@ -328,6 +353,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [dockExpanded, setDockExpanded] = useState(true);
   const [activePresetLabel, setActivePresetLabel] = useState<string>('SW Isometric');
   const [compassDeg, setCompassDeg] = useState<number>(45);
+  const [terrainProbe, setTerrainProbe] = useState<{
+    easting: number;
+    northing: number;
+    elevation: number;
+    slopePct: number;
+  } | null>(null);
   const [localTurntable, setLocalTurntable] = useState(false);
   const isTurntableActive = continuousOrbit ?? localTurntable;
   const turntableRef = useRef(isTurntableActive);
@@ -359,6 +390,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const solidsGroupRef = useRef<THREE.Group | null>(null);
   const underlayGroupRef = useRef<THREE.Group | null>(null);
   const gridGroupRef = useRef<THREE.Group | null>(null);
+  const civilWorldGroupRef = useRef<THREE.Group | null>(null);
+  const terrainMeshRef = useRef<THREE.Mesh | null>(null);
+  const prevCivilCountRef = useRef<number>(0);
+  const lastProbeTsRef = useRef<number>(0);
   const solidMeshMapRef = useRef<Map<string, THREE.Mesh>>(new Map());
   const clippingPlaneRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(0, -1, 0), 100));
   const needsRenderRef = useRef<boolean>(false);
@@ -671,6 +706,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     gridGroupRef.current = gridGroup;
     scene.add(gridGroup);
 
+    const civilWorldGroup = new THREE.Group();
+    civilWorldGroupRef.current = civilWorldGroup;
+    scene.add(civilWorldGroup);
+
     const underlayGroup = new THREE.Group();
     underlayGroupRef.current = underlayGroup;
     scene.add(underlayGroup);
@@ -762,8 +801,46 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         onSelectRef.current(new Set());
       }
     };
+    // Throttled Civil 3D Terrain Surface Raycast Probe
+    const onPointerMove = (e: PointerEvent) => {
+      const tMesh = terrainMeshRef.current;
+      const cam = activeCameraRef.current;
+      const cogo = docRef.current.cogoPoints || [];
+      if (!tMesh || !cam || cogo.length < 3 || transform.dragging) return;
+      const nowTs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (nowTs - lastProbeTsRef.current < 48) return;
+      lastProbeTsRef.current = nowTs;
+      const rect = renderer.domElement.getBoundingClientRect();
+      _ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      _ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      _raycaster.setFromCamera(_ndc, cam);
+      const hits = _raycaster.intersectObject(tMesh, false);
+      if (hits.length > 0) {
+        const pt = hits[0].point;
+        const easting = pt.x;
+        const northing = -pt.z;
+        const elev = sampleTerrainElevationAt(cogo, easting, northing);
+        const eDx = sampleTerrainElevationAt(cogo, easting + 1, northing) - elev;
+        const eDy = sampleTerrainElevationAt(cogo, easting, northing + 1) - elev;
+        const slopePct = Math.hypot(eDx, eDy) * 100;
+        setTerrainProbe({
+          easting: Number(easting.toFixed(2)),
+          northing: Number(northing.toFixed(2)),
+          elevation: Number(elev.toFixed(2)),
+          slopePct: Number(slopePct.toFixed(1)),
+        });
+      } else {
+        setTerrainProbe((prev) => (prev ? null : prev));
+      }
+    };
+    const onPointerLeave = () => {
+      setTerrainProbe((prev) => (prev ? null : prev));
+    };
+
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerleave', onPointerLeave);
 
     const onContextLost = (e: Event) => {
       e.preventDefault();
@@ -808,6 +885,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       transform.removeEventListener('change', handleTransformChange);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
@@ -815,6 +894,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       orbit.dispose();
       disposeObjectSubtree(solidsGroup);
       disposeObjectSubtree(underlayGroup);
+      disposeObjectSubtree(civilWorldGroup);
       disposeObjectSubtree(gridGroup);
       envRT.dispose();
       renderer.dispose();
@@ -901,7 +981,75 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     gridGroup.add(makeAxis(new THREE.Vector3(0, axisLen, 0), 0x38bdf8));
 
     scheduleRender();
-  }, [doc.entities.length, doc.solids3d?.length, scheduleRender]);
+  }, [doc.entities.length, doc.solids3d?.length, doc.cogoPoints?.length, doc.civilAlignments?.length, scheduleRender]);
+
+  // Sync 3D World Sky / Horizon Lighting + Civil 3D Terrain, Corridors & COGO Stakes
+  useEffect(() => {
+    const scene = sceneRef.current;
+    const civilGroup = civilWorldGroupRef.current;
+    if (!scene || !civilGroup) return;
+
+    disposeObjectSubtree(civilGroup);
+    civilGroup.clear();
+    terrainMeshRef.current = null;
+
+    const cogo = doc.cogoPoints || [];
+    const alignments = doc.civilAlignments || [];
+    const civilSettings = resolveCivil3DSettings(doc);
+    const hasCivilData = cogo.length >= 3 || alignments.length > 0;
+
+    if (isWorld3dWorkspace) {
+      scene.background = new THREE.Color('#162235');
+      scene.fog = new THREE.FogExp2('#162235', 0.0011);
+    } else {
+      scene.background = new THREE.Color('#131720');
+      scene.fog = null;
+    }
+
+    let baseElev = civilSettings.designDatumElev || 100;
+    const vExag = Math.max(0.5, Math.min(12, civilSettings.verticalExaggeration || 2));
+
+    if (civilSettings.showTerrainSurface && cogo.length >= 3) {
+      const terrainBuilt = buildCivilTerrainGroup(cogo, civilSettings);
+      if (terrainBuilt) {
+        baseElev = terrainBuilt.baseElev;
+        civilGroup.add(terrainBuilt.group);
+        terrainBuilt.group.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh && obj.userData?.isTerrainSurface) {
+            terrainMeshRef.current = obj as THREE.Mesh;
+          }
+        });
+      }
+    } else if (cogo.length > 0) {
+      const st = computeCivilTerrainStats(cogo);
+      if (st) baseElev = st.minElev;
+    }
+
+    if (civilSettings.showCogoStakes3d && cogo.length > 0) {
+      const stakes = buildCogoStakesGroup(cogo, baseElev, vExag);
+      if (stakes) civilGroup.add(stakes);
+    }
+
+    if (civilSettings.showCorridor3d && alignments.length > 0) {
+      const corridor = buildCivilCorridorGroup(alignments, cogo, baseElev, civilSettings);
+      if (corridor) civilGroup.add(corridor);
+    }
+
+    const totalCivilCount = cogo.length + alignments.length;
+    if (prevCivilCountRef.current === 0 && totalCivilCount > 0 && hasCivilData) {
+      applyViewPreset('sw_iso', false);
+    }
+    prevCivilCountRef.current = totalCivilCount;
+
+    scheduleRender();
+  }, [
+    doc.cogoPoints,
+    doc.civilAlignments,
+    doc.settings.civil3dWorld,
+    isWorld3dWorkspace,
+    applyViewPreset,
+    scheduleRender,
+  ]);
 
   // Sync live 2D Plan Underlay
   useEffect(() => {
@@ -1122,6 +1270,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   ]);
 
   const solidCount = useMemo(() => (doc.solids3d || []).length, [doc.solids3d]);
+  const cogoCount = doc.cogoPoints?.length || 0;
+  const alignmentCount = doc.civilAlignments?.length || 0;
 
   return (
     <div className="relative flex-1 w-full h-full overflow-hidden bg-[#131720] select-none">
@@ -1158,6 +1308,40 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         onZoomExtents={() => applyViewPreset('sw_iso')}
       />
 
+      {/* Civil 3D Terrain Surface Elevation Probe (live cursor readout on TIN hover) */}
+      {terrainProbe && (
+        <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-10 pointer-events-none bg-[#12161e]/95 border border-[#334155] rounded px-2.5 py-1 text-[10.5px] font-mono-cad text-slate-200 flex items-center gap-2.5 shadow-md">
+          <span className="text-emerald-400 font-semibold">TIN</span>
+          <span>E: {terrainProbe.easting}</span>
+          <span>N: {terrainProbe.northing}</span>
+          <span className="text-amber-300 font-semibold">Elev: {terrainProbe.elevation}</span>
+          <span className="text-sky-300">Slope: {terrainProbe.slopePct}%</span>
+        </div>
+      )}
+
+      {/* Compact Non-Occluding 3D World Quick Launch Banner when Terrain/Corridor are empty */}
+      {isWorld3dWorkspace && cogoCount === 0 && alignmentCount === 0 && (
+        <div className="absolute top-11 left-1/2 -translate-x-1/2 z-10 bg-[#12161e]/95 border border-sky-500/45 rounded px-3 py-1.5 flex items-center gap-2.5 shadow-lg max-w-[92%]">
+          <span className="text-[11px] text-slate-200 whitespace-nowrap">
+            <strong className="text-sky-300">3D World</strong> ready — no TIN surface or alignment yet.
+          </span>
+          <button
+            type="button"
+            onClick={() => onRunCommand('SAMPLE_WORLD3D')}
+            className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-medium whitespace-nowrap"
+          >
+            Load Sample Civil 3D Corridor & Terrain
+          </button>
+          <button
+            type="button"
+            onClick={() => onRunCommand('COGOIMPORT')}
+            className="px-2 py-0.5 rounded bg-[#1d2534] hover:bg-[#2a364b] border border-[#3a475f] text-slate-200 text-[10.5px] whitespace-nowrap"
+          >
+            Import COGO CSV
+          </button>
+        </div>
+      )}
+
       {/* Top-Right Authentic AutoCAD ViewCube + Live Compass Ring + WCS Selector */}
       {doc.settings.viewCubeVisible !== false && (
         <div className="absolute top-2.5 right-2.5 z-10 flex flex-col items-end gap-1.5">
@@ -1190,8 +1374,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             onRotateUcs={onRotateUcs}
             onOpenNamedViews={() => onOpenNamedViews?.()}
           />
-          <div className="text-[10px] font-mono-cad text-slate-400 pr-0.5">
+          <div className="text-[10px] font-mono-cad text-slate-400 pr-0.5 text-right">
             {solidCount} {solidCount === 1 ? 'Solid' : 'Solids'}
+            {(cogoCount > 0 || alignmentCount > 0) && (
+              <span className="text-emerald-400"> · {cogoCount} COGO · {alignmentCount} Align</span>
+            )}
           </div>
         </div>
       )}
@@ -1337,6 +1524,39 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   <span>{cmd.charAt(0) + cmd.slice(1).toLowerCase()}</span>
                 </button>
               ))}
+
+              {isWorld3dWorkspace && (
+                <>
+                  <span className="h-4 w-px bg-[#2c3342] mx-0.5" />
+                  <button
+                    type="button"
+                    onClick={() => onRunCommand('TIN_SURFACE')}
+                    className="flex items-center gap-1 px-1.5 py-1 rounded bg-[#1a1f29] hover:bg-[#262f40] border border-[#2c3342] text-[10px] text-emerald-300"
+                    title="Toggle Civil 3D TIN Surface"
+                  >
+                    <CadToolIcon command="TIN_SURFACE" size={13} />
+                    <span>TIN</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRunCommand('CORRIDOR_3D')}
+                    className="flex items-center gap-1 px-1.5 py-1 rounded bg-[#1a1f29] hover:bg-[#262f40] border border-[#2c3342] text-[10px] text-sky-300"
+                    title="Toggle 3D Civil Corridor"
+                  >
+                    <CadToolIcon command="CORRIDOR_3D" size={13} />
+                    <span>Corridor</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRunCommand('SAMPLE_WORLD3D')}
+                    className="flex items-center gap-1 px-1.5 py-1 rounded bg-emerald-800/70 hover:bg-emerald-700 border border-emerald-500/70 text-[10px] text-white"
+                    title="Load Sample Civil 3D Terrain & Railway Corridor"
+                  >
+                    <CadToolIcon command="SAMPLE_WORLD3D" size={13} />
+                    <span>3D Site</span>
+                  </button>
+                </>
+              )}
 
               <span className="h-4 w-px bg-[#2c3342] mx-0.5" />
 

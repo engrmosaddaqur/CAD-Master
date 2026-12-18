@@ -333,10 +333,14 @@ export type CadCommandId =
   | 'DCRADIUS'
   | 'DCANGULAR'
   | 'DELCON'
-  // Civil & Railway Engineering
+  // Civil & Railway Engineering + 3D World
   | 'COGOIMPORT'
   | 'CIVILALIGNMENT'
   | 'CIVILPROFILE'
+  | 'TIN_SURFACE'
+  | 'CORRIDOR_3D'
+  | 'SAMPLE_WORLD3D'
+  | 'WORKSPACE_WORLD3D'
   // Production Output & Cloud Collaboration
   | 'PUBLISH'
   | 'CLOUDSYNC';
@@ -3227,6 +3231,38 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     description: 'Generates longitudinal NGL vs. Formation grade profile view and trapezoidal Cut/Fill earthwork table',
     steps: ['Enter chainage ground vs. design elevation stations to draft Profile View & Cut/Fill schedule.'],
   },
+  {
+    id: 'TIN_SURFACE',
+    aliases: ['TINSURFACE', 'SURFACE3D'],
+    category: 'manage',
+    label: 'TIN Terrain Surface (3D World)',
+    description: 'Builds and toggles 3D Triangulated Irregular Network (TIN) terrain contours from COGO elevation points',
+    steps: ['Toggle 3D Terrain Surface visibility and inspect contours in Civil 3D Toolspace.'],
+  },
+  {
+    id: 'CORRIDOR_3D',
+    aliases: ['CORRIDOR', '3DCORRIDOR'],
+    category: 'manage',
+    label: '3D Corridor & Railway Assembly',
+    description: 'Sweeps 3D ballast bed, sleepers, twin canted rails & embankment slopes along Horizontal Alignments',
+    steps: ['Generate or toggle 3D Civil Corridor geometry in the 3D World viewport.'],
+  },
+  {
+    id: 'SAMPLE_WORLD3D',
+    aliases: ['CIVIL3DDEMO', 'SAMPLEWORLD'],
+    category: 'draw',
+    label: 'Load Civil 3D Sample Site',
+    description: 'Populates realistic survey COGO terrain, curved spiral track alignment, cant & bridge piers for 3D World',
+    steps: ['Loads sample Civil 3D survey terrain and railway corridor into the active drawing.'],
+  },
+  {
+    id: 'WORKSPACE_WORLD3D',
+    aliases: ['3DWORLD', 'CIVIL3D'],
+    category: 'view',
+    label: '3D World Workspace (Civil 3D)',
+    description: 'Switches to the 3D World Civil 3D Workspace with Toolspace, 3D Terrain & Corridor, and Properties panel',
+    steps: ['Activates 3D World workspace, Civil 3D Ribbon, and Toolspace palette.'],
+  },
   // Production Output & Cloud Sync
   {
     id: 'PUBLISH',
@@ -3704,6 +3740,10 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   COGOIMPORT: 'COGO',
   CIVILALIGNMENT: 'ALIGNMENT',
   CIVILPROFILE: 'PROFILE',
+  TIN_SURFACE: 'TIN',
+  CORRIDOR_3D: 'CORRIDOR',
+  SAMPLE_WORLD3D: '3D SITE',
+  WORKSPACE_WORLD3D: '3D WORLD',
   PUBLISH: 'PUBLISH',
   CLOUDSYNC: 'CLOUD',
 };

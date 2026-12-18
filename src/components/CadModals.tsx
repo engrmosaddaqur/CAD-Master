@@ -2728,8 +2728,8 @@ export const WorkspaceSettingsModal: React.FC<{
   doc: DrawingDocument;
   onUpdate: (updater: (prev: DrawingDocument) => DrawingDocument) => void;
   onClose: () => void;
-  workspacePreset?: 'drafting' | 'classic' | 'modeling3d';
-  onChangeWorkspacePreset?: (preset: 'drafting' | 'classic' | 'modeling3d') => void;
+  workspacePreset?: 'drafting' | 'classic' | 'modeling3d' | 'world3d';
+  onChangeWorkspacePreset?: (preset: 'drafting' | 'classic' | 'modeling3d' | 'world3d') => void;
   showFileTabs?: boolean;
   onToggleFileTabs?: (next: boolean) => void;
   showLayoutTabs?: boolean;
@@ -2778,7 +2778,7 @@ export const WorkspaceSettingsModal: React.FC<{
     pickDrag: doc.settings.pickDrag ?? 2,
     selectSimilarSettings: normalizeSelectSimilarSettings(doc.settings.selectSimilarSettings),
   }));
-  const [draftPreset, setDraftPreset] = useState<'drafting' | 'classic' | 'modeling3d'>(workspacePreset);
+  const [draftPreset, setDraftPreset] = useState<'drafting' | 'classic' | 'modeling3d' | 'world3d'>(workspacePreset);
   const [draftFileTabs, setDraftFileTabs] = useState<boolean>(showFileTabs);
   const [draftLayoutTabs, setDraftLayoutTabs] = useState<boolean>(showLayoutTabs);
   const [draftMultiSelect, setDraftMultiSelect] = useState<boolean>(
@@ -2847,11 +2847,13 @@ export const WorkspaceSettingsModal: React.FC<{
           </span>
           <span className="text-[#38bdf8] font-mono-cad">
             Profile:{' '}
-            {draftPreset === 'modeling3d'
-              ? '3D Modeling'
-              : draftPreset === 'drafting'
-                ? 'Drafting & Annotation'
-                : 'CAD Classic'}
+            {draftPreset === 'world3d'
+              ? '3D World (Civil 3D)'
+              : draftPreset === 'modeling3d'
+                ? '3D Modeling'
+                : draftPreset === 'drafting'
+                  ? 'Drafting & Annotation'
+                  : 'CAD Classic'}
           </span>
         </div>
 
@@ -5730,7 +5732,7 @@ export const SaveWorkspaceModal: React.FC<{
   activeProfile: WorkspaceProfile;
   currentToolbarConfig: WorkspaceToolbarConfig;
   currentPanelDockConfig: WorkspacePanelDockConfig;
-  currentBasePreset: 'drafting' | 'classic' | 'modeling3d';
+  currentBasePreset: 'drafting' | 'classic' | 'modeling3d' | 'world3d';
   currentModuleMode: '2d' | '3d' | 'split';
   onSave: (name: string, overwriteId?: string) => void;
   onClose: () => void;
@@ -5830,9 +5832,11 @@ export const SaveWorkspaceModal: React.FC<{
             <span className="text-white font-medium">
               {currentBasePreset === 'classic'
                 ? 'CAD Classic (Menu + Toolbars)'
-                : currentBasePreset === 'modeling3d'
-                  ? '3D Modeling'
-                  : 'Drafting & Annotation (Ribbon)'}
+                : currentBasePreset === 'world3d'
+                  ? '3D World (Civil 3D)'
+                  : currentBasePreset === 'modeling3d'
+                    ? '3D Modeling'
+                    : 'Drafting & Annotation (Ribbon)'}
             </span>
           </div>
           <div className="flex items-center justify-between">

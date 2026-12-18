@@ -339,6 +339,10 @@ import {
   loftEntitiesToSolid,
   performBooleanCsgOnSolids,
 } from './engine/solid3d';
+import {
+  buildSampleCivil3dWorldDocument,
+  resolveCivil3DSettings,
+} from './engine/civil3dWorld';
 import { Viewport3D } from './components/Viewport3D';
 import { ArrowStylePicker } from './components/ArrowStylePicker';
 import { TopChrome, type WorkspacePlatformMode, type WorkspacePreset } from './components/TopChrome';
@@ -1907,6 +1911,7 @@ function CadMasterApp() {
       initialActiveTab.doc.layouts.find((l) => l.id === initialActiveTab.doc.activeLayoutId) ||
       initialActiveTab.doc.layouts[0];
     if (startLay && !startLay.isModel) return 'Layout';
+    if (bootWorkspaceProfile.basePreset === 'world3d') return 'Civil 3D';
     return bootWorkspaceProfile.moduleMode === '3d' ? '3D Modeling' : 'Home';
   });
   const [ribbonCollapsed, setRibbonCollapsed] = useState(bootWorkspaceProfile.ribbonCollapsed);
@@ -2441,12 +2446,18 @@ function CadMasterApp() {
             setDoc((d) => ({ ...d, activeLayoutId: modelLay.id }));
           }
         }
-        setRibbonTab(profile.moduleMode === '3d' ? '3D Modeling' : 'Home');
+        setRibbonTab(
+          profile.basePreset === 'world3d'
+            ? 'Civil 3D'
+            : profile.moduleMode === '3d'
+              ? '3D Modeling'
+              : 'Home'
+        );
       } else {
         if (curLay && !curLay.isModel) {
           setRibbonTab((prev) => (prev === 'Layout' || prev === 'Layout Tools' ? prev : 'Layout'));
         } else {
-          setRibbonTab((prev) => (prev === '3D Modeling' || prev === 'Layout' || prev === 'Layout Tools' ? 'Home' : prev));
+          setRibbonTab((prev) => (prev === '3D Modeling' || prev === 'Civil 3D' || prev === 'Layout' || prev === 'Layout Tools' ? 'Home' : prev));
         }
       }
     },
@@ -6333,6 +6344,73 @@ function CadMasterApp() {
       if (cmdId === 'COGOIMPORT') { openSystemModal('civil_cogo'); return; }
       if (cmdId === 'CIVILALIGNMENT') { openSystemModal('civil_alignment'); return; }
       if (cmdId === 'CIVILPROFILE') { openSystemModal('civil_profile'); return; }
+      if (cmdId === 'WORKSPACE_WORLD3D') {
+        applyWorkspaceProfileById('world3d');
+        setPanelDockConfig((prev) => ({ ...prev, visible: true, collapsed: false, activeTab: 'civil3d' }));
+        showSaveToast('Activated 3D World (Civil 3D) Workspace.', 'success');
+        setLastCommandId('WORKSPACE_WORLD3D');
+        return;
+      }
+      if (cmdId === 'SAMPLE_WORLD3D') {
+        const nextDoc = buildSampleCivil3dWorldDocument(currentDoc);
+        updateDocument(() => nextDoc, true);
+        if (moduleMode === '2d') {
+          applyWorkspaceProfileById('world3d');
+        }
+        requestView3dPreset('sw_iso');
+        showSaveToast('Loaded Civil 3D TIN Terrain, Railway Corridor & Viaduct Piers.', 'success');
+        appendLog('SAMPLE_WORLD3D: Built 81 COGO survey points, TIN terrain, swept railway corridor, and 3 viaduct piers.', 'command');
+        setLastCommandId('SAMPLE_WORLD3D');
+        return;
+      }
+      if (cmdId === 'TIN_SURFACE') {
+        if ((currentDoc.cogoPoints?.length || 0) < 3) {
+          setPanelDockConfig((prev) => ({ ...prev, visible: true, collapsed: false, activeTab: 'civil3d' }));
+          appendLog('TIN_SURFACE: At least 3 COGO points needed. Import CSV or click "3D Site" for sample terrain.', 'info');
+          openSystemModal('civil_cogo');
+          return;
+        }
+        const curCivil = resolveCivil3DSettings(currentDoc);
+        const nextShow = !curCivil.showTerrainSurface;
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              civil3dWorld: { ...resolveCivil3DSettings(prev), showTerrainSurface: nextShow },
+            },
+          }),
+          false
+        );
+        if (nextShow && moduleMode === '2d') changeModuleMode('3d');
+        appendLog(`TIN_SURFACE: 3D Terrain surface ${nextShow ? 'ENABLED' : 'HIDDEN'}.`, 'command');
+        setLastCommandId('TIN_SURFACE');
+        return;
+      }
+      if (cmdId === 'CORRIDOR_3D') {
+        if ((currentDoc.civilAlignments?.length || 0) === 0) {
+          setPanelDockConfig((prev) => ({ ...prev, visible: true, collapsed: false, activeTab: 'civil3d' }));
+          appendLog('CORRIDOR_3D: No alignments found — create a Horizontal Alignment first.', 'info');
+          openSystemModal('civil_alignment');
+          return;
+        }
+        const curCivil = resolveCivil3DSettings(currentDoc);
+        const nextShow = !curCivil.showCorridor3d;
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              civil3dWorld: { ...resolveCivil3DSettings(prev), showCorridor3d: nextShow },
+            },
+          }),
+          false
+        );
+        if (nextShow && moduleMode === '2d') changeModuleMode('3d');
+        appendLog(`CORRIDOR_3D: 3D Railway/Road Corridor mesh ${nextShow ? 'ENABLED' : 'HIDDEN'}.`, 'command');
+        setLastCommandId('CORRIDOR_3D');
+        return;
+      }
       if (cmdId === 'PUBLISH') { openSystemModal('publish'); return; }
       if (cmdId === 'CLOUDSYNC') { openSystemModal('cloud_sync'); return; }
       if (cmdId === 'TCOUNT') { openSystemModal('tcount'); return; }
@@ -13865,6 +13943,7 @@ function CadMasterApp() {
         if (moduleMode === '2d') changeModuleMode('3d');
         requestView3dPreset(preset);
       }}
+      isWorld3dWorkspace={workspacePreset === 'world3d' || workspaceSystem.activeWorkspaceId === 'world3d'}
     />
   );
 
@@ -17137,6 +17216,7 @@ function CadMasterApp() {
                   }}
                   onRunCommand={(cmd) => startCommand(cmd)}
                   isSplitPane={moduleMode === 'split'}
+                  isWorld3dWorkspace={workspacePreset === 'world3d' || workspaceSystem.activeWorkspaceId === 'world3d'}
                   onSwitchModuleMode={changeModuleMode}
                   onSelectVisualStyle2d={(visualStyle) =>
                     updateDocument(

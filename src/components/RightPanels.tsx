@@ -34,7 +34,13 @@ import {
   ChevronUp,
   ChevronDown,
   LayoutGrid,
+  Mountain,
 } from 'lucide-react';
+import {
+  DEFAULT_CIVIL3D_WORLD_SETTINGS,
+  computeCivilTerrainStats,
+  resolveCivil3DSettings,
+} from '../engine/civil3dWorld';
 import {
   formatViewportScaleLabel,
   getDocumentViewportScales,
@@ -139,7 +145,8 @@ export type RightPanelTab =
   | 'xrefs'
   | 'markups'
   | 'design'
-  | 'explorer';
+  | 'explorer'
+  | 'civil3d';
 
 interface RightPanelsProps {
   doc: DrawingDocument;
@@ -177,6 +184,7 @@ interface RightPanelsProps {
   onSelectSolidIds?: (ids: Set<string>) => void;
   onSwitchModuleMode?: (mode: WorkspaceModuleMode) => void;
   onRequestView3dPreset?: (preset: Cad3DViewPreset) => void;
+  isWorld3dWorkspace?: boolean;
 }
 
 const LINETYPES: LinetypeName[] = ['Continuous', 'Dashed', 'Center', 'Hidden', 'Phantom', 'DashDot'];
@@ -401,6 +409,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   onSelectSolidIds,
   onSwitchModuleMode,
   onRequestView3dPreset,
+  isWorld3dWorkspace = false,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [newLayerName, setNewLayerName] = useState('');
@@ -419,7 +428,29 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   const [designVpIdx, setDesignVpIdx] = useState(0);
   const [scaleConfigVpId, setScaleConfigVpId] = useState<string | null>(null);
   const [transparencyScope, setTransparencyScope] = useState<'active' | 'all'>('active');
+  const [toolspaceMode, setToolspaceMode] = useState<'prospector' | 'settings'>('prospector');
+  const [selectedAlignmentIdx, setSelectedAlignmentIdx] = useState<number>(0);
   const sliderUndoRecordedRef = useRef(false);
+
+  const civilCfg = resolveCivil3DSettings(doc);
+  const cogoPointsList = doc.cogoPoints || [];
+  const civilAlignmentsList = doc.civilAlignments || [];
+  const terrainStats = computeCivilTerrainStats(cogoPointsList);
+  const patchCivil3dSettings = (patch: Partial<typeof DEFAULT_CIVIL3D_WORLD_SETTINGS>, recordUndo = false) => {
+    onUpdateDocument(
+      (prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          civil3dWorld: {
+            ...resolveCivil3DSettings(prev),
+            ...patch,
+          },
+        },
+      }),
+      recordUndo
+    );
+  };
 
   const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
   const isPaperSpace = Boolean(activeLayout && !activeLayout.isModel);
@@ -598,6 +629,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
   const tabs: Array<{ id: RightPanelTab; label: string; icon: React.ReactNode }> = [
     { id: 'layers', label: 'Layers', icon: <Layers size={12} /> },
     { id: 'properties', label: 'Props', icon: <Sliders size={12} /> },
+    { id: 'civil3d', label: 'Civil 3D', icon: <Mountain size={12} /> },
     { id: 'blocks', label: 'Blocks', icon: <Box size={12} /> },
     { id: 'groups', label: 'Groups', icon: <Users size={12} /> },
     { id: 'xrefs', label: 'XREFs', icon: <Link2 size={12} /> },
@@ -611,17 +643,19 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
       ? 'Layer Properties Manager'
       : activeTab === 'properties'
         ? 'Properties'
-        : activeTab === 'blocks'
-          ? 'Blocks Palette'
-          : activeTab === 'groups'
-            ? 'Groups Manager'
-            : activeTab === 'xrefs'
-              ? 'External References (XREF)'
-              : activeTab === 'markups'
-                ? 'Markup & Review'
-                : activeTab === 'design'
-                  ? 'Design & Units'
-                  : 'Drawing Explorer';
+        : activeTab === 'civil3d'
+          ? 'Toolspace — Civil 3D'
+          : activeTab === 'blocks'
+            ? 'Blocks Palette'
+            : activeTab === 'groups'
+              ? 'Groups Manager'
+              : activeTab === 'xrefs'
+                ? 'External References (XREF)'
+                : activeTab === 'markups'
+                  ? 'Markup & Review'
+                  : activeTab === 'design'
+                    ? 'Design & Units'
+                    : 'Drawing Explorer';
 
   const startPanelTitleDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!onStartDragPanel || (e.button !== 0 && e.pointerType === 'mouse')) return;
@@ -2649,6 +2683,157 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Civil 3D & Terrain Surface Quick Properties */}
+            {(isWorld3dWorkspace || cogoPointsList.length > 0 || civilAlignmentsList.length > 0) && (
+              <div className="space-y-2 bg-[#161b24] border border-emerald-500/45 rounded p-2">
+                <div className="flex items-center justify-between gap-1 border-b border-[#2b3444] pb-1.5">
+                  <span className="font-semibold text-emerald-400 truncate text-[11px]">
+                    CIVIL 3D &amp; 3D WORLD
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onChangeTab('civil3d')}
+                    className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-emerald-600 hover:text-white text-[10px] text-emerald-300"
+                  >
+                    Toolspace
+                  </button>
+                </div>
+
+                <PropRow label="Surface Style">
+                  <select
+                    value={civilCfg.surfaceStyle}
+                    onChange={(e) =>
+                      patchCivil3dSettings({
+                        surfaceStyle: e.target.value as typeof civilCfg.surfaceStyle,
+                      })
+                    }
+                    className="w-full bg-[#12161d] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                  >
+                    <option value="shaded_contours">Shaded + Contours</option>
+                    <option value="triangles">TIN Triangles</option>
+                    <option value="slope_analysis">Slope Analysis</option>
+                    <option value="cut_fill">Cut / Fill Bands</option>
+                  </select>
+                </PropRow>
+
+                <PropRow label={`Vert Exag (${civilCfg.verticalExaggeration.toFixed(1)}×)`}>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={10}
+                    step={0.5}
+                    value={civilCfg.verticalExaggeration}
+                    onChange={(e) =>
+                      patchCivil3dSettings({ verticalExaggeration: Number(e.target.value) })
+                    }
+                    className="w-full accent-emerald-400"
+                  />
+                </PropRow>
+
+                <PropRow label="Contour Int">
+                  <select
+                    value={civilCfg.contourInterval}
+                    onChange={(e) =>
+                      patchCivil3dSettings({ contourInterval: Number(e.target.value) })
+                    }
+                    className="w-full bg-[#12161d] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                  >
+                    <option value={0.5}>0.5</option>
+                    <option value={1}>1.0</option>
+                    <option value={2}>2.0</option>
+                    <option value={5}>5.0</option>
+                  </select>
+                </PropRow>
+
+                <PropRow label="Corridor Width">
+                  <NumInput
+                    value={civilCfg.corridorWidth}
+                    onCommit={(v) =>
+                      patchCivil3dSettings({ corridorWidth: Math.max(2, v) }, true)
+                    }
+                  />
+                </PropRow>
+
+                <PropRow label="Datum Elev">
+                  <NumInput
+                    value={civilCfg.designDatumElev}
+                    onCommit={(v) => patchCivil3dSettings({ designDatumElev: v }, true)}
+                  />
+                </PropRow>
+
+                {civilAlignmentsList.length > 0 && (() => {
+                  const activeAl = civilAlignmentsList[Math.min(selectedAlignmentIdx, civilAlignmentsList.length - 1)];
+                  const updateActiveAl = (patch: Partial<typeof activeAl>) => {
+                    onUpdateDocument(
+                      (prev) => ({
+                        ...prev,
+                        civilAlignments: (prev.civilAlignments || []).map((al) =>
+                          al.id === activeAl.id ? { ...al, ...patch } : al
+                        ),
+                      }),
+                      true
+                    );
+                  };
+                  return (
+                    <div className="pt-1.5 border-t border-[#29303d] space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-semibold text-sky-300">
+                          ACTIVE ALIGNMENT
+                        </span>
+                        {civilAlignmentsList.length > 1 && (
+                          <select
+                            value={selectedAlignmentIdx}
+                            onChange={(e) => setSelectedAlignmentIdx(Number(e.target.value))}
+                            className="bg-[#12161d] border border-[#343b48] rounded px-1 py-0.5 text-[10px] text-white"
+                          >
+                            {civilAlignmentsList.map((a, idx) => (
+                              <option key={a.id} value={idx}>
+                                {a.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                      <PropRow label="Name">
+                        <input
+                          type="text"
+                          value={activeAl.name}
+                          onChange={(e) => updateActiveAl({ name: e.target.value })}
+                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-[11px] text-white"
+                        />
+                      </PropRow>
+                      <div className="grid grid-cols-3 gap-1">
+                        <label className="text-[10px] text-[#94a3b8]">
+                          Speed km/h
+                          <NumInput
+                            value={activeAl.designSpeedKmh}
+                            precision={0}
+                            onCommit={(v) => updateActiveAl({ designSpeedKmh: Math.max(20, v) })}
+                          />
+                        </label>
+                        <label className="text-[10px] text-[#94a3b8]">
+                          Gauge mm
+                          <NumInput
+                            value={activeAl.gaugeMm}
+                            precision={0}
+                            onCommit={(v) => updateActiveAl({ gaugeMm: Math.max(600, v) })}
+                          />
+                        </label>
+                        <label className="text-[10px] text-[#94a3b8]">
+                          Max Cant
+                          <NumInput
+                            value={activeAl.maxCantMm}
+                            precision={0}
+                            onCommit={(v) => updateActiveAl({ maxCantMm: Math.max(0, v) })}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
           </div>
         )}
 
@@ -3946,6 +4131,297 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   );
                 })}
             </div>
+          </div>
+        )}
+
+        {activeTab === 'civil3d' && (
+          <div className="space-y-2.5">
+            {/* Prospector / Settings Toolspace Switcher */}
+            <div className="grid grid-cols-2 gap-1 bg-[#161a21] p-1 rounded border border-[#2f3643]">
+              <button
+                type="button"
+                onClick={() => setToolspaceMode('prospector')}
+                className={`py-1 rounded text-[11px] font-medium transition-colors ${
+                  toolspaceMode === 'prospector'
+                    ? 'bg-[#2a3342] text-[#38bdf8] border border-[#38bdf8]/50'
+                    : 'text-[#94a3b8] hover:text-white'
+                }`}
+              >
+                Prospector
+              </button>
+              <button
+                type="button"
+                onClick={() => setToolspaceMode('settings')}
+                className={`py-1 rounded text-[11px] font-medium transition-colors ${
+                  toolspaceMode === 'settings'
+                    ? 'bg-[#2a3342] text-[#38bdf8] border border-[#38bdf8]/50'
+                    : 'text-[#94a3b8] hover:text-white'
+                }`}
+              >
+                Settings
+              </button>
+            </div>
+
+            {toolspaceMode === 'prospector' ? (
+              <div className="space-y-2">
+                {cogoPointsList.length === 0 && civilAlignmentsList.length === 0 && (
+                  <div className="bg-[#161d29] border border-emerald-500/45 rounded p-2.5 space-y-2">
+                    <div className="text-[11px] text-slate-200 leading-snug">
+                      Build a 3D TIN terrain surface, swept railway embankment corridor, COGO stakes, and bridge piers in one click.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onRunCommand?.('SAMPLE_WORLD3D')}
+                      className="w-full py-1.5 px-2 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium"
+                    >
+                      Load Sample Civil 3D Corridor &amp; Terrain
+                    </button>
+                  </div>
+                )}
+
+                {/* Surfaces Node */}
+                <div className="bg-[#171b23] border border-[#2f3745] rounded p-2 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-emerald-400 text-[11px]">
+                      Surfaces (EG-TIN)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => patchCivil3dSettings({ showTerrainSurface: !civilCfg.showTerrainSurface })}
+                      className={`px-1.5 py-0.5 rounded text-[10px] border ${
+                        civilCfg.showTerrainSurface
+                          ? 'bg-emerald-700/50 border-emerald-500 text-white'
+                          : 'bg-[#12161d] border-[#334155] text-[#94a3b8]'
+                      }`}
+                    >
+                      {civilCfg.showTerrainSurface ? 'Visible' : 'Hidden'}
+                    </button>
+                  </div>
+
+                  <PropRow label="Style">
+                    <select
+                      value={civilCfg.surfaceStyle}
+                      onChange={(e) =>
+                        patchCivil3dSettings({
+                          surfaceStyle: e.target.value as typeof civilCfg.surfaceStyle,
+                        })
+                      }
+                      className="w-full bg-[#12161d] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                    >
+                      <option value="shaded_contours">Shaded + Contours</option>
+                      <option value="triangles">TIN Triangles</option>
+                      <option value="slope_analysis">Slope Analysis</option>
+                      <option value="cut_fill">Cut / Fill Zones</option>
+                    </select>
+                  </PropRow>
+
+                  <PropRow label={`Exaggerate (${civilCfg.verticalExaggeration.toFixed(1)}×)`}>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={10}
+                      step={0.5}
+                      value={civilCfg.verticalExaggeration}
+                      onChange={(e) =>
+                        patchCivil3dSettings({ verticalExaggeration: Number(e.target.value) })
+                      }
+                      className="w-full accent-emerald-400"
+                    />
+                  </PropRow>
+
+                  <PropRow label="Contours">
+                    <select
+                      value={civilCfg.contourInterval}
+                      onChange={(e) =>
+                        patchCivil3dSettings({ contourInterval: Number(e.target.value) })
+                      }
+                      className="w-full bg-[#12161d] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                    >
+                      <option value={0.5}>0.5</option>
+                      <option value={1}>1.0</option>
+                      <option value={2}>2.0</option>
+                      <option value={5}>5.0</option>
+                    </select>
+                  </PropRow>
+
+                  {terrainStats ? (
+                    <div className="grid grid-cols-2 gap-1 pt-1 border-t border-[#28303e] text-[10px] text-[#cbd5e1] tabular-nums">
+                      <div>TIN Triangles: <strong className="text-white">{terrainStats.triangleCount}</strong></div>
+                      <div>COGO Pts: <strong className="text-white">{terrainStats.pointCount}</strong></div>
+                      <div>Min Elev: <strong className="text-sky-300">{terrainStats.minElev.toFixed(2)}</strong></div>
+                      <div>Max Elev: <strong className="text-amber-300">{terrainStats.maxElev.toFixed(2)}</strong></div>
+                    </div>
+                  ) : (
+                    <div className="text-[10px] text-[#94a3b8]">Need ≥ 3 COGO survey points to triangulate TIN surface.</div>
+                  )}
+                </div>
+
+                {/* Point Groups Node */}
+                <div className="bg-[#171b23] border border-[#2f3745] rounded p-2 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-sky-300 text-[11px]">
+                      Point Groups ({cogoPointsList.length})
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => patchCivil3dSettings({ showCogoStakes3d: !civilCfg.showCogoStakes3d })}
+                        className={`px-1.5 py-0.5 rounded text-[10px] border ${
+                          civilCfg.showCogoStakes3d
+                            ? 'bg-sky-700/50 border-sky-500 text-white'
+                            : 'bg-[#12161d] border-[#334155] text-[#94a3b8]'
+                        }`}
+                      >
+                        3D Stakes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRunCommand?.('COGOIMPORT')}
+                        className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px] text-white"
+                      >
+                        Import
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Alignments & Corridors Node */}
+                <div className="bg-[#171b23] border border-[#2f3745] rounded p-2 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-amber-300 text-[11px]">
+                      Alignments &amp; Corridors ({civilAlignmentsList.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => patchCivil3dSettings({ showCorridor3d: !civilCfg.showCorridor3d })}
+                      className={`px-1.5 py-0.5 rounded text-[10px] border ${
+                        civilCfg.showCorridor3d
+                          ? 'bg-amber-700/50 border-amber-500 text-white'
+                          : 'bg-[#12161d] border-[#334155] text-[#94a3b4]'
+                      }`}
+                    >
+                      {civilCfg.showCorridor3d ? '3D Mesh ON' : '3D Mesh OFF'}
+                    </button>
+                  </div>
+                  {civilAlignmentsList.map((al, idx) => (
+                    <div
+                      key={al.id}
+                      onClick={() => {
+                        setSelectedAlignmentIdx(idx);
+                        onRequestView3dPreset?.('sw_iso');
+                      }}
+                      className={`flex items-center justify-between px-2 py-1 rounded border cursor-pointer text-[10.5px] ${
+                        idx === selectedAlignmentIdx
+                          ? 'bg-[#242e3e] border-[#38bdf8] text-white'
+                          : 'bg-[#12161d] border-[#29313f] text-slate-300 hover:border-[#414c61]'
+                      }`}
+                    >
+                      <span className="truncate font-medium">{al.name}</span>
+                      <span className="text-[10px] text-[#94a3b8] tabular-nums">
+                        {al.designSpeedKmh} km/h · {al.pis.length} PIs
+                      </span>
+                    </div>
+                  ))}
+                  <div className="grid grid-cols-2 gap-1 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onRunCommand?.('CIVILALIGNMENT')}
+                      className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#364154] text-[10.5px]"
+                    >
+                      + Alignment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRunCommand?.('CIVILPROFILE')}
+                      className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#364154] text-[10.5px]"
+                    >
+                      Profile / Cut-Fill
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3D Structures */}
+                <div className="bg-[#171b23] border border-[#2f3745] rounded p-2 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-200 text-[11px]">
+                      3D Civil Structures ({allSolids.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onRunCommand?.('BOX')}
+                      className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px]"
+                    >
+                      + Pier Box
+                    </button>
+                  </div>
+                  {allSolids.slice(0, 8).map((s) => (
+                    <div
+                      key={s.id}
+                      onClick={() => {
+                        onSelectSolidIds?.(new Set([s.id]));
+                        onChangeTab('properties');
+                      }}
+                      className="flex items-center justify-between px-1.5 py-1 rounded bg-[#12161d] border border-[#29313f] hover:border-[#38bdf8] cursor-pointer text-[10.5px]"
+                    >
+                      <span className="truncate">{s.name}</span>
+                      <span className="text-[9.5px] text-[#94a3b8]">Inspect</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="bg-[#171b23] border border-[#2f3745] rounded p-2.5 space-y-2">
+                <div className="text-[11px] font-semibold text-[#38bdf8]">
+                  Corridor Assembly &amp; Survey Settings
+                </div>
+                <PropRow label="Corridor Width">
+                  <NumInput
+                    value={civilCfg.corridorWidth}
+                    onCommit={(v) => patchCivil3dSettings({ corridorWidth: Math.max(2, v) }, true)}
+                  />
+                </PropRow>
+                <PropRow label="Roadbed Depth">
+                  <NumInput
+                    value={civilCfg.roadbedDepth}
+                    onCommit={(v) => patchCivil3dSettings({ roadbedDepth: Math.max(0.3, v) }, true)}
+                  />
+                </PropRow>
+                <PropRow label="Cut Slope (H:1)">
+                  <NumInput
+                    value={civilCfg.cutSlopeRatio}
+                    onCommit={(v) => patchCivil3dSettings({ cutSlopeRatio: Math.max(0.25, v) }, true)}
+                  />
+                </PropRow>
+                <PropRow label="Fill Slope (H:1)">
+                  <NumInput
+                    value={civilCfg.fillSlopeRatio}
+                    onCommit={(v) => patchCivil3dSettings({ fillSlopeRatio: Math.max(0.25, v) }, true)}
+                  />
+                </PropRow>
+                <PropRow label="Datum Elev">
+                  <NumInput
+                    value={civilCfg.designDatumElev}
+                    onCommit={(v) => patchCivil3dSettings({ designDatumElev: v }, true)}
+                  />
+                </PropRow>
+                <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-[#29313f]">
+                  <button
+                    type="button"
+                    onClick={() => onRunCommand?.('GEOGRAPHICLOCATION')}
+                    className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#364154] text-[10.5px]"
+                  >
+                    CRS / Geolocation
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenUnits?.()}
+                    className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#364154] text-[10.5px]"
+                  >
+                    Survey Units
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

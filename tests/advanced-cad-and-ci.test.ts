@@ -19,6 +19,16 @@ import {
   parseCogoPointsCsv,
 } from '../src/engine/civilRailwayTools';
 import {
+  buildCivilCorridorGroup,
+  buildCivilTerrainGroup,
+  buildCogoStakesGroup,
+  buildSampleCivil3dWorldDocument,
+  computeCivilTerrainStats,
+  resolveCivil3DSettings,
+  sampleTerrainElevationAt,
+} from '../src/engine/civil3dWorld';
+import { resolveCommandInput } from '../src/engine/commands';
+import {
   applyPeditToEntity,
   applySplineditToEntity,
   autoNumberSelectedTexts,
@@ -413,3 +423,47 @@ test('CI/CD GitHub Actions APK/AAB/EXE workflows and Firebase rules exist', () =
   assert.match(relYml, /CAD-Master-Setup\.exe/);
   assert.match(relYml, /assembleDebug|assembleRelease/);
 });
+
+test('3D World (Civil 3D) TIN Terrain, Railway Corridor, COGO Stakes & Commands', () => {
+  assert.equal(resolveCommandInput('3DWORLD')?.id, 'WORKSPACE_WORLD3D');
+  assert.equal(resolveCommandInput('CIVIL3D')?.id, 'WORKSPACE_WORLD3D');
+  assert.equal(resolveCommandInput('TINSURFACE')?.id, 'TIN_SURFACE');
+  assert.equal(resolveCommandInput('CORRIDOR')?.id, 'CORRIDOR_3D');
+  assert.equal(resolveCommandInput('CIVIL3DDEMO')?.id, 'SAMPLE_WORLD3D');
+
+  const blank = createBlankDwgDocument('Civil3D_Corridor_Test.dwg');
+  const worldDoc = buildSampleCivil3dWorldDocument(blank);
+
+  assert.equal(worldDoc.cogoPoints?.length, 81);
+  assert.equal(worldDoc.civilAlignments?.length, 1);
+  assert.ok((worldDoc.solids3d?.length ?? 0) >= 3);
+
+  const settings = resolveCivil3DSettings(worldDoc);
+  const stats = computeCivilTerrainStats(worldDoc.cogoPoints || []);
+  assert.ok(stats);
+  assert.equal(stats.pointCount, 81);
+  assert.ok(stats.maxElev > stats.minElev);
+
+  const sampled = sampleTerrainElevationAt(worldDoc.cogoPoints || [], 0, 0);
+  assert.ok(Number.isFinite(sampled) && sampled >= stats.minElev - 1 && sampled <= stats.maxElev + 1);
+
+  const terrain = buildCivilTerrainGroup(worldDoc.cogoPoints || [], settings);
+  assert.ok(terrain);
+  assert.equal(terrain.group.name, 'Civil3D_TIN_Surface');
+  assert.ok(terrain.group.children.length >= 2);
+
+  const stakes = buildCogoStakesGroup(worldDoc.cogoPoints || [], terrain.baseElev, settings.verticalExaggeration);
+  assert.ok(stakes);
+  assert.equal(stakes.children.length, 2);
+
+  const corridor = buildCivilCorridorGroup(
+    worldDoc.civilAlignments || [],
+    worldDoc.cogoPoints || [],
+    terrain.baseElev,
+    settings
+  );
+  assert.ok(corridor);
+  assert.equal(corridor.name, 'Civil3D_Corridors');
+  assert.ok(corridor.children.length >= 3); // ballast embankment + instanced sleepers + rails
+});
+

@@ -1180,6 +1180,27 @@ export interface DraftingSettings {
   tabletMode?: boolean;
   geoLocation?: GeographicLocationConfig;
   standardsConfig?: CadStandardsConfig;
+  civil3dWorld?: Civil3DWorldSettings;
+}
+
+export type CivilSurfaceStyleId =
+  | 'shaded_contours'
+  | 'triangles'
+  | 'slope_analysis'
+  | 'cut_fill';
+
+export interface Civil3DWorldSettings {
+  showTerrainSurface: boolean;
+  showCorridor3d: boolean;
+  showCogoStakes3d: boolean;
+  surfaceStyle: CivilSurfaceStyleId;
+  verticalExaggeration: number;
+  contourInterval: number;
+  corridorWidth: number;
+  roadbedDepth: number;
+  cutSlopeRatio: number;
+  fillSlopeRatio: number;
+  designDatumElev: number;
 }
 
 export interface NamedUcsPreset {

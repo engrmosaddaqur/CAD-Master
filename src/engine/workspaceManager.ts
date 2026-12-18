@@ -17,7 +17,7 @@ import type { CadCommandId } from './commands';
 import type { StorageSaveResult } from './storage';
 import type { WorkspaceModuleMode } from './types';
 
-export type BuiltInWorkspaceId = 'drafting' | 'classic' | 'modeling3d';
+export type BuiltInWorkspaceId = 'drafting' | 'classic' | 'modeling3d' | 'world3d';
 export type WorkspaceBasePreset = BuiltInWorkspaceId;
 
 export interface WorkspaceSnapshot {
@@ -51,6 +51,7 @@ export const BUILT_IN_WORKSPACE_IDS: BuiltInWorkspaceId[] = [
   'drafting',
   'classic',
   'modeling3d',
+  'world3d',
 ];
 
 export const BUILT_IN_WORKSPACE_META: Record<
@@ -74,6 +75,12 @@ export const BUILT_IN_WORKSPACE_META: Record<
     shortBadge: '3D Solid',
     description:
       '3D Solid Modeling workspace with the 3D Modeling toolbar docked vertically on the left and palettes hidden.',
+  },
+  world3d: {
+    name: '3D World',
+    shortBadge: 'Civil 3D',
+    description:
+      'Civil 3D Workspace with Toolspace (Prospector & Settings), 3D Terrain & Railway Corridor viewport, Earthwork & Alignment tools, and Properties panel.',
   },
 };
 
@@ -202,6 +209,49 @@ export function getBuiltInWorkspaceProfile(id: BuiltInWorkspaceId): WorkspacePro
     };
   }
 
+  if (id === 'world3d') {
+    const toolbars = buildAllHiddenToolbarConfig();
+    toolbars.solid3d = {
+      ...toolbars.solid3d,
+      visible: true,
+      collapsed: false,
+      dock: 'left',
+      columns: 1,
+      iconSize: 'standard',
+      showLabels: false,
+    };
+    toolbars.view = {
+      ...toolbars.view,
+      visible: true,
+      collapsed: false,
+      dock: 'top',
+      columns: 1,
+      iconSize: 'standard',
+      showLabels: false,
+    };
+    return {
+      id: 'world3d',
+      name: BUILT_IN_WORKSPACE_META.world3d.name,
+      builtIn: true,
+      basePreset: 'world3d',
+      moduleMode: '3d',
+      ribbonCollapsed: false,
+      showFileTabs: true,
+      showLayoutTabs: true,
+      showCommandLine: true,
+      toolbarConfig: toolbars,
+      panelDockConfig: {
+        ...getDefaultPanelDockConfig(true),
+        visible: true,
+        collapsed: false,
+        dock: 'right',
+        activeTab: 'civil3d',
+        width: 318,
+      },
+      updatedAt: nowIso,
+    };
+  }
+
   // Default: 'drafting' (Drafting & Annotation) -> NO toolbars and NO palettes open
   const toolbars = buildAllHiddenToolbarConfig();
   return {
@@ -235,6 +285,7 @@ export function getDefaultWorkspaceSystemState(): WorkspaceSystemState {
       getBuiltInWorkspaceProfile('drafting'),
       getBuiltInWorkspaceProfile('classic'),
       getBuiltInWorkspaceProfile('modeling3d'),
+      getBuiltInWorkspaceProfile('world3d'),
     ],
   };
 }
@@ -317,7 +368,8 @@ function sanitizePanelDock(
     raw.activeTab === 'xrefs' ||
     raw.activeTab === 'markups' ||
     raw.activeTab === 'design' ||
-    raw.activeTab === 'explorer'
+    raw.activeTab === 'explorer' ||
+    raw.activeTab === 'civil3d'
       ? raw.activeTab
       : fallback.activeTab;
 
@@ -351,7 +403,10 @@ function sanitizeProfile(
 ): WorkspaceProfile {
   if (!raw || typeof raw !== 'object') return cloneWorkspaceProfile(fallback);
   const basePreset: WorkspaceBasePreset =
-    raw.basePreset === 'classic' || raw.basePreset === 'modeling3d' || raw.basePreset === 'drafting'
+    raw.basePreset === 'classic' ||
+    raw.basePreset === 'modeling3d' ||
+    raw.basePreset === 'world3d' ||
+    raw.basePreset === 'drafting'
       ? raw.basePreset
       : fallback.basePreset;
   const moduleMode: WorkspaceModuleMode =
@@ -421,7 +476,9 @@ export function loadWorkspaceSystemState(): WorkspaceSystemState {
       if (!rawP || typeof rawP.id !== 'string' || !rawP.id.trim()) continue;
       if (builtInSet.has(rawP.id.trim())) continue;
       const basePreset: WorkspaceBasePreset =
-        rawP.basePreset === 'classic' || rawP.basePreset === 'modeling3d'
+        rawP.basePreset === 'classic' ||
+        rawP.basePreset === 'modeling3d' ||
+        rawP.basePreset === 'world3d'
           ? rawP.basePreset
           : 'drafting';
       const fallback = {

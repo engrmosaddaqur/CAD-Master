@@ -38,7 +38,7 @@ import type { ActiveCadSystemModal } from './CadSystemModals';
 import type { DrawOrderMode } from '../engine/toolsFeatures';
 
 export type WorkspacePlatformMode = 'auto' | 'desktop' | 'tablet' | 'phone';
-export type WorkspacePreset = 'drafting' | 'classic' | 'modeling3d';
+export type WorkspacePreset = 'drafting' | 'classic' | 'modeling3d' | 'world3d';
 
 export interface MenuItemDef {
   label: string;
@@ -807,11 +807,13 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             ? workspaceProfiles.map((wp) => ({
                 label: wp.name,
                 shortcut: wp.builtIn
-                  ? wp.basePreset === 'modeling3d'
-                    ? '3D'
-                    : wp.basePreset === 'classic'
-                      ? 'Classic'
-                      : 'Ribbon'
+                  ? wp.basePreset === 'world3d'
+                    ? 'Civil 3D'
+                    : wp.basePreset === 'modeling3d'
+                      ? '3D'
+                      : wp.basePreset === 'classic'
+                        ? 'Classic'
+                        : 'Ribbon'
                   : 'Custom',
                 checked: workspaceMode === 'edit' && (activeWorkspaceId || workspacePreset) === wp.id,
                 action: () => {
@@ -846,6 +848,15 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                   action: () => {
                     onSetWorkspaceMode?.('edit');
                     onChangeWorkspacePreset?.('modeling3d');
+                  },
+                },
+                {
+                  label: '3D World',
+                  shortcut: 'Civil 3D',
+                  checked: workspacePreset === 'world3d' && workspaceMode === 'edit',
+                  action: () => {
+                    onSetWorkspaceMode?.('edit');
+                    onChangeWorkspacePreset?.('world3d');
                   },
                 },
               ]),
@@ -2029,6 +2040,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     { id: 'drafting', name: 'Drafting & Annotation', basePreset: 'drafting', builtIn: true },
     { id: 'classic', name: 'CAD Classic', basePreset: 'classic', builtIn: true },
     { id: 'modeling3d', name: '3D Modeling', basePreset: 'modeling3d', builtIn: true },
+    { id: 'world3d', name: '3D World', basePreset: 'world3d', builtIn: true },
   ];
   const wsList = workspaceProfiles && workspaceProfiles.length > 0 ? workspaceProfiles : fallbackWsList;
   const activeWsLabel =
@@ -2081,7 +2093,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               setOpenMenu(null);
               setWsDropdownOpen((v) => !v);
             }}
-            title="Workspace Switching (Drafting & Annotation, CAD Classic, 3D Modeling, or Custom)"
+            title="Workspace Switching (Drafting & Annotation, CAD Classic, 3D Modeling, 3D World, or Custom)"
             className={`h-5.5 px-2 rounded-xs border text-[11px] flex items-center gap-1.5 max-w-[195px] transition-colors ${
               wsDropdownOpen
                 ? 'bg-[#2e3747] border-[#38bdf8] text-white'
@@ -2105,11 +2117,13 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             {wsList.map((ws) => {
               const isActive = workspaceMode === 'edit' && resolvedActiveWsId === ws.id;
               const hint = ws.builtIn
-                ? ws.basePreset === 'modeling3d'
-                  ? '3D'
-                  : ws.basePreset === 'classic'
-                    ? 'Classic'
-                    : 'Ribbon'
+                ? ws.basePreset === 'world3d'
+                  ? 'Civil 3D'
+                  : ws.basePreset === 'modeling3d'
+                    ? '3D'
+                    : ws.basePreset === 'classic'
+                      ? 'Classic'
+                      : 'Ribbon'
                 : 'Custom';
               return (
                 <DropdownItem
@@ -2359,6 +2373,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           onToggleShowMarkups={onToggleShowMarkups}
           onToggleLayerPropById={onToggleLayerPropById}
           onUpdateActiveLayer={onUpdateActiveLayer}
+          isWorld3dWorkspace={activeWorkspaceId === 'world3d' || workspacePreset === 'world3d'}
           onQuickInsertBlock={onQuickInsertBlock}
           onSelectTextStyle={onSelectTextStyle}
           onSelectDimStyle={onSelectDimStyle}

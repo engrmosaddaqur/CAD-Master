@@ -235,7 +235,7 @@ test('Workspace Manager enforces Drafting & Annotation, CAD Classic, 3D Modeling
   // 1. Default startup workspace is Drafting & Annotation with NO toolbars and NO palettes
   const defaultState = getDefaultWorkspaceSystemState();
   assert.equal(defaultState.activeWorkspaceId, 'drafting');
-  assert.deepEqual(BUILT_IN_WORKSPACE_IDS, ['drafting', 'classic', 'modeling3d']);
+  assert.deepEqual(BUILT_IN_WORKSPACE_IDS, ['drafting', 'classic', 'modeling3d', 'world3d']);
 
   const drafting = getBuiltInWorkspaceProfile('drafting');
   assert.equal(drafting.name, 'Drafting & Annotation');
@@ -273,6 +273,17 @@ test('Workspace Manager enforces Drafting & Annotation, CAD Classic, 3D Modeling
     (id) => modeling3d.toolbarConfig[id].visible && modeling3d.toolbarConfig[id].dock === 'left'
   );
   assert.deepEqual(m3dVisibleLeft, ['solid3d']);
+
+  // 4. 3D World (Civil 3D) opens 3D viewport with Civil 3D Toolspace docked right and solid3d/view toolbars
+  const world3d = getBuiltInWorkspaceProfile('world3d');
+  assert.equal(world3d.name, '3D World');
+  assert.equal(world3d.basePreset, 'world3d');
+  assert.equal(world3d.moduleMode, '3d');
+  assert.equal(world3d.panelDockConfig.visible, true);
+  assert.equal(world3d.panelDockConfig.dock, 'right');
+  assert.equal(world3d.panelDockConfig.activeTab, 'civil3d');
+  assert.equal(world3d.toolbarConfig.solid3d.visible, true);
+  assert.equal(world3d.toolbarConfig.view.visible, true);
   for (const id of ALL_TOOLBAR_IDS) {
     if (id !== 'solid3d') {
       assert.equal(modeling3d.toolbarConfig[id].visible, false, `3D Modeling should hide ${id}`);

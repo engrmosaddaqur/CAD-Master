@@ -117,7 +117,7 @@ export const UNIVERSAL_CAD_ICON_IDS = [
   'GCCONCENTRIC', 'GCSYMMETRIC', 'GCEQUAL', 'GCFIX', 'GCHORIZONTAL',
   'GCVERTICAL', 'GCAUTOCONSTRAIN', 'DCLINEAR', 'DCALIGNED', 'DCRADIUS',
   'DCANGULAR', 'DELCON',
-  'COGOIMPORT', 'CIVILALIGNMENT', 'CIVILPROFILE', 'PUBLISH', 'CLOUDSYNC',
+  'COGOIMPORT', 'CIVILALIGNMENT', 'CIVILPROFILE', 'TIN_SURFACE', 'CORRIDOR_3D', 'SAMPLE_WORLD3D', 'WORKSPACE_WORLD3D', 'PUBLISH', 'CLOUDSYNC',
 ] as const;
 
 const ICON_SET = new Set<string>(UNIVERSAL_CAD_ICON_IDS);
@@ -2615,6 +2615,39 @@ export const CadToolIcon: React.FC<{
           <polyline points="3,14 8,10 14,13 21,8" stroke="#34d399" strokeWidth="1.7" />
           <line x1="3" y1="12" x2="21" y2="12" stroke="#f87171" strokeWidth="1.6" strokeDasharray="3 1.5" />
           <rect x="3" y="4" width="18" height="16" stroke="#475569" strokeWidth="1" />
+        </svg>
+      );
+    case 'TIN_SURFACE':
+      return (
+        <svg {...p}>
+          <polygon points="3,18 11,5 21,17" stroke="#34d399" strokeWidth="1.5" fill="rgba(52,211,153,0.14)" />
+          <line x1="11" y1="5" x2="12" y2="17" stroke="#2dd4bf" strokeWidth="1.2" />
+          <line x1="7" y1="12" x2="16" y2="11" stroke="#38bdf8" strokeWidth="1.1" />
+        </svg>
+      );
+    case 'CORRIDOR_3D':
+      return (
+        <svg {...p}>
+          <path d="M2 19L8 6H16L22 19Z" stroke="#94a3b8" strokeWidth="1.4" fill="rgba(148,163,184,0.14)" />
+          <line x1="9.5" y1="6" x2="6.5" y2="19" stroke="#f59e0b" strokeWidth="1.6" />
+          <line x1="14.5" y1="6" x2="17.5" y2="19" stroke="#f59e0b" strokeWidth="1.6" />
+          <line x1="8" y1="12" x2="16" y2="12" stroke="#cbd5e1" strokeWidth="1.3" />
+        </svg>
+      );
+    case 'SAMPLE_WORLD3D':
+      return (
+        <svg {...p}>
+          <path d="M3 16Q8 8 13 13T21 9" stroke="#34d399" strokeWidth="1.7" fill="none" />
+          <path d="M3 20Q10 14 21 15" stroke="#38bdf8" strokeWidth="1.6" fill="none" />
+          <circle cx="17" cy="6" r="2" fill="#fbbf24" />
+        </svg>
+      );
+    case 'WORKSPACE_WORLD3D':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="12" r="8.5" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.12)" />
+          <ellipse cx="12" cy="12" rx="4" ry="8.5" stroke="#34d399" strokeWidth="1.3" />
+          <line x1="3.5" y1="12" x2="20.5" y2="12" stroke="#38bdf8" strokeWidth="1.3" />
         </svg>
       );
     case 'PUBLISH':
