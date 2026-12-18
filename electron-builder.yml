@@ -16,6 +16,7 @@ files:
   - "!node_modules/**/*"
 win:
   icon: assets/icons/icon.ico
+  requestedExecutionLevel: asInvoker
   target:
     - target: nsis
       arch:

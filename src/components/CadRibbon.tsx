@@ -38,10 +38,13 @@ export type RibbonTabId =
   | 'Home'
   | 'Insert'
   | 'Annotate'
+  | 'Parametric'
   | 'View'
   | 'Manage'
+  | 'Output'
   | '3D Modeling'
   | 'Express Tools'
+  | 'Collaborate'
   | 'Layout'
   | 'Layout Tools';
 
@@ -129,10 +132,13 @@ const BASE_RIBBON_TABS: RibbonTabId[] = [
   'Home',
   'Insert',
   'Annotate',
+  'Parametric',
   'View',
   'Manage',
+  'Output',
   '3D Modeling',
   'Express Tools',
+  'Collaborate',
 ];
 
 const CONTEXTUAL_LAYOUT_TABS: RibbonTabId[] = ['Layout', 'Layout Tools'];
@@ -1619,7 +1625,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
         {
           id: 'ann-dim',
           title: 'Dimensions',
-          expandedWidth: 330,
+          expandedWidth: 388,
           collapsedWidth: 68,
           collapsedIcon: <CadToolIcon command="DIMLINEAR" size={22} />,
           renderContent: () => (
@@ -1682,8 +1688,14 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 <MiniBtn icon={<CadToolIcon command="DIMORDINATE" size={12} />} label="Ordinate" active={activeCommand === 'DIMORDINATE'} onClick={() => runCmd('DIMORDINATE')} />
               </div>
               <div className="flex flex-col justify-between py-0.5">
-                <MiniBtn icon={<CadToolIcon command="DIMARC" size={12} />} label="Arc Len" active={activeCommand === 'DIMARC'} onClick={() => runCmd('DIMARC')} />
-                <MiniBtn icon={<CadToolIcon command="DIMSTYLE" size={12} />} label="DimStyle" onClick={() => onOpenModal('dimstyle')} />
+                <MiniBtn icon={<CadToolIcon command="DIMJOGGED" size={12} />} label="Jogged" active={activeCommand === 'DIMJOGGED'} onClick={() => runCmd('DIMJOGGED')} />
+                <MiniBtn icon={<CadToolIcon command="TOLERANCE" size={12} />} label="GD&T Tol" active={activeCommand === 'TOLERANCE'} onClick={() => runCmd('TOLERANCE')} />
+                <MiniBtn icon={<CadToolIcon command="DIMINSPECT" size={12} />} label="Inspect" active={activeCommand === 'DIMINSPECT'} onClick={() => runCmd('DIMINSPECT')} />
+              </div>
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="DIMSPACE" size={12} />} label="DimSpace" active={activeCommand === 'DIMSPACE'} onClick={() => runCmd('DIMSPACE')} />
+                <MiniBtn icon={<CadToolIcon command="DIMBREAK" size={12} />} label="DimBreak" active={activeCommand === 'DIMBREAK'} onClick={() => runCmd('DIMBREAK')} />
+                <MiniBtn icon={<CadToolIcon command="DIMEDIT_OBLIQUE" size={12} />} label="Oblique" active={activeCommand === 'DIMEDIT_OBLIQUE'} onClick={() => runCmd('DIMEDIT_OBLIQUE')} />
               </div>
             </div>
           ),
@@ -2181,14 +2193,14 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
       return [
       {
         id: 'exp-blocks',
-        title: 'Blocks',
-        expandedWidth: 164,
+        title: 'Blocks & Burst',
+        expandedWidth: 214,
         collapsedWidth: 56,
-        collapsedIcon: <CadToolIcon command="EXPLODE" size={22} />,
+        collapsedIcon: <CadToolIcon command="BURST" size={22} />,
         renderContent: () => (
           <div className="flex items-stretch gap-0.5 h-full">
+            <LargeBtn icon={<CadToolIcon command="BURST" size={23} />} label="Burst" active={activeCommand === 'BURST'} onClick={() => runCmd('BURST')} />
             <LargeBtn icon={<CadToolIcon command="EXPLODE" size={23} />} label="Explode" active={activeCommand === 'EXPLODE'} onClick={() => runCmd('EXPLODE')} />
-            <LargeBtn icon={<CadToolIcon command="BLOCK" size={23} />} label="Make Blk" active={activeCommand === 'BLOCK'} onClick={() => runCmd('BLOCK')} />
             <SplitLargeBtn
               icon={<CadToolIcon command="INSERT" size={22} />}
               label="Insert"
@@ -2197,21 +2209,26 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               onClick={() => runCmd('INSERT')}
               onToggleMenu={(el) => toggleMenu('exp-ins-blk', el, renderInsertBlockMenu, 210)}
             />
+            <div className="flex flex-col justify-between py-0.5">
+              <MiniBtn icon={<CadToolIcon command="BLOCK" size={12} />} label="Make Blk" active={activeCommand === 'BLOCK'} onClick={() => runCmd('BLOCK')} />
+              <MiniBtn icon={<CadToolIcon command="BEDIT" size={12} />} label="Block Edit" onClick={() => openSys('bedit', 'BEDIT')} />
+            </div>
           </div>
         ),
       },
       {
         id: 'exp-text',
-        title: 'Text',
-        expandedWidth: 164,
+        title: 'Express Text',
+        expandedWidth: 236,
         collapsedWidth: 54,
-        collapsedIcon: <CadToolIcon command="TEXT" size={22} />,
+        collapsedIcon: <CadToolIcon command="ARCTEXT" size={22} />,
         renderContent: () => (
           <div className="flex items-stretch gap-0.5 h-full">
-            <LargeBtn icon={<CadToolIcon command="TEXT" size={23} />} label="Text" active={activeCommand === 'TEXT'} onClick={() => runCmd('TEXT')} />
-            <LargeBtn icon={<CadToolIcon command="TEXTEDIT" size={22} />} label="Edit Text" active={activeCommand === 'TEXTEDIT'} onClick={() => runCmd('TEXTEDIT')} />
+            <LargeBtn icon={<CadToolIcon command="ARCTEXT" size={23} />} label="ArcText" active={activeCommand === 'ARCTEXT'} onClick={() => runCmd('ARCTEXT')} />
+            <LargeBtn icon={<CadToolIcon command="TCOUNT" size={23} />} label="TCount" active={activeCommand === 'TCOUNT'} onClick={() => runCmd('TCOUNT')} />
             <div className="flex flex-col justify-between py-0.5">
-              <MiniBtn icon={<CadToolIcon command="MTEXT" size={12} />} label="MText" active={activeCommand === 'MTEXT'} onClick={() => runCmd('MTEXT')} />
+              <MiniBtn icon={<CadToolIcon command="TXTEXP" size={12} />} label="TxtExplode" active={activeCommand === 'TXTEXP'} onClick={() => runCmd('TXTEXP')} />
+              <MiniBtn icon={<CadToolIcon command="TEXT" size={12} />} label="Text" active={activeCommand === 'TEXT'} onClick={() => runCmd('TEXT')} />
               <MiniBtn icon={<CadToolIcon command="FIND" size={12} />} label="Find" onClick={onOpenFind} />
             </div>
           </div>
@@ -2219,21 +2236,22 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
       },
       {
         id: 'exp-modify',
-        title: 'Modify',
-        expandedWidth: 146,
+        title: 'Modify & Draw',
+        expandedWidth: 214,
         collapsedWidth: 58,
-        collapsedIcon: <CadToolIcon command="MOVE" size={22} />,
+        collapsedIcon: <CadToolIcon command="BREAKLINE" size={22} />,
         renderContent: () => (
           <div className="flex items-stretch gap-0.5 h-full">
+            <LargeBtn icon={<CadToolIcon command="BREAKLINE" size={23} />} label="Breakline" active={activeCommand === 'BREAKLINE'} onClick={() => runCmd('BREAKLINE')} />
             <div className="flex flex-col justify-between py-0.5">
               <MiniBtn icon={<CadToolIcon command="MOVE" size={12} />} label="Move" active={activeCommand === 'MOVE'} onClick={() => runCmd('MOVE')} />
               <MiniBtn icon={<CadToolIcon command="STRETCH" size={12} />} label="Stretch" active={activeCommand === 'STRETCH'} onClick={() => runCmd('STRETCH')} />
-              <MiniBtn icon={<CadToolIcon command="ARRAY" size={12} />} label="Array" active={activeCommand === 'ARRAY'} onClick={() => runCmd('ARRAY')} />
+              <MiniBtn icon={<CadToolIcon command="ARRAYPATH" size={12} />} label="PathArr" active={activeCommand === 'ARRAYPATH'} onClick={() => runCmd('ARRAYPATH')} />
             </div>
             <div className="flex flex-col justify-between py-0.5">
-              <MiniBtn icon={<CadToolIcon command="ALIGN" size={12} />} label="Align" active={activeCommand === 'ALIGN'} onClick={() => runCmd('ALIGN')} />
-              <MiniBtn icon={<CadToolIcon command="LENGTHEN" size={12} />} label="Lengthen" active={activeCommand === 'LENGTHEN'} onClick={() => runCmd('LENGTHEN')} />
-              <MiniBtn icon={<CadToolIcon command="BREAK" size={12} />} label="Break" active={activeCommand === 'BREAK'} onClick={() => runCmd('BREAK')} />
+              <MiniBtn icon={<CadToolIcon command="CHSPACE" size={12} />} label="ChSpace" active={activeCommand === 'CHSPACE'} onClick={() => runCmd('CHSPACE')} />
+              <MiniBtn icon={<CadToolIcon command="FLATTEN" size={12} />} label="Flatten" active={activeCommand === 'FLATTEN'} onClick={() => runCmd('FLATTEN')} />
+              <MiniBtn icon={<CadToolIcon command="BREAKATPOINT" size={12} />} label="BrkPt" active={activeCommand === 'BREAKATPOINT'} onClick={() => runCmd('BREAKATPOINT')} />
             </div>
           </div>
         ),
@@ -2278,12 +2296,153 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
             <LargeBtn icon={<CadToolIcon command="CALIBRATE" size={23} />} label="Calibrate" active={activeCommand === 'CALIBRATE'} onClick={() => runCmd('CALIBRATE')} />
             <LargeBtn icon={<CadToolIcon command="MATCHPROP" size={23} />} label="Match Prop" active={activeCommand === 'MATCHPROP'} onClick={() => runCmd('MATCHPROP')} />
             <div className="flex flex-col justify-between py-0.5">
-              <MiniBtn icon={<CadToolIcon command="UI_TOOLBARS" size={12} />} label="Toolbars" onClick={() => onOpenModal('toolbar_customize')} />
+              <MiniBtn icon={<CadToolIcon command="SETBYLAYER" size={12} />} label="ByLayer" active={activeCommand === 'SETBYLAYER'} onClick={() => runCmd('SETBYLAYER')} />
               <MiniBtn icon={<CadToolIcon command="OPTIONS" size={12} />} label="Options" onClick={() => onOpenModal('settings')} />
             </div>
           </div>
         ),
       },
+      ];
+    }
+
+    if (activeTab === 'Parametric') {
+      return [
+        {
+          id: 'par-geometric',
+          title: 'Geometric Constraints',
+          expandedWidth: 372,
+          collapsedWidth: 74,
+          collapsedIcon: <CadToolIcon command="GCAUTOCONSTRAIN" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="GCAUTOCONSTRAIN" size={23} />} label="AutoConst" active={activeCommand === 'GCAUTOCONSTRAIN'} onClick={() => runCmd('GCAUTOCONSTRAIN')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="GCCOINCIDENT" size={12} />} label="Coincident" active={activeCommand === 'GCCOINCIDENT'} onClick={() => runCmd('GCCOINCIDENT')} />
+                <MiniBtn icon={<CadToolIcon command="GCPARALLEL" size={12} />} label="Parallel" active={activeCommand === 'GCPARALLEL'} onClick={() => runCmd('GCPARALLEL')} />
+                <MiniBtn icon={<CadToolIcon command="GCPERPENDICULAR" size={12} />} label="Perp" active={activeCommand === 'GCPERPENDICULAR'} onClick={() => runCmd('GCPERPENDICULAR')} />
+              </div>
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="GCTANGENT" size={12} />} label="Tangent" active={activeCommand === 'GCTANGENT'} onClick={() => runCmd('GCTANGENT')} />
+                <MiniBtn icon={<CadToolIcon command="GCCONCENTRIC" size={12} />} label="Concentric" active={activeCommand === 'GCCONCENTRIC'} onClick={() => runCmd('GCCONCENTRIC')} />
+                <MiniBtn icon={<CadToolIcon command="GCSYMMETRIC" size={12} />} label="Symmetric" active={activeCommand === 'GCSYMMETRIC'} onClick={() => runCmd('GCSYMMETRIC')} />
+              </div>
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="GCEQUAL" size={12} />} label="Equal" active={activeCommand === 'GCEQUAL'} onClick={() => runCmd('GCEQUAL')} />
+                <MiniBtn icon={<CadToolIcon command="GCHORIZONTAL" size={12} />} label="Horiz" active={activeCommand === 'GCHORIZONTAL'} onClick={() => runCmd('GCHORIZONTAL')} />
+                <MiniBtn icon={<CadToolIcon command="GCVERTICAL" size={12} />} label="Vert" active={activeCommand === 'GCVERTICAL'} onClick={() => runCmd('GCVERTICAL')} />
+              </div>
+              <LargeBtn icon={<CadToolIcon command="GCFIX" size={23} />} label="Fix Anchor" active={activeCommand === 'GCFIX'} onClick={() => runCmd('GCFIX')} />
+            </div>
+          ),
+        },
+        {
+          id: 'par-dimensional',
+          title: 'Dimensional Constraints',
+          expandedWidth: 230,
+          collapsedWidth: 68,
+          collapsedIcon: <CadToolIcon command="DCLINEAR" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="DCLINEAR" size={23} />} label="Linear" active={activeCommand === 'DCLINEAR'} onClick={() => runCmd('DCLINEAR')} />
+              <LargeBtn icon={<CadToolIcon command="DCALIGNED" size={23} />} label="Aligned" active={activeCommand === 'DCALIGNED'} onClick={() => runCmd('DCALIGNED')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="DCRADIUS" size={12} />} label="Radius" active={activeCommand === 'DCRADIUS'} onClick={() => runCmd('DCRADIUS')} />
+                <MiniBtn icon={<CadToolIcon command="DCANGULAR" size={12} />} label="Angular" active={activeCommand === 'DCANGULAR'} onClick={() => runCmd('DCANGULAR')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'par-manage',
+          title: 'Manage & Expressions',
+          expandedWidth: 186,
+          collapsedWidth: 64,
+          collapsedIcon: <CadToolIcon command="PARAMETERS" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="PARAMETERS" size={23} />} label="Parameters" active={activeCommand === 'PARAMETERS'} onClick={() => runCmd('PARAMETERS')} />
+              <LargeBtn icon={<CadToolIcon command="DELCON" size={23} />} label="Delete Con" active={activeCommand === 'DELCON'} onClick={() => runCmd('DELCON')} />
+            </div>
+          ),
+        },
+      ];
+    }
+
+    if (activeTab === 'Output') {
+      return [
+        {
+          id: 'out-plot',
+          title: 'Batch Publish & Plot',
+          expandedWidth: 268,
+          collapsedWidth: 68,
+          collapsedIcon: <CadToolIcon command="PUBLISH" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="PUBLISH" size={23} />} label="Batch PDF" active={activeCommand === 'PUBLISH'} onClick={() => runCmd('PUBLISH')} />
+              <LargeBtn icon={<CadToolIcon command="PRINT" size={23} />} label="Plot" onClick={() => onFileAction('print')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="PAGESETUP" size={12} />} label="Page Setup" onClick={() => onOpenModal('pagesetup')} />
+                <MiniBtn icon={<CadToolIcon command="NEWLAYOUT" size={12} />} label="New Layout" onClick={() => runCmd('NEWLAYOUT')} />
+                <MiniBtn icon={<CadToolIcon command="VPORTS" size={12} />} label="Multi-VP" onClick={() => (onOpenMultiViewport ? onOpenMultiViewport() : runCmd('VPORTS'))} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'out-civil',
+          title: 'Civil & Railway Engineering',
+          expandedWidth: 244,
+          collapsedWidth: 74,
+          collapsedIcon: <CadToolIcon command="CIVILALIGNMENT" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="COGOIMPORT" size={23} />} label="COGO CSV" active={activeCommand === 'COGOIMPORT'} onClick={() => runCmd('COGOIMPORT')} />
+              <LargeBtn icon={<CadToolIcon command="CIVILALIGNMENT" size={23} />} label="Alignment" active={activeCommand === 'CIVILALIGNMENT'} onClick={() => runCmd('CIVILALIGNMENT')} />
+              <LargeBtn icon={<CadToolIcon command="CIVILPROFILE" size={23} />} label="Profile" active={activeCommand === 'CIVILPROFILE'} onClick={() => runCmd('CIVILPROFILE')} />
+            </div>
+          ),
+        },
+      ];
+    }
+
+    if (activeTab === 'Collaborate') {
+      return [
+        {
+          id: 'col-cloud',
+          title: 'Cloud Sync & Team Share',
+          expandedWidth: 210,
+          collapsedWidth: 68,
+          collapsedIcon: <CadToolIcon command="CLOUDSYNC" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="CLOUDSYNC" size={23} />} label="Cloud Sync" active={activeCommand === 'CLOUDSYNC'} onClick={() => runCmd('CLOUDSYNC')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="PUBLISH" size={12} />} label="Share PDF" onClick={() => runCmd('PUBLISH')} />
+                <MiniBtn icon={<CadToolIcon command="CHECKSTANDARDS" size={12} />} label="Standards" onClick={() => openSys('checkstandards', 'CHECKSTANDARDS')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'col-review',
+          title: 'Markup & Audit',
+          expandedWidth: 224,
+          collapsedWidth: 66,
+          collapsedIcon: <CadToolIcon command="REVCLOUD" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="REVCLOUD" size={23} />} label="RevCloud" active={activeCommand === 'REVCLOUD'} onClick={() => runCmd('REVCLOUD')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="MARKUP_CALLOUT" size={12} />} label="Callout" active={activeCommand === 'MARKUP_CALLOUT'} onClick={() => runCmd('MARKUP_CALLOUT')} />
+                <MiniBtn icon={<CadToolIcon command="MARKUP_STAMP" size={12} />} label="Stamp" active={activeCommand === 'MARKUP_STAMP'} onClick={() => runCmd('MARKUP_STAMP')} />
+              </div>
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="AUDIT" size={12} />} label="Audit" onClick={() => runCmd('AUDIT')} />
+                <MiniBtn icon={<CadToolIcon command="OVERKILL" size={12} />} label="Overkill" onClick={() => runCmd('OVERKILL')} />
+              </div>
+            </div>
+          ),
+        },
       ];
     }
 

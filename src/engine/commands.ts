@@ -285,7 +285,61 @@ export type CadCommandId =
   | 'MEASURERADIUS'
   | 'MEASUREANGLE'
   | 'QUICKCALC'
-  | 'ALIASEDIT';
+  | 'ALIASEDIT'
+  // Extended Draw, Modify & Express
+  | 'DONUT'
+  | 'DIVIDE'
+  | 'MEASURE'
+  | 'REGION'
+  | '3DPOLY'
+  | 'SOLID'
+  | 'PEDIT'
+  | 'SPLINEDIT'
+  | 'ARRAYPATH'
+  | 'ARRAYPOLAR'
+  | 'BLEND'
+  | 'BREAKATPOINT'
+  | 'CHSPACE'
+  | 'REVERSE'
+  | 'SETBYLAYER'
+  | 'BURST'
+  | 'BREAKLINE'
+  | 'ARCTEXT'
+  | 'TXTEXP'
+  | 'FLATTEN'
+  | 'TCOUNT'
+  // Extended Dimension & GD&T
+  | 'DIMJOGGED'
+  | 'TOLERANCE'
+  | 'DIMBREAK'
+  | 'DIMSPACE'
+  | 'DIMEDIT_OBLIQUE'
+  | 'DIMINSPECT'
+  // Parametric Geometric & Dimensional Constraints
+  | 'PARAMETERS'
+  | 'GCCOINCIDENT'
+  | 'GCPARALLEL'
+  | 'GCPERPENDICULAR'
+  | 'GCTANGENT'
+  | 'GCCONCENTRIC'
+  | 'GCSYMMETRIC'
+  | 'GCEQUAL'
+  | 'GCFIX'
+  | 'GCHORIZONTAL'
+  | 'GCVERTICAL'
+  | 'GCAUTOCONSTRAIN'
+  | 'DCLINEAR'
+  | 'DCALIGNED'
+  | 'DCRADIUS'
+  | 'DCANGULAR'
+  | 'DELCON'
+  // Civil & Railway Engineering
+  | 'COGOIMPORT'
+  | 'CIVILALIGNMENT'
+  | 'CIVILPROFILE'
+  // Production Output & Cloud Collaboration
+  | 'PUBLISH'
+  | 'CLOUDSYNC';
 
 export interface CommandDefinition {
   id: CadCommandId;
@@ -1151,7 +1205,7 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
   },
   {
     id: 'DIST',
-    aliases: ['DI', 'MEASURE'],
+    aliases: ['DI', 'MEASUREDIST'],
     category: 'view',
     label: 'Distance & Angle',
     description: 'Measures exact distance, ΔX, ΔY, and angle between any two points without drawing',
@@ -2792,6 +2846,404 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     description: 'Customizes custom command aliases and shortcuts saved with the workspace',
     steps: ['Add or inspect short command aliases mapped to full CAD commands.'],
   },
+  // Extended Draw
+  {
+    id: 'DONUT',
+    aliases: ['DO', 'DONUT2D'],
+    category: 'draw',
+    label: 'Donut',
+    description: 'Creates a filled circular ring or solid dot from inside and outside diameters',
+    steps: ['Specify inside diameter (0 for solid circle) and outside diameter, then click centers.'],
+  },
+  {
+    id: 'DIVIDE',
+    aliases: ['DIV'],
+    category: 'draw',
+    label: 'Divide',
+    description: 'Places evenly spaced point markers along the length or perimeter of a selected object',
+    steps: ['Click a curve/line/polyline and enter number of equal segments (2..500).'],
+  },
+  {
+    id: 'MEASURE',
+    aliases: ['ME'],
+    category: 'draw',
+    label: 'Measure Interval Points',
+    description: 'Places point markers at exact measured spacing intervals along an object',
+    steps: ['Click a curve/line/polyline and specify interval length along path.'],
+  },
+  {
+    id: 'REGION',
+    aliases: ['REG'],
+    category: 'draw',
+    label: 'Region',
+    description: 'Converts closed loops or shapes into closed boundary region objects',
+    steps: ['Click closed loops or rectangles/circles to convert into Region polylines.'],
+  },
+  {
+    id: '3DPOLY',
+    aliases: ['3DP'],
+    category: 'draw',
+    label: '3D Polyline',
+    description: 'Draws a polyline whose vertices store individual Z elevations',
+    steps: ['Click vertices and optionally specify elevation changes; press Enter to finish.'],
+  },
+  {
+    id: 'SOLID',
+    aliases: ['SO', '2DSOLID'],
+    category: 'draw',
+    label: '2D Solid Fill',
+    description: 'Creates solid-filled 2D triangular or quadrilateral planar faces',
+    steps: ['Click 3 or 4 corner points to create a filled 2D solid polygon.'],
+  },
+  // Extended Modify & Express
+  {
+    id: 'PEDIT',
+    aliases: ['PE'],
+    category: 'modify',
+    label: 'Edit Polyline',
+    description: 'Edits polyline width, open/close state, spline curve fit, decurve, reverse, or join',
+    steps: ['Click a polyline to edit width, closure, curve smoothing, or direction.'],
+  },
+  {
+    id: 'SPLINEDIT',
+    aliases: ['SPE'],
+    category: 'modify',
+    label: 'Edit Spline',
+    description: 'Toggles Spline Fit Points vs. Control Vertices, closes, reverses, or refines vertices',
+    steps: ['Click a spline object to edit fit/control representation, refine, or close.'],
+  },
+  {
+    id: 'ARRAYPATH',
+    aliases: ['ARPATH', 'PARRAY'],
+    category: 'modify',
+    label: 'Path Array',
+    description: 'Distributes evenly spaced copies of selected objects along any path curve with optional alignment',
+    steps: ['Select source objects, click path curve, and specify item count or spacing.'],
+  },
+  {
+    id: 'ARRAYPOLAR',
+    aliases: ['ARPOL'],
+    category: 'modify',
+    label: 'Polar Array',
+    description: 'Distributes copies of selected objects evenly in a circular pattern around a center point',
+    steps: ['Select objects, pick center point, and set count and fill angle.'],
+  },
+  {
+    id: 'BLEND',
+    aliases: ['BLN'],
+    category: 'modify',
+    label: 'Blend Curves',
+    description: 'Creates a tangent-continuous cubic Bezier spline connecting endpoints of two open curves',
+    steps: ['Click first open curve endpoint/segment, then click second open curve to blend smoothly.'],
+  },
+  {
+    id: 'BREAKATPOINT',
+    aliases: ['BAP'],
+    category: 'modify',
+    label: 'Break at Point',
+    description: 'Splits a line, arc, or polyline cleanly into two separate objects at a single picked point',
+    steps: ['Click directly on a curve at the exact point where you want to split it.'],
+  },
+  {
+    id: 'CHSPACE',
+    aliases: ['CHS'],
+    category: 'modify',
+    label: 'Change Space',
+    description: 'Transfers selected objects between Model Space and Paper Space scaled through active viewport',
+    steps: ['Select objects and run CHSPACE to move them between Model and active Layout Paper Space.'],
+  },
+  {
+    id: 'REVERSE',
+    aliases: ['REVDIR', 'FLIPDIR'],
+    category: 'modify',
+    label: 'Reverse Direction',
+    description: 'Reverses vertex order and start-to-end orientation of lines, polylines, splines, or arcs',
+    steps: ['Click or select curves whose direction/linetype orientation should be reversed.'],
+  },
+  {
+    id: 'SETBYLAYER',
+    aliases: ['SBL'],
+    category: 'modify',
+    label: 'Set to ByLayer',
+    description: 'Resets color, linetype, and lineweight overrides back to BYLAYER on selected entities',
+    steps: ['Select objects (or run directly to normalize selection) to set properties to BYLAYER.'],
+  },
+  {
+    id: 'BURST',
+    aliases: ['BURSTATT'],
+    category: 'modify',
+    label: 'Burst Block Attributes',
+    description: 'Explodes block references while converting visible attributes into standard Text entities',
+    steps: ['Select block references (or click one) to burst into geometry + evaluated text.'],
+  },
+  {
+    id: 'BREAKLINE',
+    aliases: ['BLINE'],
+    category: 'draw',
+    label: 'Breakline Symbol',
+    description: 'Draws a standard architectural/civil breakline polyline with centered zigzag tick symbol',
+    steps: ['Specify first breakline point, second point, and optional symbol location.'],
+  },
+  {
+    id: 'ARCTEXT',
+    aliases: ['ATXT'],
+    category: 'draw',
+    label: 'Arc-Aligned Text',
+    description: 'Places text characters curved radially along a selected circular Arc',
+    steps: ['Click an Arc entity and type the curved label text + height.'],
+  },
+  {
+    id: 'TXTEXP',
+    aliases: ['TXEXP'],
+    category: 'modify',
+    label: 'Explode Text',
+    description: 'Converts single-line/multiline text strings into geometric polyline vector strokes',
+    steps: ['Click a Text or MText object to explode its characters into CAD vector polylines.'],
+  },
+  {
+    id: 'FLATTEN',
+    aliases: ['FLAT'],
+    category: 'modify',
+    label: 'Flatten Z=0',
+    description: 'Projects 3D coordinates and non-zero elevations flat onto Z = 0 plan plane',
+    steps: ['Flatten selected objects or entire drawing to Z = 0.'],
+  },
+  {
+    id: 'TCOUNT',
+    aliases: ['TCNT'],
+    category: 'modify',
+    label: 'Auto-Number Text',
+    description: 'Sequentially numbers selected text labels with prefix, suffix, start number, and step',
+    steps: ['Select text entities and configure numbering sequence rule.'],
+  },
+  // Extended Dimension & GD&T
+  {
+    id: 'DIMJOGGED',
+    aliases: ['DJO', 'JOGDIM'],
+    category: 'dimension',
+    label: 'Jogged Radius Dimension',
+    description: 'Creates a foreshortened jogged radius dimension for large arcs whose true center is off-sheet',
+    steps: ['Click a Circle or Arc, pick jogged center location, and pick dimension text location.'],
+  },
+  {
+    id: 'TOLERANCE',
+    aliases: ['TOL', 'GDT'],
+    category: 'dimension',
+    label: 'Geometric Tolerance (GD&T)',
+    description: 'Builds ANSI/ISO GD&T Feature Control Frames with geometric symbols, material conditions, and datums',
+    steps: ['Define tolerance frame rows and click canvas placement point.'],
+  },
+  {
+    id: 'DIMBREAK',
+    aliases: ['DBRK'],
+    category: 'dimension',
+    label: 'Dimension Break',
+    description: 'Adds or removes extension/dimension line breaks cleanly across crossing geometry',
+    steps: ['Click a Dimension to toggle extension/dimension line break mask.'],
+  },
+  {
+    id: 'DIMSPACE',
+    aliases: ['DSP'],
+    category: 'dimension',
+    label: 'Adjust Dimension Space',
+    description: 'Spaces parallel linear or aligned dimension lines evenly relative to a base dimension',
+    steps: ['Select 2+ parallel dimensions and specify uniform spacing distance.'],
+  },
+  {
+    id: 'DIMEDIT_OBLIQUE',
+    aliases: ['DED', 'DIMOBL'],
+    category: 'dimension',
+    label: 'Oblique Dimension',
+    description: 'Slants linear/aligned dimension extension lines to a custom oblique angle for isometric clarity',
+    steps: ['Click a Linear or Aligned dimension and enter oblique slant angle (e.g. 30°).'],
+  },
+  {
+    id: 'DIMINSPECT',
+    aliases: ['DINS'],
+    category: 'dimension',
+    label: 'Inspection Dimension',
+    description: 'Adds rounded stadium inspection frame and inspection rate/label onto a dimension',
+    steps: ['Click a Dimension and specify inspection rate/label (e.g. 100%).'],
+  },
+  // Parametric Constraints & Parameters Manager
+  {
+    id: 'PARAMETERS',
+    aliases: ['PAR', 'PARAMS', 'PARAMSMGR'],
+    category: 'manage',
+    label: 'Parameters Manager',
+    description: 'Defines user variables, formulas (e.g. width * 2), and parametric dimension constraints',
+    steps: ['Add/edit named parameters and formulas to drive constrained geometry automatically.'],
+  },
+  {
+    id: 'GCCOINCIDENT',
+    aliases: ['GCON'],
+    category: 'manage',
+    label: 'Coincident Constraint',
+    description: 'Constrains endpoints/centers of two picked objects to stay coincident',
+    steps: ['Pick first object and second object to enforce endpoint coincidence.'],
+  },
+  {
+    id: 'GCPARALLEL',
+    aliases: ['GPARA'],
+    category: 'manage',
+    label: 'Parallel Constraint',
+    description: 'Constrains two lines to remain geometrically parallel',
+    steps: ['Pick first line and second line to constrain them parallel.'],
+  },
+  {
+    id: 'GCPERPENDICULAR',
+    aliases: ['GPERP'],
+    category: 'manage',
+    label: 'Perpendicular Constraint',
+    description: 'Constrains two lines to remain strictly perpendicular (90°)',
+    steps: ['Pick first line and second line to constrain them perpendicular.'],
+  },
+  {
+    id: 'GCTANGENT',
+    aliases: ['GTAN'],
+    category: 'manage',
+    label: 'Tangent Constraint',
+    description: 'Constrains a line and circle/arc (or two circles) to maintain tangency',
+    steps: ['Pick first curve/line and second curve to constrain tangency.'],
+  },
+  {
+    id: 'GCCONCENTRIC',
+    aliases: ['GCONC'],
+    category: 'manage',
+    label: 'Concentric Constraint',
+    description: 'Constrains two circles or arcs to share an identical center point',
+    steps: ['Pick two circles or arcs to lock them concentric.'],
+  },
+  {
+    id: 'GCSYMMETRIC',
+    aliases: ['GSYM'],
+    category: 'manage',
+    label: 'Symmetric Constraint',
+    description: 'Constrains two entities symmetrically about an axis line',
+    steps: ['Pick two objects and symmetry line to enforce bilateral symmetry.'],
+  },
+  {
+    id: 'GCEQUAL',
+    aliases: ['GEQ'],
+    category: 'manage',
+    label: 'Equal Constraint',
+    description: 'Constrains two lines to equal length or two circles/arcs to equal radius',
+    steps: ['Pick first line/arc/circle and second object to lock equal size.'],
+  },
+  {
+    id: 'GCFIX',
+    aliases: ['GFIX'],
+    category: 'manage',
+    label: 'Fix Constraint',
+    description: 'Locks the picked entity position and geometry against solver movement',
+    steps: ['Pick an entity to anchor it in place during parametric solves.'],
+  },
+  {
+    id: 'GCHORIZONTAL',
+    aliases: ['GHOR'],
+    category: 'manage',
+    label: 'Horizontal Constraint',
+    description: 'Constrains a line segment to remain strictly horizontal (0°)',
+    steps: ['Pick a line segment to constrain horizontal.'],
+  },
+  {
+    id: 'GCVERTICAL',
+    aliases: ['GVER'],
+    category: 'manage',
+    label: 'Vertical Constraint',
+    description: 'Constrains a line segment to remain strictly vertical (90°)',
+    steps: ['Pick a line segment to constrain vertical.'],
+  },
+  {
+    id: 'GCAUTOCONSTRAIN',
+    aliases: ['GCAUTO'],
+    category: 'manage',
+    label: 'Auto Constrain',
+    description: 'Automatically infers Horizontal, Vertical, Parallel, Perpendicular, Concentric, and Equal constraints',
+    steps: ['Select geometry or run directly to auto-constrain unlocked shapes.'],
+  },
+  {
+    id: 'DCLINEAR',
+    aliases: ['DCLIN'],
+    category: 'manage',
+    label: 'Linear Constraint',
+    description: 'Applies a parametric horizontal/vertical distance constraint driven by an expression',
+    steps: ['Pick a line or two points and specify constraint formula/distance.'],
+  },
+  {
+    id: 'DCALIGNED',
+    aliases: ['DCAL'],
+    category: 'manage',
+    label: 'Aligned Constraint',
+    description: 'Applies a parametric aligned length constraint driven by a named parameter formula',
+    steps: ['Pick a line segment to bind its length to a parametric variable.'],
+  },
+  {
+    id: 'DCRADIUS',
+    aliases: ['DCRAD'],
+    category: 'manage',
+    label: 'Radius Constraint',
+    description: 'Applies a parametric radius constraint to a circle or arc',
+    steps: ['Pick a circle or arc to bind its radius to a parametric variable.'],
+  },
+  {
+    id: 'DCANGULAR',
+    aliases: ['DCANG'],
+    category: 'manage',
+    label: 'Angular Constraint',
+    description: 'Applies a parametric angle constraint between two intersecting/adjacent lines',
+    steps: ['Pick first line and second line to lock their included angle parametrically.'],
+  },
+  {
+    id: 'DELCON',
+    aliases: ['PARDEL'],
+    category: 'manage',
+    label: 'Delete Constraints',
+    description: 'Removes geometric and dimensional constraints from selected objects (or all)',
+    steps: ['Click a constrained entity or clear constraints on active selection.'],
+  },
+  // Civil & Railway Engineering
+  {
+    id: 'COGOIMPORT',
+    aliases: ['COGO'],
+    category: 'draw',
+    label: 'Survey / COGO Import',
+    description: 'Imports CSV/PNEZD/PENZD topographic survey coordinates with elevation labels and feature codes',
+    steps: ['Paste or upload PNEZD/PENZD survey CSV points and place into C-SURVEY-PTS layer.'],
+  },
+  {
+    id: 'CIVILALIGNMENT',
+    aliases: ['ALIGNCIVIL', 'SPIRAL'],
+    category: 'draw',
+    label: 'Horizontal Spiral Alignment',
+    description: 'Designs Civil & Railway centerline alignments with Euler Clothoid transition spirals, cant & chainage ticks',
+    steps: ['Configure PI nodes, curve radii, spiral lengths, track gauge, and station interval.'],
+  },
+  {
+    id: 'CIVILPROFILE',
+    aliases: ['PROF', 'EARTHWORK'],
+    category: 'draw',
+    label: 'Profile & Earthwork Cut/Fill',
+    description: 'Generates longitudinal NGL vs. Formation grade profile view and trapezoidal Cut/Fill earthwork table',
+    steps: ['Enter chainage ground vs. design elevation stations to draft Profile View & Cut/Fill schedule.'],
+  },
+  // Production Output & Cloud Sync
+  {
+    id: 'PUBLISH',
+    aliases: ['PUB', 'BATCHPDF'],
+    category: 'file',
+    label: 'Batch Publish PDF',
+    description: 'Publishes Model Space and multiple Paper Space layout sheets into a single multi-page vector PDF package',
+    steps: ['Select sheets to include and export combined multi-sheet engineering PDF package.'],
+  },
+  {
+    id: 'CLOUDSYNC',
+    aliases: ['CSYNC', 'COLLAB'],
+    category: 'file',
+    label: 'Cloud Sync & Share',
+    description: 'Signs in with Google/Firebase to save, load, and collaborate on shared cloud drawings across devices',
+    steps: ['Sign in to sync drawings to Firebase Cloud Firestore or invite collaborator emails.'],
+  },
 ];
 
 export function getCommandDefinition(id: CadCommandId): CommandDefinition | undefined {
@@ -2926,6 +3378,39 @@ const ALWAYS_PICKBOX_COMMANDS: ReadonlySet<CadCommandId> = new Set([
   'TABLEEDIT',
   'ADD_LEADER',
   'REMOVE_LEADER',
+  'DIVIDE',
+  'MEASURE',
+  'REGION',
+  'PEDIT',
+  'SPLINEDIT',
+  'ARRAYPATH',
+  'BLEND',
+  'BREAKATPOINT',
+  'REVERSE',
+  'SETBYLAYER',
+  'BURST',
+  'ARCTEXT',
+  'TXTEXP',
+  'DIMJOGGED',
+  'DIMBREAK',
+  'DIMSPACE',
+  'DIMEDIT_OBLIQUE',
+  'DIMINSPECT',
+  'GCCOINCIDENT',
+  'GCPARALLEL',
+  'GCPERPENDICULAR',
+  'GCTANGENT',
+  'GCCONCENTRIC',
+  'GCSYMMETRIC',
+  'GCEQUAL',
+  'GCFIX',
+  'GCHORIZONTAL',
+  'GCVERTICAL',
+  'DCLINEAR',
+  'DCALIGNED',
+  'DCRADIUS',
+  'DCANGULAR',
+  'DELCON',
 ]);
 
 const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
@@ -3172,6 +3657,55 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   MEASUREANGLE: 'ANGLE',
   QUICKCALC: 'CALC',
   ALIASEDIT: 'PGP ALIAS',
+  DONUT: 'DONUT',
+  DIVIDE: 'DIVIDE',
+  MEASURE: 'MEASURE',
+  REGION: 'REGION',
+  '3DPOLY': '3DPOLY',
+  SOLID: '2D SOLID',
+  PEDIT: 'PEDIT',
+  SPLINEDIT: 'SPLINE ED',
+  ARRAYPATH: 'PATH ARR',
+  ARRAYPOLAR: 'POLAR ARR',
+  BLEND: 'BLEND',
+  BREAKATPOINT: 'BREAK PT',
+  CHSPACE: 'CHSPACE',
+  REVERSE: 'REVERSE',
+  SETBYLAYER: 'BYLAYER',
+  BURST: 'BURST',
+  BREAKLINE: 'BREAKLINE',
+  ARCTEXT: 'ARC TEXT',
+  TXTEXP: 'EXP TEXT',
+  FLATTEN: 'FLATTEN',
+  TCOUNT: 'TCOUNT',
+  DIMJOGGED: 'JOG RAD',
+  TOLERANCE: 'GD&T',
+  DIMBREAK: 'DIM BREAK',
+  DIMSPACE: 'DIM SPACE',
+  DIMEDIT_OBLIQUE: 'OBLIQUE',
+  DIMINSPECT: 'INSPECT',
+  PARAMETERS: 'PARAMS',
+  GCCOINCIDENT: 'COINCID',
+  GCPARALLEL: 'PARALLEL',
+  GCPERPENDICULAR: 'PERP',
+  GCTANGENT: 'TANGENT',
+  GCCONCENTRIC: 'CONCENTR',
+  GCSYMMETRIC: 'SYMM',
+  GCEQUAL: 'EQUAL',
+  GCFIX: 'FIX',
+  GCHORIZONTAL: 'HORIZ',
+  GCVERTICAL: 'VERT',
+  GCAUTOCONSTRAIN: 'AUTO CON',
+  DCLINEAR: 'DC LIN',
+  DCALIGNED: 'DC ALN',
+  DCRADIUS: 'DC RAD',
+  DCANGULAR: 'DC ANG',
+  DELCON: 'DEL CON',
+  COGOIMPORT: 'COGO',
+  CIVILALIGNMENT: 'ALIGNMENT',
+  CIVILPROFILE: 'PROFILE',
+  PUBLISH: 'PUBLISH',
+  CLOUDSYNC: 'CLOUD',
 };
 
 /**
@@ -3872,6 +4406,100 @@ export function getCommandStepPrompt(
       ]);
     case 'REFEDIT':
       return withHud(c.id, 'Click a Block Reference to edit in-place:');
+    case 'DONUT':
+      return withHud(c.id, `Specify donut center point (ID=${c.numericParam}, OD=${c.numericParam2}):`);
+    case 'DIVIDE':
+      return withHud(c.id, `Select object to divide into ${Math.max(2, Math.round(c.numericParam || 4))} equal segments:`);
+    case 'MEASURE':
+      return withHud(c.id, `Select object to measure markers every ${c.numericParam || 100} units:`);
+    case 'REGION':
+      return withHud(c.id, 'Click a closed loop, polygon, rectangle, or circle to convert to Region:');
+    case '3DPOLY':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify 3D polyline start point:')
+        : withHud(c.id, 'Specify next 3D vertex (Enter to finish, C to close):', [
+            ...(c.pointsCount >= 3 ? [{ label: 'Close', value: 'C' }] : []),
+            { label: 'Finish', value: '' },
+          ]);
+    case 'SOLID':
+      return withHud(c.id, `Click corner ${c.pointsCount + 1} of 2D Solid (${c.pointsCount >= 3 ? 'Enter to finish' : 'min 3 points'}):`, [
+        ...(c.pointsCount >= 3 ? [{ label: 'Finish Solid', value: '' }] : []),
+      ]);
+    case 'PEDIT':
+      return withHud(c.id, 'Click a Polyline to open Polyline Edit options:');
+    case 'SPLINEDIT':
+      return withHud(c.id, 'Click a Spline to toggle Fit/Control vertices, refine, or close:');
+    case 'ARRAYPATH':
+      return c.step === 0
+        ? withHud(c.id, `Select source object(s) (${c.selectedCount} selected), then click Done:`, [{ label: `Done (${c.selectedCount})`, value: 'DONE' }])
+        : withHud(c.id, 'Click Path curve (Line, Polyline, Arc, Circle, or Spline):');
+    case 'ARRAYPOLAR':
+      return c.step === 0
+        ? withHud(c.id, `Select objects for Polar Array (${c.selectedCount} selected), then click Done:`, [{ label: `Done (${c.selectedCount})`, value: 'DONE' }])
+        : withHud(c.id, 'Specify center point of Polar Array:');
+    case 'BLEND':
+      return c.targetCount === 0
+        ? withHud(c.id, 'Click first open Line, Arc, Polyline, or Spline to blend:')
+        : withHud(c.id, 'Click second open curve to create smooth tangent Blend Spline:');
+    case 'BREAKATPOINT':
+      return withHud(c.id, 'Click curve at the exact point to split cleanly into two objects:');
+    case 'REVERSE':
+      return withHud(c.id, 'Click Line, Polyline, Spline, or Arc to reverse vertex direction:');
+    case 'SETBYLAYER':
+      return withHud(c.id, 'Click object to reset Color, Linetype & Lineweight to BYLAYER:');
+    case 'BURST':
+      return withHud(c.id, 'Click a Block Reference to burst geometry & convert Attributes to Text:');
+    case 'BREAKLINE':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Specify first point of Breakline symbol:')
+        : withHud(c.id, 'Specify second point of Breakline symbol:');
+    case 'ARCTEXT':
+      return withHud(c.id, 'Click a circular Arc to place Arc-Aligned Text:');
+    case 'TXTEXP':
+      return withHud(c.id, 'Click Text or MText to explode glyphs into vector polylines:');
+    case 'DIMJOGGED':
+      return c.pointsCount === 0
+        ? withHud(c.id, 'Select Circle or Arc for Jogged Radius Dimension:')
+        : c.pointsCount === 1
+          ? withHud(c.id, 'Click jogged center override point:')
+          : withHud(c.id, 'Click dimension line/text location:');
+    case 'TOLERANCE':
+      return withHud(c.id, 'Click insertion point for GD&T Geometric Tolerance Feature Control Frame:');
+    case 'DIMBREAK':
+      return withHud(c.id, 'Click a Dimension to toggle extension/dimension line break:');
+    case 'DIMSPACE':
+      return c.targetCount === 0
+        ? withHud(c.id, 'Select base Dimension to space from:')
+        : withHud(c.id, 'Click second Dimension to adjust parallel spacing (Enter to exit):');
+    case 'DIMEDIT_OBLIQUE':
+      return withHud(c.id, `Click Linear/Aligned Dimension to apply ${c.numericParam || 30}° oblique slant:`);
+    case 'DIMINSPECT':
+      return withHud(c.id, 'Click Dimension to attach/toggle Inspection Frame:');
+    case 'GCCOINCIDENT':
+    case 'GCPARALLEL':
+    case 'GCPERPENDICULAR':
+    case 'GCTANGENT':
+    case 'GCCONCENTRIC':
+    case 'GCEQUAL':
+      return c.targetCount === 0
+        ? withHud(c.id, 'Pick first object for geometric constraint:')
+        : withHud(c.id, 'Pick second object to apply geometric constraint:');
+    case 'GCSYMMETRIC':
+      if (c.targetCount === 0) return withHud(c.id, 'Pick first object to make symmetric:');
+      if (c.targetCount === 1) return withHud(c.id, 'Pick second object to make symmetric:');
+      return withHud(c.id, 'Pick symmetry center line:');
+    case 'GCFIX':
+    case 'GCHORIZONTAL':
+    case 'GCVERTICAL':
+    case 'DCLINEAR':
+    case 'DCALIGNED':
+    case 'DCRADIUS':
+    case 'DELCON':
+      return withHud(c.id, 'Pick target object on canvas:');
+    case 'DCANGULAR':
+      return c.targetCount === 0
+        ? withHud(c.id, 'Pick first line for Angular Constraint:')
+        : withHud(c.id, 'Pick second line for Angular Constraint:');
     default:
       return withHud(c.id, 'Specify point:');
   }

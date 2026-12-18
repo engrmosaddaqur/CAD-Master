@@ -107,6 +107,17 @@ export const UNIVERSAL_CAD_ICON_IDS = [
   'LAYOUTWIZARD', 'DSETTINGS', 'TABLET',
   'LIST', 'MASSPROP', 'TIME', 'STATUS', 'SETVAR',
   'MEASURERADIUS', 'MEASUREANGLE', 'QUICKCALC', 'ALIASEDIT',
+  // Extended Draw, Modify, Express, Dimension, Parametric, Civil, Output & Cloud
+  'DONUT', 'DIVIDE', 'MEASURE', 'REGION', '3DPOLY', 'SOLID',
+  'PEDIT', 'SPLINEDIT', 'ARRAYPATH', 'ARRAYPOLAR', 'BLEND', 'BREAKATPOINT',
+  'CHSPACE', 'REVERSE', 'SETBYLAYER', 'BURST', 'BREAKLINE', 'ARCTEXT',
+  'TXTEXP', 'FLATTEN', 'TCOUNT',
+  'DIMJOGGED', 'TOLERANCE', 'DIMBREAK', 'DIMSPACE', 'DIMEDIT_OBLIQUE', 'DIMINSPECT',
+  'PARAMETERS', 'GCCOINCIDENT', 'GCPARALLEL', 'GCPERPENDICULAR', 'GCTANGENT',
+  'GCCONCENTRIC', 'GCSYMMETRIC', 'GCEQUAL', 'GCFIX', 'GCHORIZONTAL',
+  'GCVERTICAL', 'GCAUTOCONSTRAIN', 'DCLINEAR', 'DCALIGNED', 'DCRADIUS',
+  'DCANGULAR', 'DELCON',
+  'COGOIMPORT', 'CIVILALIGNMENT', 'CIVILPROFILE', 'PUBLISH', 'CLOUDSYNC',
 ] as const;
 
 const ICON_SET = new Set<string>(UNIVERSAL_CAD_ICON_IDS);
@@ -2362,6 +2373,263 @@ export const CadToolIcon: React.FC<{
         <svg {...p}>
           <rect x="3.5" y="5" width="17" height="14" rx="1.5" stroke="#94a3b8" strokeWidth="1.4" />
           <text x="5.5" y="14.5" fill="#38bdf8" fontSize="6.8" fontWeight="700" fontFamily="monospace">PGP</text>
+        </svg>
+      );
+    case 'DONUT':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="12" r="7.5" stroke="#38bdf8" strokeWidth="3.5" />
+        </svg>
+      );
+    case 'DIVIDE':
+    case 'MEASURE':
+      return (
+        <svg {...p}>
+          <line x1="4" y1="16" x2="20" y2="8" stroke="#94a3b8" strokeWidth="1.6" />
+          <circle cx="7.5" cy="14.2" r="1.6" fill="#38bdf8" />
+          <circle cx="12" cy="12" r="1.6" fill="#38bdf8" />
+          <circle cx="16.5" cy="9.8" r="1.6" fill={command === 'MEASURE' ? '#fbbf24' : '#38bdf8'} />
+        </svg>
+      );
+    case 'REGION':
+    case 'SOLID':
+      return (
+        <svg {...p}>
+          <polygon points="4,17 9,6 20,7 16,19" stroke="#38bdf8" strokeWidth="1.5" fill={command === 'SOLID' ? 'rgba(56,189,248,0.45)' : 'rgba(56,189,248,0.16)'} />
+        </svg>
+      );
+    case '3DPOLY':
+      return (
+        <svg {...p}>
+          <polyline points="4,18 9,8 15,13 20,5" stroke="#34d399" strokeWidth="1.8" />
+          <circle cx="4" cy="18" r="1.5" fill="#38bdf8" />
+          <circle cx="20" cy="5" r="1.5" fill="#fbbf24" />
+        </svg>
+      );
+    case 'PEDIT':
+    case 'SPLINEDIT':
+      return (
+        <svg {...p}>
+          <path d={command === 'SPLINEDIT' ? 'M4 17C8 5 16 19 20 7' : 'M4 17L10 7L15 15L20 6'} stroke="#e2e8f0" strokeWidth="2.2" />
+          <rect x="8.5" y="5.5" width="3" height="3" fill="#38bdf8" />
+          <rect x="13.5" y="13.5" width="3" height="3" fill="#fbbf24" />
+        </svg>
+      );
+    case 'ARRAYPATH':
+      return (
+        <svg {...p}>
+          <path d="M4 18Q12 6 20 14" stroke="#64748b" strokeWidth="1.4" strokeDasharray="2 2" />
+          <rect x="4" y="15" width="3" height="3" fill="#38bdf8" />
+          <rect x="10.5" y="9" width="3" height="3" fill="#38bdf8" />
+          <rect x="17" y="11" width="3" height="3" fill="#34d399" />
+        </svg>
+      );
+    case 'ARRAYPOLAR':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="12" r="2" fill="#fbbf24" />
+          <circle cx="12" cy="5" r="2" fill="#38bdf8" />
+          <circle cx="19" cy="12" r="2" fill="#38bdf8" />
+          <circle cx="12" cy="19" r="2" fill="#38bdf8" />
+          <circle cx="5" cy="12" r="2" fill="#38bdf8" />
+        </svg>
+      );
+    case 'BLEND':
+      return (
+        <svg {...p}>
+          <line x1="3" y1="18" x2="8" y2="18" stroke="#94a3b8" strokeWidth="1.7" />
+          <path d="M8 18C12 18 12 6 16 6" stroke="#38bdf8" strokeWidth="1.9" />
+          <line x1="16" y1="6" x2="21" y2="6" stroke="#94a3b8" strokeWidth="1.7" />
+        </svg>
+      );
+    case 'BREAKATPOINT':
+      return (
+        <svg {...p}>
+          <line x1="3" y1="16" x2="11" y2="10" stroke="#e2e8f0" strokeWidth="1.8" />
+          <line x1="13" y1="9" x2="21" y2="5" stroke="#38bdf8" strokeWidth="1.8" />
+          <line x1="12" y1="5" x2="12" y2="15" stroke="#f87171" strokeWidth="1.5" />
+        </svg>
+      );
+    case 'CHSPACE':
+      return (
+        <svg {...p}>
+          <rect x="3.5" y="4.5" width="10" height="10" stroke="#94a3b8" strokeWidth="1.3" />
+          <rect x="10.5" y="9.5" width="10" height="10" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.16)" />
+          <path d="M8 8l7 7m0-4v4h-4" stroke="#fbbf24" strokeWidth="1.4" />
+        </svg>
+      );
+    case 'REVERSE':
+      return (
+        <svg {...p}>
+          <path d="M5 9h14l-3.5-3.5M19 15H5l3.5 3.5" stroke="#38bdf8" strokeWidth="1.7" />
+        </svg>
+      );
+    case 'SETBYLAYER':
+      return (
+        <svg {...p}>
+          <polygon points="12,4 20,8 12,12 4,8" stroke="#34d399" strokeWidth="1.5" fill="rgba(52,211,153,0.22)" />
+          <polyline points="7,16.5 10.5,19.5 17,13" stroke="#38bdf8" strokeWidth="1.8" />
+        </svg>
+      );
+    case 'BURST':
+      return (
+        <svg {...p}>
+          <rect x="5" y="5" width="7" height="7" stroke="#fbbf24" strokeWidth="1.4" />
+          <path d="M14 14l5 5M14 10h6M10 14v6" stroke="#38bdf8" strokeWidth="1.6" />
+        </svg>
+      );
+    case 'BREAKLINE':
+      return (
+        <svg {...p}>
+          <polyline points="3,12 9,12 10.5,7 13.5,17 15,12 21,12" stroke="#38bdf8" strokeWidth="1.7" />
+        </svg>
+      );
+    case 'ARCTEXT':
+      return (
+        <svg {...p}>
+          <path d="M4 16A10 10 0 0 1 20 16" stroke="#94a3b8" strokeWidth="1.4" />
+          <text x="6.5" y="10.5" fill="#38bdf8" fontSize="8" fontWeight="700">ABC</text>
+        </svg>
+      );
+    case 'TXTEXP':
+      return (
+        <svg {...p}>
+          <text x="4" y="15" fill="#cbd5e1" fontSize="11" fontWeight="700" fontFamily="monospace">T</text>
+          <path d="M13 12h7m-2.5-2.5L20 12l-2.5 2.5" stroke="#fbbf24" strokeWidth="1.6" />
+        </svg>
+      );
+    case 'FLATTEN':
+      return (
+        <svg {...p}>
+          <polygon points="4,15 12,19 20,15 12,11" stroke="#38bdf8" strokeWidth="1.5" fill="rgba(56,189,248,0.22)" />
+          <path d="M12 4v6m-2.5-2.5L12 10l2.5-2.5" stroke="#34d399" strokeWidth="1.6" />
+        </svg>
+      );
+    case 'TCOUNT':
+      return (
+        <svg {...p}>
+          <text x="3.5" y="15.5" fill="#38bdf8" fontSize="9.5" fontWeight="700" fontFamily="monospace">123</text>
+        </svg>
+      );
+    case 'DIMJOGGED':
+      return (
+        <svg {...p}>
+          <path d="M16 4A10 10 0 0 1 20 17" stroke="#94a3b8" strokeWidth="1.4" />
+          <polyline points="4,16 10,13 11,17 17,11" stroke="#38bdf8" strokeWidth="1.6" />
+        </svg>
+      );
+    case 'TOLERANCE':
+      return (
+        <svg {...p}>
+          <rect x="3" y="8" width="18" height="8" stroke="#38bdf8" strokeWidth="1.4" />
+          <line x1="9" y1="8" x2="9" y2="16" stroke="#38bdf8" strokeWidth="1.2" />
+          <line x1="15" y1="8" x2="15" y2="16" stroke="#38bdf8" strokeWidth="1.2" />
+          <circle cx="6" cy="12" r="1.5" stroke="#e2e8f0" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'DIMBREAK':
+    case 'DIMSPACE':
+    case 'DIMEDIT_OBLIQUE':
+    case 'DIMINSPECT':
+      return (
+        <svg {...p}>
+          <line x1="4" y1="16" x2="4" y2="7" stroke="#94a3b8" strokeWidth="1.3" />
+          <line x1="20" y1="16" x2="20" y2="7" stroke="#94a3b8" strokeWidth="1.3" />
+          <line x1="4" y1="10" x2="20" y2="10" stroke="#38bdf8" strokeWidth="1.6" />
+          {command === 'DIMINSPECT' && <rect x="7" y="13" width="10" height="5" rx="2.5" stroke="#fbbf24" strokeWidth="1.3" />}
+        </svg>
+      );
+    case 'PARAMETERS':
+    case 'GCCOINCIDENT':
+    case 'GCPARALLEL':
+    case 'GCPERPENDICULAR':
+    case 'GCTANGENT':
+    case 'GCCONCENTRIC':
+    case 'GCSYMMETRIC':
+    case 'GCEQUAL':
+    case 'GCFIX':
+    case 'GCHORIZONTAL':
+    case 'GCVERTICAL':
+    case 'GCAUTOCONSTRAIN':
+    case 'DCLINEAR':
+    case 'DCALIGNED':
+    case 'DCRADIUS':
+    case 'DCANGULAR':
+    case 'DELCON':
+      return (
+        <svg {...p}>
+          <rect x="4" y="4" width="16" height="16" rx="2" stroke={command === 'DELCON' ? '#f87171' : '#38bdf8'} strokeWidth="1.4" fill="rgba(56,189,248,0.12)" />
+          <text
+            x="12"
+            y="15"
+            textAnchor="middle"
+            fill={command === 'GCFIX' ? '#fbbf24' : '#e2e8f0'}
+            fontSize="9"
+            fontWeight="700"
+            fontFamily="monospace"
+          >
+            {command === 'PARAMETERS'
+              ? 'fx'
+              : command === 'GCPARALLEL'
+                ? '//'
+                : command === 'GCPERPENDICULAR'
+                  ? '⊥'
+                  : command === 'GCEQUAL'
+                    ? '='
+                    : command === 'GCHORIZONTAL'
+                      ? 'H'
+                      : command === 'GCVERTICAL'
+                        ? 'V'
+                        : command === 'GCTANGENT'
+                          ? 'T'
+                          : command === 'GCCONCENTRIC'
+                            ? '◎'
+                            : command === 'GCFIX'
+                              ? '⚓'
+                              : command === 'DELCON'
+                                ? '✕'
+                                : 'D'}
+          </text>
+        </svg>
+      );
+    case 'COGOIMPORT':
+      return (
+        <svg {...p}>
+          <circle cx="8" cy="14" r="2.2" fill="#34d399" />
+          <circle cx="15" cy="8" r="2.2" fill="#38bdf8" />
+          <circle cx="17" cy="16" r="2.2" fill="#fbbf24" />
+          <path d="M8 14L15 8L17 16Z" stroke="#94a3b8" strokeWidth="1.1" strokeDasharray="2 1.5" />
+        </svg>
+      );
+    case 'CIVILALIGNMENT':
+      return (
+        <svg {...p}>
+          <path d="M3 18C9 18 11 6 21 6" stroke="#ef4444" strokeWidth="2" />
+          <path d="M3 15.5C8 15.5 10 4 21 4" stroke="#38bdf8" strokeWidth="1.1" />
+          <path d="M3 20.5C10 20.5 12 8.5 21 8.5" stroke="#38bdf8" strokeWidth="1.1" />
+        </svg>
+      );
+    case 'CIVILPROFILE':
+      return (
+        <svg {...p}>
+          <polyline points="3,14 8,10 14,13 21,8" stroke="#34d399" strokeWidth="1.7" />
+          <line x1="3" y1="12" x2="21" y2="12" stroke="#f87171" strokeWidth="1.6" strokeDasharray="3 1.5" />
+          <rect x="3" y="4" width="18" height="16" stroke="#475569" strokeWidth="1" />
+        </svg>
+      );
+    case 'PUBLISH':
+      return (
+        <svg {...p}>
+          <rect x="4" y="5" width="13" height="15" stroke="#94a3b8" strokeWidth="1.4" />
+          <rect x="7" y="3" width="13" height="15" stroke="#38bdf8" strokeWidth="1.5" fill="#131924" />
+          <line x1="10" y1="8" x2="17" y2="8" stroke="#f87171" strokeWidth="1.6" />
+          <line x1="10" y1="12" x2="17" y2="12" stroke="#cbd5e1" strokeWidth="1.3" />
+        </svg>
+      );
+    case 'CLOUDSYNC':
+      return (
+        <svg {...p}>
+          <path d="M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.8 4 4 0 0 0 7 18z" stroke="#38bdf8" strokeWidth="1.6" fill="rgba(56,189,248,0.16)" />
         </svg>
       );
     default:

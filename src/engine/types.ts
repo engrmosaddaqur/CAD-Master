@@ -274,6 +274,7 @@ export interface BaseEntity {
   markupNote?: string;
   markupTimestamp?: string;
   hyperlink?: string;
+  elevation?: number;
 }
 
 export interface LineEntity extends BaseEntity {
@@ -286,6 +287,9 @@ export interface PolylineEntity extends BaseEntity {
   type: 'polyline';
   points: Point2D[];
   bulges?: number[]; // DXF group 42 bulge per segment (tan(theta/4))
+  widths?: Array<{ start: number; end: number }>; // Per-segment start/end width (PEDIT)
+  elevations?: number[]; // Optional Z per vertex for 3DPOLY
+  is3d?: boolean;
   closed: boolean;
   filled?: boolean;
   wipeout?: boolean;
@@ -354,6 +358,8 @@ export interface PolygonEntity extends BaseEntity {
 export interface SplineEntity extends BaseEntity {
   type: 'spline';
   controlPoints: Point2D[];
+  fitPoints?: Point2D[];
+  useFitPoints?: boolean;
   closed: boolean;
 }
 
@@ -463,6 +469,12 @@ export interface BlockRefEntity extends BaseEntity {
   rotation: number; // degrees
   attributes?: Record<string, string>;
   attributeMeta?: Record<string, BlockRefAttributeMeta>;
+  visibilityState?: string;
+  flipX?: boolean;
+  flipY?: boolean;
+  stretchX?: number;
+  stretchY?: number;
+  lookupValue?: string;
 }
 
 export type DimensionArrowStyle =
@@ -570,6 +582,24 @@ export interface DimensionEntity extends BaseEntity {
   tolerancePrecision?: number;
   toleranceHeightScale?: number;
   toleranceVerticalPos?: 'top' | 'middle' | 'bottom';
+  // Extended AutoCAD Dimension features (DIMJOGGED, TOLERANCE/GD&T, DIMBREAK, DIMINSPECT, Oblique)
+  isJogged?: boolean;
+  jogCenter?: Point2D;
+  jogPoint?: Point2D;
+  obliqueAngleDeg?: number;
+  inspectionLabel?: string;
+  inspectionRate?: string;
+  dimBreakActive?: boolean;
+  dimBreakGaps?: Array<{ tStart: number; tEnd: number }>;
+  gdtFrames?: Array<{
+    characteristic: string;
+    diameterSymbol?: boolean;
+    toleranceValue: string;
+    materialCondition?: '' | 'M' | 'L';
+    datum1?: string;
+    datum2?: string;
+    datum3?: string;
+  }>;
 }
 
 export type LeaderLineType = 'straight' | 'spline' | 'none';
@@ -874,6 +904,18 @@ export type BlockCategory =
   | 'Railway & Transport'
   | 'General';
 
+export interface DynamicBlockParameter {
+  id: string;
+  kind: 'visibility' | 'flip' | 'linear' | 'lookup';
+  label: string;
+  value?: string | number;
+  options?: string[];
+  axis?: 'x' | 'y';
+  minVal?: number;
+  maxVal?: number;
+  baseOffset?: Point2D;
+}
+
 export interface BlockDefinition {
   name: string;
   basePoint: Point2D;
@@ -887,6 +929,9 @@ export interface BlockDefinition {
   insunits?: number;
   standard?: string;
   isUniversalPreset?: boolean;
+  visibilityStates?: string[];
+  activeVisibilityState?: string;
+  dynamicParams?: DynamicBlockParameter[];
 }
 
 export interface DimensionStyle {
@@ -1233,6 +1278,75 @@ export interface OleLinkEntry {
   status: 'linked' | 'broken' | 'embedded';
 }
 
+export type GeometricConstraintType =
+  | 'coincident'
+  | 'parallel'
+  | 'perpendicular'
+  | 'tangent'
+  | 'concentric'
+  | 'symmetric'
+  | 'equal'
+  | 'fix'
+  | 'horizontal'
+  | 'vertical';
+
+export interface GeometricConstraint {
+  id: string;
+  type: GeometricConstraintType;
+  entityIds: string[];
+  active: boolean;
+  createdAt?: string;
+}
+
+export type DimensionalConstraintType = 'dclinear' | 'dcaligned' | 'dcradius' | 'dcangular';
+
+export interface DimensionalConstraint {
+  id: string;
+  type: DimensionalConstraintType;
+  name: string;
+  expression: string;
+  value: number;
+  entityIds: string[];
+  active: boolean;
+}
+
+export interface DrawingParameter {
+  id: string;
+  name: string;
+  expression: string;
+  value: number;
+  comment?: string;
+}
+
+export interface CogoPointEntry {
+  id: string;
+  pointNumber: number;
+  easting: number;
+  northing: number;
+  elevation: number;
+  code: string;
+}
+
+export interface AlignmentPiNode {
+  x: number;
+  y: number;
+  radius: number;
+  spiralLength: number;
+}
+
+export interface HorizontalAlignmentData {
+  id: string;
+  name: string;
+  startChainage: number;
+  stationInterval: number;
+  designSpeedKmh: number;
+  gaugeMm: number;
+  maxCantMm: number;
+  pis: AlignmentPiNode[];
+  entityIds?: string[];
+  createdAt?: string;
+}
+
 export interface DrawingDocument {
   version: string;
   metadata: DrawingMetadata;
@@ -1277,6 +1391,14 @@ export interface DrawingDocument {
   actionMacros?: ActionMacroEntry[];
   loadedApps?: LoadedAppRoutine[];
   customCommandAliases?: Record<string, string>;
+  geometricConstraints?: GeometricConstraint[];
+  dimensionalConstraints?: DimensionalConstraint[];
+  drawingParameters?: DrawingParameter[];
+  cogoPoints?: CogoPointEntry[];
+  civilAlignments?: HorizontalAlignmentData[];
+  cloudProjectId?: string;
+  cloudSharedBy?: string;
+  cloudLastSyncedAt?: string;
   settings: DraftingSettings;
 }
 

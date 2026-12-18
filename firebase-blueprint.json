@@ -1,0 +1,90 @@
+{
+  "entities": {
+    "CadCloudProject": {
+      "title": "CAD Cloud Project",
+      "description": "Synchronized CAD MASTER drawing document with ownership, revision count, and collaborator email access.",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique project document identifier"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Human-readable CAD drawing filename"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of project creator"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Owner email address"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Owner display name"
+        },
+        "sharedEmails": {
+          "type": "array",
+          "description": "Bounded list (max 10) of lowercase collaborator email addresses granted read and save access"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Monotonically increasing save revision counter"
+        },
+        "entityCount": {
+          "type": "integer",
+          "description": "Count of Model Space CAD entities"
+        },
+        "units": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Active CAD unit system (mm, m, ft, in)"
+        },
+        "snapshotPayload": {
+          "type": "object",
+          "description": "Firestore-safe DrawingDocument map (nested arrays encoded as keyed maps)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp"
+        }
+      },
+      "required": [
+        "projectId",
+        "name",
+        "ownerUid",
+        "ownerEmail",
+        "sharedEmails",
+        "revision",
+        "entityCount",
+        "units",
+        "snapshotPayload",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/CadCloudProject" },
+      "description": "Synchronized CAD drawings with owner and collaborator access control"
+    }
+  }
+}

@@ -95,12 +95,13 @@ jobs:
             grep -q "org.gradle.jvmargs" android/gradle.properties || echo "org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" >> android/gradle.properties
           fi
 
-      - name: Build Release APK & AAB
+      - name: Build Release & Debug APK + AAB
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace --max-workers=2
-          ./gradlew bundleRelease --no-daemon --stacktrace --max-workers=2
+          test -s app/src/main/assets/public/index.html
+          test -s app/src/main/assets/public/wasm/libredwg-web.wasm
+          ./gradlew assembleRelease assembleDebug bundleRelease --no-daemon --stacktrace --max-workers=2
 
       - name: Sign & Package Installable Release APK & AAB
         env:
@@ -122,6 +123,11 @@ jobs:
             echo "Release APK not found!" >&2
             find android/app/build/outputs -maxdepth 4 2>/dev/null || true
             exit 1
+          fi
+
+          DEBUG_APK_SRC="$(find android/app/build/outputs/apk/debug -name "*.apk" -type f 2>/dev/null | head -n 1 || true)"
+          if [ -n "$DEBUG_APK_SRC" ] && [ -s "$DEBUG_APK_SRC" ]; then
+            cp "$DEBUG_APK_SRC" CAD-Master-Android-Debug.apk
           fi
 
           AAB_SRC="android/app/build/outputs/bundle/release/app-release.aab"
@@ -181,7 +187,7 @@ jobs:
 
           test -s CAD-Master-Android.apk
           test -s CAD-Master-Android.aab
-          ls -lh CAD-Master-Android.apk CAD-Master-Android.aab
+          ls -lh CAD-Master-Android*.apk CAD-Master-Android.aab
 
       - name: Upload Android Artifacts
         uses: actions/upload-artifact@v4
@@ -190,4 +196,5 @@ jobs:
           if-no-files-found: error
           path: |
             CAD-Master-Android.apk
+            CAD-Master-Android-Debug.apk
             CAD-Master-Android.aab

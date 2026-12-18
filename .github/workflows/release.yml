@@ -132,14 +132,15 @@ jobs:
             grep -q "org.gradle.jvmargs" android/gradle.properties || echo "org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" >> android/gradle.properties
           fi
 
-      - name: Build Android Release APK
+      - name: Build Android Release APK & AAB
         working-directory: android
         run: |
           set -e
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace --max-workers=2
+          test -s app/src/main/assets/public/wasm/libredwg-web.wasm
+          ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace --max-workers=2
 
-      - name: Align & Sign Installable Android APK
+      - name: Align & Sign Installable Android APK & AAB
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -161,6 +162,11 @@ jobs:
             exit 1
           fi
 
+          AAB_SRC="android/app/build/outputs/bundle/release/app-release.aab"
+          if [ ! -s "$AAB_SRC" ]; then
+            AAB_SRC="$(find android/app/build/outputs/bundle -name "*.aab" -type f 2>/dev/null | head -n 1 || true)"
+          fi
+
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           ZIPALIGN_BIN="$(find "$SDK_DIR/build-tools" -name zipalign \( -type f -o -type l \) 2>/dev/null | grep -v -- "-rc" | sort -V | tail -n 1 || true)"
           [ -z "$ZIPALIGN_BIN" ] && ZIPALIGN_BIN="$(find "$SDK_DIR/build-tools" -name zipalign \( -type f -o -type l \) 2>/dev/null | sort -V | tail -n 1 || true)"
@@ -175,7 +181,7 @@ jobs:
             cp "$APK_SRC" "$ALIGNED_APK"
           fi
 
-          rm -f release.keystore release-adhoc.keystore CAD-Master-Android.apk
+          rm -f release.keystore release-adhoc.keystore CAD-Master-Android.apk CAD-Master-Android.aab
 
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_PASS" ]; then
             printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > release.keystore
@@ -184,6 +190,10 @@ jobs:
             else
               jarsigner -keystore release.keystore -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" "$ALIGNED_APK" "$KEY_ALIAS"
               cp "$ALIGNED_APK" CAD-Master-Android.apk
+            fi
+            if [ -n "$AAB_SRC" ] && [ -s "$AAB_SRC" ]; then
+              cp "$AAB_SRC" CAD-Master-Android.aab
+              jarsigner -keystore release.keystore -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" CAD-Master-Android.aab "$KEY_ALIAS" || true
             fi
           else
             keytool -genkeypair -v -keystore release-adhoc.keystore -alias cadmaster \
@@ -196,10 +206,14 @@ jobs:
               jarsigner -keystore release-adhoc.keystore -storepass android -keypass android "$ALIGNED_APK" cadmaster
               cp "$ALIGNED_APK" CAD-Master-Android.apk
             fi
+            if [ -n "$AAB_SRC" ] && [ -s "$AAB_SRC" ]; then
+              cp "$AAB_SRC" CAD-Master-Android.aab
+              jarsigner -keystore release-adhoc.keystore -storepass android -keypass android CAD-Master-Android.aab cadmaster || true
+            fi
           fi
 
           test -s CAD-Master-Android.apk
-          ls -lh CAD-Master-Android.apk
+          ls -lh CAD-Master-Android.*
 
       - name: Upload Downloadable Android APK Artifact
         uses: actions/upload-artifact@v4
@@ -207,7 +221,9 @@ jobs:
           name: CAD-Master-Android
           if-no-files-found: error
           retention-days: 30
-          path: CAD-Master-Android.apk
+          path: |
+            CAD-Master-Android.apk
+            CAD-Master-Android.aab
 
   build-windows:
     name: Build Windows EXE (electron-builder)
@@ -318,8 +334,11 @@ jobs:
         with:
           path: artifacts
 
-      - name: List Built Release Assets
-        run: find artifacts -type f -exec ls -lh {} +
+      - name: List Built Release Assets & Generate Checksums
+        run: |
+          find artifacts -type f -exec ls -lh {} +
+          (cd artifacts && find . -type f ! -name 'SHA256SUMS.txt' | sort | xargs sha256sum > SHA256SUMS.txt)
+          cat artifacts/SHA256SUMS.txt
 
       - name: Publish GitHub Release with Downloadable APK & EXE Links
         uses: softprops/action-gh-release@v2
@@ -332,3 +351,5 @@ jobs:
           files: |
             artifacts/CAD-Master-Windows-x64/*.exe
             artifacts/CAD-Master-Android/*.apk
+            artifacts/CAD-Master-Android/*.aab
+            artifacts/SHA256SUMS.txt

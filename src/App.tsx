@@ -100,6 +100,33 @@ import {
   type DrawOrderMode,
 } from './engine/toolsFeatures';
 import {
+  applyDimSpaceToEntities,
+  breakAtSinglePoint,
+  build2DSolidEntity,
+  buildArcAlignedTextEntities,
+  buildBlendCurveBetweenEntities,
+  buildBreaklinePolyline,
+  buildDonutEntity,
+  buildGdtToleranceEntity,
+  buildJoggedRadiusDimension,
+  buildPathArrayEntities,
+  burstBlockReferenceEntities,
+  changeSpaceEntities,
+  divideEntityBySegments,
+  explodeTextEntityToPolylines,
+  flattenDocumentEntities,
+  measureEntityBySpacing,
+  reverseEntityVertices,
+  setEntityByLayerProps,
+} from './engine/advancedDrafting';
+import {
+  addDimensionalConstraintToDoc,
+  addGeometricConstraintToDoc,
+  applyParametersAndConstraintsToDoc,
+  autoConstrainEntitiesInDoc,
+} from './engine/parametricEngine';
+import type { GdtFrameRow } from './components/PublishModal';
+import {
   Plus,
   FilePlus,
   X,
@@ -388,6 +415,7 @@ import {
   type SaveAsOptions,
 } from './components/CadModals';
 import { MobileBottomDock, type MobileSheetMode } from './components/MobileDrawer';
+import { testConnection } from './engine/firebaseClient';
 
 interface ActiveCommandSession {
   id: CadCommandId;
@@ -533,6 +561,40 @@ const PICK_TARGET_COMMANDS: ReadonlySet<CadCommandId> = new Set([
   'CENTERMARK',
   'CENTERLINE',
   'MATCHPROP',
+  'DIVIDE',
+  'MEASURE',
+  'REGION',
+  'PEDIT',
+  'SPLINEDIT',
+  'ARRAYPATH',
+  'ARRAYPOLAR',
+  'BLEND',
+  'BREAKATPOINT',
+  'REVERSE',
+  'SETBYLAYER',
+  'BURST',
+  'ARCTEXT',
+  'TXTEXP',
+  'DIMJOGGED',
+  'DIMBREAK',
+  'DIMSPACE',
+  'DIMEDIT_OBLIQUE',
+  'DIMINSPECT',
+  'GCCOINCIDENT',
+  'GCPARALLEL',
+  'GCPERPENDICULAR',
+  'GCTANGENT',
+  'GCCONCENTRIC',
+  'GCSYMMETRIC',
+  'GCEQUAL',
+  'GCFIX',
+  'GCHORIZONTAL',
+  'GCVERTICAL',
+  'DCLINEAR',
+  'DCALIGNED',
+  'DCRADIUS',
+  'DCANGULAR',
+  'DELCON',
 ]);
 
 function isSelectionPhase(cmd: ActiveCommandSession | null): boolean {
@@ -567,6 +629,12 @@ function isModelDraftingCommand(cmdId: CadCommandId): boolean {
     'SAVE',
     'SAVEAS',
     'PRINT',
+    'PUBLISH',
+    'CLOUDSYNC',
+    'PARAMETERS',
+    'COGOIMPORT',
+    'CIVILALIGNMENT',
+    'CIVILPROFILE',
     'DXFOUT',
     'SVGOUT',
     'PNGOUT',
@@ -724,8 +792,30 @@ function computePreviewData(
       previewHighlightIds: highlights,
     };
   }
-  if ((c.id === 'PLINE' || c.id === 'SPLINE') && c.points.length >= 1) {
-    return { previewEntities: [{ ...base, type: 'polyline', points: [...c.points, targetPt], closed: false }], previewHighlightIds: highlights };
+  if ((c.id === 'PLINE' || c.id === 'SPLINE' || c.id === '3DPOLY' || c.id === 'SOLID') && c.points.length >= 1) {
+    return {
+      previewEntities: [{ ...base, type: 'polyline', points: [...c.points, targetPt], closed: c.id === 'SOLID' && c.points.length >= 2 }],
+      previewHighlightIds: highlights,
+    };
+  }
+  if (c.id === 'BREAKLINE' && c.points.length === 1) {
+    return {
+      previewEntities: [buildBreaklinePolyline(c.points[0], targetPt, c.numericParam || 150, {
+        layerId: base.layerId,
+        color: '#38bdf8',
+        linetype: 'Continuous',
+        lineweight: 0.25,
+        transparency: 0,
+      })],
+      previewHighlightIds: highlights,
+    };
+  }
+  if (c.id === 'DONUT') {
+    const idR = Math.max(0, (c.numericParam || 200) / 2);
+    const odR = Math.max(idR + 1, (c.numericParam2 || 500) / 2);
+    const ghosts: CadEntity[] = [{ ...base, id: '__preview_donut_o', type: 'circle', center: targetPt, radius: odR }];
+    if (idR > 0.1) ghosts.push({ ...base, id: '__preview_donut_i', type: 'circle', center: targetPt, radius: idR });
+    return { previewEntities: ghosts, previewHighlightIds: highlights };
   }
   if ((c.id === 'LEADER' || c.id === 'MLEADER') && c.points.length >= 1) {
     const isMulti = c.id === 'MLEADER';
@@ -1891,6 +1981,10 @@ function CadMasterApp() {
     branchCount?: number;
   } | null>(null);
   const [arrayModalOpen, setArrayModalOpen] = useState(false);
+  const [pendingArrayCenter, setPendingArrayCenter] = useState<Point2D | null>(null);
+  const [pendingGdtFrames, setPendingGdtFrames] = useState<GdtFrameRow[] | null>(null);
+  const pendingGdtFramesRef = useRef<GdtFrameRow[] | null>(null);
+  pendingGdtFramesRef.current = pendingGdtFrames;
   const [spotTextEdit, setSpotTextEdit] = useState<{
     entityId: string;
     worldAnchor: Point2D;
@@ -2204,6 +2298,10 @@ function CadMasterApp() {
       })),
       savedAt: new Date().toISOString(),
     });
+  }, []);
+
+  useEffect(() => {
+    void testConnection();
   }, []);
 
   useEffect(() => {
@@ -2732,12 +2830,18 @@ function CadMasterApp() {
     (updater: (prev: DrawingDocument) => DrawingDocument, recordUndo = true) => {
       const prev = docRef.current;
       const nextRaw = updater(prev);
-      const syncedEntities =
-        nextRaw.entities === prev.entities ? prev.entities : syncAssociativeDimensions(nextRaw.entities);
-      const next: DrawingDocument = {
+      const entitiesChanged = nextRaw.entities !== prev.entities;
+      const syncedEntities = entitiesChanged ? syncAssociativeDimensions(nextRaw.entities) : prev.entities;
+      const hasActiveConstraints =
+        Boolean(nextRaw.geometricConstraints?.some((g) => g.active)) ||
+        Boolean(nextRaw.dimensionalConstraints?.some((d) => d.active));
+      let next: DrawingDocument = {
         ...nextRaw,
         entities: syncedEntities,
       };
+      if (entitiesChanged && hasActiveConstraints) {
+        next = applyParametersAndConstraintsToDoc(next);
+      }
       docRef.current = next;
       setDoc(next);
       setIsDirty(true);
@@ -6225,6 +6329,241 @@ function CadMasterApp() {
         appendLog(`TABLET: Mode switched ${nextTab ? 'ON' : 'OFF'}.`, 'command');
         return;
       }
+      if (cmdId === 'PARAMETERS') { openSystemModal('parameters'); return; }
+      if (cmdId === 'COGOIMPORT') { openSystemModal('civil_cogo'); return; }
+      if (cmdId === 'CIVILALIGNMENT') { openSystemModal('civil_alignment'); return; }
+      if (cmdId === 'CIVILPROFILE') { openSystemModal('civil_profile'); return; }
+      if (cmdId === 'PUBLISH') { openSystemModal('publish'); return; }
+      if (cmdId === 'CLOUDSYNC') { openSystemModal('cloud_sync'); return; }
+      if (cmdId === 'TCOUNT') { openSystemModal('tcount'); return; }
+      if (cmdId === 'TOLERANCE' && !launchOpts?.fromDialog) {
+        openSystemModal('tolerance');
+        return;
+      }
+      if (cmdId === 'PEDIT' && selectedIds.size === 1) {
+        const sid = Array.from(selectedIds)[0];
+        const ent = spaceEnts.find((e) => e.id === sid);
+        if (ent && (ent.type === 'polyline' || ent.type === 'line' || ent.type === 'rect' || ent.type === 'polygon')) {
+          openSystemModal('pedit', { entityId: ent.id });
+          return;
+        }
+      }
+      if (cmdId === 'SPLINEDIT' && selectedIds.size === 1) {
+        const sid = Array.from(selectedIds)[0];
+        const ent = spaceEnts.find((e) => e.id === sid);
+        if (ent?.type === 'spline') {
+          openSystemModal('splinedit', { entityId: ent.id });
+          return;
+        }
+      }
+      if (cmdId === 'FLATTEN') {
+        const res = flattenDocumentEntities(currentDoc);
+        if (res.flattenedCount > 0) {
+          updateDocument(() => res.doc, true);
+          showSaveToast(`FLATTEN: Reset Z elevation to 0 on ${res.flattenedCount} object(s).`, 'success');
+          appendLog(`FLATTEN: Reset Z=0 on ${res.flattenedCount} object(s).`, 'info');
+        } else {
+          appendLog('FLATTEN: All drawing entities already lie on Z=0 plane.', 'info');
+        }
+        setLastCommandId('FLATTEN');
+        return;
+      }
+      if (cmdId === 'CHSPACE' && selectedIds.size > 0) {
+        const res = changeSpaceEntities(currentDoc, selectedIds);
+        if (res.ok) {
+          updateDocument(() => res.doc, true);
+          setSelectedIds(new Set());
+          showSaveToast(res.message, 'success');
+          appendLog(`CHSPACE: ${res.message}`, 'info');
+        } else {
+          showSaveToast(res.message, 'error');
+          appendLog(`CHSPACE: ${res.message}`, 'error');
+        }
+        setLastCommandId('CHSPACE');
+        return;
+      }
+      if (cmdId === 'GCAUTOCONSTRAIN') {
+        const ids =
+          selectedIds.size > 0
+            ? Array.from(selectedIds)
+            : spaceEnts.filter((e) => !e.isMarkup).map((e) => e.id);
+        const res = autoConstrainEntitiesInDoc(currentDoc, ids);
+        if (res.ok) {
+          updateDocument(() => res.doc, true);
+          showSaveToast(`Auto-Constrain added ${res.addedCount} constraint(s).`, 'success');
+          appendLog(`GCAUTOCONSTRAIN: Added ${res.addedCount} geometric constraint(s).`, 'info');
+        } else {
+          appendLog('GCAUTOCONSTRAIN: No orthogonal/concentric constraints inferred.', 'info');
+        }
+        setLastCommandId('GCAUTOCONSTRAIN');
+        return;
+      }
+      if (cmdId === 'DELCON' && selectedIds.size > 0) {
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            geometricConstraints: (prev.geometricConstraints || []).filter(
+              (g) => !g.entityIds.some((id) => selectedIds.has(id))
+            ),
+            dimensionalConstraints: (prev.dimensionalConstraints || []).filter(
+              (d) => !d.entityIds.some((id) => selectedIds.has(id))
+            ),
+          }),
+          true
+        );
+        showSaveToast('Deleted parametric constraints on selected objects.', 'success');
+        appendLog('DELCON: Cleared constraints from selected objects.', 'info');
+        setLastCommandId('DELCON');
+        return;
+      }
+      if (
+        (cmdId === 'GCCOINCIDENT' ||
+          cmdId === 'GCPARALLEL' ||
+          cmdId === 'GCPERPENDICULAR' ||
+          cmdId === 'GCTANGENT' ||
+          cmdId === 'GCCONCENTRIC' ||
+          cmdId === 'GCSYMMETRIC' ||
+          cmdId === 'GCEQUAL' ||
+          cmdId === 'GCFIX' ||
+          cmdId === 'GCHORIZONTAL' ||
+          cmdId === 'GCVERTICAL') &&
+        selectedIds.size > 0
+      ) {
+        const gcMap: Record<string, Parameters<typeof addGeometricConstraintToDoc>[1]> = {
+          GCCOINCIDENT: 'coincident',
+          GCPARALLEL: 'parallel',
+          GCPERPENDICULAR: 'perpendicular',
+          GCTANGENT: 'tangent',
+          GCCONCENTRIC: 'concentric',
+          GCSYMMETRIC: 'symmetric',
+          GCEQUAL: 'equal',
+          GCFIX: 'fix',
+          GCHORIZONTAL: 'horizontal',
+          GCVERTICAL: 'vertical',
+        };
+        const gcType = gcMap[cmdId];
+        const minReq = gcType === 'fix' || gcType === 'horizontal' || gcType === 'vertical' ? 1 : 2;
+        if (selectedIds.size >= minReq) {
+          const res = addGeometricConstraintToDoc(currentDoc, gcType, Array.from(selectedIds));
+          if (res.ok) {
+            updateDocument(() => res.doc, true);
+            showSaveToast(res.message, 'success');
+            appendLog(`${cmdId}: ${res.message}`, 'info');
+            setLastCommandId(cmdId);
+            return;
+          }
+        }
+      }
+      if (
+        (cmdId === 'DCLINEAR' || cmdId === 'DCALIGNED' || cmdId === 'DCRADIUS' || cmdId === 'DCANGULAR') &&
+        selectedIds.size === 1
+      ) {
+        const sid = Array.from(selectedIds)[0];
+        const dcType = cmdId.toLowerCase() as Parameters<typeof addDimensionalConstraintToDoc>[1];
+        const res = addDimensionalConstraintToDoc(currentDoc, dcType, sid);
+        if (res.ok) {
+          updateDocument(() => res.doc, true);
+          showSaveToast(`Added ${res.paramName} = ${res.value}`, 'success');
+          appendLog(`${cmdId}: Locked parameter ${res.paramName} = ${res.value}.`, 'info');
+          setLastCommandId(cmdId);
+          return;
+        }
+      }
+      if (cmdId === 'REVERSE' && selectedIds.size > 0) {
+        updateSpaceEntities(
+          (ents) => ents.map((e) => (selectedIds.has(e.id) && !isLayerLocked(e.layerId) ? reverseEntityVertices(e) : e)),
+          true
+        );
+        showSaveToast(`Reversed vertex order on ${selectedIds.size} object(s).`, 'success');
+        appendLog(`REVERSE: Reversed vertex order on ${selectedIds.size} object(s).`, 'info');
+        setLastCommandId('REVERSE');
+        return;
+      }
+      if (cmdId === 'SETBYLAYER' && selectedIds.size > 0) {
+        updateSpaceEntities(
+          (ents) => ents.map((e) => (selectedIds.has(e.id) && !isLayerLocked(e.layerId) ? setEntityByLayerProps(e) : e)),
+          true
+        );
+        showSaveToast(`Reset ${selectedIds.size} object(s) to BYLAYER properties.`, 'success');
+        appendLog(`SETBYLAYER: Reset Color, Linetype, Lineweight to BYLAYER.`, 'info');
+        setLastCommandId('SETBYLAYER');
+        return;
+      }
+      if (cmdId === 'BURST' && selectedIds.size > 0) {
+        let count = 0;
+        updateSpaceEntities((ents, prev) => {
+          const out: CadEntity[] = [];
+          for (const e of ents) {
+            if (selectedIds.has(e.id) && e.type === 'blockref' && !isLayerLocked(e.layerId)) {
+              out.push(...burstBlockReferenceEntities(e, prev.blocks));
+              count++;
+            } else {
+              out.push(e);
+            }
+          }
+          return out;
+        }, true);
+        if (count > 0) {
+          setSelectedIds(new Set());
+          appendLog(`BURST: Exploded ${count} block(s) keeping attribute values as Text.`, 'info');
+          setLastCommandId('BURST');
+          return;
+        }
+      }
+      if (cmdId === 'TXTEXP' && selectedIds.size > 0) {
+        let count = 0;
+        updateSpaceEntities((ents) => {
+          const out: CadEntity[] = [];
+          for (const e of ents) {
+            if (selectedIds.has(e.id) && e.type === 'text' && !isLayerLocked(e.layerId)) {
+              out.push(...explodeTextEntityToPolylines(e));
+              count++;
+            } else {
+              out.push(e);
+            }
+          }
+          return out;
+        }, true);
+        if (count > 0) {
+          setSelectedIds(new Set());
+          appendLog(`TXTEXP: Exploded ${count} text entity/entities into vector polylines.`, 'info');
+          setLastCommandId('TXTEXP');
+          return;
+        }
+      }
+      if (cmdId === 'REGION' && selectedIds.size > 0) {
+        let created = 0;
+        updateSpaceEntities((ents) => {
+          const out: CadEntity[] = [];
+          for (const e of ents) {
+            if (selectedIds.has(e.id) && !isLayerLocked(e.layerId)) {
+              const poly = extractClosedEntityPolygon(e);
+              if (poly && poly.length >= 3) {
+                out.push({
+                  id: e.id,
+                  type: 'polyline',
+                  layerId: e.layerId,
+                  color: e.color,
+                  linetype: e.linetype,
+                  lineweight: e.lineweight,
+                  transparency: e.transparency,
+                  points: poly,
+                  closed: true,
+                });
+                created++;
+                continue;
+              }
+            }
+            out.push(e);
+          }
+          return out;
+        }, true);
+        if (created > 0) {
+          appendLog(`REGION: Converted ${created} closed loop(s) to 2D Region(s).`, 'info');
+          setLastCommandId('REGION');
+          return;
+        }
+      }
       if (cmdId === 'MEASURERADIUS') {
         if (selectedIdsRef.current.size === 1) {
           const sid = Array.from(selectedIdsRef.current)[0];
@@ -7215,13 +7554,29 @@ function CadMasterApp() {
                 ? 500
                 : effectiveCmdId === 'TABLE'
                   ? 4
-                  : 0;
+                  : effectiveCmdId === 'DONUT'
+                    ? 200
+                    : effectiveCmdId === 'DIVIDE'
+                      ? 4
+                      : effectiveCmdId === 'MEASURE'
+                        ? 500
+                        : effectiveCmdId === 'ARRAYPATH'
+                          ? 6
+                          : effectiveCmdId === 'DIMSPACE'
+                            ? 250
+                            : effectiveCmdId === 'DIMEDIT_OBLIQUE'
+                              ? 30
+                              : effectiveCmdId === 'BREAKLINE'
+                                ? 150
+                                : 0;
       const defaultParam2 =
         effectiveCmdId === 'TABLE'
           ? 3
-          : isHatchFamily
-            ? (currentDoc.settings.hatchAngle ?? 0)
-            : defaultParam;
+          : effectiveCmdId === 'DONUT'
+            ? 500
+            : isHatchFamily
+              ? (currentDoc.settings.hatchAngle ?? 0)
+              : defaultParam;
       const defaultTextParam =
         effectiveCmdId === 'GRADIENT'
           ? 'GRADIENT'
@@ -7313,6 +7668,7 @@ function CadMasterApp() {
       }
       const initialStep =
         (isTransformNeedingSelection && selArr.length > 0) ||
+        (effectiveCmdId === 'ARRAYPOLAR' && selArr.length > 0) ||
         (isLeaderGroupCommand && preselectedLeaderIds.length >= 2)
           ? 1
           : 0;
@@ -9572,6 +9928,474 @@ function CadMasterApp() {
           setActiveCommand(null);
           break;
         }
+
+        case 'DONUT': {
+          const donut = buildDonutEntity(
+            pt,
+            c.numericParam || 200,
+            c.numericParam2 || 500,
+            baseProps
+          );
+          updateSpaceEntities((ents) => [...ents, donut], true);
+          appendLog(
+            `DONUT: Placed ring (ID=${c.numericParam || 200}, OD=${c.numericParam2 || 500}). Click next center or Esc.`,
+            'info'
+          );
+          break;
+        }
+
+        case '3DPOLY': {
+          setActiveCommand({ ...c, points: [...c.points, pt] });
+          appendLog(`3DPOLY: Vertex ${c.points.length + 1} recorded (Z=${((c.points.length) * (c.numericParam || 0)).toFixed(1)}). Enter to finish.`, 'info');
+          break;
+        }
+
+        case 'SOLID': {
+          const nextPts = [...c.points, pt];
+          if (nextPts.length >= 4) {
+            const solidPoly = build2DSolidEntity(nextPts, baseProps);
+            updateSpaceEntities((ents) => [...ents, solidPoly], true);
+            appendLog('SOLID: Placed 4-point filled 2D solid.', 'info');
+            setActiveCommand(null);
+          } else {
+            setActiveCommand({ ...c, points: nextPts });
+          }
+          break;
+        }
+
+        case 'BREAKLINE': {
+          if (c.points.length === 0) {
+            setActiveCommand({ ...c, points: [pt] });
+          } else {
+            const brk = buildBreaklinePolyline(c.points[0], pt, c.numericParam || 150, baseProps);
+            updateSpaceEntities((ents) => [...ents, brk], true);
+            appendLog('BREAKLINE: Created architectural breakline symbol.', 'info');
+            setActiveCommand(null);
+          }
+          break;
+        }
+
+        case 'DIVIDE': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (!hit) { appendLog('DIVIDE: Click a curve/line/circle/arc to divide.', 'error'); break; }
+          const n = Math.max(2, Math.round(c.numericParam || 4));
+          const pts = divideEntityBySegments(hit, n, baseProps);
+          if (pts.length > 0) {
+            updateSpaceEntities((ents) => [...ents, ...pts], true);
+            appendLog(`DIVIDE: Placed ${pts.length} Point nodes (${n} equal segments).`, 'info');
+          }
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'MEASURE': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (!hit) { appendLog('MEASURE: Click a curve/line/circle/arc to measure.', 'error'); break; }
+          const step = Math.max(0.5, c.numericParam || 500);
+          const pts = measureEntityBySpacing(hit, step, baseProps);
+          if (pts.length > 0) {
+            updateSpaceEntities((ents) => [...ents, ...pts], true);
+            appendLog(`MEASURE: Placed ${pts.length} Point nodes at spacing ${step}.`, 'info');
+          } else {
+            appendLog('MEASURE: Entity is shorter than segment spacing.', 'error');
+          }
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'REGION': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (!hit) { appendLog('REGION: Click a closed boundary.', 'error'); break; }
+          const poly = extractClosedEntityPolygon(hit);
+          if (poly && poly.length >= 3) {
+            updateSpaceEntities(
+              (ents) =>
+                ents.map((e) =>
+                  e.id === hit.id
+                    ? { ...baseProps, id: e.id, type: 'polyline', points: poly, closed: true }
+                    : e
+                ),
+              true
+            );
+            appendLog('REGION: Converted closed loop into a 2D Region.', 'info');
+          } else {
+            appendLog('REGION: Selected object does not form a closed region.', 'error');
+          }
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'PEDIT': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (hit && (hit.type === 'polyline' || hit.type === 'line' || hit.type === 'rect' || hit.type === 'polygon')) {
+            setSelectedIds(new Set([hit.id]));
+            setActiveCommand(null);
+            openSystemModal('pedit', { entityId: hit.id });
+          } else {
+            appendLog('PEDIT: Pick a Polyline, Line, Rectangle, or Polygon.', 'error');
+          }
+          break;
+        }
+
+        case 'SPLINEDIT': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (hit?.type === 'spline') {
+            setSelectedIds(new Set([hit.id]));
+            setActiveCommand(null);
+            openSystemModal('splinedit', { entityId: hit.id });
+          } else {
+            appendLog('SPLINEDIT: Pick a Spline entity.', 'error');
+          }
+          break;
+        }
+
+        case 'ARRAYPOLAR': {
+          if (c.step === 0) {
+            const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+            if (!hit) { appendLog('ARRAYPOLAR: Click object to pattern radially.', 'error'); break; }
+            setSelectedIds(new Set([hit.id]));
+            setActiveCommand({ ...c, step: 1, selectedIdsAtStart: [hit.id] });
+            appendLog('ARRAYPOLAR: Click center point of polar array.', 'command');
+          } else {
+            setPendingArrayCenter(pt);
+            setActiveCommand(null);
+            openSystemModal('polar_array');
+          }
+          break;
+        }
+
+        case 'ARRAYPATH': {
+          if (c.selectedIdsAtStart.length === 0) {
+            const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+            if (!hit) { appendLog('ARRAYPATH: Click source object first.', 'error'); break; }
+            setSelectedIds(new Set([hit.id]));
+            setActiveCommand({ ...c, selectedIdsAtStart: [hit.id] });
+            appendLog('ARRAYPATH: Now click the path curve (Line, Polyline, Spline, Arc, or Circle).', 'command');
+          } else {
+            const pathEnt = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+            if (!pathEnt) { appendLog('ARRAYPATH: Click a path curve entity.', 'error'); break; }
+            const selSet = new Set(c.selectedIdsAtStart);
+            const sources = spaceEnts.filter((e) => selSet.has(e.id));
+            const clones = buildPathArrayEntities(sources, pathEnt, Math.max(2, c.numericParam || 6), true);
+            if (clones.length > 0) {
+              updateSpaceEntities((ents) => [...ents, ...clones], true);
+              appendLog(`ARRAYPATH: Placed ${clones.length} object(s) aligned along path curve.`, 'info');
+            } else {
+              appendLog('ARRAYPATH: Could not generate path copies on selected curve.', 'error');
+            }
+            setActiveCommand(null);
+          }
+          break;
+        }
+
+        case 'BLEND': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (!hit) { appendLog('BLEND: Click an open line, arc, polyline, or spline.', 'error'); break; }
+          if (c.targetEntityIds.length === 0) {
+            setActiveCommand({ ...c, targetEntityIds: [hit.id] });
+            appendLog('BLEND: Now click the 2nd open curve.', 'command');
+          } else {
+            const first = spaceEnts.find((e) => e.id === c.targetEntityIds[0]);
+            if (first && first.id !== hit.id) {
+              const blended = buildBlendCurveBetweenEntities(first, hit, baseProps);
+              if (blended) {
+                updateSpaceEntities((ents) => [...ents, blended], true);
+                appendLog('BLEND: Created smooth tangent spline bridging both open curves.', 'info');
+              } else {
+                appendLog('BLEND: Selected entities must be open curves (Line, Arc, open Polyline/Spline).', 'error');
+              }
+            }
+            setActiveCommand(null);
+          }
+          break;
+        }
+
+        case 'BREAKATPOINT': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (!hit || isLayerLocked(hit.layerId)) {
+            appendLog('BREAKATPOINT: Click an unlocked object at the exact split point.', 'error');
+            break;
+          }
+          const parts = breakAtSinglePoint(hit, pt);
+          if (parts && parts.length >= 2) {
+            updateSpaceEntities((ents) => ents.flatMap((e) => (e.id === hit.id ? parts : [e])), true);
+            appendLog(`BREAKATPOINT: Split ${hit.type.toUpperCase()} into ${parts.length} segments.`, 'info');
+          } else {
+            appendLog('BREAKATPOINT: Could not split entity at picked location.', 'error');
+          }
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'REVERSE': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (!hit || isLayerLocked(hit.layerId)) break;
+          updateSpaceEntities((ents) => ents.map((e) => (e.id === hit.id ? reverseEntityVertices(e) : e)), true);
+          appendLog(`REVERSE: Reversed vertex direction on ${hit.type.toUpperCase()}.`, 'info');
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'SETBYLAYER': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (!hit || isLayerLocked(hit.layerId)) break;
+          updateSpaceEntities((ents) => ents.map((e) => (e.id === hit.id ? setEntityByLayerProps(e) : e)), true);
+          appendLog('SETBYLAYER: Reset object properties to BYLAYER.', 'info');
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'BURST': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (hit?.type === 'blockref' && !isLayerLocked(hit.layerId)) {
+            updateSpaceEntities((ents, prev) => {
+              const burst = burstBlockReferenceEntities(hit, prev.blocks);
+              return ents.flatMap((e) => (e.id === hit.id ? burst : [e]));
+            }, true);
+            appendLog(`BURST: Exploded block "${hit.blockName}" preserving attribute text.`, 'info');
+            setActiveCommand(null);
+          } else {
+            appendLog('BURST: Click an unlocked Block Reference.', 'error');
+          }
+          break;
+        }
+
+        case 'ARCTEXT': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (hit?.type !== 'arc') {
+            appendLog('ARCTEXT: Click an Arc entity first.', 'error');
+            break;
+          }
+          const targetArc = hit;
+          setTextModalPrompt({
+            title: 'Arc-Aligned Text (ARCTEXT)',
+            defaultVal: 'CURVED ALIGNMENT',
+            hint: 'Text placed radially along the selected arc',
+            onConfirm: (txtVal) => {
+              const h = currentDoc.textStyles.find((s) => s.id === currentDoc.activeTextStyleId)?.height || 180;
+              const items = buildArcAlignedTextEntities(
+                targetArc,
+                txtVal,
+                h,
+                h * 0.4,
+                baseProps,
+                currentDoc.activeTextStyleId || 'txt_standard'
+              );
+              if (items.length > 0) {
+                updateSpaceEntities((ents) => [...ents, ...items], true);
+                appendLog(`ARCTEXT: Created ${items.length} curved glyph(s) along arc.`, 'info');
+              }
+            },
+          });
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'TXTEXP': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (hit?.type === 'text' && !isLayerLocked(hit.layerId)) {
+            const polylines = explodeTextEntityToPolylines(hit);
+            updateSpaceEntities((ents) => ents.flatMap((e) => (e.id === hit.id ? polylines : [e])), true);
+            appendLog(`TXTEXP: Exploded text into ${polylines.length} polyline strokes.`, 'info');
+            setActiveCommand(null);
+          } else {
+            appendLog('TXTEXP: Click a single-line Text entity.', 'error');
+          }
+          break;
+        }
+
+        case 'TOLERANCE': {
+          const rows: GdtFrameRow[] =
+            pendingGdtFramesRef.current && pendingGdtFramesRef.current.length > 0
+              ? pendingGdtFramesRef.current
+              : [{ characteristic: '⌖', diameterSymbol: true, toleranceValue: '0.05', materialCondition: 'M', datum1: 'A', datum2: 'B', datum3: 'C' }];
+          const ent = buildGdtToleranceEntity(pt, rows, baseProps, currentDoc.activeDimStyleId);
+          updateSpaceEntities((ents) => [...ents, ent], true);
+          appendLog('TOLERANCE: Placed GD&T Feature Control Frame.', 'info');
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'DIMJOGGED': {
+          if (c.targetEntityIds.length === 0) {
+            const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+            if (!hit || (hit.type !== 'circle' && hit.type !== 'arc')) {
+              appendLog('DIMJOGGED: Click a Circle or Arc.', 'error');
+              break;
+            }
+            setActiveCommand({ ...c, targetEntityIds: [hit.id] });
+            appendLog('DIMJOGGED: Click center location override, then dimension text location.', 'command');
+          } else if (c.points.length === 0) {
+            setActiveCommand({ ...c, points: [pt] });
+          } else {
+            const target = spaceEnts.find((e) => e.id === c.targetEntityIds[0]);
+            if (target && (target.type === 'circle' || target.type === 'arc')) {
+              const dim = buildJoggedRadiusDimension(target, c.points[0], pt, baseProps, currentDoc.activeDimStyleId);
+              updateSpaceEntities((ents) => [...ents, dim], true);
+              appendLog('DIMJOGGED: Created jogged radius dimension.', 'info');
+            }
+            setActiveCommand(null);
+          }
+          break;
+        }
+
+        case 'DIMBREAK': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (hit?.type === 'dimension') {
+            updateSpaceEntities(
+              (ents) =>
+                ents.map((e) =>
+                  e.id === hit.id && e.type === 'dimension'
+                    ? { ...e, dimBreakActive: !e.dimBreakActive }
+                    : e
+                ),
+              true
+            );
+            appendLog(`DIMBREAK: Toggled dimension break mask (${!hit.dimBreakActive ? 'ON' : 'OFF'}).`, 'info');
+            setActiveCommand(null);
+          } else {
+            appendLog('DIMBREAK: Click a Dimension entity.', 'error');
+          }
+          break;
+        }
+
+        case 'DIMSPACE': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (hit?.type !== 'dimension') {
+            appendLog('DIMSPACE: Click a Dimension entity.', 'error');
+            break;
+          }
+          if (c.targetEntityIds.length === 0) {
+            setActiveCommand({ ...c, targetEntityIds: [hit.id] });
+            appendLog('DIMSPACE: Click 2nd dimension to align spacing (default 250 or type spacing).', 'command');
+          } else {
+            const d1 = spaceEnts.find((e): e is DimensionEntity => e.id === c.targetEntityIds[0] && e.type === 'dimension');
+            if (d1 && d1.id !== hit.id) {
+              const spaced = applyDimSpaceToEntities([d1, hit], c.numericParam || 250);
+              const map = new Map(spaced.map((d) => [d.id, d]));
+              updateSpaceEntities((ents) => ents.map((e) => map.get(e.id) || e), true);
+              appendLog(`DIMSPACE: Applied spacing (${c.numericParam || 250}).`, 'info');
+            }
+            setActiveCommand(null);
+          }
+          break;
+        }
+
+        case 'DIMEDIT_OBLIQUE': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (hit?.type === 'dimension') {
+            const ang = c.numericParam || 30;
+            updateSpaceEntities(
+              (ents) =>
+                ents.map((e) =>
+                  e.id === hit.id && e.type === 'dimension' ? { ...e, obliqueAngleDeg: ang } : e
+                ),
+              true
+            );
+            appendLog(`DIMEDIT_OBLIQUE: Set extension line obliquing angle to ${ang}°.`, 'info');
+            setActiveCommand(null);
+          } else {
+            appendLog('DIMEDIT_OBLIQUE: Click a Dimension entity.', 'error');
+          }
+          break;
+        }
+
+        case 'DIMINSPECT': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (hit?.type === 'dimension') {
+            updateSpaceEntities(
+              (ents) =>
+                ents.map((e) =>
+                  e.id === hit.id && e.type === 'dimension'
+                    ? { ...e, inspectionRate: e.inspectionRate ? undefined : '100%' }
+                    : e
+                ),
+              true
+            );
+            appendLog(`DIMINSPECT: Toggled Inspection Capsule frame (${!hit.inspectionRate ? '100%' : 'OFF'}).`, 'info');
+            setActiveCommand(null);
+          } else {
+            appendLog('DIMINSPECT: Click a Dimension entity.', 'error');
+          }
+          break;
+        }
+
+        case 'GCCOINCIDENT':
+        case 'GCPARALLEL':
+        case 'GCPERPENDICULAR':
+        case 'GCTANGENT':
+        case 'GCCONCENTRIC':
+        case 'GCSYMMETRIC':
+        case 'GCEQUAL':
+        case 'GCFIX':
+        case 'GCHORIZONTAL':
+        case 'GCVERTICAL': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (!hit) { appendLog(`${c.id}: Click a drawing entity.`, 'error'); break; }
+          const gcTypeMap: Record<string, Parameters<typeof addGeometricConstraintToDoc>[1]> = {
+            GCCOINCIDENT: 'coincident',
+            GCPARALLEL: 'parallel',
+            GCPERPENDICULAR: 'perpendicular',
+            GCTANGENT: 'tangent',
+            GCCONCENTRIC: 'concentric',
+            GCSYMMETRIC: 'symmetric',
+            GCEQUAL: 'equal',
+            GCFIX: 'fix',
+            GCHORIZONTAL: 'horizontal',
+            GCVERTICAL: 'vertical',
+          };
+          const gcType = gcTypeMap[c.id];
+          const minCount = gcType === 'fix' || gcType === 'horizontal' || gcType === 'vertical' ? 1 : 2;
+          const nextIds = [...c.targetEntityIds, hit.id];
+          if (nextIds.length < minCount) {
+            setActiveCommand({ ...c, targetEntityIds: nextIds });
+            appendLog(`${c.id}: Selected 1st object. Click 2nd object.`, 'command');
+          } else {
+            const res = addGeometricConstraintToDoc(currentDoc, gcType, nextIds);
+            if (res.ok) {
+              updateDocument(() => res.doc, true);
+              appendLog(`${c.id}: ${res.message}`, 'info');
+            } else {
+              appendLog(`${c.id}: ${res.message}`, 'error');
+            }
+            setActiveCommand(null);
+          }
+          break;
+        }
+
+        case 'DCLINEAR':
+        case 'DCALIGNED':
+        case 'DCRADIUS':
+        case 'DCANGULAR': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (!hit) { appendLog(`${c.id}: Click a Line, Circle, or Arc to constrain.`, 'error'); break; }
+          const dcType = c.id.toLowerCase() as Parameters<typeof addDimensionalConstraintToDoc>[1];
+          const res = addDimensionalConstraintToDoc(currentDoc, dcType, hit.id);
+          if (res.ok) {
+            updateDocument(() => res.doc, true);
+            appendLog(`${c.id}: Created dimensional constraint ${res.paramName} = ${res.value}.`, 'info');
+          } else {
+            appendLog(`${c.id}: Could not attach constraint to selected object type.`, 'error');
+          }
+          setActiveCommand(null);
+          break;
+        }
+
+        case 'DELCON': {
+          const hit = hitTestEntities(pickWorld, visibleEntities, pickTol, currentDoc.blocks);
+          if (!hit) { appendLog('DELCON: Click an entity to remove its parametric constraints.', 'error'); break; }
+          updateDocument(
+            (prev) => ({
+              ...prev,
+              geometricConstraints: (prev.geometricConstraints || []).filter((g) => !g.entityIds.includes(hit.id)),
+              dimensionalConstraints: (prev.dimensionalConstraints || []).filter((d) => !d.entityIds.includes(hit.id)),
+            }),
+            true
+          );
+          appendLog(`DELCON: Cleared constraints linked to ${hit.type.toUpperCase()}.`, 'info');
+          setActiveCommand(null);
+          break;
+        }
       }
     },
     [
@@ -9728,6 +10552,28 @@ function CadMasterApp() {
           true
         );
         appendLog('BOUNDARY: Closed boundary created.', 'info');
+      } else if (c.id === '3DPOLY' && c.points.length >= 2) {
+        const zStep = c.numericParam || 0;
+        updateSpaceEntities(
+          (ents) => [
+            ...ents,
+            {
+              ...baseProps,
+              id: createId('3dpoly'),
+              type: 'polyline',
+              points: c.points,
+              closed: closeChain,
+              is3d: true,
+              elevations: c.points.map((_, idx) => idx * zStep),
+            },
+          ],
+          true
+        );
+        appendLog('3DPOLY: 3D Polyline created.', 'info');
+      } else if (c.id === 'SOLID' && c.points.length >= 3) {
+        const solidPoly = build2DSolidEntity(c.points, baseProps);
+        updateSpaceEntities((ents) => [...ents, solidPoly], true);
+        appendLog('SOLID: Created filled 2D solid polygon.', 'info');
       } else if (c.id === 'WIPEOUT' && c.points.length >= 3) {
         updateSpaceEntities(
           (ents) => [
@@ -10438,10 +11284,20 @@ function CadMasterApp() {
       }
       if (
         (up === 'C' || up === 'CLOSE') &&
-        ['LINE', 'PLINE', 'MLINE', 'SPLINE', 'BOUNDARY', 'WIPEOUT'].includes(c.id)
+        ['LINE', 'PLINE', '3DPOLY', 'SOLID', 'MLINE', 'SPLINE', 'BOUNDARY', 'WIPEOUT'].includes(c.id)
       ) {
         finishMultiPointCommand(true);
         return;
+      }
+      if (c.id === 'DONUT') {
+        const donutPair = trimmed.match(/^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/);
+        if (donutPair) {
+          const idVal = Math.max(0, parseFloat(donutPair[1]));
+          const odVal = Math.max(idVal + 1, parseFloat(donutPair[2]));
+          setActiveCommand({ ...c, numericParam: idVal, numericParam2: odVal });
+          appendLog(`DONUT: Set Inside Dia = ${idVal}, Outside Dia = ${odVal}. Click center.`, 'info');
+          return;
+        }
       }
       if (up === 'U' || up === 'UNDO') {
         if (activeCommand.points.length > 0) {
@@ -10679,9 +11535,25 @@ function CadMasterApp() {
           c.id === 'HATCH' ||
           c.id === 'BHATCH' ||
           c.id === 'GRADIENT' ||
+          c.id === 'DIVIDE' ||
+          c.id === 'MEASURE' ||
+          c.id === 'ARRAYPATH' ||
+          c.id === 'DIMSPACE' ||
+          c.id === 'DIMEDIT_OBLIQUE' ||
+          c.id === 'BREAKLINE' ||
+          c.id === '3DPOLY' ||
           (c.id === 'MLINE' && c.points.length === 0)
         ) {
-          if ((c.id === 'OFFSET' || c.id === 'HATCH' || c.id === 'BHATCH' || c.id === 'GRADIENT' || c.id === 'MLINE') && numVal <= 0) {
+          if (
+            (c.id === 'OFFSET' ||
+              c.id === 'HATCH' ||
+              c.id === 'BHATCH' ||
+              c.id === 'GRADIENT' ||
+              c.id === 'MLINE' ||
+              c.id === 'MEASURE' ||
+              c.id === 'BREAKLINE') &&
+            numVal <= 0
+          ) {
             appendLog(`${c.id}: Value must be positive.`, 'error');
             return;
           }
@@ -17195,8 +18067,23 @@ function CadMasterApp() {
           attdefTargetPoint={systemModalState.attdefPoint}
           targetEntityId={systemModalState.entityId}
           targetBlockName={systemModalState.blockName}
+          pendingArrayCenter={pendingArrayCenter}
           onUpdate={updateDocument}
           onUpdateSpaceEntities={(updater, rec) => updateSpaceEntities((ents) => updater(ents), rec)}
+          onAppendSpaceEntities={(newEnts) => updateSpaceEntities((ents) => [...ents, ...newEnts], true)}
+          onLoadCloudDoc={(loadedDoc) => {
+            updateDocument(() => loadedDoc, true);
+            setSelectedIds(new Set());
+            const container = containerRef.current;
+            const vw = container?.clientWidth || 1024;
+            const vh = container?.clientHeight || 680;
+            animateCameraTo(computeModelFitCamera(loadedDoc, vw, vh), { durationMs: 240 });
+            appendLog(`CLOUDSYNC: Loaded "${loadedDoc.metadata.filename}" (${loadedDoc.entities.length} entities).`, 'info');
+          }}
+          onConfirmGdtFrames={(frames) => {
+            setPendingGdtFrames(frames);
+            startCommand('TOLERANCE', { fromDialog: true });
+          }}
           onSelectIds={setSelectedIds}
           onStartHatchPick={(pat, scaleVal, settingsPatch) => {
             updateDocument(

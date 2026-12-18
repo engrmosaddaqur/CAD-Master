@@ -33,6 +33,7 @@ import { getCachedSpatialIndex } from './spatialIndex';
 import { buildTagShapePolygon, computeLeaderLayout } from './leaderGeometry';
 import { buildArrowheadPrimitives } from './arrowheads';
 import { getTableGridAndTextGeometry, tessellatePolylinePoints } from './drawingTools';
+import { getVisibleBlockEntitiesForRef } from './advancedDrafting';
 import { PAPER_DIMENSIONS_MM } from './pdfPrint';
 import { formatViewportScaleLabel } from './multiViewport';
 import type { CadCursorMode } from './commands';
@@ -1717,6 +1718,53 @@ function drawDocumentEntities(
       drawCandidate(doc.entities[i]);
     }
   }
+
+  // Render geometric constraint indicator badges on constrained entities
+  const gcs = doc.geometricConstraints || [];
+  if (gcs.length > 0 && !fastLod) {
+    const entMap = new Map<string, CadEntity>();
+    for (const e of doc.entities) entMap.set(e.id, e);
+    const glyphMap: Record<string, string> = {
+      coincident: '●',
+      parallel: '//',
+      perpendicular: '⊥',
+      tangent: 'T',
+      concentric: '◎',
+      symmetric: '◫',
+      equal: '=',
+      fix: '⚓',
+      horizontal: 'H',
+      vertical: 'V',
+    };
+    ctx.save();
+    ctx.font = 'bold 10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const gc of gcs) {
+      if (!gc.active || gc.entityIds.length === 0) continue;
+      const first = entMap.get(gc.entityIds[0]);
+      if (!first) continue;
+      const bb = getCachedEntityBBox(first, doc.blocks);
+      const anchor = worldToScreen(
+        { x: (bb.minX + bb.maxX) / 2, y: bb.maxY },
+        camera
+      );
+      if (anchor.x < -40 || anchor.x > width + 40 || anchor.y < -40 || anchor.y > height + 40) {
+        continue;
+      }
+      const bx = anchor.x;
+      const by = anchor.y - 12;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1;
+      ctx.fillRect(bx - 9, by - 8, 18, 16);
+      ctx.strokeRect(bx - 9, by - 8, 18, 16);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText(glyphMap[gc.type] || 'C', bx, by);
+    }
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 
@@ -1813,6 +1861,7 @@ function drawEntity(
       const zoom = camera.zoom;
       const panX = camera.panX;
       const panY = camera.panY;
+      const hasWidths = Boolean(ent.widths && ent.widths.some((w) => w.start > 0 || w.end > 0));
       let drawPts = ent.points;
       if (ent.bulges && ent.bulges.some((b) => Math.abs(b) > 1e-6)) {
         const eb = depth === 0 ? getCachedEntityBBox(ent, doc.blocks) : getEntityBBox(ent, doc.blocks);
@@ -1849,6 +1898,45 @@ function drawEntity(
         ctx.fillStyle = prevFill;
         if (isSelected || isHovered) ctx.stroke();
         break;
+      }
+      if (hasWidths && doc.settings.applySolidFill !== false) {
+        const segCount = ent.closed ? ent.points.length : ent.points.length - 1;
+        const hasBulges = Boolean(ent.bulges && ent.bulges.some((b) => Math.abs(b) > 1e-6));
+        if (hasBulges) {
+          // Uniform or average world width stroke on arc-tessellated path (e.g., DONUT)
+          const avgW = ent.widths!.reduce((acc, w) => acc + (w.start + w.end) * 0.5, 0) / Math.max(1, ent.widths!.length);
+          ctx.save();
+          ctx.lineWidth = Math.max(lineWidth, avgW * zoom);
+          ctx.lineCap = 'butt';
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          // Exact tapered quad segments per vertex span
+          for (let i = 0; i < segCount; i++) {
+            const pA = worldToScreen(ent.points[i], camera);
+            const pB = worldToScreen(ent.points[(i + 1) % ent.points.length], camera);
+            const wSpec = ent.widths![i] ?? ent.widths![ent.widths!.length - 1] ?? { start: 0, end: 0 };
+            const r1 = (wSpec.start * zoom) / 2;
+            const r2 = (wSpec.end * zoom) / 2;
+            if (r1 <= 0.6 && r2 <= 0.6) continue;
+            const dx = pB.x - pA.x;
+            const dy = pB.y - pA.y;
+            const len = Math.hypot(dx, dy);
+            if (len < 1e-3) continue;
+            const nx = -dy / len;
+            const ny = dx / len;
+            ctx.beginPath();
+            ctx.moveTo(pA.x + nx * r1, pA.y + ny * r1);
+            ctx.lineTo(pB.x + nx * r2, pB.y + ny * r2);
+            ctx.lineTo(pB.x - nx * r2, pB.y - ny * r2);
+            ctx.lineTo(pA.x - nx * r1, pA.y - ny * r1);
+            ctx.closePath();
+            ctx.fill();
+          }
+          if (isSelected || isHovered) ctx.stroke();
+          break;
+        }
       }
       if (ent.filled && ent.closed && doc.settings.applySolidFill !== false) {
         ctx.fill();
@@ -2738,15 +2826,24 @@ function drawEntity(
           break;
         }
       }
-      const shouldCullChildren = Boolean(viewBBox) && def.entities.length > 12;
-      for (let ci = 0; ci < def.entities.length; ci++) {
-        const child = def.entities[ci];
+      const visibleChildren = getVisibleBlockEntitiesForRef(def, ent);
+      const effBlockRef: typeof ent =
+        ent.flipX || ent.flipY || ent.stretchX !== undefined || ent.stretchY !== undefined
+          ? {
+              ...ent,
+              scaleX: (ent.scaleX || 1) * (ent.flipX ? -1 : 1) * (ent.stretchX ?? 1),
+              scaleY: (ent.scaleY || 1) * (ent.flipY ? -1 : 1) * (ent.stretchY ?? 1),
+            }
+          : ent;
+      const shouldCullChildren = Boolean(viewBBox) && visibleChildren.length > 12;
+      for (let ci = 0; ci < visibleChildren.length; ci++) {
+        const child = visibleChildren[ci];
         if (child.type === 'attdef') continue;
         const childLayer = layerMap.get(child.layerId);
         if (childLayer && (!childLayer.visible || childLayer.frozen) && child.layerId !== '0') {
           continue;
         }
-        const transformed = transformEntityForBlock(child, ent, def.basePoint);
+        const transformed = transformEntityForBlock(child, effBlockRef, def.basePoint);
         if (shouldCullChildren && viewBBox && transformed.type !== 'xline' && transformed.type !== 'ray') {
           const cb = getEntityBBox(transformed, doc.blocks, depth + 1);
           if (
@@ -3332,15 +3429,21 @@ function drawDimensionEntity(
       ? Math.max(4, eff.fixedExtLineLen * overallScale * camera.zoom)
       : null;
 
-    // Side extension lines (honoring extLineOffset, extLineExtend, fixedExtLineLength & suppressExtLine1/2)
+    // Side extension lines (honoring extLineOffset, extLineExtend, fixedExtLineLength, obliqueAngleDeg & suppressExtLine1/2)
     ctx.strokeStyle = extLineColor;
+    const obliqueRad = dim.obliqueAngleDeg ? degToRad(dim.obliqueAngleDeg) : 0;
     const drawExtLine = (pScr: Point2D, dScr: Point2D) => {
       const dx = dScr.x - pScr.x;
       const dy = dScr.y - pScr.y;
       const len = Math.hypot(dx, dy);
       if (len < 1e-3) return;
-      const ux = dx / len;
-      const uy = dy / len;
+      const cosO = obliqueRad !== 0 ? Math.cos(obliqueRad) : 1;
+      const sinO = obliqueRad !== 0 ? Math.sin(obliqueRad) : 0;
+      const rx = dx * cosO - dy * sinO;
+      const ry = dx * sinO + dy * cosO;
+      const ux = rx / len;
+      const uy = ry / len;
+      const adjD = obliqueRad !== 0 ? { x: pScr.x + rx, y: pScr.y + ry } : dScr;
       const endExt = Math.min(48, extExtendPx);
       const startOff =
         fixedExtPx !== null
@@ -3348,7 +3451,7 @@ function drawDimensionEntity(
           : Math.min(len * 0.6, extOffsetPx);
       ctx.beginPath();
       ctx.moveTo(pScr.x + ux * startOff, pScr.y + uy * startOff);
-      ctx.lineTo(dScr.x + ux * endExt, dScr.y + uy * endExt);
+      ctx.lineTo(adjD.x + ux * endExt, adjD.y + uy * endExt);
       ctx.stroke();
     };
     if (!eff.suppressExtLine1) drawExtLine(sP1, sD1);
@@ -3442,14 +3545,31 @@ function drawDimensionEntity(
             ? textPx * 0.58 + Math.min(8, eff.dimLineGap * overallScale * camera.zoom * 0.25)
             : 0;
       const yOff = basePlacementOff - eff.textOffset * overallScale * camera.zoom;
-      if (eff.textBackgroundMask || !isCentered || lineLen <= gapHalf * 2 + 4) {
+      if (eff.textBackgroundMask || !isCentered || lineLen <= gapHalf * 2 + 4 || dim.dimBreakActive) {
         ctx.fillStyle = maskFill;
         ctx.fillRect(-tw / 2 - 3, yOff - textPx * 0.55, tw + 6, textPx * 1.1);
       }
-      ctx.fillStyle = textColor;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, 0, yOff);
+      if (dim.inspectionRate || dim.inspectionLabel) {
+        const inspText = [dim.inspectionLabel, label, dim.inspectionRate].filter(Boolean).join(' · ');
+        const iw = ctx.measureText(inspText).width + 16;
+        const ih = textPx * 1.45;
+        ctx.fillStyle = maskFill;
+        ctx.beginPath();
+        ctx.roundRect(-iw / 2, yOff - ih / 2, iw, ih, ih / 2);
+        ctx.fill();
+        ctx.strokeStyle = dimLineColor;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.fillStyle = textColor;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(inspText, 0, yOff);
+      } else {
+        ctx.fillStyle = textColor;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, 0, yOff);
+      }
       ctx.restore();
     }
   } else if (dim.subtype === 'radius' || dim.subtype === 'diameter') {
@@ -3485,6 +3605,21 @@ function drawDimensionEntity(
       ctx.lineTo(sText.x, sText.y);
       ctx.stroke();
       if (rawArrowPx >= 1.2) drawArrowhead(ctx, sC, opp, arrowPx, dimLineColor, radArrow, maskFill);
+    } else if (dim.isJogged) {
+      const sJogOrigin = dim.jogCenter ? worldToScreen(dim.jogCenter, camera) : sC;
+      const midX = (sJogOrigin.x + sEdge.x) * 0.5;
+      const midY = (sJogOrigin.y + sEdge.y) * 0.5;
+      const vx = sEdge.x - sJogOrigin.x;
+      const vy = sEdge.y - sJogOrigin.y;
+      const len = Math.max(1, Math.hypot(vx, vy));
+      const nx = (-vy / len) * Math.min(14, len * 0.2);
+      const ny = (vx / len) * Math.min(14, len * 0.2);
+      ctx.moveTo(sJogOrigin.x, sJogOrigin.y);
+      ctx.lineTo(midX + nx, midY + ny);
+      ctx.lineTo(midX - nx, midY - ny);
+      ctx.lineTo(sEdge.x, sEdge.y);
+      ctx.lineTo(sText.x, sText.y);
+      ctx.stroke();
     } else {
       ctx.moveTo(sC.x, sC.y);
       ctx.lineTo(sEdge.x, sEdge.y);
@@ -3625,6 +3760,47 @@ function drawDimensionEntity(
       ctx.textBaseline = 'middle';
       ctx.fillText(label, sT.x + 4, sT.y);
     }
+  }
+
+  if (dim.gdtFrames && dim.gdtFrames.length > 0) {
+    const anchor = worldToScreen(dim.textPos, camera);
+    const cellH = Math.max(18, Math.min(34, rawTextPx * 1.65));
+    const fontPx = Math.max(10, Math.min(18, cellH * 0.56));
+    ctx.save();
+    ctx.font = `600 ${fontPx}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    dim.gdtFrames.forEach((row, rIdx) => {
+      const cells = [
+        row.characteristic || '⌖',
+        `${row.diameterSymbol ? '⌀' : ''}${row.toleranceValue || '0.05'}${row.materialCondition ? ` Ⓜ`.replace('M', row.materialCondition) : ''}`,
+        ...(row.datum1 ? [row.datum1] : []),
+        ...(row.datum2 ? [row.datum2] : []),
+        ...(row.datum3 ? [row.datum3] : []),
+      ];
+      const widths = cells.map((c) => Math.max(cellH, ctx.measureText(c).width + 12));
+      const totalW = widths.reduce((a, b) => a + b, 0);
+      const y = anchor.y + rIdx * cellH;
+      ctx.fillStyle = maskFill;
+      ctx.fillRect(anchor.x, y, totalW, cellH);
+      ctx.strokeStyle = dimLineColor;
+      ctx.lineWidth = isSelected ? 1.8 : 1.1;
+      ctx.strokeRect(anchor.x, y, totalW, cellH);
+      let curX = anchor.x;
+      for (let ci = 0; ci < cells.length; ci++) {
+        const w = widths[ci];
+        if (ci > 0) {
+          ctx.beginPath();
+          ctx.moveTo(curX, y);
+          ctx.lineTo(curX, y + cellH);
+          ctx.stroke();
+        }
+        ctx.fillStyle = textColor;
+        ctx.fillText(cells[ci], curX + w / 2, y + cellH / 2);
+        curX += w;
+      }
+    });
+    ctx.restore();
   }
 
   void computeDimensionMeasurement;

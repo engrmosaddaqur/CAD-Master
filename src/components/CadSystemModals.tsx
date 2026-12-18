@@ -93,7 +93,20 @@ import { ArrowStylePicker } from './ArrowStylePicker';
 import { FormatModalRouter, type FormatModalId } from './FormatModals';
 import { ToolsModalRouter, type ToolsModalId } from './ToolsModals';
 import { HatchDialog } from './HatchDialog';
+import { ParametersModal } from './ParametricModals';
+import { CivilRailwayModal } from './CivilRailwayModal';
+import {
+  CloudCollabModal,
+  PeditModal,
+  PolarArrayModal,
+  PublishModal,
+  SplineditModal,
+  TCountModal,
+  ToleranceModal,
+  type GdtFrameRow,
+} from './PublishModal';
 import type { CadCommandId } from '../engine/commands';
+import type { PolylineEntity, SplineEntity } from '../engine/types';
 
 export type ActiveCadSystemModal =
   | 'style'
@@ -118,6 +131,17 @@ export type ActiveCadSystemModal =
   | 'ole_links'
   | 'field'
   | 'hyperlink'
+  | 'parameters'
+  | 'civil_cogo'
+  | 'civil_alignment'
+  | 'civil_profile'
+  | 'publish'
+  | 'tolerance'
+  | 'tcount'
+  | 'pedit'
+  | 'splinedit'
+  | 'polar_array'
+  | 'cloud_sync'
   | FormatModalId
   | ToolsModalId
   | null;
@@ -163,6 +187,10 @@ interface CadSystemModalsProps {
   onInsertResultToCmd?: (val: string) => void;
   onSwitchLayout?: (layoutId: string) => void;
   onExecuteCommand?: (cmd: CadCommandId) => void;
+  pendingArrayCenter?: Point2D | null;
+  onConfirmGdtFrames?: (frames: GdtFrameRow[]) => void;
+  onAppendSpaceEntities?: (entities: CadEntity[]) => void;
+  onLoadCloudDoc?: (doc: DrawingDocument) => void;
   onNotify: (msg: string, kind?: 'success' | 'error') => void;
   onClose: () => void;
 }
@@ -238,6 +266,10 @@ export const CadSystemModals: React.FC<CadSystemModalsProps> = ({
   onInsertResultToCmd,
   onSwitchLayout,
   onExecuteCommand,
+  pendingArrayCenter,
+  onConfirmGdtFrames,
+  onAppendSpaceEntities,
+  onLoadCloudDoc,
   onNotify,
   onClose,
 }) => {
@@ -490,6 +522,150 @@ export const CadSystemModals: React.FC<CadSystemModalsProps> = ({
           onSelectIds={onSelectIds}
           onSwitchLayout={onSwitchLayout}
           onExecuteCommand={onExecuteCommand}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
+    case 'parameters':
+      return (
+        <ParametersModal
+          doc={doc}
+          selectedIds={selectedIds}
+          onUpdate={onUpdate}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
+    case 'civil_cogo':
+    case 'civil_alignment':
+    case 'civil_profile':
+      return (
+        <CivilRailwayModal
+          initialTab={
+            modal === 'civil_cogo'
+              ? 'cogo'
+              : modal === 'civil_alignment'
+                ? 'alignment'
+                : 'profile'
+          }
+          doc={doc}
+          onUpdate={onUpdate}
+          onApplyCamera={onApplyCamera}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
+    case 'publish':
+      return <PublishModal doc={doc} onNotify={onNotify} onClose={onClose} />;
+    case 'tolerance':
+      return (
+        <ToleranceModal
+          onConfirmPlacement={(frames) => {
+            onConfirmGdtFrames?.(frames);
+            onClose();
+          }}
+          onClose={onClose}
+        />
+      );
+    case 'tcount':
+      return (
+        <TCountModal
+          doc={doc}
+          selectedIds={selectedIds}
+          onUpdateSpaceEntities={onUpdateSpaceEntities}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
+    case 'pedit': {
+      const ents = getActiveSpaceEnts(doc);
+      const poly = ents.find(
+        (e): e is PolylineEntity =>
+          e.type === 'polyline' &&
+          (e.id === targetEntityId || selectedIds.has(e.id))
+      );
+      if (!poly) {
+        return (
+          <SysModalShell title="Edit Polyline (PEDIT)" onClose={onClose}>
+            <p className="text-[#cbd5e1] mb-3">
+              Select or click directly on a Polyline first, then invoke PEDIT.
+            </p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-1.5 rounded bg-[#2a313e] text-white"
+              >
+                OK
+              </button>
+            </div>
+          </SysModalShell>
+        );
+      }
+      return (
+        <PeditModal
+          poly={poly}
+          onUpdateSpaceEntities={onUpdateSpaceEntities}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
+    }
+    case 'splinedit': {
+      const ents = getActiveSpaceEnts(doc);
+      const spline = ents.find(
+        (e): e is SplineEntity =>
+          e.type === 'spline' &&
+          (e.id === targetEntityId || selectedIds.has(e.id))
+      );
+      if (!spline) {
+        return (
+          <SysModalShell title="Edit Spline (SPLINEDIT)" onClose={onClose}>
+            <p className="text-[#cbd5e1] mb-3">
+              Select or click directly on a Spline first, then invoke SPLINEDIT.
+            </p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-1.5 rounded bg-[#2a313e] text-white"
+              >
+                OK
+              </button>
+            </div>
+          </SysModalShell>
+        );
+      }
+      return (
+        <SplineditModal
+          spline={spline}
+          onUpdateSpaceEntities={onUpdateSpaceEntities}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
+    }
+    case 'polar_array': {
+      const ents = getActiveSpaceEnts(doc);
+      const sourceEntities = ents.filter((e) => selectedIds.has(e.id));
+      return (
+        <PolarArrayModal
+          center={pendingArrayCenter || { x: 0, y: 0 }}
+          sourceEntities={sourceEntities}
+          onAppendEntities={(created) => {
+            if (onAppendSpaceEntities) onAppendSpaceEntities(created);
+            else onUpdateSpaceEntities((prev) => [...prev, ...created], true);
+          }}
+          onNotify={onNotify}
+          onClose={onClose}
+        />
+      );
+    }
+    case 'cloud_sync':
+      return (
+        <CloudCollabModal
+          doc={doc}
+          onLoadCloudDoc={onLoadCloudDoc}
           onNotify={onNotify}
           onClose={onClose}
         />
@@ -1443,6 +1619,7 @@ const BlockEditorModal: React.FC<{
   const [newAttrTag, setNewAttrTag] = useState('');
   const [newAttrPrompt, setNewAttrPrompt] = useState('');
   const [newAttrDefault, setNewAttrDefault] = useState('');
+  const [newVisState, setNewVisState] = useState('');
   const [exportFormat, setExportFormat] = useState<'dwg' | 'dxf' | 'cadmaster'>('dwg');
 
   const patchBlock = (patch: Partial<BlockDefinition>) => {
@@ -1759,6 +1936,147 @@ const BlockEditorModal: React.FC<{
                 </button>
               </div>
             </div>
+
+            {mode === 'bedit' && (
+              <div className="border-t border-[#262d3b] pt-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-[#94a3b8]">Dynamic Block Actions & Visibility States</span>
+                  <div className="flex items-center gap-2 text-[10.5px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const existing = activeDef.dynamicParams || [];
+                        const hasFlip = existing.some((p) => p.kind === 'flip');
+                        patchBlock({
+                          dynamicParams: hasFlip
+                            ? existing.filter((p) => p.kind !== 'flip')
+                            : [...existing, { id: createId('dynp'), kind: 'flip', label: 'Flip X/Y', axis: 'x', options: ['Normal', 'Flipped'] }],
+                        });
+                      }}
+                      className={`px-2 py-0.5 rounded border text-[10px] ${
+                        (activeDef.dynamicParams || []).some((p) => p.kind === 'flip')
+                          ? 'bg-[#0c293a] border-[#38bdf8] text-[#7dd3fc]'
+                          : 'bg-[#0e1116] border-[#333c4d] text-[#94a3b8]'
+                      }`}
+                    >
+                      + Flip Action
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const existing = activeDef.dynamicParams || [];
+                        const hasLinear = existing.some((p) => p.kind === 'linear');
+                        patchBlock({
+                          dynamicParams: hasLinear
+                            ? existing.filter((p) => p.kind !== 'linear')
+                            : [...existing, { id: createId('dynp'), kind: 'linear', label: 'Stretch Scale', axis: 'x', minVal: 0.25, maxVal: 5, value: 1 }],
+                        });
+                      }}
+                      className={`px-2 py-0.5 rounded border text-[10px] ${
+                        (activeDef.dynamicParams || []).some((p) => p.kind === 'linear')
+                          ? 'bg-[#0c293a] border-[#38bdf8] text-[#7dd3fc]'
+                          : 'bg-[#0e1116] border-[#333c4d] text-[#94a3b8]'
+                      }`}
+                    >
+                      + Stretch Action
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(activeDef.visibilityStates || []).map((vs) => (
+                    <span
+                      key={vs}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] border ${
+                        activeDef.activeVisibilityState === vs
+                          ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-white'
+                          : 'bg-[#0e1116] border-[#2c3545] text-[#cbd5e1]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => patchBlock({ activeVisibilityState: vs })}
+                        className="hover:underline"
+                        title="Set preview/default visibility state"
+                      >
+                        {vs}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextStates = (activeDef.visibilityStates || []).filter((s) => s !== vs);
+                          patchBlock({
+                            visibilityStates: nextStates,
+                            activeVisibilityState:
+                              activeDef.activeVisibilityState === vs ? nextStates[0] : activeDef.activeVisibilityState,
+                          });
+                        }}
+                        className="text-[#fca5a5] hover:text-white"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                  <div className="flex items-center gap-1 ml-auto">
+                    <input
+                      type="text"
+                      value={newVisState}
+                      onChange={(e) => setNewVisState(e.target.value)}
+                      placeholder="New visibility state..."
+                      className="w-36 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-0.5 text-[10.5px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = newVisState.trim();
+                        if (!clean) return;
+                        const nextStates = Array.from(new Set([...(activeDef.visibilityStates || []), clean]));
+                        patchBlock({
+                          visibilityStates: nextStates,
+                          activeVisibilityState: activeDef.activeVisibilityState || clean,
+                        });
+                        setNewVisState('');
+                      }}
+                      className="px-2 py-0.5 rounded bg-[#233246] hover:bg-[#2d415c] text-[#7dd3fc] text-[10.5px]"
+                    >
+                      + State
+                    </button>
+                  </div>
+                </div>
+
+                {(activeDef.visibilityStates || []).length > 0 && activeDef.entities.length > 0 && (
+                  <div className="max-h-24 overflow-y-auto cad-scroll space-y-1 bg-[#0e1116] border border-[#232b38] rounded p-1.5">
+                    {activeDef.entities.slice(0, 18).map((be, idx) => (
+                      <div key={be.id} className="flex items-center justify-between gap-2 text-[10.5px] px-1">
+                        <span className="font-mono-cad text-[#cbd5e1] truncate">
+                          #{idx + 1} {be.type.toUpperCase()}
+                        </span>
+                        <select
+                          value={be.layerId.startsWith('VIS_') ? be.layerId.slice(4) : '__ALL__'}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const nextLayerId = val === '__ALL__' ? '0' : `VIS_${val}`;
+                            patchBlock({
+                              entities: activeDef.entities.map((item) =>
+                                item.id === be.id ? { ...item, layerId: nextLayerId } : item
+                              ),
+                            });
+                          }}
+                          className="bg-[#161c26] border border-[#2f394a] rounded px-1.5 py-0.5 text-[10px] text-[#7dd3fc]"
+                        >
+                          <option value="__ALL__">Visible in ALL States</option>
+                          {(activeDef.visibilityStates || []).map((vs) => (
+                            <option key={vs} value={vs}>
+                              Only in "{vs}"
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {mode === 'wblock' && (
               <div className="border-t border-[#262d3b] pt-2.5 flex items-center justify-between gap-2">
