@@ -24,6 +24,7 @@ import {
   type ToolbarId,
 } from '../engine/toolbarConfig';
 import type { RecentFileEntry } from '../engine/storage';
+import { isLightHexColor } from '../engine/renderer';
 import type {
   Cad3DViewPreset,
   Cad3DVisualStyle,
@@ -194,14 +195,25 @@ interface TopChromeProps {
   onToggleImageTransparency?: () => void;
 }
 
-const renderLightMenuIcon = (item: MenuItemDef) => {
+const renderMenuIcon = (item: MenuItemDef, isLightMenu: boolean) => {
   if (item.checked) {
-    return <Check size={12} className="text-[#0284c7] stroke-[2.6]" />;
+    return (
+      <Check
+        size={12}
+        className={isLightMenu ? 'text-[#0369a1] stroke-[2.8]' : 'text-[#38bdf8] stroke-[2.6]'}
+      />
+    );
   }
   if (!item.icon) return null;
   if (item.isCadIcon) {
     return (
-      <span className="w-4 h-4 rounded-xs bg-[#222833] flex items-center justify-center shrink-0">
+      <span
+        className={`w-4 h-4 rounded-xs flex items-center justify-center shrink-0 border ${
+          isLightMenu
+            ? 'bg-[#1e2633] border-[#334155]'
+            : 'bg-[#11151d] border-[#334155]/70'
+        }`}
+      >
         {item.icon}
       </span>
     );
@@ -328,6 +340,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   const wsBtnRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const searchWrapRef = useRef<HTMLDivElement | null>(null);
+  const isLightMenu = isLightHexColor(doc.settings.backgroundColor || '');
 
   const searchResults = useMemo(() => {
     const q = toolSearch.trim();
@@ -1826,17 +1839,37 @@ export const TopChrome: React.FC<TopChromeProps> = ({
     const flipSub2Left = subLeft + subWidth + 200 > vw;
     const sub2Left = flipSub2Left ? Math.max(4, subLeft - 200) : subLeft + subWidth - 2;
 
+    const menuSurfaceCls = isLightMenu
+      ? 'bg-[#ffffff] border-[#cbd5e1] shadow-[0_12px_30px_rgba(15,23,42,0.22)] text-[#0f172a]'
+      : 'bg-[#1a1f28] border-[#3e485b] shadow-[0_14px_38px_rgba(0,0,0,0.62)] text-[#e2e8f0]';
+    const dividerCls = isLightMenu ? 'border-[#e2e8f0]' : 'border-[#2d3544]';
+    const itemActiveCls = isLightMenu
+      ? 'bg-[#bfdbfe] text-[#0f172a]'
+      : 'bg-[#38bdf8]/20 text-white';
+    const itemIdleCls = isLightMenu
+      ? 'text-[#0f172a] hover:bg-[#dbeafe] hover:text-[#0f172a]'
+      : 'text-[#e2e8f0] hover:bg-[#2a3342] hover:text-white';
+    const iconCls = isLightMenu ? 'text-[#0f172a]' : 'text-[#f1f5f9]';
+    const chevronCls = isLightMenu ? 'text-[#334155]' : 'text-[#cbd5e1]';
+    const shortcutCls = isLightMenu ? 'text-[#475569]' : 'text-[#94a3b8]';
+    const phoneSub1Cls = isLightMenu
+      ? 'bg-[#f1f5f9] border-y border-[#cbd5e1]'
+      : 'bg-[#161b23] border-y border-[#2d3544]';
+    const phoneSub2Cls = isLightMenu
+      ? 'bg-[#e2e8f0] border-y border-[#cbd5e1]'
+      : 'bg-[#12161d] border-y border-[#2a3240]';
+
     return (
       <div
         style={{ left: clampedLeft, top: Math.min(openMenu.top, vh - 180), width: dropdownWidth }}
-        className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 max-h-[84vh] overflow-y-auto text-[#1e242d] cad-anim-menu"
+        className={`fixed z-50 border rounded-xs py-1 max-h-[84vh] overflow-y-auto cad-scroll cad-anim-menu ${menuSurfaceCls}`}
       >
         {items.map((item, idx) => {
           const hasSub = Boolean(item.submenu && item.submenu.length > 0);
           const isSubOpen = openSubIdx === idx && hasSub;
           return (
             <React.Fragment key={`${item.label}_${idx}`}>
-              {item.divider && <div className="my-1 mx-2 border-t border-[#d8dde6]" />}
+              {item.divider && <div className={`my-1 mx-2 border-t ${dividerCls}`} />}
               <button
                 type="button"
                 disabled={item.disabled}
@@ -1856,19 +1889,17 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                   item.action?.();
                 }}
                 className={`w-full px-2.5 py-[4px] text-left text-[11.5px] flex items-center gap-2 transition-colors ${
-                  isSubOpen
-                    ? 'bg-[#cfe2fa] text-[#0f172a]'
-                    : 'text-[#1e242d] hover:bg-[#d6e7fb] hover:text-[#0f172a]'
+                  isSubOpen ? itemActiveCls : itemIdleCls
                 } disabled:opacity-40 disabled:pointer-events-none`}
               >
-                <span className="w-4 h-4 flex items-center justify-center text-[#334155] shrink-0">
-                  {renderLightMenuIcon(item)}
+                <span className={`w-4 h-4 flex items-center justify-center shrink-0 ${iconCls}`}>
+                  {renderMenuIcon(item, isLightMenu)}
                 </span>
                 <span className="flex-1 truncate">{item.label}</span>
                 {hasSub ? (
-                  <ChevronRight size={12} className="text-[#475569] shrink-0" />
+                  <ChevronRight size={12} className={`${chevronCls} shrink-0`} />
                 ) : item.shortcut ? (
-                  <span className="text-[10px] font-mono-cad text-[#64748b] shrink-0">
+                  <span className={`text-[10px] font-mono-cad shrink-0 ${shortcutCls}`}>
                     {item.shortcut}
                   </span>
                 ) : null}
@@ -1876,7 +1907,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
 
               {isSubOpen && activeSubItem?.submenu && (
                 isPhone ? (
-                  <div className="bg-[#e8ecf2] border-y border-[#cbd5e1] py-0.5 pl-6 pr-1">
+                  <div className={`${phoneSub1Cls} py-0.5 pl-6 pr-1`}>
                     {activeSubItem.submenu.map((sub, sIdx) => {
                       const hasSub2 = Boolean(sub.submenu && sub.submenu.length > 0);
                       const isSub2Open = openSub2Idx === sIdx && hasSub2;
@@ -1893,24 +1924,24 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                               closeAllMenus();
                               sub.action?.();
                             }}
-                            className="w-full px-2 py-1.5 text-left text-[11px] text-[#1e242d] hover:bg-[#cfe2fa] flex items-center justify-between gap-2"
+                            className={`w-full px-2 py-1.5 text-left text-[11px] flex items-center justify-between gap-2 ${itemIdleCls}`}
                           >
                             <span className="flex items-center gap-2 truncate">
-                              <span className="w-4 h-4 flex items-center justify-center text-[#334155] shrink-0">
-                                {renderLightMenuIcon(sub)}
+                              <span className={`w-4 h-4 flex items-center justify-center shrink-0 ${iconCls}`}>
+                                {renderMenuIcon(sub, isLightMenu)}
                               </span>
                               <span className="truncate">{sub.label}</span>
                             </span>
                             {hasSub2 ? (
-                              <ChevronRight size={11} className="text-[#475569] shrink-0" />
+                              <ChevronRight size={11} className={`${chevronCls} shrink-0`} />
                             ) : sub.shortcut ? (
-                              <span className="text-[10px] font-mono-cad text-[#64748b] shrink-0">
+                              <span className={`text-[10px] font-mono-cad shrink-0 ${shortcutCls}`}>
                                 {sub.shortcut}
                               </span>
                             ) : null}
                           </button>
                           {isSub2Open && sub.submenu && (
-                            <div className="bg-[#dfe5ee] border-y border-[#cbd5e1] py-0.5 pl-5 pr-1">
+                            <div className={`${phoneSub2Cls} py-0.5 pl-5 pr-1`}>
                               {sub.submenu.map((sub2, s2Idx) => (
                                 <button
                                   key={`${sub2.label}_${s2Idx}`}
@@ -1920,16 +1951,16 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                                     closeAllMenus();
                                     sub2.action?.();
                                   }}
-                                  className="w-full px-2 py-1.5 text-left text-[11px] text-[#1e242d] hover:bg-[#cfe2fa] flex items-center justify-between gap-2"
+                                  className={`w-full px-2 py-1.5 text-left text-[11px] flex items-center justify-between gap-2 ${itemIdleCls}`}
                                 >
                                   <span className="flex items-center gap-2 truncate">
-                                    <span className="w-4 h-4 flex items-center justify-center text-[#334155] shrink-0">
-                                      {renderLightMenuIcon(sub2)}
+                                    <span className={`w-4 h-4 flex items-center justify-center shrink-0 ${iconCls}`}>
+                                      {renderMenuIcon(sub2, isLightMenu)}
                                     </span>
                                     <span className="truncate">{sub2.label}</span>
                                   </span>
                                   {sub2.shortcut && (
-                                    <span className="text-[10px] font-mono-cad text-[#64748b] shrink-0">
+                                    <span className={`text-[10px] font-mono-cad shrink-0 ${shortcutCls}`}>
                                       {sub2.shortcut}
                                     </span>
                                   )}
@@ -1949,14 +1980,14 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                         top: subTop,
                         width: subWidth,
                       }}
-                      className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 max-h-[80vh] overflow-y-auto text-[#1e242d] cad-anim-menu"
+                      className={`fixed z-50 border rounded-xs py-1 max-h-[80vh] overflow-y-auto cad-scroll cad-anim-menu ${menuSurfaceCls}`}
                     >
                       {activeSubItem.submenu.map((sub, sIdx) => {
                         const hasSub2 = Boolean(sub.submenu && sub.submenu.length > 0);
                         const isSub2Open = openSub2Idx === sIdx && hasSub2;
                         return (
                           <React.Fragment key={`${sub.label}_${sIdx}`}>
-                            {sub.divider && <div className="my-1 mx-2 border-t border-[#d8dde6]" />}
+                            {sub.divider && <div className={`my-1 mx-2 border-t ${dividerCls}`} />}
                             <button
                               type="button"
                               onMouseDown={(e) => e.preventDefault()}
@@ -1973,19 +2004,17 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                                 sub.action?.();
                               }}
                               className={`w-full px-2.5 py-[4px] text-left text-[11.5px] flex items-center gap-2 transition-colors ${
-                                isSub2Open
-                                  ? 'bg-[#cfe2fa] text-[#0f172a]'
-                                  : 'text-[#1e242d] hover:bg-[#d6e7fb] hover:text-[#0f172a]'
+                                isSub2Open ? itemActiveCls : itemIdleCls
                               }`}
                             >
-                              <span className="w-4 h-4 flex items-center justify-center text-[#334155] shrink-0">
-                                {renderLightMenuIcon(sub)}
+                              <span className={`w-4 h-4 flex items-center justify-center shrink-0 ${iconCls}`}>
+                                {renderMenuIcon(sub, isLightMenu)}
                               </span>
                               <span className="flex-1 truncate">{sub.label}</span>
                               {hasSub2 ? (
-                                <ChevronRight size={12} className="text-[#475569] shrink-0" />
+                                <ChevronRight size={12} className={`${chevronCls} shrink-0`} />
                               ) : sub.shortcut ? (
-                                <span className="text-[10px] font-mono-cad text-[#64748b] shrink-0">
+                                <span className={`text-[10px] font-mono-cad shrink-0 ${shortcutCls}`}>
                                   {sub.shortcut}
                                 </span>
                               ) : null}
@@ -2001,11 +2030,11 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                           top: Math.min(subTop + Math.min((openSub2Idx ?? 0) * 24, 240), vh - 200),
                           width: 200,
                         }}
-                        className="fixed z-50 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-[0_8px_24px_rgba(0,0,0,0.45)] py-1 max-h-[75vh] overflow-y-auto text-[#1e242d] cad-anim-menu"
+                        className={`fixed z-50 border rounded-xs py-1 max-h-[75vh] overflow-y-auto cad-scroll cad-anim-menu ${menuSurfaceCls}`}
                       >
                         {activeSub2Item.submenu.map((sub2, s2Idx) => (
                           <React.Fragment key={`${sub2.label}_${s2Idx}`}>
-                            {sub2.divider && <div className="my-1 mx-2 border-t border-[#d8dde6]" />}
+                            {sub2.divider && <div className={`my-1 mx-2 border-t ${dividerCls}`} />}
                             <button
                               type="button"
                               onMouseDown={(e) => e.preventDefault()}
@@ -2014,14 +2043,14 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                                 closeAllMenus();
                                 sub2.action?.();
                               }}
-                              className="w-full px-2.5 py-[4px] text-left text-[11.5px] text-[#1e242d] hover:bg-[#d6e7fb] hover:text-[#0f172a] flex items-center gap-2"
+                              className={`w-full px-2.5 py-[4px] text-left text-[11.5px] flex items-center gap-2 ${itemIdleCls}`}
                             >
-                              <span className="w-4 h-4 flex items-center justify-center text-[#334155] shrink-0">
-                                {renderLightMenuIcon(sub2)}
+                              <span className={`w-4 h-4 flex items-center justify-center shrink-0 ${iconCls}`}>
+                                {renderMenuIcon(sub2, isLightMenu)}
                               </span>
                               <span className="flex-1 truncate">{sub2.label}</span>
                               {sub2.shortcut && (
-                                <span className="text-[10px] font-mono-cad text-[#64748b] shrink-0">
+                                <span className={`text-[10px] font-mono-cad shrink-0 ${shortcutCls}`}>
                                   {sub2.shortcut}
                                 </span>
                               )}
@@ -2043,9 +2072,11 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   const renderMenuBarStrip = (compactPhone = false) => (
     <nav
       aria-label="AutoCAD Classic Menu Bar"
-      className={`flex flex-nowrap items-center justify-between gap-x-2 px-1.5 bg-[#20242c] border-b border-[#303643] shrink-0 overflow-x-auto no-scrollbar ${
-        compactPhone ? 'h-[28px] text-[11.5px]' : 'h-[23px] text-[11.5px]'
-      }`}
+      className={`flex flex-nowrap items-center justify-between gap-x-2 px-1.5 border-b shrink-0 overflow-x-auto no-scrollbar ${
+        isLightMenu
+          ? 'bg-[#eef2f6] border-[#cbd5e1]'
+          : 'bg-[#20242c] border-[#303643]'
+      } ${compactPhone ? 'h-[28px] text-[11.5px]' : 'h-[23px] text-[11.5px]'}`}
     >
       <div className="flex flex-nowrap items-center gap-0.5 min-w-0">
         {Object.keys(activeMenus).map((menuName) => {
@@ -2071,9 +2102,13 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                 }
               }}
               className={`px-2 py-0.5 rounded-xs border transition-colors whitespace-nowrap shrink-0 ${
-                isOpen
-                  ? 'bg-[#364153] border-[#52627c] text-white'
-                  : 'border-transparent text-[#d5dae3] hover:bg-[#2d3340] hover:border-[#424b5e] hover:text-white'
+                isLightMenu
+                  ? isOpen
+                    ? 'bg-[#bfdbfe] border-[#60a5fa] text-[#0f172a]'
+                    : 'border-transparent text-[#0f172a] hover:bg-[#dbeafe] hover:border-[#93c5fd] hover:text-[#0f172a]'
+                  : isOpen
+                    ? 'bg-[#364153] border-[#52627c] text-white'
+                    : 'border-transparent text-[#e2e8f0] hover:bg-[#2d3340] hover:border-[#424b5e] hover:text-white'
               }`}
             >
               {menuName}
@@ -2087,7 +2122,11 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={onToggleCleanScreen}
-          className="px-2 py-0.5 rounded-xs text-[10.5px] bg-[#38bdf8]/20 border border-[#38bdf8]/50 text-[#7dd3fc] hover:text-white whitespace-nowrap shrink-0"
+          className={`px-2 py-0.5 rounded-xs text-[10.5px] border whitespace-nowrap shrink-0 ${
+            isLightMenu
+              ? 'bg-[#dbeafe] border-[#60a5fa] text-[#0369a1] hover:text-[#0f172a]'
+              : 'bg-[#38bdf8]/20 border-[#38bdf8]/50 text-[#7dd3fc] hover:text-white'
+          }`}
         >
           Exit Clean Screen (Ctrl+0)
         </button>
@@ -2432,7 +2471,13 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             </div>
 
             {toolSearchFocused && searchResults.length > 0 && (
-              <div className="absolute right-0 top-full mt-1 z-50 w-64 bg-[#f4f5f7] border border-[#b4bcc8] rounded-xs shadow-2xl py-1 text-[#1e242d] cad-anim-menu">
+              <div
+                className={`absolute right-0 top-full mt-1 z-50 w-64 border rounded-xs py-1 cad-anim-menu ${
+                  isLightMenu
+                    ? 'bg-[#ffffff] border-[#cbd5e1] shadow-[0_12px_30px_rgba(15,23,42,0.22)] text-[#0f172a]'
+                    : 'bg-[#1a1f28] border-[#3e485b] shadow-[0_14px_38px_rgba(0,0,0,0.62)] text-[#e2e8f0]'
+                }`}
+              >
                 {searchResults.map((cmd, idx) => (
                   <button
                     key={cmd.id}
@@ -2440,14 +2485,24 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => runToolSearch(cmd.id)}
                     className={`w-full px-2.5 py-1 text-left text-[11px] flex items-center justify-between gap-2 ${
-                      idx === toolSearchIdx ? 'bg-[#cfe2fa] text-[#0f172a]' : 'hover:bg-[#d6e7fb]'
+                      isLightMenu
+                        ? idx === toolSearchIdx
+                          ? 'bg-[#bfdbfe] text-[#0f172a]'
+                          : 'hover:bg-[#dbeafe]'
+                        : idx === toolSearchIdx
+                          ? 'bg-[#38bdf8]/20 text-white'
+                          : 'hover:bg-[#2a3342]'
                     }`}
                   >
                     <span className="flex items-center gap-2 truncate">
-                      <span className="font-semibold text-[#0284c7]">{cmd.id}</span>
-                      <span className="text-[#334155] truncate">{cmd.label}</span>
+                      <span className={`font-semibold ${isLightMenu ? 'text-[#0369a1]' : 'text-[#38bdf8]'}`}>
+                        {cmd.id}
+                      </span>
+                      <span className={`truncate ${isLightMenu ? 'text-[#1e293b]' : 'text-[#e2e8f0]'}`}>
+                        {cmd.label}
+                      </span>
                     </span>
-                    <span className="text-[10px] font-mono-cad text-[#64748b] shrink-0">
+                    <span className={`text-[10px] font-mono-cad shrink-0 ${isLightMenu ? 'text-[#475569]' : 'text-[#94a3b8]'}`}>
                       {cmd.aliases[0]}
                     </span>
                   </button>

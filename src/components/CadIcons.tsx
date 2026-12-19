@@ -356,14 +356,14 @@ export const CadToolIcon: React.FC<{
       return (
         <svg {...p}>
           <path d="M5 19V11A6 6 0 0 1 11 5H19" stroke="#38bdf8" strokeWidth="1.8" />
-          <path d="M5 11V5H11" stroke="#64748b" strokeWidth="1.2" strokeDasharray="2 2" />
+          <path d="M5 11V5H11" stroke="#94a3b8" strokeWidth="1.2" strokeDasharray="2 2" />
         </svg>
       );
     case 'CHAMFER':
       return (
         <svg {...p}>
           <polyline points="5,19 5,11 11,5 19,5" stroke="#38bdf8" strokeWidth="1.8" />
-          <path d="M5 11V5H11" stroke="#64748b" strokeWidth="1.2" strokeDasharray="2 2" />
+          <path d="M5 11V5H11" stroke="#94a3b8" strokeWidth="1.2" strokeDasharray="2 2" />
         </svg>
       );
     case 'STRETCH':
@@ -393,7 +393,7 @@ export const CadToolIcon: React.FC<{
     case 'EXPLODE':
       return (
         <svg {...p}>
-          <rect x="6" y="6" width="12" height="12" stroke="#64748b" strokeWidth="1.2" strokeDasharray="2 2" />
+          <rect x="6" y="6" width="12" height="12" stroke="#94a3b8" strokeWidth="1.2" strokeDasharray="2 2" />
           <line x1="4" y1="4" x2="8" y2="8" stroke="#f59e0b" strokeWidth="1.6" />
           <line x1="20" y1="4" x2="16" y2="8" stroke="#f59e0b" strokeWidth="1.6" />
           <line x1="4" y1="20" x2="8" y2="16" stroke="#f59e0b" strokeWidth="1.6" />
@@ -1216,8 +1216,8 @@ export const CadToolIcon: React.FC<{
     case 'HIDEOBJECTS':
       return (
         <svg {...p}>
-          <circle cx="12" cy="10" r="5" stroke="#64748b" strokeWidth="1.5" strokeDasharray="2.5 2" />
-          <path d="M9.5 15H14.5M10 18H14" stroke="#64748b" strokeWidth="1.5" />
+          <circle cx="12" cy="10" r="5" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="2.5 2" />
+          <path d="M9.5 15H14.5M10 18H14" stroke="#94a3b8" strokeWidth="1.5" />
           <line x1="5" y1="19" x2="19" y2="5" stroke="#f87171" strokeWidth="1.7" />
         </svg>
       );
@@ -1624,8 +1624,8 @@ export const CadToolIcon: React.FC<{
       return (
         <svg {...p}>
           <rect x="4" y="4" width="16" height="16" stroke="#38bdf8" strokeWidth="1.6" />
-          <line x1="4" y1="12" x2="20" y2="12" stroke="#64748b" strokeWidth="1.2" />
-          <line x1="12" y1="4" x2="12" y2="20" stroke="#64748b" strokeWidth="1.2" />
+          <line x1="4" y1="12" x2="20" y2="12" stroke="#94a3b8" strokeWidth="1.2" />
+          <line x1="12" y1="4" x2="12" y2="20" stroke="#94a3b8" strokeWidth="1.2" />
         </svg>
       );
     case 'UI_MODE_3D':
@@ -1787,8 +1787,8 @@ export const CadToolIcon: React.FC<{
     case 'INTERSECT':
       return (
         <svg {...p}>
-          <rect x="4" y="8" width="10" height="11" stroke="#64748b" strokeWidth="1.3" strokeDasharray="2 2" />
-          <rect x="10" y="4" width="10" height="11" stroke="#64748b" strokeWidth="1.3" strokeDasharray="2 2" />
+          <rect x="4" y="8" width="10" height="11" stroke="#94a3b8" strokeWidth="1.3" strokeDasharray="2 2" />
+          <rect x="10" y="4" width="10" height="11" stroke="#94a3b8" strokeWidth="1.3" strokeDasharray="2 2" />
           <rect x="10" y="8" width="4" height="7" stroke="#38bdf8" strokeWidth="1.7" fill="rgba(56,189,248,0.35)" />
         </svg>
       );
@@ -1977,7 +1977,7 @@ export const CadToolIcon: React.FC<{
     case 'UI_SYMBOL_SKETCH':
       return (
         <svg {...p}>
-          <rect x="4" y="4" width="16" height="16" stroke="#64748b" strokeWidth="1.2" strokeDasharray="2 1.5" />
+          <rect x="4" y="4" width="16" height="16" stroke="#94a3b8" strokeWidth="1.2" strokeDasharray="2 1.5" />
           <path d="M7 16L17 6M14 6H17V9" stroke="#38bdf8" strokeWidth="1.7" />
           <circle cx="8" cy="15" r="2" fill="#f59e0b" />
         </svg>
@@ -2418,7 +2418,7 @@ export const CadToolIcon: React.FC<{
     case 'ARRAYPATH':
       return (
         <svg {...p}>
-          <path d="M4 18Q12 6 20 14" stroke="#64748b" strokeWidth="1.4" strokeDasharray="2 2" />
+          <path d="M4 18Q12 6 20 14" stroke="#94a3b8" strokeWidth="1.4" strokeDasharray="2 2" />
           <rect x="4" y="15" width="3" height="3" fill="#38bdf8" />
           <rect x="10.5" y="9" width="3" height="3" fill="#38bdf8" />
           <rect x="17" y="11" width="3" height="3" fill="#34d399" />
@@ -2614,7 +2614,7 @@ export const CadToolIcon: React.FC<{
         <svg {...p}>
           <polyline points="3,14 8,10 14,13 21,8" stroke="#34d399" strokeWidth="1.7" />
           <line x1="3" y1="12" x2="21" y2="12" stroke="#f87171" strokeWidth="1.6" strokeDasharray="3 1.5" />
-          <rect x="3" y="4" width="18" height="16" stroke="#475569" strokeWidth="1" />
+          <rect x="3" y="4" width="18" height="16" stroke="#94a3b8" strokeWidth="1" />
         </svg>
       );
     case 'TIN_SURFACE':
