@@ -127,6 +127,8 @@ export type CadCommandId =
   | 'ANIPATH'
   | 'UCSICON'
   | 'CLEANSCREEN'
+  | 'UIMANAGER'
+  | 'LOCKUI'
   | 'VISUALSTYLES'
   | 'CANNOSCALE'
   | 'MVIEW'
@@ -308,6 +310,27 @@ export type CadCommandId =
   | 'TXTEXP'
   | 'FLATTEN'
   | 'TCOUNT'
+  | 'XLIST'
+  | 'ATTOUT'
+  | 'ATTIN'
+  | 'BLOCKREPLACE'
+  | 'TCASE'
+  | 'TJUST'
+  | 'TORIENT'
+  | 'TXT2MTXT'
+  | 'TEXTMASK'
+  | 'TEXTUNMASK'
+  | 'TCIRCLE'
+  | 'VPSYNC'
+  | 'VPSCALE'
+  | 'LAYOUTMERGE'
+  | 'DIMREASSOC'
+  | 'DIMEX'
+  | 'GETSEL'
+  | 'FASTSEL'
+  | 'PROPULATE'
+  | 'SHOWURLS'
+  | 'ABOUTEXPRESS'
   // Extended Dimension & GD&T
   | 'DIMJOGGED'
   | 'TOLERANCE'
@@ -1807,6 +1830,22 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     steps: ['Press Ctrl+0 or run CLEANSCREEN to toggle full-canvas Clean Screen mode.'],
   },
   {
+    id: 'UIMANAGER',
+    aliases: ['UIARCH', 'UILAYOUT', 'PANELMANAGER'],
+    category: 'view',
+    label: 'UI Architecture & Panels',
+    description: 'Opens live controls for showing, hiding, docking, reordering, expanding, and tuning all UI elements',
+    steps: ['Run UIMANAGER to toggle panels, toolbars, command line docking, live sliders, and cross-tab sync.'],
+  },
+  {
+    id: 'LOCKUI',
+    aliases: ['UILOCK'],
+    category: 'view',
+    label: 'Lock UI Layout',
+    description: 'Locks or unlocks drag-and-drop docking and reordering for toolbars, palettes, tabs, and command line',
+    steps: ['Run LOCKUI to toggle UI drag/dock lock ON or OFF.'],
+  },
+  {
     id: 'MARKUP_CALLOUT',
     aliases: ['MC', 'MARKUP'],
     category: 'draw',
@@ -3020,6 +3059,174 @@ export const COMMAND_REGISTRY: CommandDefinition[] = [
     description: 'Sequentially numbers selected text labels with prefix, suffix, start number, and step',
     steps: ['Select text entities and configure numbering sequence rule.'],
   },
+  {
+    id: 'XLIST',
+    aliases: [],
+    category: 'manage',
+    label: 'List Xref/Block Properties',
+    description: 'Displays layer, scale, rotation, nested count, and attributes for block references',
+    steps: ['Select block reference(s) and run XLIST to inspect nested properties.'],
+  },
+  {
+    id: 'ATTOUT',
+    aliases: ['ATTEX'],
+    category: 'modify',
+    label: 'Export Attribute Info',
+    description: 'Exports block attribute data as tab-separated values (TSV)',
+    steps: ['Run ATTOUT to review or download block attributes in TSV format.'],
+  },
+  {
+    id: 'ATTIN',
+    aliases: ['ATTIM'],
+    category: 'modify',
+    label: 'Import Attribute Info',
+    description: 'Updates block reference attributes from tab-separated values (TSV)',
+    steps: ['Run ATTIN to paste or import updated TSV block attributes.'],
+  },
+  {
+    id: 'BLOCKREPLACE',
+    aliases: ['BLKREP'],
+    category: 'modify',
+    label: 'Replace Block',
+    description: 'Replaces all references of one block definition with another block',
+    steps: ['Choose source and target block names to swap references.'],
+  },
+  {
+    id: 'TCASE',
+    aliases: ['TEXTCASE'],
+    category: 'modify',
+    label: 'Change Text Case',
+    description: 'Converts text to UPPERCASE, lowercase, Sentence, Title, or tOGGLE case',
+    steps: ['Select text objects (or all) and pick the target case transform.'],
+  },
+  {
+    id: 'TJUST',
+    aliases: [],
+    category: 'modify',
+    label: 'Justify Text',
+    description: 'Cycles or sets text alignment (Left, Center, Right)',
+    steps: ['Select text entities and run TJUST to justify alignment.'],
+  },
+  {
+    id: 'TORIENT',
+    aliases: [],
+    category: 'modify',
+    label: 'Rotate Text Upright',
+    description: 'Rotates upside-down text so it reads upright and legibly',
+    steps: ['Select rotated text entities and run TORIENT to orient upright.'],
+  },
+  {
+    id: 'TXT2MTXT',
+    aliases: ['T2M'],
+    category: 'modify',
+    label: 'Convert Text to MText',
+    description: 'Combines selected single-line Text objects into a single multiline MText',
+    steps: ['Select two or more Text entities and run TXT2MTXT.'],
+  },
+  {
+    id: 'TEXTMASK',
+    aliases: ['TXTMASK'],
+    category: 'modify',
+    label: 'Text Mask',
+    description: 'Places wipeout mask frames behind selected text for clear readability',
+    steps: ['Select text objects and run TEXTMASK to add wipeout masks.'],
+  },
+  {
+    id: 'TEXTUNMASK',
+    aliases: ['TXTUNMASK'],
+    category: 'modify',
+    label: 'Unmask Text',
+    description: 'Removes wipeout text masks created behind selected or all text objects',
+    steps: ['Run TEXTUNMASK to clear text wipeout masks.'],
+  },
+  {
+    id: 'TCIRCLE',
+    aliases: ['TXTCIR'],
+    category: 'draw',
+    label: 'Enclose Text with Object',
+    description: 'Encloses selected text entities with a rectangle, circle, or slot frame',
+    steps: ['Pick rectangle, circle, or slot enclosure and offset ratio.'],
+  },
+  {
+    id: 'VPSYNC',
+    aliases: [],
+    category: 'view',
+    label: 'Synchronize Viewports',
+    description: 'Synchronizes unlocked paper-space viewports to match the first viewport scale',
+    steps: ['Switch to a Paper Space layout with 2+ viewports and run VPSYNC.'],
+  },
+  {
+    id: 'VPSCALE',
+    aliases: [],
+    category: 'view',
+    label: 'List Viewport Scale',
+    description: 'Reports the active paper-space viewport scale ratio to the command line',
+    steps: ['Select or activate a paper-space viewport and run VPSCALE.'],
+  },
+  {
+    id: 'LAYOUTMERGE',
+    aliases: [],
+    category: 'view',
+    label: 'Merge Layout',
+    description: 'Merges viewports from other paper-space layouts into the active layout',
+    steps: ['Switch to the destination paper layout and run LAYOUTMERGE.'],
+  },
+  {
+    id: 'DIMREASSOC',
+    aliases: ['DIMRESET'],
+    category: 'dimension',
+    label: 'Reset Dim Text Value',
+    description: 'Removes manual dimension text overrides so live measurements display',
+    steps: ['Select dimensions (or all) and run DIMREASSOC.'],
+  },
+  {
+    id: 'DIMEX',
+    aliases: [],
+    category: 'dimension',
+    label: 'Export Dimension Styles',
+    description: 'Exports current drawing dimension styles to a JSON file',
+    steps: ['Run DIMEX to download the dimension styles configuration.'],
+  },
+  {
+    id: 'GETSEL',
+    aliases: [],
+    category: 'manage',
+    label: 'Get Selection Set',
+    description: 'Selects all entities matching the layer and object type of current selection',
+    steps: ['Select one or more seed objects and run GETSEL.'],
+  },
+  {
+    id: 'FASTSEL',
+    aliases: ['FSEL'],
+    category: 'manage',
+    label: 'Fast Select Connected',
+    description: 'Selects all entities touching or connected to the selected object(s)',
+    steps: ['Select a seed object and run FASTSEL to chain connected geometry.'],
+  },
+  {
+    id: 'PROPULATE',
+    aliases: [],
+    category: 'manage',
+    label: 'Export Drawing Properties',
+    description: 'Exports drawing metadata, unit info, and object counts as JSON',
+    steps: ['Run PROPULATE to download a drawing properties snapshot.'],
+  },
+  {
+    id: 'SHOWURLS',
+    aliases: ['REPURLS'],
+    category: 'manage',
+    label: 'Show / Replace URLs',
+    description: 'Lists all entity hyperlinks and allows bulk find-and-replace',
+    steps: ['Run SHOWURLS to view, zoom to, or update entity hyperlinks.'],
+  },
+  {
+    id: 'ABOUTEXPRESS',
+    aliases: [],
+    category: 'view',
+    label: 'About Express Tools',
+    description: 'Shows overview of available Express Tools utilities',
+    steps: ['Run ABOUTEXPRESS to view the Express Tools summary dialog.'],
+  },
   // Extended Dimension & GD&T
   {
     id: 'DIMJOGGED',
@@ -3611,6 +3818,8 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   ANIPATH: 'ANIPATH',
   UCSICON: 'UCSICON',
   CLEANSCREEN: 'CLEAN',
+  UIMANAGER: 'UI MGR',
+  LOCKUI: 'LOCKUI',
   MARKUP_CALLOUT: 'CALLOUT',
   MARKUP_HIGHLIGHT: 'HILITE',
   MARKUP_STAMP: 'STAMP',
@@ -3714,6 +3923,27 @@ const CURSOR_BADGE_MAP: Partial<Record<CadCommandId, string>> = {
   TXTEXP: 'EXP TEXT',
   FLATTEN: 'FLATTEN',
   TCOUNT: 'TCOUNT',
+  XLIST: 'XLIST',
+  ATTOUT: 'ATTOUT',
+  ATTIN: 'ATTIN',
+  BLOCKREPLACE: 'BLKREP',
+  TCASE: 'TCASE',
+  TJUST: 'TJUST',
+  TORIENT: 'TORIENT',
+  TXT2MTXT: 'TXT2MTXT',
+  TEXTMASK: 'TXTMASK',
+  TEXTUNMASK: 'UNMASK',
+  TCIRCLE: 'TCIRCLE',
+  VPSYNC: 'VPSYNC',
+  VPSCALE: 'VPSCALE',
+  LAYOUTMERGE: 'MERGE LAY',
+  DIMREASSOC: 'DIMRESET',
+  DIMEX: 'DIMEX',
+  GETSEL: 'GETSEL',
+  FASTSEL: 'FASTSEL',
+  PROPULATE: 'PROPS EX',
+  SHOWURLS: 'URLS',
+  ABOUTEXPRESS: 'EXPRESS',
   DIMJOGGED: 'JOG RAD',
   TOLERANCE: 'GD&T',
   DIMBREAK: 'DIM BREAK',

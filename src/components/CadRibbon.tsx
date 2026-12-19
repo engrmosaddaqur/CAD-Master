@@ -38,14 +38,23 @@ export type RibbonTabId =
   | 'Home'
   | 'Insert'
   | 'Annotate'
+  | 'Modify'
+  | 'Analyze'
   | 'Parametric'
   | 'View'
   | 'Manage'
   | 'Output'
+  | 'Survey'
+  | 'Rail'
+  | 'Transparent'
+  | 'InfraWorks'
   | '3D Modeling'
   | 'Civil 3D'
   | 'Express Tools'
   | 'Collaborate'
+  | 'Help'
+  | 'Add-ins'
+  | 'Featured Apps'
   | 'Layout'
   | 'Layout Tools';
 
@@ -116,6 +125,8 @@ interface CadRibbonProps {
   onOpenMultiViewport?: () => void;
   moduleMode?: WorkspaceModuleMode;
   isWorld3dWorkspace?: boolean;
+  civilToolspaceOpen?: boolean;
+  onToggleCivilToolspace?: () => void;
   onChangeModuleMode?: (mode: WorkspaceModuleMode) => void;
   onRequestView3dPreset?: (preset: Cad3DViewPreset) => void;
   onLayoutAction?: (action: LayoutRibbonAction) => void;
@@ -142,6 +153,26 @@ const BASE_RIBBON_TABS: RibbonTabId[] = [
   'Civil 3D',
   'Express Tools',
   'Collaborate',
+];
+
+const CIVIL3D_RIBBON_TABS: RibbonTabId[] = [
+  'Home',
+  'Insert',
+  'Annotate',
+  'Modify',
+  'Analyze',
+  'View',
+  'Manage',
+  'Output',
+  'Survey',
+  'Rail',
+  'Transparent',
+  'InfraWorks',
+  'Collaborate',
+  'Help',
+  'Add-ins',
+  'Express Tools',
+  'Featured Apps',
 ];
 
 const CONTEXTUAL_LAYOUT_TABS: RibbonTabId[] = ['Layout', 'Layout Tools'];
@@ -218,6 +249,8 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
   onOpenMultiViewport,
   moduleMode = '2d',
   isWorld3dWorkspace = false,
+  civilToolspaceOpen = true,
+  onToggleCivilToolspace,
   onChangeModuleMode,
   onRequestView3dPreset,
   onLayoutAction,
@@ -229,10 +262,12 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
   const activeTextStyle = doc.textStyles.find((t) => t.id === doc.activeTextStyleId) || doc.textStyles[0];
   const activeMLeaderStyle =
     doc.mleaderStyles?.find((s) => s.id === doc.activeMLeaderStyleId) || doc.mleaderStyles?.[0];
-  const visibleRibbonTabs = useMemo(
-    () => (isModelSpace ? BASE_RIBBON_TABS : [...BASE_RIBBON_TABS, ...CONTEXTUAL_LAYOUT_TABS]),
-    [isModelSpace]
-  );
+  const visibleRibbonTabs = useMemo(() => {
+    if (isWorld3dWorkspace) {
+      return isModelSpace ? CIVIL3D_RIBBON_TABS : [...CIVIL3D_RIBBON_TABS, ...CONTEXTUAL_LAYOUT_TABS];
+    }
+    return isModelSpace ? BASE_RIBBON_TABS : [...BASE_RIBBON_TABS, ...CONTEXTUAL_LAYOUT_TABS];
+  }, [isModelSpace, isWorld3dWorkspace]);
   const blockNames = useMemo(() => Object.keys(doc.blocks || {}).sort(), [doc.blocks]);
   const annoScales = useMemo(
     () => (doc.annoScaleList && doc.annoScaleList.length > 0 ? doc.annoScaleList : DEFAULT_ANNO_SCALES),
@@ -459,6 +494,224 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
   );
 
   const panels: RibbonPanelDef[] = useMemo(() => {
+    if (activeTab === 'Home' && isWorld3dWorkspace) {
+      const civilCfg = doc.settings.civil3dWorld;
+      const terrainActive = civilCfg?.showTerrainSurface !== false;
+      const corridorActive = civilCfg?.showCorridor3d !== false;
+      const TinyIconBtn = ({
+        icon,
+        title,
+        active = false,
+        onClick,
+      }: {
+        icon: React.ReactNode;
+        title: string;
+        active?: boolean;
+        onClick: () => void;
+      }) => (
+        <button
+          type="button"
+          title={title}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={onClick}
+          className={`w-[20px] h-[20px] flex items-center justify-center rounded-xs border transition-colors ${
+            active
+              ? 'bg-[#38bdf8]/25 border-[#38bdf8] text-white'
+              : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#dce3ed]'
+          }`}
+        >
+          {icon}
+        </button>
+      );
+      return [
+        {
+          id: 'c3d-home-palettes',
+          title: 'Palettes',
+          expandedWidth: 68,
+          collapsedWidth: 56,
+          collapsedIcon: <CadToolIcon command="UI_DESIGN_CENTER" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch h-full">
+              <LargeBtn
+                icon={<CadToolIcon command="UI_DESIGN_CENTER" size={24} />}
+                label="Toolspace"
+                active={civilToolspaceOpen}
+                onClick={() => (onToggleCivilToolspace ? onToggleCivilToolspace() : onTogglePanelTab('civil3d'))}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-home-explore',
+          title: 'Explore',
+          expandedWidth: 74,
+          collapsedWidth: 56,
+          collapsedIcon: <CadToolIcon command="SAMPLE_WORLD3D" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch h-full">
+              <LargeBtn
+                icon={<CadToolIcon command="SAMPLE_WORLD3D" size={24} />}
+                label="Explorer"
+                onClick={() => onTogglePanelTab('explorer')}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-home-ground',
+          title: 'Create Ground Data',
+          expandedWidth: 108,
+          collapsedWidth: 58,
+          collapsedIcon: <CadToolIcon command="TIN_SURFACE" size={22} />,
+          renderContent: () => (
+            <div className="flex flex-col justify-between py-0.5 h-full">
+              <MiniBtn icon={<CadToolIcon command="COGOIMPORT" size={12} />} label="Points" active={activeCommand === 'COGOIMPORT'} onClick={() => runCmd('COGOIMPORT')} />
+              <MiniBtn icon={<CadToolIcon command="TIN_SURFACE" size={12} />} label="Surfaces" active={terrainActive} onClick={() => runCmd('TIN_SURFACE')} />
+              <MiniBtn icon={<CadToolIcon command="GEOGRAPHICLOCATION" size={12} />} label="Traverse" onClick={() => runCmd('GEOGRAPHICLOCATION')} />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-home-design',
+          title: 'Create Design',
+          expandedWidth: 360,
+          collapsedWidth: 68,
+          collapsedIcon: <CadToolIcon command="CIVILALIGNMENT" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-2 h-full py-0.5">
+              <div className="flex flex-col justify-between">
+                <MiniBtn icon={<CadToolIcon command="PLINE" size={12} />} label="Parcel" onClick={() => runCmd('PLINE')} />
+                <MiniBtn icon={<CadToolIcon command="SPLINE" size={12} />} label="Feature Line" onClick={() => runCmd('SPLINE')} />
+                <MiniBtn icon={<CadToolIcon command="SAMPLE_WORLD3D" size={12} />} label="Grading" onClick={() => runCmd('SAMPLE_WORLD3D')} />
+              </div>
+              <div className="flex flex-col justify-between">
+                <MiniBtn icon={<CadToolIcon command="CIVILALIGNMENT" size={12} />} label="Alignment" active={activeCommand === 'CIVILALIGNMENT'} onClick={() => runCmd('CIVILALIGNMENT')} />
+                <MiniBtn icon={<CadToolIcon command="CIVILPROFILE" size={12} />} label="Profile" active={activeCommand === 'CIVILPROFILE'} onClick={() => runCmd('CIVILPROFILE')} />
+                <MiniBtn icon={<CadToolIcon command="CORRIDOR_3D" size={12} />} label="Corridor" active={corridorActive} onClick={() => runCmd('CORRIDOR_3D')} />
+              </div>
+              <div className="flex flex-col justify-between">
+                <MiniBtn icon={<CadToolIcon command="INTERSECT" size={12} />} label="Intersections" onClick={() => runCmd('INTERSECT')} />
+                <MiniBtn icon={<CadToolIcon command="BOX" size={12} />} label="Assembly" onClick={() => runCmd('BOX')} />
+                <MiniBtn icon={<CadToolIcon command="CYLINDER" size={12} />} label="Pipe Network" onClick={() => runCmd('CYLINDER')} />
+              </div>
+              <div className="flex flex-col justify-between">
+                <MiniBtn icon={<CadToolIcon command="CIRCLE" size={12} />} label="Pond" onClick={() => runCmd('CIRCLE')} />
+                <MiniBtn icon={<CadToolIcon command="RECTANG" size={12} />} label="Underground" onClick={() => runCmd('RECTANG')} />
+                <MiniBtn icon={<CadToolIcon command="EXTRUDE" size={12} />} label="Channel" onClick={() => runCmd('EXTRUDE')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-home-views',
+          title: 'Profile & Section Views',
+          expandedWidth: 118,
+          collapsedWidth: 60,
+          collapsedIcon: <CadToolIcon command="CIVILPROFILE" size={22} />,
+          renderContent: () => (
+            <div className="flex flex-col justify-between py-0.5 h-full">
+              <MiniBtn icon={<CadToolIcon command="CIVILPROFILE" size={12} />} label="Profile View" onClick={() => runCmd('CIVILPROFILE')} />
+              <MiniBtn icon={<CadToolIcon command="LINE" size={12} />} label="Sample Lines" onClick={() => runCmd('LINE')} />
+              <MiniBtn icon={<CadToolIcon command="SECTIONPLANE" size={12} />} label="Section Views" active={Boolean(doc.settings.sectionPlane3d?.enabled)} onClick={() => runCmd('SECTIONPLANE')} />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-home-draw',
+          title: 'Draw',
+          expandedWidth: 110,
+          collapsedWidth: 52,
+          collapsedIcon: <CadToolIcon command="LINE" size={22} />,
+          renderContent: () => (
+            <div className="grid grid-cols-3 gap-0.5 content-center h-full">
+              <TinyIconBtn icon={<CadToolIcon command="LINE" size={13} />} title="Line" active={activeCommand === 'LINE'} onClick={() => runCmd('LINE')} />
+              <TinyIconBtn icon={<CadToolIcon command="PLINE" size={13} />} title="Polyline" active={activeCommand === 'PLINE'} onClick={() => runCmd('PLINE')} />
+              <TinyIconBtn icon={<CadToolIcon command="CIRCLE" size={13} />} title="Circle" active={activeCommand === 'CIRCLE'} onClick={() => runCmd('CIRCLE')} />
+              <TinyIconBtn icon={<CadToolIcon command="ARC" size={13} />} title="Arc" active={activeCommand === 'ARC'} onClick={() => runCmd('ARC')} />
+              <TinyIconBtn icon={<CadToolIcon command="RECTANG" size={13} />} title="Rectangle" active={activeCommand === 'RECTANG'} onClick={() => runCmd('RECTANG')} />
+              <TinyIconBtn icon={<CadToolIcon command="SPLINE" size={13} />} title="Spline" active={activeCommand === 'SPLINE'} onClick={() => runCmd('SPLINE')} />
+              <TinyIconBtn icon={<CadToolIcon command="HATCH" size={13} />} title="Hatch" active={activeCommand === 'HATCH'} onClick={() => runCmd('HATCH')} />
+              <TinyIconBtn icon={<CadToolIcon command="POINT" size={13} />} title="Point" active={activeCommand === 'POINT'} onClick={() => runCmd('POINT')} />
+              <TinyIconBtn icon={<CadToolIcon command="TEXT" size={13} />} title="Text" active={activeCommand === 'TEXT'} onClick={() => runCmd('TEXT')} />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-home-modify',
+          title: 'Modify',
+          expandedWidth: 190,
+          collapsedWidth: 54,
+          collapsedIcon: <CadToolIcon command="MOVE" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full py-0.5">
+              <div className="flex flex-col justify-between">
+                <MiniBtn icon={<CadToolIcon command="MOVE" size={12} />} label="Move" active={activeCommand === 'MOVE'} onClick={() => runCmd('MOVE')} />
+                <MiniBtn icon={<CadToolIcon command="COPY" size={12} />} label="Copy" active={activeCommand === 'COPY'} onClick={() => runCmd('COPY')} />
+                <MiniBtn icon={<CadToolIcon command="STRETCH" size={12} />} label="Stretch" active={activeCommand === 'STRETCH'} onClick={() => runCmd('STRETCH')} />
+              </div>
+              <div className="flex flex-col justify-between">
+                <MiniBtn icon={<CadToolIcon command="ROTATE" size={12} />} label="Rotate" active={activeCommand === 'ROTATE'} onClick={() => runCmd('ROTATE')} />
+                <MiniBtn icon={<CadToolIcon command="MIRROR" size={12} />} label="Mirror" active={activeCommand === 'MIRROR'} onClick={() => runCmd('MIRROR')} />
+                <MiniBtn icon={<CadToolIcon command="SCALE" size={12} />} label="Scale" active={activeCommand === 'SCALE'} onClick={() => runCmd('SCALE')} />
+              </div>
+              <div className="flex flex-col justify-between">
+                <MiniBtn icon={<CadToolIcon command="TRIM" size={12} />} label="Trim" active={activeCommand === 'TRIM'} onClick={() => runCmd('TRIM')} />
+                <MiniBtn icon={<CadToolIcon command="FILLET" size={12} />} label="Fillet" active={activeCommand === 'FILLET'} onClick={() => runCmd('FILLET')} />
+                <MiniBtn icon={<CadToolIcon command="ARRAY" size={12} />} label="Array" active={activeCommand === 'ARRAY'} onClick={() => runCmd('ARRAY')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-home-layers',
+          title: 'Layers',
+          expandedWidth: 162,
+          collapsedWidth: 56,
+          collapsedIcon: <CadToolIcon command="LAYER" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <LargeBtn
+                icon={<CadToolIcon command="LAYER" size={22} />}
+                label="Layers"
+                active={showRightPanels && activeRightTab === 'layers'}
+                onClick={() => onTogglePanelTab('layers')}
+              />
+              <div className="flex flex-col justify-between py-0.5 min-w-0">
+                <select
+                  value={doc.activeLayerId}
+                  onChange={(e) => onSetActiveLayer(e.target.value)}
+                  className="h-[19px] max-w-[92px] px-1 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white"
+                >
+                  {doc.layers.map((l) => (
+                    <option key={l.id} value={l.id}>{l.name}</option>
+                  ))}
+                </select>
+                <MiniBtn icon={<CadToolIcon command="LAYMCUR" size={12} />} label="Make Cur" onClick={() => runCmd('LAYMCUR')} />
+                <MiniBtn icon={<CadToolIcon command="MATCHPROP" size={12} />} label="Match" onClick={() => runCmd('MATCHPROP')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-home-clipboard',
+          title: 'Clipboard',
+          expandedWidth: 82,
+          collapsedWidth: 52,
+          collapsedIcon: <CadToolIcon command="PASTECLIP" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="PASTECLIP" size={22} />} label="Paste" onClick={() => onEditAction('paste_clip')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <TinyIconBtn icon={<CadToolIcon command="CUTCLIP" size={12} />} title="Cut" onClick={() => onEditAction('cut_clip')} />
+                <TinyIconBtn icon={<CadToolIcon command="COPYCLIP" size={12} />} title="Copy" onClick={() => onEditAction('copy_clip')} />
+                <TinyIconBtn icon={<CadToolIcon command="MATCHPROP" size={12} />} title="Match Properties" onClick={() => runCmd('MATCHPROP')} />
+              </div>
+            </div>
+          ),
+        },
+      ];
+    }
+
     if (activeTab === 'Home') {
       return [
         {
@@ -3275,6 +3528,96 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
       ];
     }
 
+    if (activeTab === 'Modify') {
+      return [
+        {
+          id: 'c3d-mod-core',
+          title: 'Modify Objects',
+          expandedWidth: 260,
+          collapsedWidth: 56,
+          collapsedIcon: <CadToolIcon command="MOVE" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="MOVE" size={22} />} label="Move" active={activeCommand === 'MOVE'} onClick={() => runCmd('MOVE')} />
+              <LargeBtn icon={<CadToolIcon command="COPY" size={22} />} label="Copy" active={activeCommand === 'COPY'} onClick={() => runCmd('COPY')} />
+              <LargeBtn icon={<CadToolIcon command="ROTATE" size={22} />} label="Rotate" active={activeCommand === 'ROTATE'} onClick={() => runCmd('ROTATE')} />
+              <div className="flex flex-col justify-between py-0.5 pl-1">
+                <MiniBtn icon={<CadToolIcon command="TRIM" size={12} />} label="Trim" onClick={() => runCmd('TRIM')} />
+                <MiniBtn icon={<CadToolIcon command="EXTEND" size={12} />} label="Extend" onClick={() => runCmd('EXTEND')} />
+                <MiniBtn icon={<CadToolIcon command="OFFSET" size={12} />} label="Offset" onClick={() => runCmd('OFFSET')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-mod-civil',
+          title: 'Design Cleanup',
+          expandedWidth: 190,
+          collapsedWidth: 56,
+          collapsedIcon: <CadToolIcon command="FLATTEN" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="OVERKILL" size={22} />} label="Overkill" onClick={() => runCmd('OVERKILL')} />
+              <LargeBtn icon={<CadToolIcon command="FLATTEN" size={22} />} label="Flatten" onClick={() => runCmd('FLATTEN')} />
+              <div className="flex flex-col justify-between py-0.5 pl-1">
+                <MiniBtn icon={<CadToolIcon command="FILLET" size={12} />} label="Fillet" onClick={() => runCmd('FILLET')} />
+                <MiniBtn icon={<CadToolIcon command="EXPLODE" size={12} />} label="Explode" onClick={() => runCmd('EXPLODE')} />
+              </div>
+            </div>
+          ),
+        },
+      ];
+    }
+
+    if (
+      activeTab === 'Analyze' ||
+      activeTab === 'Survey' ||
+      activeTab === 'Rail' ||
+      activeTab === 'Transparent' ||
+      activeTab === 'InfraWorks' ||
+      activeTab === 'Help' ||
+      activeTab === 'Add-ins' ||
+      activeTab === 'Featured Apps'
+    ) {
+      return [
+        {
+          id: 'c3d-ctx-primary',
+          title: `${activeTab} Tools`,
+          expandedWidth: 320,
+          collapsedWidth: 66,
+          collapsedIcon: <CadToolIcon command="TIN_SURFACE" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="COGOIMPORT" size={22} />} label="Points" onClick={() => runCmd('COGOIMPORT')} />
+              <LargeBtn icon={<CadToolIcon command="TIN_SURFACE" size={22} />} label="TIN Surf" onClick={() => runCmd('TIN_SURFACE')} />
+              <LargeBtn icon={<CadToolIcon command="CIVILALIGNMENT" size={22} />} label="Alignment" onClick={() => runCmd('CIVILALIGNMENT')} />
+              <LargeBtn icon={<CadToolIcon command="CIVILPROFILE" size={22} />} label="Profile" onClick={() => runCmd('CIVILPROFILE')} />
+              <LargeBtn icon={<CadToolIcon command="CORRIDOR_3D" size={22} />} label="Corridor" onClick={() => runCmd('CORRIDOR_3D')} />
+              <LargeBtn icon={<CadToolIcon command="SAMPLE_WORLD3D" size={22} />} label="3D Site" onClick={() => runCmd('SAMPLE_WORLD3D')} />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ctx-inquiry',
+          title: 'Inquiry & Analysis',
+          expandedWidth: 196,
+          collapsedWidth: 56,
+          collapsedIcon: <CadToolIcon command="DIST" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="DIST" size={22} />} label="Measure" onClick={() => runCmd('DIST')} />
+              <LargeBtn icon={<CadToolIcon command="AREA" size={22} />} label="Area" onClick={() => runCmd('AREA')} />
+              <div className="flex flex-col justify-between py-0.5 pl-1">
+                <MiniBtn icon={<CadToolIcon command="SECTIONPLANE" size={12} />} label="Section" onClick={() => runCmd('SECTIONPLANE')} />
+                <MiniBtn icon={<CadToolIcon command="GEOGRAPHICLOCATION" size={12} />} label="Geo Coord" onClick={() => runCmd('GEOGRAPHICLOCATION')} />
+                <MiniBtn icon={<CadToolIcon command="UI_GUIDE" size={12} />} label="Guide" onClick={() => onOpenModal('tool_guide')} />
+              </div>
+            </div>
+          ),
+        },
+      ];
+    }
+
     return [];
   }, [
     activeTab,
@@ -3302,6 +3645,9 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
     doc.settings.sectionPlane3d?.enabled,
     moduleMode,
     isModelSpace,
+    isWorld3dWorkspace,
+    civilToolspaceOpen,
+    onToggleCivilToolspace,
     openMenu?.id,
     selectedCount,
     showFileTabs,

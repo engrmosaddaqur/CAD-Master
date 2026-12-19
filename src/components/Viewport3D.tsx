@@ -351,8 +351,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
   const [dockExpanded, setDockExpanded] = useState(true);
-  const [activePresetLabel, setActivePresetLabel] = useState<string>('SW Isometric');
-  const [compassDeg, setCompassDeg] = useState<number>(45);
+  const [activePresetLabel, setActivePresetLabel] = useState<string>(() =>
+    isWorld3dWorkspace ? 'Top' : 'SW Isometric'
+  );
+  const isWorld3dMountRef = useRef(isWorld3dWorkspace);
+  isWorld3dMountRef.current = isWorld3dWorkspace;
+  const [compassDeg, setCompassDeg] = useState<number>(() => (isWorld3dWorkspace ? 0 : 45));
   const [terrainProbe, setTerrainProbe] = useState<{
     easting: number;
     northing: number;
@@ -872,9 +876,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     });
     ro.observe(container);
 
-    // Frame initial camera cleanly on mount
+    // Frame initial camera cleanly on mount (Top View in 3D World / Civil 3D mode)
     initialFramedRef.current = true;
-    applyViewPreset('sw_iso', true);
+    applyViewPreset(isWorld3dMountRef.current ? 'top' : 'sw_iso', true);
 
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
@@ -998,7 +1002,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     const civilSettings = resolveCivil3DSettings(doc);
     const hasCivilData = cogo.length >= 3 || alignments.length > 0;
 
-    if (isWorld3dWorkspace) {
+    if (isWorld3dWorkspace && visualStyle3d === 'wireframe_3d') {
+      scene.background = new THREE.Color('#212830');
+      scene.fog = null;
+    } else if (isWorld3dWorkspace) {
       scene.background = new THREE.Color('#162235');
       scene.fog = new THREE.FogExp2('#162235', 0.0011);
     } else {
@@ -1035,11 +1042,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       if (corridor) civilGroup.add(corridor);
     }
 
-    const totalCivilCount = cogo.length + alignments.length;
-    if (prevCivilCountRef.current === 0 && totalCivilCount > 0 && hasCivilData) {
-      applyViewPreset('sw_iso', false);
-    }
-    prevCivilCountRef.current = totalCivilCount;
+    prevCivilCountRef.current = cogo.length + alignments.length;
 
     scheduleRender();
   }, [
@@ -1047,7 +1050,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     doc.civilAlignments,
     doc.settings.civil3dWorld,
     isWorld3dWorkspace,
-    applyViewPreset,
+    visualStyle3d,
     scheduleRender,
   ]);
 
@@ -1283,7 +1286,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         mode="3d"
         moduleMode={isSplitPane ? 'split' : '3d'}
         viewLabel={activePresetLabel}
-        visualStyleLabel={STYLE_3D_OPTIONS.find((s) => s.id === visualStyle3d)?.label || 'Realistic'}
+        visualStyleLabel={
+          isWorld3dWorkspace && visualStyle3d === 'wireframe_3d'
+            ? '2D Wireframe'
+            : STYLE_3D_OPTIONS.find((s) => s.id === visualStyle3d)?.label || 'Realistic'
+        }
         visualStyle2d={doc.settings.visualStyle || '2d_wireframe'}
         visualStyle3d={visualStyle3d}
         projection3d={projection3d}
@@ -1305,7 +1312,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         onOpenMultiViewport={onOpenMultiViewport}
         onOpenNamedViews={onOpenNamedViews}
         onOpenVisualStyles={onOpenVisualStyles}
-        onZoomExtents={() => applyViewPreset('sw_iso')}
+        onZoomExtents={() =>
+          applyViewPreset(isWorld3dWorkspace && visualStyle3d === 'wireframe_3d' ? 'top' : 'sw_iso')
+        }
       />
 
       {/* Civil 3D Terrain Surface Elevation Probe (live cursor readout on TIN hover) */}

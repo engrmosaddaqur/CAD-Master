@@ -68,6 +68,7 @@ export interface SingleToolbarConfig {
   floatY?: number;
   floatOrientation?: ToolbarFloatOrientation;
   layoutVersion?: number;
+  order?: number;
   toolOrder: CadCommandId[];
   hiddenToolIds: CadCommandId[];
 }
@@ -583,6 +584,7 @@ export function loadPanelDockConfig(defaultVisible = true): WorkspacePanelDockCo
     const activeTab: DockingPanelTab =
       parsed.activeTab === 'layers' ||
       parsed.activeTab === 'properties' ||
+      parsed.activeTab === 'civil3d' ||
       parsed.activeTab === 'blocks' ||
       parsed.activeTab === 'groups' ||
       parsed.activeTab === 'xrefs' ||

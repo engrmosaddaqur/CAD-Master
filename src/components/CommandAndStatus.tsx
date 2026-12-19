@@ -14,6 +14,12 @@ import {
   RotateCcw,
   Lock,
   Unlock,
+  GripVertical,
+  SlidersHorizontal,
+  PanelBottom,
+  PanelTop,
+  ExternalLink,
+  X,
 } from 'lucide-react';
 import { getCommandSuggestions, resolveCommandInput } from '../engine/commands';
 import { formatLinearValue, getUnitDefinition } from '../engine/units';
@@ -191,6 +197,22 @@ interface CommandAndStatusProps {
   onChangeViewportScale?: (modelScale: number) => void;
   onToggleViewportLock?: () => void;
   onToggleViewportMaximize?: () => void;
+  commandLineDock?: 'bottom' | 'top' | 'floating';
+  commandLineExpanded?: boolean;
+  commandLineHeight?: number;
+  commandLineFloatX?: number;
+  commandLineFloatY?: number;
+  commandLineFloatWidth?: number;
+  onChangeCommandLineDock?: (dock: 'bottom' | 'top' | 'floating') => void;
+  onToggleCommandLineExpanded?: () => void;
+  onChangeCommandLineHeight?: (height: number) => void;
+  onStartDragCommandLine?: (clientX: number, clientY: number, grabOffsetX: number, grabOffsetY: number) => void;
+  onChangeCommandLineFloatWidth?: (width: number) => void;
+  onToggleCommandLineVisible?: () => void;
+  locked?: boolean;
+  onToggleLockUi?: () => void;
+  showStatusBar?: boolean;
+  onOpenUiManager?: () => void;
 }
 
 type StatusMenuId = 'snap' | 'polar' | 'osnap' | 'anno' | 'vpScale' | 'visual' | 'units' | 'zoom' | 'workspace' | 'isolate' | 'customize';
@@ -248,7 +270,24 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   onChangeViewportScale,
   onToggleViewportLock,
   onToggleViewportMaximize,
+  commandLineDock = 'bottom',
+  commandLineExpanded,
+  commandLineHeight = 132,
+  commandLineFloatX = 120,
+  commandLineFloatY = 420,
+  commandLineFloatWidth = 680,
+  onChangeCommandLineDock,
+  onToggleCommandLineExpanded,
+  onChangeCommandLineHeight,
+  onStartDragCommandLine,
+  onChangeCommandLineFloatWidth,
+  onToggleCommandLineVisible,
+  locked = false,
+  onToggleLockUi,
+  showStatusBar = true,
+  onOpenUiManager,
 }) => {
+  const cmdBarRef = useRef<HTMLDivElement | null>(null);
   const [input, setInput] = useState('');
   const [historyIdx, setHistoryIdx] = useState(-1);
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
@@ -845,139 +884,381 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
     );
   };
 
+  const effectiveExpanded =
+    commandLineExpanded !== undefined ? commandLineExpanded : historyDrawerOpen;
+  const toggleCmdExpanded = () => {
+    if (onToggleCommandLineExpanded) {
+      onToggleCommandLineExpanded();
+    } else {
+      setHistoryDrawerOpen((v) => !v);
+    }
+  };
+
+  const startCmdResizeY = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!onChangeCommandLineHeight || (e.button !== 0 && e.pointerType === 'mouse')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startY = e.clientY;
+    const startH = commandLineHeight;
+    const isTop = commandLineDock === 'top';
+    let rafId = 0;
+    let pending = startH;
+    const flush = () => {
+      rafId = 0;
+      onChangeCommandLineHeight(Math.max(72, Math.min(360, Math.round(pending))));
+    };
+    const onMove = (ev: PointerEvent) => {
+      const delta = isTop ? ev.clientY - startY : startY - ev.clientY;
+      pending = startH + delta;
+      if (!rafId) rafId = window.requestAnimationFrame(flush);
+    };
+    const onUp = () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      onChangeCommandLineHeight(Math.max(72, Math.min(360, Math.round(pending))));
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const startCmdDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (locked || !onStartDragCommandLine || (e.button !== 0 && e.pointerType === 'mouse')) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const rect = cmdBarRef.current?.getBoundingClientRect();
+    const ox = rect ? Math.max(12, Math.min(rect.width - 12, startX - rect.left)) : 40;
+    const oy = rect ? Math.max(8, Math.min(rect.height - 8, startY - rect.top)) : 12;
+    let started = false;
+    const onMove = (ev: PointerEvent) => {
+      if (started) return;
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 5) {
+        started = true;
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        onStartDragCommandLine(ev.clientX, ev.clientY, ox, oy);
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const isCmdFloating = commandLineDock === 'floating';
+  const isCmdTop = commandLineDock === 'top';
+  const commandContainerStyle: React.CSSProperties | undefined = isCmdFloating
+    ? {
+        position: 'fixed',
+        left: Math.max(8, commandLineFloatX),
+        top: Math.max(40, commandLineFloatY),
+        width: Math.min(commandLineFloatWidth, typeof window !== 'undefined' ? window.innerWidth - 16 : commandLineFloatWidth),
+        zIndex: 42,
+      }
+    : isCmdTop
+      ? {
+          position: 'fixed',
+          left: 12,
+          right: 12,
+          top: 34,
+          zIndex: 35,
+        }
+      : undefined;
+
   return (
     <div className="bg-[#1b1f27] border-t border-[#343b48] select-none shrink-0 relative">
-      {/* Expandable Command History Log Drawer (AutoCAD F2 / chevron style) */}
-      {showCommandLine && historyDrawerOpen && (
-        <div className="absolute bottom-full left-0 right-0 z-30 max-h-44 overflow-y-auto cad-scroll bg-[#171b22]/96 border-t border-[#3d4657] shadow-2xl px-3 py-1.5 font-mono-cad text-[11px] space-y-0.5">
-          {logs.slice(-14).map((entry) => (
-            <div
-              key={entry.id}
-              className={
-                entry.kind === 'error'
-                  ? 'text-[#f87171]'
-                  : entry.kind === 'command'
-                    ? 'text-[#38bdf8]'
-                    : entry.kind === 'prompt'
-                      ? 'text-[#fde68a]'
-                      : 'text-[#cbd5e1]'
-              }
-            >
-              {entry.text}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Autocomplete Popup */}
-      {showCommandLine && suggestions.length > 0 && (
-        <div className="absolute bottom-full left-2 mb-1 z-40 w-72 bg-[#1e232d] border border-[#3d4657] rounded shadow-xl overflow-hidden">
-          {suggestions.map((cmd, idx) => {
-            const isActiveRow = idx === activeSuggestionIdx;
-            return (
-              <button
-                key={cmd.id}
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onMouseEnter={() => {
-                  setSelectedSuggestionIdx(idx);
-                  setSuggestionNavigated(true);
-                }}
-                onClick={() => {
-                  setInput('');
-                  setSuggestionNavigated(false);
-                  onSubmitInput(cmd.id);
-                  inputRef.current?.focus();
-                }}
-                className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between border-b border-[#2a303c] last:border-0 transition-colors ${
-                  isActiveRow
-                    ? 'bg-[#2c3442] border-l-2 border-l-[#38bdf8]'
-                    : 'hover:bg-[#252c38]'
-                }`}
-              >
-                <div>
-                  <span className="font-semibold text-[#38bdf8]">{cmd.id}</span>
-                  <span className="text-[#94a3b8] ml-2">{cmd.label}</span>
-                </div>
-                <span className="text-[10px] font-mono-cad text-[#64748b]">
-                  {cmd.aliases[0] || cmd.id}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Active Command Input Bar */}
+      {/* Dockable / Draggable / Resizable / Expandable Command Line */}
       {showCommandLine && (
         <div
-          onClick={() => inputRef.current?.focus()}
-          className="flex items-center gap-2 px-2.5 py-1 bg-[#171b22] border-b border-[#2d3340] cursor-text"
+          ref={cmdBarRef}
+          style={commandContainerStyle}
+          data-command-dock={commandLineDock}
+          className={
+            isCmdFloating
+              ? 'bg-[#171b22]/96 border border-[#4a5568] rounded shadow-2xl overflow-visible'
+              : isCmdTop
+                ? 'bg-[#171b22]/96 border border-[#3d4657] rounded shadow-2xl overflow-visible'
+                : 'relative'
+          }
         >
-          <span className="px-1.5 py-0.5 rounded-xs bg-[#232935] border border-[#384152] font-mono-cad text-[10px] font-bold text-[#38bdf8] shrink-0">
-            &gt;_
-          </span>
-          <span className="font-mono-cad text-[11px] font-semibold text-[#cbd5e1] whitespace-nowrap shrink-0">
-            {activeCommand ? `${activeCommand}:` : 'Type a command'}
-          </span>
-          {activeCommand && (
-            <span className="text-[11px] text-[#e2e8f0] truncate max-w-[36vw]">
-              {activePrompt}
-            </span>
+          {/* Vertical Resize Handle (Bottom / Floating docked) */}
+          {effectiveExpanded && !isCmdTop && onChangeCommandLineHeight && (
+            <div
+              onPointerDown={startCmdResizeY}
+              title="Drag to resize command history height"
+              className="h-1.5 w-full cursor-ns-resize bg-[#222834] hover:bg-[#38bdf8]/60 transition-colors flex items-center justify-center"
+            >
+              <span className="w-8 h-0.5 rounded bg-[#4b5568]" />
+            </div>
           )}
-          {promptOptions && promptOptions.length > 0 && (
-            <div className="flex items-center gap-1 shrink-0">
-              {promptOptions.map((opt) => (
-                <button
-                  key={opt.value + opt.label}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    e.currentTarget.blur();
-                    onSubmitInput(opt.value);
-                  }}
-                  className="px-1.5 py-0.5 text-[10px] font-medium bg-[#2a313e] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#fde68a] border border-[#3e4758] rounded transition-colors whitespace-nowrap"
+
+          {/* Expandable Command History Log Drawer (inline or overlay) */}
+          {effectiveExpanded && (
+            <div
+              style={{ height: commandLineHeight }}
+              className={`overflow-y-auto cad-scroll bg-[#14181f]/98 px-3 py-1.5 font-mono-cad text-[11px] space-y-0.5 ${
+                isCmdTop ? 'order-3 border-t border-[#2d3340]' : 'border-b border-[#2d3340]'
+              }`}
+            >
+              {logs.slice(-40).map((entry) => (
+                <div
+                  key={entry.id}
+                  className={
+                    entry.kind === 'error'
+                      ? 'text-[#f87171]'
+                      : entry.kind === 'command'
+                        ? 'text-[#38bdf8]'
+                        : entry.kind === 'prompt'
+                          ? 'text-[#fde68a]'
+                          : 'text-[#cbd5e1]'
+                  }
                 >
-                  {opt.label}
-                </button>
+                  {entry.text}
+                </div>
               ))}
             </div>
           )}
-          <input
-            ref={inputRef}
-            type="text"
-            value={input}
-            onChange={handleInputChange}
-            onKeyDown={handleKeyDown}
-            placeholder={
-              activeCommand
-                ? 'Coordinate (500,200 or @300<45), distance, or Enter'
-                : 'LINE, L, CIRCLE, MOVE, DLI, OP, Z...'
-            }
-            className="flex-1 min-w-0 bg-transparent text-xs font-mono-cad text-white placeholder-[#64748b] focus:outline-none"
-          />
-          {!compact && latestLog && !activeCommand && latestLog.kind === 'error' && (
-            <span className="text-[10.5px] font-mono-cad text-[#f87171] truncate max-w-[30vw] shrink-0">
-              {latestLog.text}
-            </span>
+
+          {/* Autocomplete Popup */}
+          {suggestions.length > 0 && (
+            <div
+              className={`absolute left-2 z-40 w-72 bg-[#1e232d] border border-[#3d4657] rounded shadow-xl overflow-hidden ${
+                isCmdTop ? 'top-full mt-1' : 'bottom-full mb-1'
+              }`}
+            >
+              {suggestions.map((cmd, idx) => {
+                const isActiveRow = idx === activeSuggestionIdx;
+                return (
+                  <button
+                    key={cmd.id}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseEnter={() => {
+                      setSelectedSuggestionIdx(idx);
+                      setSuggestionNavigated(true);
+                    }}
+                    onClick={() => {
+                      setInput('');
+                      setSuggestionNavigated(false);
+                      onSubmitInput(cmd.id);
+                      inputRef.current?.focus();
+                    }}
+                    className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between border-b border-[#2a303c] last:border-0 transition-colors ${
+                      isActiveRow
+                        ? 'bg-[#2c3442] text-white'
+                        : 'hover:bg-[#252c38]'
+                    }`}
+                  >
+                    <div>
+                      <span className="font-semibold text-[#38bdf8]">{cmd.id}</span>
+                      <span className="text-[#94a3b8] ml-2">{cmd.label}</span>
+                    </div>
+                    <span className="text-[10px] font-mono-cad text-[#64748b]">
+                      {cmd.aliases[0] || cmd.id}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           )}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              e.stopPropagation();
-              setHistoryDrawerOpen((v) => !v);
-            }}
-            title={historyDrawerOpen ? 'Hide Command History' : 'Expand Command History'}
-            className="p-0.5 rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#2a313e] shrink-0"
+
+          {/* Active Command Input Bar */}
+          <div
+            onClick={() => inputRef.current?.focus()}
+            className={`flex items-center gap-1.5 px-2 py-1 bg-[#171b22] cursor-text ${
+              !isCmdFloating && !isCmdTop ? 'border-b border-[#2d3340]' : ''
+            }`}
           >
-            {historyDrawerOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
-          </button>
+            {/* Drag Handle for Docking / Floating Command Line */}
+            {onStartDragCommandLine && (
+              <div
+                onPointerDown={startCmdDrag}
+                onClick={(e) => e.stopPropagation()}
+                title={
+                  locked
+                    ? 'Command Line locked (LOCKUI)'
+                    : 'Drag Command Line to dock Bottom, Top, or Float'
+                }
+                className={`p-0.5 rounded-xs shrink-0 ${
+                  locked
+                    ? 'text-[#f59e0b]/80 cursor-default'
+                    : 'text-[#64748b] hover:text-white cursor-grab active:cursor-grabbing'
+                }`}
+              >
+                {locked ? <Lock size={11} /> : <GripVertical size={12} />}
+              </div>
+            )}
+            <span className="px-1.5 py-0.5 rounded-xs bg-[#232935] border border-[#384152] font-mono-cad text-[10px] font-bold text-[#38bdf8] shrink-0">
+              &gt;_
+            </span>
+            <span className="font-mono-cad text-[11px] font-semibold text-[#cbd5e1] whitespace-nowrap shrink-0">
+              {activeCommand ? `${activeCommand}:` : 'Type a command'}
+            </span>
+            {activeCommand && (
+              <span className="text-[11px] text-[#e2e8f0] truncate max-w-[32vw]">
+                {activePrompt}
+              </span>
+            )}
+            {promptOptions && promptOptions.length > 0 && (
+              <div className="flex items-center gap-1 shrink-0">
+                {promptOptions.map((opt) => (
+                  <button
+                    key={opt.value + opt.label}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.currentTarget.blur();
+                      onSubmitInput(opt.value);
+                    }}
+                    className="px-1.5 py-0.5 text-[10px] font-medium bg-[#2a313e] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#fde68a] border border-[#3e4758] rounded transition-colors whitespace-nowrap"
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <input
+              ref={inputRef}
+              type="text"
+              value={input}
+              onChange={handleInputChange}
+              onKeyDown={handleKeyDown}
+              placeholder={
+                activeCommand
+                  ? 'Coordinate (500,200 or @300<45), distance, or Enter'
+                  : 'LINE, L, CIRCLE, MOVE, DLI, UIMANAGER, LOCKUI...'
+              }
+              className="flex-1 min-w-0 bg-transparent text-xs font-mono-cad text-white placeholder-[#64748b] focus:outline-none"
+            />
+            {!compact && latestLog && !activeCommand && latestLog.kind === 'error' && (
+              <span className="text-[10.5px] font-mono-cad text-[#f87171] truncate max-w-[26vw] shrink-0">
+                {latestLog.text}
+              </span>
+            )}
+            <div
+              className="flex items-center gap-0.5 shrink-0"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {onChangeCommandLineDock && !compact && (
+                <>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onChangeCommandLineDock('bottom')}
+                    title="Dock Command Line Bottom"
+                    aria-label="Dock Command Line Bottom"
+                    className={`p-0.5 rounded-xs ${
+                      commandLineDock === 'bottom'
+                        ? 'text-[#38bdf8] bg-[#253041]'
+                        : 'text-[#64748b] hover:text-white hover:bg-[#2a313e]'
+                    }`}
+                  >
+                    <PanelBottom size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onChangeCommandLineDock('floating')}
+                    title="Float Command Line"
+                    aria-label="Float Command Line"
+                    className={`p-0.5 rounded-xs ${
+                      commandLineDock === 'floating'
+                        ? 'text-[#38bdf8] bg-[#253041]'
+                        : 'text-[#64748b] hover:text-white hover:bg-[#2a313e]'
+                    }`}
+                  >
+                    <ExternalLink size={10} />
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onChangeCommandLineDock('top')}
+                    title="Dock Command Line Top"
+                    aria-label="Dock Command Line Top"
+                    className={`p-0.5 rounded-xs ${
+                      commandLineDock === 'top'
+                        ? 'text-[#38bdf8] bg-[#253041]'
+                        : 'text-[#64748b] hover:text-white hover:bg-[#2a313e]'
+                    }`}
+                  >
+                    <PanelTop size={11} />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={toggleCmdExpanded}
+                title={effectiveExpanded ? 'Collapse Command History' : 'Expand Command History'}
+                aria-label={effectiveExpanded ? 'Collapse Command History' : 'Expand Command History'}
+                aria-expanded={effectiveExpanded}
+                className="p-0.5 rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#2a313e] shrink-0"
+              >
+                {effectiveExpanded ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+              </button>
+              {onToggleCommandLineVisible && !compact && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={onToggleCommandLineVisible}
+                  title="Hide Command Line (Ctrl+9)"
+                  aria-label="Hide Command Line"
+                  className="p-0.5 rounded-xs text-[#64748b] hover:text-[#fca5a5] hover:bg-[#3a2026]"
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Vertical Resize Handle (Top-docked) */}
+          {effectiveExpanded && isCmdTop && onChangeCommandLineHeight && (
+            <div
+              onPointerDown={startCmdResizeY}
+              title="Drag to resize command history height"
+              className="h-1.5 w-full cursor-ns-resize bg-[#222834] hover:bg-[#38bdf8]/60 transition-colors flex items-center justify-center"
+            >
+              <span className="w-8 h-0.5 rounded bg-[#4b5568]" />
+            </div>
+          )}
+
+          {/* Floating Width Resize Handle */}
+          {isCmdFloating && onChangeCommandLineFloatWidth && (
+            <div
+              title="Resize floating command line width"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const startX = e.clientX;
+                const startW = commandLineFloatWidth;
+                const onMove = (ev: PointerEvent) => {
+                  onChangeCommandLineFloatWidth(Math.max(360, Math.min(1280, Math.round(startW + (ev.clientX - startX)))));
+                };
+                const onUp = () => {
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp);
+                  window.removeEventListener('pointercancel', onUp);
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+                window.addEventListener('pointercancel', onUp);
+              }}
+              className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-[#38bdf8]/50 transition-colors"
+            />
+          )}
         </div>
       )}
 
       {/* Bottom Status Bar — Assigned Right-to-Left (anchored flush right, flowing leftward like AutoCAD) */}
+      {showStatusBar && (
       <div
         role="status"
         aria-label="Drafting Status Bar"
@@ -1004,6 +1285,41 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           >
             <Menu size={13} />
           </button>
+          {onOpenUiManager && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenUiManager();
+              }}
+              title="UI Architecture & Visibility Controls (UIMANAGER)"
+              aria-label="UI Architecture & Visibility Controls"
+              className="p-1 rounded text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#2c3340] shrink-0"
+            >
+              <SlidersHorizontal size={12.5} />
+            </button>
+          )}
+          {onToggleLockUi && (
+            <button
+              type="button"
+              aria-pressed={locked}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleLockUi();
+              }}
+              title={locked ? 'Unlock UI Layout (LOCKUI)' : 'Lock UI Layout (LOCKUI)'}
+              aria-label={locked ? 'Unlock UI Layout' : 'Lock UI Layout'}
+              className={`p-1 rounded transition-colors shrink-0 ${
+                locked
+                  ? 'bg-[#f59e0b]/20 text-[#fbbf24]'
+                  : 'text-[#94a3b8] hover:text-white hover:bg-[#2c3340]'
+              }`}
+            >
+              {locked ? <Lock size={12.5} /> : <Unlock size={12.5} />}
+            </button>
+          )}
           {onToggleCleanScreen && (
             <button
               type="button"
@@ -1374,6 +1690,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Upward Portal Dropdown for Status Bar Menus */}
       <PortalDropdown

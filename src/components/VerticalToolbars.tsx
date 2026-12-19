@@ -6,6 +6,7 @@ import {
   ChevronUp,
   GripHorizontal,
   GripVertical,
+  Lock,
   RotateCw,
   SlidersHorizontal,
   X,
@@ -164,6 +165,7 @@ interface VerticalToolbarProps {
   onOpenCustomize?: (toolbarId: ToolbarId) => void;
   onUpdateConfig?: (next: SingleToolbarConfig) => void;
   onStartDragToolbar?: StartToolbarDragHandler;
+  locked?: boolean;
 }
 
 export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
@@ -178,6 +180,7 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
   onOpenCustomize,
   onUpdateConfig,
   onStartDragToolbar,
+  locked = false,
 }) => {
   const [localCollapsed, setLocalCollapsed] = useState(false);
   const [hovered, setHovered] = useState<HoveredToolState | null>(null);
@@ -255,7 +258,7 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onPointerDown={(e) => {
-              if (!toolbarId || !onStartDragToolbar) return;
+              if (locked || !toolbarId || !onStartDragToolbar) return;
               setHovered(null);
               attachDragThreshold(
                 e,
@@ -264,9 +267,14 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
                 () => toggleCollapsed()
               );
             }}
+            onDoubleClick={() => {
+              if (locked || !onUpdateConfig) return;
+              setHovered(null);
+              onUpdateConfig({ ...effectiveCfg, dock: 'floating' });
+            }}
             onClick={(e) => {
               e.currentTarget.blur();
-              if (!onStartDragToolbar) {
+              if (locked || !onStartDragToolbar) {
                 toggleCollapsed();
               }
             }}
@@ -279,12 +287,40 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
               }
             }}
             aria-label={`${displayLabel} toolbar grip`}
-            title={`Drag ${displayLabel} toolbar to move/dock · Click to ${collapsed ? 'expand' : 'collapse'} · Right-click to customize`}
-            className="flex items-center justify-center w-full h-full px-0.5 text-[#7c8aa0] hover:text-white leading-none cursor-grab active:cursor-grabbing"
+            title={
+              locked
+                ? `${displayLabel} toolbar is locked (LOCKUI) · Click to ${collapsed ? 'expand' : 'collapse'}`
+                : `Drag ${displayLabel} toolbar to move/dock/reorder · Click to ${collapsed ? 'expand' : 'collapse'} · Double-click to float`
+            }
+            className={`flex items-center justify-center w-full h-full px-0.5 leading-none ${
+              locked
+                ? 'text-[#f59e0b]/80 cursor-default'
+                : 'text-[#7c8aa0] hover:text-white cursor-grab active:cursor-grabbing'
+            }`}
           >
-            <GripHorizontal size={11} className="shrink-0" />
+            {locked ? <Lock size={10} className="shrink-0" /> : <GripHorizontal size={11} className="shrink-0" />}
           </button>
         </div>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            toggleCollapsed();
+          }}
+          title={collapsed ? `Expand ${displayLabel} Toolbar` : `Collapse ${displayLabel} Toolbar`}
+          aria-label={collapsed ? `Expand ${displayLabel} toolbar` : `Collapse ${displayLabel} toolbar`}
+          aria-expanded={!collapsed}
+          className="flex items-center justify-center h-3.5 w-full border-t border-[#292f3b] text-[#7c8aa0] hover:text-[#38bdf8] hover:bg-[#252c38] transition-colors"
+        >
+          {side === 'left' ? (
+            collapsed ? <ChevronRight size={9} /> : <ChevronLeft size={9} />
+          ) : collapsed ? (
+            <ChevronLeft size={9} />
+          ) : (
+            <ChevronRight size={9} />
+          )}
+        </button>
       </div>
 
       {collapsed ? (
@@ -397,6 +433,7 @@ export const HorizontalToolbarStrip: React.FC<{
   onUpdateConfig?: (next: SingleToolbarConfig) => void;
   dockSide?: 'top' | 'bottom';
   onStartDragToolbar?: StartToolbarDragHandler;
+  locked?: boolean;
 }> = ({
   toolbarId,
   config,
@@ -407,6 +444,7 @@ export const HorizontalToolbarStrip: React.FC<{
   onUpdateConfig,
   dockSide = 'top',
   onStartDragToolbar,
+  locked = false,
 }) => {
   const [localCollapsed, setLocalCollapsed] = useState(false);
   const [hovered, setHovered] = useState<HoveredToolState | null>(null);
@@ -448,20 +486,31 @@ export const HorizontalToolbarStrip: React.FC<{
     >
       <div
         onPointerDown={(e) => {
-          if (!onStartDragToolbar) return;
+          if (locked || !onStartDragToolbar) return;
           setHovered(null);
           attachDragThreshold(e, stripRef.current, (cx, cy, ox, oy) =>
             onStartDragToolbar(toolbarId, cx, cy, ox, oy)
           );
         }}
+        onDoubleClick={() => {
+          if (locked || !onUpdateConfig) return;
+          setHovered(null);
+          onUpdateConfig({ ...config, dock: 'floating' });
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
           onOpenCustomize(toolbarId);
         }}
-        title={`Drag ${displayLabel} toolbar to move/dock · Click chevron to ${collapsed ? 'expand' : 'collapse'} · Click gear to customize`}
-        className="flex items-center gap-0.5 px-1 py-0.5 rounded-xs bg-[#171a21] border border-[#313846] text-[#94a3b8] hover:text-white shrink-0 cursor-grab active:cursor-grabbing"
+        title={
+          locked
+            ? `${displayLabel} toolbar locked (LOCKUI)`
+            : `Drag ${displayLabel} toolbar to move/dock/reorder · Double-click to float · Click chevron to ${collapsed ? 'expand' : 'collapse'}`
+        }
+        className={`flex items-center gap-0.5 px-1 py-0.5 rounded-xs bg-[#171a21] border border-[#313846] text-[#94a3b8] hover:text-white shrink-0 ${
+          locked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+        }`}
       >
-        <GripVertical size={11} className="text-[#64748b]" />
+        {locked ? <Lock size={10} className="text-[#f59e0b]/80" /> : <GripVertical size={11} className="text-[#64748b]" />}
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
@@ -565,6 +614,7 @@ export const FloatingToolbarWindow: React.FC<{
   onOpenCustomize: (toolbarId: ToolbarId) => void;
   onUpdateConfig: (next: SingleToolbarConfig) => void;
   onStartDragToolbar: StartToolbarDragHandler;
+  locked?: boolean;
 }> = ({
   toolbarId,
   config,
@@ -574,6 +624,7 @@ export const FloatingToolbarWindow: React.FC<{
   onOpenCustomize,
   onUpdateConfig,
   onStartDragToolbar,
+  locked = false,
 }) => {
   const [hovered, setHovered] = useState<HoveredToolState | null>(null);
   const floatRef = useRef<HTMLDivElement | null>(null);
@@ -631,17 +682,24 @@ export const FloatingToolbarWindow: React.FC<{
         {/* Classic AutoCAD Horizontal Dotted Grab Handle */}
         <div
           onPointerDown={(e) => {
+            if (locked) return;
             setHovered(null);
             attachDragThreshold(e, floatRef.current, (cx, cy, ox, oy) =>
               onStartDragToolbar(toolbarId, cx, cy, ox, oy)
             );
           }}
           onDoubleClick={toggleOrientation}
-          title={`Drag ${displayLabel} toolbar to move or dock · Double-click to rotate · Right-click to customize`}
+          title={
+            locked
+              ? `${displayLabel} toolbar locked (LOCKUI) · Double-click to rotate`
+              : `Drag ${displayLabel} toolbar to move or dock · Double-click to rotate · Right-click to customize`
+          }
           aria-label={`Move floating ${displayLabel} toolbar`}
-          className="flex items-center justify-center w-3 h-6 rounded-xs hover:bg-[#323947] cursor-grab active:cursor-grabbing shrink-0"
+          className={`flex items-center justify-center w-3 h-6 rounded-xs hover:bg-[#323947] shrink-0 ${
+            locked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+          }`}
         >
-          <GripVertical size={12} className="text-[#8a97ad]" />
+          {locked ? <Lock size={10} className="text-[#f59e0b]/80" /> : <GripVertical size={12} className="text-[#8a97ad]" />}
         </div>
 
         {/* Expand / Collapse Button for Floating Horizontal Strip */}
@@ -799,17 +857,28 @@ export const FloatingToolbarWindow: React.FC<{
       {/* Compact Vertical Floating Grip Strip with Expand/Collapse */}
       <div
         onPointerDown={(e) => {
+          if (locked) return;
           setHovered(null);
           attachDragThreshold(e, floatRef.current, (cx, cy, ox, oy) =>
             onStartDragToolbar(toolbarId, cx, cy, ox, oy)
           );
         }}
         onDoubleClick={toggleOrientation}
-        title={`Drag ${displayLabel} toolbar to move or dock · Double-click for Horizontal strip · Right-click to customize`}
-        className="flex items-center justify-between gap-1 px-1 py-0.5 bg-[#1b1f27] border-b border-[#343c4b] cursor-grab active:cursor-grabbing"
+        title={
+          locked
+            ? `${displayLabel} toolbar locked (LOCKUI) · Double-click for Horizontal strip`
+            : `Drag ${displayLabel} toolbar to move or dock · Double-click for Horizontal strip · Right-click to customize`
+        }
+        className={`flex items-center justify-between gap-1 px-1 py-0.5 bg-[#1b1f27] border-b border-[#343c4b] ${
+          locked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+        }`}
       >
         <div className="flex items-center gap-0.5">
-          <GripHorizontal size={11} className="text-[#8a97ad] shrink-0" />
+          {locked ? (
+            <Lock size={10} className="text-[#f59e0b]/80 shrink-0" />
+          ) : (
+            <GripHorizontal size={11} className="text-[#8a97ad] shrink-0" />
+          )}
           {collapsed && <CadToolIcon command={leadIconCmd} size={12} />}
         </div>
         <div className="flex items-center gap-0.5" onPointerDown={(e) => e.stopPropagation()}>

@@ -117,6 +117,10 @@ interface TopChromeProps {
   onSetWorkspaceMode?: (mode: 'edit' | 'fastview') => void;
   workspacePreset?: WorkspacePreset;
   onChangeWorkspacePreset?: (preset: WorkspacePreset) => void;
+  civilToolspaceOpen?: boolean;
+  onToggleCivilToolspace?: () => void;
+  showCivilEdgeStrips?: boolean;
+  onToggleCivilEdgeStrips?: () => void;
   workspaceProfiles?: WorkspaceProfile[];
   activeWorkspaceId?: string;
   onSelectWorkspaceProfile?: (profileId: string) => void;
@@ -132,6 +136,12 @@ interface TopChromeProps {
   onToggleLayoutTabs?: () => void;
   showCommandLine?: boolean;
   onToggleCommandLine?: () => void;
+  showStatusBar?: boolean;
+  onToggleStatusBar?: () => void;
+  showRibbon?: boolean;
+  lockUi?: boolean;
+  onToggleLockUi?: () => void;
+  onOpenUiManager?: () => void;
   cleanScreen?: boolean;
   onToggleCleanScreen?: () => void;
   onOpenFind: () => void;
@@ -240,12 +250,22 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   onChangeRibbonTab,
   ribbonCollapsed = false,
   onToggleRibbonCollapsed,
+  civilToolspaceOpen,
+  onToggleCivilToolspace,
+  showCivilEdgeStrips,
+  onToggleCivilEdgeStrips,
   showFileTabs = true,
   onToggleFileTabs,
   showLayoutTabs = true,
   onToggleLayoutTabs,
   showCommandLine = true,
   onToggleCommandLine,
+  showStatusBar = true,
+  onToggleStatusBar,
+  showRibbon = true,
+  lockUi = false,
+  onToggleLockUi,
+  onOpenUiManager,
   cleanScreen = false,
   onToggleCleanScreen,
   onOpenFind,
@@ -690,11 +710,12 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           { label: 'ViewCube', checked: doc.settings.viewCubeVisible !== false, action: () => onToggleViewCube?.() },
           { label: 'Navigation Bar', checked: doc.settings.navBarVisible !== false, action: () => onToggleNavBar?.() },
           { label: 'Command Line', divider: true, shortcut: 'Ctrl+9', checked: showCommandLine, isCadIcon: true, icon: <CadToolIcon command="UI_CMD_LINE" size={12} />, action: () => onToggleCommandLine?.() },
+          { label: 'Status Bar', checked: showStatusBar, action: () => onToggleStatusBar?.() },
           { label: 'File Tabs', checked: showFileTabs, isCadIcon: true, icon: <CadToolIcon command="UI_FILE_TABS" size={12} />, action: () => onToggleFileTabs?.() },
           { label: 'Layout Tabs', checked: showLayoutTabs, isCadIcon: true, icon: <CadToolIcon command="UI_LAYOUT_TABS" size={12} />, action: () => onToggleLayoutTabs?.() },
           {
             label: 'Ribbon (Drafting & Annotation)',
-            checked: workspacePreset === 'drafting' && workspaceMode !== 'fastview',
+            checked: showRibbon && workspacePreset === 'drafting' && workspaceMode !== 'fastview',
             isCadIcon: true,
             icon: <CadToolIcon command="LAYER" size={12} />,
             action: () => {
@@ -703,6 +724,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             },
           },
           { label: 'Docking Palettes', checked: showRightPanels, isCadIcon: true, icon: <CadToolIcon command="PROPERTIES" size={12} />, action: onToggleRightPanels },
+          { label: 'Lock UI Layout', divider: true, checked: lockUi, action: () => (onToggleLockUi ? onToggleLockUi() : onExecuteCommand('LOCKUI')) },
+          { label: 'UI Architecture & Panels...', action: () => (onOpenUiManager ? onOpenUiManager() : onExecuteCommand('UIMANAGER')) },
           { label: 'DWG FastView Mode', checked: workspaceMode === 'fastview', isCadIcon: true, icon: <CadToolIcon command="ZOOM_WINDOW" size={12} />, action: onToggleWorkspaceMode },
           { label: 'Cycle Background Theme', divider: true, isCadIcon: true, icon: <CadToolIcon command="UI_BG_THEME" size={12} />, action: onCycleBgColor },
           { label: 'Find Text in Drawing...', shortcut: 'Ctrl+F', isCadIcon: true, icon: <CadToolIcon command="FIND" size={12} />, action: onOpenFind },
@@ -936,6 +959,15 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         isCadIcon: true,
         icon: <CadToolIcon command="UI_CMD_LINE" size={12} />,
         action: () => onToggleCommandLine?.(),
+      },
+      {
+        label: 'UI Architecture & Panels...',
+        action: () => (onOpenUiManager ? onOpenUiManager() : onExecuteCommand('UIMANAGER')),
+      },
+      {
+        label: 'Lock UI Layout',
+        checked: lockUi,
+        action: () => (onToggleLockUi ? onToggleLockUi() : onExecuteCommand('LOCKUI')),
       },
       {
         label: 'Clean Screen',
@@ -1488,62 +1520,22 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Phone Interface', checked: resolvedPlatform === 'phone', icon: <Smartphone size={13} />, action: () => onChangePlatformMode('phone') },
       { label: 'Auto-Detect Device', divider: true, checked: platformMode === 'auto', action: () => onChangePlatformMode('auto') },
     ],
-    Help: [
-      { label: 'CAD Tool & Command Guide...', shortcut: 'F1', isCadIcon: true, icon: <CadToolIcon command="UI_GUIDE" size={12} />, action: () => onOpenModal('tool_guide') },
-      { label: 'Engineering Templates', divider: true, isCadIcon: true, icon: <CadToolIcon command="UI_TEMPLATES" size={12} />, action: () => onOpenModal('templates') },
-      { label: 'DWG / DXF Compatibility', isCadIcon: true, icon: <CadToolIcon command="UI_DWG_INFO" size={12} />, action: () => onOpenModal('dwg_notice') },
-      { label: 'About CAD MASTER', isCadIcon: true, icon: <CadToolIcon command="UI_HELP" size={12} />, action: () => onOpenModal('about') },
-    ],
     Express: [
       {
-        label: 'Customize Toolbars (All 7)...',
+        label: 'Blocks',
         isCadIcon: true,
-        icon: <CadToolIcon command="UI_TOOLBARS" size={12} />,
-        action: () => (onCustomizeToolbar ? onCustomizeToolbar('draw') : onOpenModal('toolbar_customize')),
-      },
-      {
-        label: 'Toolbars (Show / Collapse / Dock)',
-        divider: true,
-        isCadIcon: true,
-        icon: <CadToolIcon command="UI_TOOLBARS" size={12} />,
+        icon: <CadToolIcon command="BLOCK" size={12} />,
         submenu: [
-          ...ALL_TOOLBAR_IDS.map((tbId) => ({
-            label: `${TOOLBAR_DISPLAY_LABELS[tbId]}${toolbarCollapsed?.[tbId] ? ' (Collapsed)' : ''}`,
-            checked: toolbarVisibility?.[tbId] !== false,
-            action: () => onToggleToolbarVisibility?.(tbId),
-          })),
-          {
-            label: 'Toggle Collapse on Draw Toolbar',
-            divider: true,
-            action: () => onToggleToolbarCollapsed?.('draw'),
-          },
-          { label: 'Expand All Toolbars', action: () => onExpandAllToolbars?.() },
-          { label: 'Collapse All Toolbars', action: () => onCollapseAllToolbars?.() },
-          { label: 'Show All Toolbars', divider: true, action: () => onShowAllToolbars?.() },
-          { label: 'Reset Vertical 1-Line Default', action: () => onResetToolbars?.() },
-        ],
-      },
-      {
-        label: 'Selection Tools',
-        divider: true,
-        isCadIcon: true,
-        icon: <CadToolIcon command="QSELECT" size={12} />,
-        submenu: [
-          { label: 'Select Objects (Interactive)', shortcut: 'SEL', isCadIcon: true, icon: <CadToolIcon command="QSELECT" size={12} />, action: () => onExecuteCommand('SELECT') },
-          { label: 'Select All', shortcut: 'Ctrl+A', isCadIcon: true, icon: <CadToolIcon command="SELECTALL" size={12} />, action: () => onExecuteCommand('SELECTALL') },
-          { label: 'Deselect All', shortcut: 'SELECTNONE', isCadIcon: true, icon: <CadToolIcon command="DESELECT" size={12} />, action: () => onExecuteCommand('DESELECT') },
-          { label: 'Select Similar Objects', shortcut: 'SS', isCadIcon: true, icon: <CadToolIcon command="SELECTSIMILAR" size={12} />, action: () => onExecuteCommand('SELECTSIMILAR') },
-          { label: 'Select Previous', shortcut: 'PREV', isCadIcon: true, icon: <CadToolIcon command="SELECTPREV" size={12} />, action: () => onExecuteCommand('SELECTPREV') },
-          { label: 'Invert Selection', shortcut: 'INVERT', isCadIcon: true, icon: <CadToolIcon command="INVERTSELECT" size={12} />, action: () => onExecuteCommand('INVERTSELECT') },
-          { label: 'Fence Select', shortcut: 'FS', divider: true, isCadIcon: true, icon: <CadToolIcon command="FENCE" size={12} />, action: () => onExecuteCommand('FENCE') },
-          { label: 'Window Polygon', shortcut: 'WP', isCadIcon: true, icon: <CadToolIcon command="WPOLYGON" size={12} />, action: () => onExecuteCommand('WPOLYGON') },
-          { label: 'Crossing Polygon', shortcut: 'CPOLY', isCadIcon: true, icon: <CadToolIcon command="CPOLYGON" size={12} />, action: () => onExecuteCommand('CPOLYGON') },
-          { label: 'Quick Select...', shortcut: 'QS', divider: true, isCadIcon: true, icon: <CadToolIcon command="QSELECT" size={12} />, action: () => onExecuteCommand('QSELECT') },
-          { label: 'Object Selection Filter...', shortcut: 'FI', isCadIcon: true, icon: <CadToolIcon command="FILTER" size={12} />, action: () => onExecuteCommand('FILTER') },
-          { label: 'Isolate Selected Objects', shortcut: 'ISOLATE', divider: true, isCadIcon: true, icon: <CadToolIcon command="ISOLATEOBJECTS" size={12} />, action: () => onExecuteCommand('ISOLATEOBJECTS') },
-          { label: 'Hide Selected Objects', shortcut: 'HIDEOBJ', isCadIcon: true, icon: <CadToolIcon command="HIDEOBJECTS" size={12} />, action: () => onExecuteCommand('HIDEOBJECTS') },
-          { label: 'End Object Isolation', shortcut: 'UNISOLATE', isCadIcon: true, icon: <CadToolIcon command="UNISOLATEOBJECTS" size={12} />, action: () => onExecuteCommand('UNISOLATEOBJECTS') },
-          { label: 'Layer Properties Manager', shortcut: 'LA', divider: true, isCadIcon: true, icon: <CadToolIcon command="LAYER" size={12} />, action: () => onTogglePanelTab('layers') },
+          { label: 'List Xref/Block Properties', shortcut: 'XLIST', action: () => onExecuteCommand('XLIST') },
+          { label: 'Copy Nested Objects', shortcut: 'COPY', action: () => onExecuteCommand('COPY') },
+          { label: 'Trim to Nested Objects', shortcut: 'TRIM', action: () => onExecuteCommand('TRIM') },
+          { label: 'Extend to Nested Objects', shortcut: 'EXTEND', action: () => onExecuteCommand('EXTEND') },
+          { label: 'Explode Attributes to Text', shortcut: 'BURST', isCadIcon: true, icon: <CadToolIcon command="BURST" size={12} />, action: () => onExecuteCommand('BURST') },
+          { label: 'Export Attribute Information...', divider: true, shortcut: 'ATTOUT', action: () => onExecuteCommand('ATTOUT') },
+          { label: 'Import Attribute Information...', shortcut: 'ATTIN', action: () => onExecuteCommand('ATTIN') },
+          { label: 'Replace Block with Another Block...', divider: true, shortcut: 'BLKREP', action: () => onExecuteCommand('BLOCKREPLACE') },
+          { label: 'Convert Shape to Block...', shortcut: 'B', action: onCreateBlock },
+          { label: 'Convert Block to Xref...', shortcut: 'XR', isCadIcon: true, icon: <CadToolIcon command="XREF" size={12} />, action: () => (onOpenSystemModal ? onOpenSystemModal('xref') : onExecuteCommand('XREF')) },
         ],
       },
       {
@@ -1551,19 +1543,30 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         isCadIcon: true,
         icon: <CadToolIcon command="TEXT" size={12} />,
         submenu: [
-          { label: 'Find & Replace Text...', shortcut: 'Ctrl+F', isCadIcon: true, icon: <CadToolIcon command="FIND" size={12} />, action: onOpenFind },
           { label: 'Arc-Aligned Text...', shortcut: 'ARCTEXT', isCadIcon: true, icon: <CadToolIcon command="ARCTEXT" size={12} />, action: () => onExecuteCommand('ARCTEXT') },
-          { label: 'Auto Numbering...', shortcut: 'TCOUNT', isCadIcon: true, icon: <CadToolIcon command="TCOUNT" size={12} />, action: () => onExecuteCommand('TCOUNT') },
-          { label: 'Explode Text to Polylines', shortcut: 'TXTEXP', isCadIcon: true, icon: <CadToolIcon command="TXTEXP" size={12} />, action: () => onExecuteCommand('TXTEXP') },
-          { label: 'Single Line Text', shortcut: 'T', divider: true, isCadIcon: true, icon: <CadToolIcon command="TEXT" size={12} />, action: () => onExecuteCommand('TEXT') },
-          { label: 'Multiline Text', shortcut: 'MT', isCadIcon: true, icon: <CadToolIcon command="MTEXT" size={12} />, action: () => onExecuteCommand('MTEXT') },
+          { label: 'Remote Text', shortcut: 'MT', isCadIcon: true, icon: <CadToolIcon command="MTEXT" size={12} />, action: () => onExecuteCommand('MTEXT') },
+          { label: 'Text Fit', shortcut: 'FIND', action: onOpenFind },
+          { label: 'Text Mask', shortcut: 'TEXTMASK', action: () => onExecuteCommand('TEXTMASK') },
+          { label: 'Unmask Text', shortcut: 'TEXTUNMASK', action: () => onExecuteCommand('TEXTUNMASK') },
+          { label: 'Enclose Text with Object...', divider: true, shortcut: 'TCIRCLE', action: () => onExecuteCommand('TCIRCLE') },
+          { label: 'Automatic Text Numbering...', shortcut: 'TCOUNT', isCadIcon: true, icon: <CadToolIcon command="TCOUNT" size={12} />, action: () => onExecuteCommand('TCOUNT') },
+          { label: 'Change Text Case...', shortcut: 'TCASE', action: () => onExecuteCommand('TCASE') },
+          { label: 'Justify Text', shortcut: 'TJUST', action: () => onExecuteCommand('TJUST') },
+          { label: 'Rotate Text Upright', shortcut: 'TORIENT', action: () => onExecuteCommand('TORIENT') },
+          { label: 'Convert Text to Mtext', divider: true, shortcut: 'TXT2MTXT', action: () => onExecuteCommand('TXT2MTXT') },
+          { label: 'Explode Text', shortcut: 'TXTEXP', isCadIcon: true, icon: <CadToolIcon command="TXTEXP" size={12} />, action: () => onExecuteCommand('TXTEXP') },
         ],
       },
       {
-        label: 'Blocks & Layout Utilities',
+        label: 'Layout tools',
         isCadIcon: true,
         icon: <CadToolIcon command="VPORTS" size={12} />,
         submenu: [
+          { label: 'Align Space', shortcut: 'MVIEW', action: () => onExecuteCommand('MVIEW') },
+          { label: 'Synchronize Viewports', shortcut: 'VPSYNC', action: () => onExecuteCommand('VPSYNC') },
+          { label: 'Change Space', shortcut: 'CHSPACE', action: () => onExecuteCommand('CHSPACE') },
+          { label: 'List Viewport Scale', divider: true, shortcut: 'VPSCALE', action: () => onExecuteCommand('VPSCALE') },
+          { label: 'Merge Layout', shortcut: 'LAYOUTMERGE', action: () => onExecuteCommand('LAYOUTMERGE') },
           {
             label: 'Multi-Viewport Builder...',
             shortcut: 'VPORTS',
@@ -1571,18 +1574,214 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             icon: <CadToolIcon command="VPORTS" size={12} />,
             action: () => (onOpenMultiViewport ? onOpenMultiViewport() : onExecuteCommand('VPORTS')),
           },
-          { label: 'Create Block...', shortcut: 'B', isCadIcon: true, icon: <CadToolIcon command="BLOCK" size={12} />, action: onCreateBlock },
-          { label: 'Insert Block...', shortcut: 'I', isCadIcon: true, icon: <CadToolIcon command="INSERT" size={12} />, action: () => onTogglePanelTab('blocks') },
-          { label: 'Burst Attributes to Text', shortcut: 'BURST', divider: true, isCadIcon: true, icon: <CadToolIcon command="BURST" size={12} />, action: () => onExecuteCommand('BURST') },
-          { label: 'Breakline Symbol', shortcut: 'BREAKLINE', isCadIcon: true, icon: <CadToolIcon command="BREAKLINE" size={12} />, action: () => onExecuteCommand('BREAKLINE') },
-          { label: 'Flatten to Z=0', shortcut: 'FLATTEN', isCadIcon: true, icon: <CadToolIcon command="FLATTEN" size={12} />, action: () => onExecuteCommand('FLATTEN') },
-          { label: 'Explode Selected', shortcut: 'X', divider: true, isCadIcon: true, icon: <CadToolIcon command="EXPLODE" size={12} />, action: () => onExecuteCommand('EXPLODE') },
-          { label: 'Join Segments', shortcut: 'J', isCadIcon: true, icon: <CadToolIcon command="JOIN" size={12} />, action: () => onExecuteCommand('JOIN') },
-          { label: 'Drawing Units & Converter...', shortcut: 'UN', isCadIcon: true, icon: <CadToolIcon command="UNITS" size={12} />, action: () => onOpenModal('units') },
         ],
       },
+      {
+        label: 'Dimension',
+        isCadIcon: true,
+        icon: <CadToolIcon command="DIMLINEAR" size={12} />,
+        submenu: [
+          { label: 'Reset Dim Text Value', shortcut: 'DIMREASSOC', action: () => onExecuteCommand('DIMREASSOC') },
+          { label: 'Linear Dimension', shortcut: 'DLI', action: () => onExecuteCommand('DIMLINEAR') },
+          { label: 'Dimension Style Export...', divider: true, shortcut: 'DIMEX', action: () => onExecuteCommand('DIMEX') },
+          { label: 'Dimension Style Manager...', shortcut: 'D', isCadIcon: true, icon: <CadToolIcon command="DIMSTYLE" size={12} />, action: () => onExecuteCommand('DIMSTYLE') },
+        ],
+      },
+      {
+        label: 'Selection tools',
+        isCadIcon: true,
+        icon: <CadToolIcon command="QSELECT" size={12} />,
+        submenu: [
+          { label: 'Get Selection Set', shortcut: 'GETSEL', action: () => onExecuteCommand('GETSEL') },
+          { label: 'Fast Select Connected', shortcut: 'FASTSEL', action: () => onExecuteCommand('FASTSEL') },
+          { label: 'Select Similar Objects', divider: true, shortcut: 'SS', isCadIcon: true, icon: <CadToolIcon command="SELECTSIMILAR" size={12} />, action: () => onExecuteCommand('SELECTSIMILAR') },
+          { label: 'Quick Select...', shortcut: 'QS', isCadIcon: true, icon: <CadToolIcon command="QSELECT" size={12} />, action: () => onExecuteCommand('QSELECT') },
+          { label: 'Object Selection Filter...', shortcut: 'FI', isCadIcon: true, icon: <CadToolIcon command="FILTER" size={12} />, action: () => onExecuteCommand('FILTER') },
+          { label: 'Select All', shortcut: 'Ctrl+A', isCadIcon: true, icon: <CadToolIcon command="SELECTALL" size={12} />, action: () => onExecuteCommand('SELECTALL') },
+          { label: 'Deselect All', shortcut: 'SELECTNONE', isCadIcon: true, icon: <CadToolIcon command="DESELECT" size={12} />, action: () => onExecuteCommand('DESELECT') },
+          { label: 'Invert Selection', shortcut: 'INVERT', isCadIcon: true, icon: <CadToolIcon command="INVERTSELECT" size={12} />, action: () => onExecuteCommand('INVERTSELECT') },
+          { label: 'Isolate Selected Objects', divider: true, shortcut: 'ISOLATE', isCadIcon: true, icon: <CadToolIcon command="ISOLATEOBJECTS" size={12} />, action: () => onExecuteCommand('ISOLATEOBJECTS') },
+          { label: 'Hide Selected Objects', shortcut: 'HIDEOBJ', isCadIcon: true, icon: <CadToolIcon command="HIDEOBJECTS" size={12} />, action: () => onExecuteCommand('HIDEOBJECTS') },
+          { label: 'End Object Isolation', shortcut: 'UNISOLATE', isCadIcon: true, icon: <CadToolIcon command="UNISOLATEOBJECTS" size={12} />, action: () => onExecuteCommand('UNISOLATEOBJECTS') },
+        ],
+      },
+      {
+        label: 'Modify',
+        isCadIcon: true,
+        icon: <CadToolIcon command="MOVE" size={12} />,
+        submenu: [
+          { label: 'Move/Copy/Rotate', shortcut: 'M', action: () => onExecuteCommand('MOVE') },
+          { label: 'Multiple Entity Stretch', shortcut: 'S', action: () => onExecuteCommand('STRETCH') },
+          { label: 'Extended Offset', shortcut: 'O', action: () => onExecuteCommand('OFFSET') },
+          { label: 'Delete Duplicate Objects', divider: true, shortcut: 'OVERKILL', isCadIcon: true, icon: <CadToolIcon command="OVERKILL" size={12} />, action: () => onExecuteCommand('OVERKILL') },
+          { label: 'Flatten Objects', shortcut: 'FLATTEN', isCadIcon: true, icon: <CadToolIcon command="FLATTEN" size={12} />, action: () => onExecuteCommand('FLATTEN') },
+          { label: 'Reverse Polyline', shortcut: 'REVERSE', action: () => onExecuteCommand('REVERSE') },
+          { label: 'Set to ByLayer', shortcut: 'SETBYLAYER', action: () => onExecuteCommand('SETBYLAYER') },
+          { label: 'Explode Selected', divider: true, shortcut: 'X', isCadIcon: true, icon: <CadToolIcon command="EXPLODE" size={12} />, action: () => onExecuteCommand('EXPLODE') },
+          { label: 'Join Segments', shortcut: 'J', isCadIcon: true, icon: <CadToolIcon command="JOIN" size={12} />, action: () => onExecuteCommand('JOIN') },
+        ],
+      },
+      {
+        label: 'Draw',
+        isCadIcon: true,
+        icon: <CadToolIcon command="BREAKLINE" size={12} />,
+        submenu: [
+          { label: 'Break-line Symbol', shortcut: 'BREAKLINE', isCadIcon: true, icon: <CadToolIcon command="BREAKLINE" size={12} />, action: () => onExecuteCommand('BREAKLINE') },
+          { label: 'Super Hatch', shortcut: 'H', isCadIcon: true, icon: <CadToolIcon command="HATCH" size={12} />, action: () => onExecuteCommand('HATCH') },
+          { label: 'Revision Cloud', divider: true, shortcut: 'REVCLOUD', isCadIcon: true, icon: <CadToolIcon command="REVCLOUD" size={12} />, action: () => onExecuteCommand('REVCLOUD') },
+          { label: 'Wipeout', shortcut: 'WIPEOUT', isCadIcon: true, icon: <CadToolIcon command="WIPEOUT" size={12} />, action: () => onExecuteCommand('WIPEOUT') },
+          { label: 'Donut', shortcut: 'DONUT', isCadIcon: true, icon: <CadToolIcon command="DONUT" size={12} />, action: () => onExecuteCommand('DONUT') },
+          { label: 'Spline', shortcut: 'SPL', isCadIcon: true, icon: <CadToolIcon command="SPLINE" size={12} />, action: () => onExecuteCommand('SPLINE') },
+        ],
+      },
+      {
+        label: 'File tools',
+        isCadIcon: true,
+        icon: <CadToolIcon command="UI_OPEN" size={12} />,
+        submenu: [
+          { label: 'Export Drawing Properties...', shortcut: 'PROPULATE', action: () => onExecuteCommand('PROPULATE') },
+          { label: 'Drawing Units & Converter...', shortcut: 'UN', isCadIcon: true, icon: <CadToolIcon command="UNITS" size={12} />, action: () => onOpenModal('units') },
+          { label: 'Audit Drawing', divider: true, shortcut: 'AUDIT', action: () => onExecuteCommand('AUDIT') },
+          { label: 'Redefine Xref Path...', shortcut: 'XR', isCadIcon: true, icon: <CadToolIcon command="XREF" size={12} />, action: () => (onOpenSystemModal ? onOpenSystemModal('xref') : onExecuteCommand('XREF')) },
+          { label: 'Save Drawing', divider: true, shortcut: 'Ctrl+S', isCadIcon: true, icon: <CadToolIcon command="UI_SAVE" size={12} />, action: () => onFileAction('save') },
+          { label: 'New Drawing', shortcut: 'Ctrl+N', isCadIcon: true, icon: <CadToolIcon command="UI_NEW" size={12} />, action: () => onFileAction('new') },
+        ],
+      },
+      {
+        label: 'Web tools',
+        isCadIcon: true,
+        icon: <CadToolIcon command="COPYLINK" size={12} />,
+        submenu: [
+          { label: 'Show URLs...', shortcut: 'SHOWURLS', action: () => onExecuteCommand('SHOWURLS') },
+          { label: 'Find and Replace URLs...', shortcut: 'REPURLS', action: () => onExecuteCommand('SHOWURLS') },
+          { label: 'Insert Hyperlink...', divider: true, shortcut: 'HYPERLINK', action: () => onExecuteCommand('HYPERLINK') },
+          { label: 'Copy Link', shortcut: 'COPYLINK', action: () => onExecuteCommand('COPYLINK') },
+        ],
+      },
+      {
+        label: 'Tools',
+        isCadIcon: true,
+        icon: <CadToolIcon command="CUI" size={12} />,
+        submenu: [
+          { label: 'System Variable Editor...', shortcut: 'SETVAR', action: () => (onOpenSystemModal ? onOpenSystemModal('setvar') : onExecuteCommand('SETVAR')) },
+          { label: 'Command Alias Editor...', shortcut: 'ALIASEDIT', action: () => onExecuteCommand('ALIASEDIT') },
+          { label: 'Customize Toolbars...', divider: true, shortcut: 'CUI', isCadIcon: true, icon: <CadToolIcon command="CUI" size={12} />, action: () => (onCustomizeToolbar ? onCustomizeToolbar('draw') : onOpenModal('toolbar_customize')) },
+          { label: 'UI Architecture & Panels...', shortcut: 'UIMANAGER', action: () => (onOpenUiManager ? onOpenUiManager() : onExecuteCommand('UIMANAGER')) },
+          { label: 'Lock UI Layout', shortcut: 'LOCKUI', checked: lockUi, action: () => (onToggleLockUi ? onToggleLockUi() : onExecuteCommand('LOCKUI')) },
+          { label: 'Load Application...', divider: true, shortcut: 'APPLOAD', action: () => onExecuteCommand('APPLOAD') },
+          { label: 'Run Script...', shortcut: 'SCRIPT', action: () => onExecuteCommand('SCRIPT') },
+          { label: 'Clean Screen', shortcut: 'Ctrl+0', checked: cleanScreen, isCadIcon: true, icon: <CadToolIcon command="CLEANSCREEN" size={12} />, action: () => onToggleCleanScreen?.() },
+          {
+            label: 'Toolbars',
+            divider: true,
+            isCadIcon: true,
+            icon: <CadToolIcon command="UI_TOOLBARS" size={12} />,
+            submenu: [
+              ...ALL_TOOLBAR_IDS.map((tbId) => ({
+                label: `${TOOLBAR_DISPLAY_LABELS[tbId]}${toolbarCollapsed?.[tbId] ? ' (Collapsed)' : ''}`,
+                checked: toolbarVisibility?.[tbId] !== false,
+                action: () => onToggleToolbarVisibility?.(tbId),
+              })),
+              { label: 'Expand All Toolbars', divider: true, action: () => onExpandAllToolbars?.() },
+              { label: 'Collapse All Toolbars', action: () => onCollapseAllToolbars?.() },
+              { label: 'Show All Toolbars', action: () => onShowAllToolbars?.() },
+              { label: 'Reset Toolbars', action: () => onResetToolbars?.() },
+            ],
+          },
+        ],
+      },
+      {
+        label: 'About Express Tools',
+        divider: true,
+        isCadIcon: true,
+        icon: <CadToolIcon command="UI_HELP" size={12} />,
+        action: () => onExecuteCommand('ABOUTEXPRESS'),
+      },
+    ],
+    Help: [
+      { label: 'CAD Tool & Command Guide...', shortcut: 'F1', isCadIcon: true, icon: <CadToolIcon command="UI_GUIDE" size={12} />, action: () => onOpenModal('tool_guide') },
+      { label: 'Engineering Templates', divider: true, isCadIcon: true, icon: <CadToolIcon command="UI_TEMPLATES" size={12} />, action: () => onOpenModal('templates') },
+      { label: 'DWG / DXF Compatibility', isCadIcon: true, icon: <CadToolIcon command="UI_DWG_INFO" size={12} />, action: () => onOpenModal('dwg_notice') },
+      { label: 'About CAD MASTER', isCadIcon: true, icon: <CadToolIcon command="UI_HELP" size={12} />, action: () => onOpenModal('about') },
     ],
   };
+
+  const isWorld3dMenu = activeWorkspaceId === 'world3d' || workspacePreset === 'world3d';
+  const civilMenus: Record<string, MenuItemDef[]> = {
+    File: menus.File,
+    Edit: menus.Edit,
+    View: menus.View,
+    Insert: menus.Insert,
+    General: [
+      { label: 'Toolspace', checked: civilToolspaceOpen !== false, action: () => (onToggleCivilToolspace ? onToggleCivilToolspace() : onTogglePanelTab('civil3d')) },
+      { label: 'Side Edge Tabs (QuickCalc / Xref / Palettes)', checked: Boolean(showCivilEdgeStrips), action: () => onToggleCivilEdgeStrips?.() },
+      { label: 'Project Explorer', action: () => onTogglePanelTab('explorer') },
+      { label: 'Properties', action: () => onTogglePanelTab('properties') },
+      { label: 'Layer Properties Manager', divider: true, action: () => onTogglePanelTab('layers') },
+      { label: 'Drawing Units & Settings...', action: () => onOpenModal('units') },
+      { label: 'Geographic Location...', action: () => onExecuteCommand('GEOGRAPHICLOCATION') },
+    ],
+    Survey: [
+      { label: 'Import Survey Points (CSV)...', shortcut: 'COGOIMPORT', action: () => onExecuteCommand('COGOIMPORT') },
+      { label: 'Load Sample 3D Terrain & Corridor', shortcut: 'SAMPLE_WORLD3D', action: () => onExecuteCommand('SAMPLE_WORLD3D') },
+      { label: 'Toggle TIN Surface', shortcut: 'TIN_SURFACE', action: () => onExecuteCommand('TIN_SURFACE') },
+    ],
+    'Lines/Curves': [
+      { label: 'Line', shortcut: 'L', action: () => onExecuteCommand('LINE') },
+      { label: 'Polyline', shortcut: 'PL', action: () => onExecuteCommand('PLINE') },
+      { label: 'Arc', shortcut: 'A', action: () => onExecuteCommand('ARC') },
+      { label: 'Circle', shortcut: 'C', action: () => onExecuteCommand('CIRCLE') },
+      { label: 'Spline', shortcut: 'SPL', action: () => onExecuteCommand('SPLINE') },
+    ],
+    Parcels: [
+      { label: 'Create Parcel Boundary', shortcut: 'PL', action: () => onExecuteCommand('PLINE') },
+      { label: 'Hatch Parcel Area', shortcut: 'H', action: () => onExecuteCommand('HATCH') },
+      { label: 'Measure Area', shortcut: 'AREA', action: () => onExecuteCommand('AREA') },
+    ],
+    Grading: [
+      { label: 'Create / Toggle TIN Surface', shortcut: 'TIN_SURFACE', action: () => onExecuteCommand('TIN_SURFACE') },
+      { label: 'Load Sample Terrain Surface', shortcut: 'SAMPLE_WORLD3D', action: () => onExecuteCommand('SAMPLE_WORLD3D') },
+      { label: 'Flatten Objects to Z=0', shortcut: 'FLATTEN', action: () => onExecuteCommand('FLATTEN') },
+    ],
+    Alignments: [
+      { label: 'Create Alignment', shortcut: 'CIVILALIGNMENT', action: () => onExecuteCommand('CIVILALIGNMENT') },
+      { label: 'Show Alignment in Toolspace', action: () => (onToggleCivilToolspace ? onToggleCivilToolspace() : onTogglePanelTab('civil3d')) },
+    ],
+    Profiles: [
+      { label: 'Create Profile & Earthwork...', shortcut: 'CIVILPROFILE', action: () => onExecuteCommand('CIVILPROFILE') },
+      { label: 'Section Plane Analysis', shortcut: 'SECTIONPLANE', action: () => onExecuteCommand('SECTIONPLANE') },
+    ],
+    Corridors: [
+      { label: 'Toggle 3D Corridor Mesh', shortcut: 'CORRIDOR_3D', action: () => onExecuteCommand('CORRIDOR_3D') },
+      { label: 'Create Pier / Structure Box', shortcut: 'BOX', action: () => onExecuteCommand('BOX') },
+      { label: 'Extrude Assembly Profile', shortcut: 'EXTRUDE', action: () => onExecuteCommand('EXTRUDE') },
+    ],
+    Sections: [
+      { label: 'Section Plane', shortcut: 'SECTIONPLANE', action: () => onExecuteCommand('SECTIONPLANE') },
+      { label: 'Sample Lines', shortcut: 'L', action: () => onExecuteCommand('LINE') },
+    ],
+    Pipes: [
+      { label: 'Insert Pipe Cylinder', shortcut: 'CYLINDER', action: () => onExecuteCommand('CYLINDER') },
+      { label: 'Insert Underground Chamber', shortcut: 'REC', action: () => onExecuteCommand('RECTANG') },
+    ],
+    Annotation: [
+      { label: 'Linear Dimension', shortcut: 'DLI', action: () => onExecuteCommand('DIMLINEAR') },
+      { label: 'Aligned Dimension', shortcut: 'DAL', action: () => onExecuteCommand('DIMALIGNED') },
+      { label: 'Multiline Text', shortcut: 'MT', action: () => onExecuteCommand('MTEXT') },
+      { label: 'Single Line Text', shortcut: 'T', action: () => onExecuteCommand('TEXT') },
+      { label: 'Leader', shortcut: 'LE', action: () => onExecuteCommand('LEADER') },
+    ],
+    Inquiry: [
+      { label: 'Distance', shortcut: 'DIST', action: () => onExecuteCommand('DIST') },
+      { label: 'Area', shortcut: 'AREA', action: () => onExecuteCommand('AREA') },
+      { label: 'List Object Info', shortcut: 'LIST', action: () => onExecuteCommand('LIST') },
+      { label: 'List Xref/Block Properties', shortcut: 'XLIST', action: () => onExecuteCommand('XLIST') },
+    ],
+    Window: menus.Window,
+    Express: menus.Express,
+    Help: menus.Help,
+  };
+  const activeMenus = isWorld3dMenu ? civilMenus : menus;
 
   const activeLayer = doc.layers.find((l) => l.id === doc.activeLayerId) || doc.layers[0];
   const isPhone = resolvedPlatform === 'phone';
@@ -1611,8 +1810,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
 
   // Light classic AutoCAD 2018 dropdown menus (#f4f5f7 surface, #d6e7fb hover)
   const renderMenuDropdown = () => {
-    if (!openMenu || !menus[openMenu.name]) return null;
-    const items = menus[openMenu.name];
+    if (!openMenu || !activeMenus[openMenu.name]) return null;
+    const items = activeMenus[openMenu.name];
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
     const dropdownWidth = openMenu.name === 'File' ? 276 : 252;
@@ -1849,7 +2048,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       }`}
     >
       <div className="flex flex-nowrap items-center gap-0.5 min-w-0">
-        {Object.keys(menus).map((menuName) => {
+        {Object.keys(activeMenus).map((menuName) => {
           const isOpen = openMenu?.name === menuName;
           return (
             <button
@@ -2340,7 +2539,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       {renderMenuDropdown()}
 
       {/* C. AutoCAD 2018 Ribbon (Drafting & Annotation / 3D Modeling) OR Classic Standard Toolbar */}
-      {!cleanScreen && workspacePreset !== 'classic' && workspaceMode !== 'fastview' ? (
+      {!cleanScreen && showRibbon && workspacePreset !== 'classic' && workspaceMode !== 'fastview' ? (
         <CadRibbon
           doc={doc}
           activeTab={ribbonTab}
@@ -2374,6 +2573,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           onToggleLayerPropById={onToggleLayerPropById}
           onUpdateActiveLayer={onUpdateActiveLayer}
           isWorld3dWorkspace={activeWorkspaceId === 'world3d' || workspacePreset === 'world3d'}
+          civilToolspaceOpen={civilToolspaceOpen}
+          onToggleCivilToolspace={onToggleCivilToolspace}
           onQuickInsertBlock={onQuickInsertBlock}
           onSelectTextStyle={onSelectTextStyle}
           onSelectDimStyle={onSelectDimStyle}

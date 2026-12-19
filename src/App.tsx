@@ -319,6 +319,7 @@ import type {
   WorkspaceModuleMode,
   Cad3DViewPreset,
   Cad3DVisualStyle,
+  TextEntity,
 } from './engine/types';
 import {
   buildUnderlayFrameEntities,
@@ -419,6 +420,37 @@ import {
   type SaveAsOptions,
 } from './components/CadModals';
 import { MobileBottomDock, type MobileSheetMode } from './components/MobileDrawer';
+import { UiLayoutManagerPanel } from './components/UiLayoutManagerPanel';
+import { ExpressModalRouter, type ExpressModalId } from './components/ExpressModals';
+import { Civil3DRightEdgeStrip, Civil3DToolspace } from './components/Civil3DToolspace';
+import {
+  changeTextCaseInDocument,
+  convertTextsToMText,
+  exportDimStylesJson,
+  exportDrawingPropsJson,
+  fastSelectConnected,
+  getSelectionBySeed,
+  justifyTextEntities,
+  maskTextEntities,
+  mergePaperLayoutsIntoActive,
+  orientTextEntities,
+  resetDimTextOverrides,
+  synchronizeLayoutViewports,
+  unmaskTextEntities,
+} from './engine/expressTools';
+import {
+  broadcastUiSync,
+  getOrderedToolbarIds,
+  loadUiArchitecture,
+  reorderArray,
+  reorderToolbarWithinDock,
+  resolveDockTarget,
+  saveUiArchitecture,
+  subscribeUiSync,
+  type CommandLineDockSide,
+  type UiArchitectureState,
+  type UiChromeVisibilityPatch,
+} from './engine/uiLayoutSystem';
 import { testConnection } from './engine/firebaseClient';
 
 interface ActiveCommandSession {
@@ -1832,9 +1864,44 @@ function CadMasterApp() {
     [bootWorkspace, initialTabs]
   );
 
-  const [tabs, setTabs] = useState<DrawingTab[]>(initialTabs);
+  const bootIsWorld3d =
+    bootWorkspaceProfile.id === 'world3d' || bootWorkspaceProfile.basePreset === 'world3d';
+  const [tabs, setTabs] = useState<DrawingTab[]>(() =>
+    bootIsWorld3d
+      ? initialTabs.map((t) =>
+          t.id === initialActiveTab.id
+            ? {
+                ...t,
+                doc: {
+                  ...t.doc,
+                  settings: {
+                    ...t.doc.settings,
+                    visualStyle: '2d_wireframe',
+                    visualStyle3d: 'wireframe_3d',
+                    projection3d: 'orthographic',
+                    viewRotationDeg: 0,
+                  },
+                },
+              }
+            : t
+        )
+      : initialTabs
+  );
   const [activeTabId, setActiveTabId] = useState<string>(initialActiveTab.id);
-  const [doc, setDoc] = useState<DrawingDocument>(initialActiveTab.doc);
+  const [doc, setDoc] = useState<DrawingDocument>(() =>
+    bootIsWorld3d
+      ? {
+          ...initialActiveTab.doc,
+          settings: {
+            ...initialActiveTab.doc.settings,
+            visualStyle: '2d_wireframe',
+            visualStyle3d: 'wireframe_3d',
+            projection3d: 'orthographic',
+            viewRotationDeg: 0,
+          },
+        }
+      : initialActiveTab.doc
+  );
   const [undoStack, setUndoStack] = useState<DrawingDocument[]>([]);
   const [redoStack, setRedoStack] = useState<DrawingDocument[]>([]);
   const [isDirty, setIsDirty] = useState<boolean>(initialActiveTab.isDirty);
@@ -1886,11 +1953,21 @@ function CadMasterApp() {
     }));
   }, []);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const [uiArch, setUiArch] = useState<UiArchitectureState>(() => loadUiArchitecture());
+  const [uiManagerOpen, setUiManagerOpen] = useState(false);
+  const [expressModal, setExpressModal] = useState<ExpressModalId | null>(null);
+  const [civilToolspaceOpen, setCivilToolspaceOpen] = useState(true);
+  const [showCivilEdgeStrips, setShowCivilEdgeStrips] = useState(false);
+  const [dragFileTabId, setDragFileTabId] = useState<string | null>(null);
+  const [dragOverFileTabId, setDragOverFileTabId] = useState<string | null>(null);
+  const [dragLayoutTabId, setDragLayoutTabId] = useState<string | null>(null);
+  const [dragOverLayoutTabId, setDragOverLayoutTabId] = useState<string | null>(null);
+  const suppressSyncBroadcastRef = useRef(false);
   const [activeDockDrag, setActiveDockDrag] = useState<{
-    kind: 'toolbar' | 'panel';
+    kind: 'toolbar' | 'panel' | 'command_line';
     toolbarId?: ToolbarId;
     label: string;
-    targetDock: ToolbarDockSide | PanelDockSide;
+    targetDock: ToolbarDockSide | PanelDockSide | CommandLineDockSide;
     pointerX: number;
     pointerY: number;
     grabOffsetX: number;
@@ -1901,7 +1978,7 @@ function CadMasterApp() {
     bootWorkspaceProfile.basePreset
   );
   const [moduleMode, setModuleMode] = useState<WorkspaceModuleMode>(
-    bootWorkspaceProfile.moduleMode
+    bootIsWorld3d ? '2d' : bootWorkspaceProfile.moduleMode
   );
   const [selectedSolidIds, setSelectedSolidIds] = useState<Set<string>>(new Set());
   const [transform3dMode, setTransform3dMode] = useState<'translate' | 'rotate' | 'scale'>('translate');
@@ -2435,10 +2512,11 @@ function CadMasterApp() {
       setShowLayoutTabs(profile.showLayoutTabs);
       setShowCommandLine(profile.showCommandLine);
 
+      const isWorld3d = profile.id === 'world3d' || profile.basePreset === 'world3d';
       const curDoc = docRef.current;
       const curLay = curDoc.layouts.find((l) => l.id === curDoc.activeLayoutId);
-      setModuleMode(profile.moduleMode);
-      if (profile.moduleMode !== '2d') {
+      setModuleMode(isWorld3d ? '2d' : profile.moduleMode);
+      if (profile.moduleMode !== '2d' || isWorld3d) {
         if (curLay && !curLay.isModel) {
           // Switch back to Model Space when activating 3D Modeling / Split workspace
           const modelLay = curDoc.layouts.find((l) => l.isModel);
@@ -2447,7 +2525,7 @@ function CadMasterApp() {
           }
         }
         setRibbonTab(
-          profile.basePreset === 'world3d'
+          isWorld3d
             ? 'Civil 3D'
             : profile.moduleMode === '3d'
               ? '3D Modeling'
@@ -2460,8 +2538,25 @@ function CadMasterApp() {
           setRibbonTab((prev) => (prev === '3D Modeling' || prev === 'Civil 3D' || prev === 'Layout' || prev === 'Layout Tools' ? 'Home' : prev));
         }
       }
+      if (isWorld3d) {
+        const patchSettings = (d: DrawingDocument): DrawingDocument => ({
+          ...d,
+          settings: {
+            ...d.settings,
+            visualStyle: '2d_wireframe',
+            visualStyle3d: 'wireframe_3d',
+            projection3d: 'orthographic',
+            viewRotationDeg: 0,
+          },
+        });
+        setDoc(patchSettings);
+        setTabs((prev) =>
+          prev.map((t) => (t.id === activeTabId ? { ...t, doc: patchSettings(t.doc) } : t))
+        );
+        setView3dPresetRequest((prev) => ({ preset: 'top', seq: (prev?.seq || 0) + 1 }));
+      }
     },
-    []
+    [activeTabId]
   );
 
   const applyWorkspaceProfileById = useCallback(
@@ -2520,25 +2615,116 @@ function CadMasterApp() {
     setToolbarConfig((prev) => ({ ...prev, [id]: next }));
   }, []);
 
-  const resolveDockZoneForPoint = useCallback(
-    (kind: 'toolbar' | 'panel', clientX: number, clientY: number): ToolbarDockSide | PanelDockSide => {
-      const ws = workspaceRef.current?.getBoundingClientRect();
-      if (!ws) return 'floating';
-      const edgeX = kind === 'panel' ? Math.min(115, ws.width * 0.16) : Math.min(76, ws.width * 0.12);
-      const edgeY = Math.min(54, ws.height * 0.14);
-      if (clientX <= ws.left + edgeX) return 'left';
-      if (clientX >= ws.right - edgeX) return 'right';
-      if (kind === 'toolbar') {
-        if (clientY <= ws.top + edgeY) return 'top';
-        if (clientY >= ws.bottom - edgeY) return 'bottom';
+  // Persist UI Architecture & broadcast live cross-tab updates
+  useEffect(() => {
+    saveUiArchitecture(uiArch);
+    if (!uiArch.crossTabSync) return;
+    if (suppressSyncBroadcastRef.current) return;
+    broadcastUiSync('ui_arch', uiArch);
+  }, [uiArch]);
+
+  useEffect(() => {
+    if (!uiArch.crossTabSync || suppressSyncBroadcastRef.current) return;
+    broadcastUiSync('toolbar_config', toolbarConfig);
+  }, [toolbarConfig, uiArch.crossTabSync]);
+
+  useEffect(() => {
+    if (!uiArch.crossTabSync || suppressSyncBroadcastRef.current) return;
+    broadcastUiSync('panel_dock', panelDockConfig);
+  }, [panelDockConfig, uiArch.crossTabSync]);
+
+  useEffect(() => {
+    if (!uiArch.crossTabSync || suppressSyncBroadcastRef.current) return;
+    broadcastUiSync('chrome_vis', {
+      showFileTabs,
+      showLayoutTabs,
+      showCommandLine,
+      ribbonCollapsed,
+      cleanScreen,
+    });
+  }, [showFileTabs, showLayoutTabs, showCommandLine, ribbonCollapsed, cleanScreen, uiArch.crossTabSync]);
+
+  useEffect(() => {
+    if (!uiArch.crossTabSync) return;
+    return subscribeUiSync((msg) => {
+      suppressSyncBroadcastRef.current = true;
+      try {
+        if (msg.kind === 'ui_arch') {
+          setUiArch(msg.payload as UiArchitectureState);
+        } else if (msg.kind === 'toolbar_config') {
+          setToolbarConfig(msg.payload as WorkspaceToolbarConfig);
+        } else if (msg.kind === 'panel_dock') {
+          setPanelDockConfig(msg.payload as WorkspacePanelDockConfig);
+        } else if (msg.kind === 'chrome_vis') {
+          const patch = msg.payload as UiChromeVisibilityPatch;
+          if (typeof patch.showFileTabs === 'boolean') setShowFileTabs(patch.showFileTabs);
+          if (typeof patch.showLayoutTabs === 'boolean') setShowLayoutTabs(patch.showLayoutTabs);
+          if (typeof patch.showCommandLine === 'boolean') setShowCommandLine(patch.showCommandLine);
+          if (typeof patch.ribbonCollapsed === 'boolean') setRibbonCollapsed(patch.ribbonCollapsed);
+          if (typeof patch.cleanScreen === 'boolean') setCleanScreen(patch.cleanScreen);
+        }
+      } finally {
+        window.setTimeout(() => {
+          suppressSyncBroadcastRef.current = false;
+        }, 0);
       }
-      return 'floating';
+    });
+  }, [uiArch.crossTabSync]);
+
+  const resolveDockZoneForPoint = useCallback(
+    (
+      kind: 'toolbar' | 'panel' | 'command_line',
+      clientX: number,
+      clientY: number
+    ): ToolbarDockSide | PanelDockSide | CommandLineDockSide => {
+      const ws = workspaceRef.current?.getBoundingClientRect();
+      return resolveDockTarget(kind, clientX, clientY, ws);
     },
     []
   );
 
+  const startDockedPaletteResize = useCallback(
+    (side: 'left' | 'right', e: React.PointerEvent<HTMLDivElement>) => {
+      if (uiArch.lockUi || (e.button !== 0 && e.pointerType === 'mouse')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startW = panelDockConfig.width;
+      let rafId = 0;
+      let pendingW = startW;
+      const flush = () => {
+        rafId = 0;
+        setPanelDockConfig((prev) => ({
+          ...prev,
+          width: Math.max(228, Math.min(480, Math.round(pendingW))),
+        }));
+      };
+      const onMove = (ev: PointerEvent) => {
+        const delta = side === 'left' ? ev.clientX - startX : startX - ev.clientX;
+        pendingW = startW + delta;
+        if (!uiArch.realTimePreview) return;
+        if (!rafId) rafId = window.requestAnimationFrame(flush);
+      };
+      const onUp = () => {
+        if (rafId) window.cancelAnimationFrame(rafId);
+        setPanelDockConfig((prev) => ({
+          ...prev,
+          width: Math.max(228, Math.min(480, Math.round(pendingW))),
+        }));
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [panelDockConfig.width, uiArch.lockUi, uiArch.realTimePreview]
+  );
+
   const startToolbarDrag = useCallback<StartToolbarDragHandler>(
     (toolbarId, clientX, clientY, grabOffsetX, grabOffsetY) => {
+      if (uiArch.lockUi) return;
       const initialDock = resolveDockZoneForPoint('toolbar', clientX, clientY);
       setActiveDockDrag({
         kind: 'toolbar',
@@ -2562,11 +2748,16 @@ function CadMasterApp() {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
+        const dropEl = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-toolbar-id]') as HTMLElement | null;
+        const dropToolbarId = dropEl?.dataset?.toolbarId as ToolbarId | undefined;
         const finalDock = resolveDockZoneForPoint('toolbar', ev.clientX, ev.clientY) as ToolbarDockSide;
         const ws = workspaceRef.current?.getBoundingClientRect();
         setActiveDockDrag(null);
         setToolbarConfig((prev) => {
           const cur = prev[toolbarId];
+          if (dropToolbarId && dropToolbarId !== toolbarId && prev[dropToolbarId]?.dock !== 'floating') {
+            return reorderToolbarWithinDock(prev, toolbarId, dropToolbarId, prev[dropToolbarId].dock);
+          }
           if (finalDock === 'floating' && ws) {
             const floatX = Math.max(8, Math.min(Math.max(8, ws.width - 140), Math.round(ev.clientX - ws.left - grabOffsetX)));
             const floatY = Math.max(8, Math.min(Math.max(8, ws.height - 44), Math.round(ev.clientY - ws.top - grabOffsetY)));
@@ -2586,11 +2777,12 @@ function CadMasterApp() {
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
     },
-    [resolveDockZoneForPoint]
+    [resolveDockZoneForPoint, uiArch.lockUi]
   );
 
   const startPanelDrag = useCallback(
     (clientX: number, clientY: number, grabOffsetX: number, grabOffsetY: number) => {
+      if (uiArch.lockUi) return;
       const initialDock = resolveDockZoneForPoint('panel', clientX, clientY) as PanelDockSide;
       setActiveDockDrag({
         kind: 'panel',
@@ -2630,7 +2822,53 @@ function CadMasterApp() {
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
     },
-    [resolveDockZoneForPoint]
+    [resolveDockZoneForPoint, uiArch.lockUi]
+  );
+
+  const startCommandLineDrag = useCallback(
+    (clientX: number, clientY: number, grabOffsetX: number, grabOffsetY: number) => {
+      if (uiArch.lockUi) return;
+      const initialDock = resolveDockZoneForPoint('command_line', clientX, clientY) as CommandLineDockSide;
+      setActiveDockDrag({
+        kind: 'command_line',
+        label: 'Command Line',
+        targetDock: initialDock,
+        pointerX: clientX,
+        pointerY: clientY,
+        grabOffsetX,
+        grabOffsetY,
+      });
+
+      const onMove = (ev: PointerEvent) => {
+        const nextDock = resolveDockZoneForPoint('command_line', ev.clientX, ev.clientY) as CommandLineDockSide;
+        setActiveDockDrag((prev) =>
+          prev ? { ...prev, pointerX: ev.clientX, pointerY: ev.clientY, targetDock: nextDock } : prev
+        );
+      };
+
+      const onUp = (ev: PointerEvent) => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        const finalDock = resolveDockZoneForPoint('command_line', ev.clientX, ev.clientY) as CommandLineDockSide;
+        setActiveDockDrag(null);
+        setUiArch((prev) => {
+          if (finalDock === 'floating') {
+            const winW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+            const winH = typeof window !== 'undefined' ? window.innerHeight : 720;
+            const floatX = Math.max(8, Math.min(Math.max(8, winW - prev.commandLineFloatWidth), Math.round(ev.clientX - grabOffsetX)));
+            const floatY = Math.max(40, Math.min(Math.max(40, winH - 64), Math.round(ev.clientY - grabOffsetY)));
+            return { ...prev, commandLineDock: 'floating', commandLineFloatX: floatX, commandLineFloatY: floatY };
+          }
+          return { ...prev, commandLineDock: finalDock };
+        });
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [resolveDockZoneForPoint, uiArch.lockUi]
   );
 
   // Check crash recovery snapshot only if workspace state was not already restored
@@ -4244,7 +4482,10 @@ function CadMasterApp() {
         }
       }
       if (nextMode === '3d') {
-        setRibbonTab('3D Modeling');
+        const inWorld3d =
+          workspacePresetRef.current === 'world3d' ||
+          workspaceSystemRef.current.activeWorkspaceId === 'world3d';
+        setRibbonTab(inWorld3d ? 'Civil 3D' : '3D Modeling');
       }
       appendLog(
         nextMode === '2d'
@@ -6352,11 +6593,12 @@ function CadMasterApp() {
         return;
       }
       if (cmdId === 'SAMPLE_WORLD3D') {
-        const nextDoc = buildSampleCivil3dWorldDocument(currentDoc);
-        updateDocument(() => nextDoc, true);
-        if (moduleMode === '2d') {
+        if (workspacePresetRef.current !== 'world3d' && workspaceSystemRef.current.activeWorkspaceId !== 'world3d') {
           applyWorkspaceProfileById('world3d');
         }
+        const nextDoc = buildSampleCivil3dWorldDocument(currentDoc);
+        updateDocument(() => nextDoc, true);
+        changeModuleMode('3d');
         requestView3dPreset('sw_iso');
         showSaveToast('Loaded Civil 3D TIN Terrain, Railway Corridor & Viaduct Piers.', 'success');
         appendLog('SAMPLE_WORLD3D: Built 81 COGO survey points, TIN terrain, swept railway corridor, and 3 viaduct piers.', 'command');
@@ -6414,6 +6656,188 @@ function CadMasterApp() {
       if (cmdId === 'PUBLISH') { openSystemModal('publish'); return; }
       if (cmdId === 'CLOUDSYNC') { openSystemModal('cloud_sync'); return; }
       if (cmdId === 'TCOUNT') { openSystemModal('tcount'); return; }
+      if (cmdId === 'XLIST') { setExpressModal('express_xlist'); setLastCommandId('XLIST'); return; }
+      if (cmdId === 'ATTOUT' || cmdId === 'ATTIN') { setExpressModal('express_attinout'); setLastCommandId(cmdId); return; }
+      if (cmdId === 'BLOCKREPLACE') { setExpressModal('express_blockreplace'); setLastCommandId('BLOCKREPLACE'); return; }
+      if (cmdId === 'TCASE') { setExpressModal('express_tcase'); setLastCommandId('TCASE'); return; }
+      if (cmdId === 'TCIRCLE') { setExpressModal('express_tcircle'); setLastCommandId('TCIRCLE'); return; }
+      if (cmdId === 'SHOWURLS') { setExpressModal('express_showurls'); setLastCommandId('SHOWURLS'); return; }
+      if (cmdId === 'ABOUTEXPRESS') { setExpressModal('express_about'); setLastCommandId('ABOUTEXPRESS'); return; }
+      if (cmdId === 'TJUST') {
+        const order: Array<'left' | 'center' | 'right'> = ['left', 'center', 'right'];
+        const firstText = currentDoc.entities.find(
+          (e): e is TextEntity => e.type === 'text' && (selectedIds.size === 0 || selectedIds.has(e.id))
+        );
+        const curIdx = firstText ? order.indexOf((firstText.align as 'left' | 'center' | 'right') || 'left') : -1;
+        const nextAlign = order[(curIdx + 1) % order.length];
+        const res = justifyTextEntities(currentDoc, selectedIds, nextAlign);
+        if (res.changedCount > 0) {
+          updateDocument(() => res.doc, true);
+          showSaveToast(`TJUST: Aligned ${res.changedCount} text object(s) to ${nextAlign}.`, 'success');
+          appendLog(`TJUST: Aligned ${res.changedCount} text object(s) to ${nextAlign}.`, 'info');
+        } else {
+          appendLog('TJUST: No text objects available to justify.', 'info');
+        }
+        setLastCommandId('TJUST');
+        return;
+      }
+      if (cmdId === 'TORIENT') {
+        const res = orientTextEntities(currentDoc, selectedIds, { mode: 'readable' });
+        if (res.changedCount > 0) {
+          updateDocument(() => res.doc, true);
+          showSaveToast(`TORIENT: Rotated ${res.changedCount} text object(s) upright.`, 'success');
+          appendLog(`TORIENT: Rotated ${res.changedCount} text object(s) upright.`, 'info');
+        } else {
+          appendLog('TORIENT: All target text objects are already readable upright.', 'info');
+        }
+        setLastCommandId('TORIENT');
+        return;
+      }
+      if (cmdId === 'TXT2MTXT') {
+        const res = convertTextsToMText(currentDoc, selectedIds);
+        if (res.mergedCount > 0 && res.newId) {
+          updateDocument(() => res.doc, true);
+          setSelectedIds(new Set([res.newId]));
+          showSaveToast(`TXT2MTXT: Combined ${res.mergedCount} text object(s) into MText.`, 'success');
+          appendLog(`TXT2MTXT: Combined ${res.mergedCount} text object(s) into MText.`, 'info');
+        } else {
+          showSaveToast('TXT2MTXT: Select one or more text objects first.', 'error');
+          appendLog('TXT2MTXT: Select one or more text objects first.', 'info');
+        }
+        setLastCommandId('TXT2MTXT');
+        return;
+      }
+      if (cmdId === 'TEXTMASK') {
+        const res = maskTextEntities(currentDoc, selectedIds);
+        if (res.maskedCount > 0) {
+          updateDocument(() => res.doc, true);
+          showSaveToast(`TEXTMASK: Added background mask behind ${res.maskedCount} text object(s).`, 'success');
+          appendLog(`TEXTMASK: Added wipeout mask behind ${res.maskedCount} text object(s).`, 'info');
+        } else {
+          appendLog('TEXTMASK: No text objects found to mask.', 'info');
+        }
+        setLastCommandId('TEXTMASK');
+        return;
+      }
+      if (cmdId === 'TEXTUNMASK') {
+        const res = unmaskTextEntities(currentDoc, selectedIds);
+        if (res.removedCount > 0) {
+          updateDocument(() => res.doc, true);
+          showSaveToast(`TEXTUNMASK: Removed ${res.removedCount} text mask(s).`, 'success');
+          appendLog(`TEXTUNMASK: Removed ${res.removedCount} text mask(s).`, 'info');
+        } else {
+          appendLog('TEXTUNMASK: No text masks found to remove.', 'info');
+        }
+        setLastCommandId('TEXTUNMASK');
+        return;
+      }
+      if (cmdId === 'VPSYNC') {
+        const res = synchronizeLayoutViewports(currentDoc);
+        if (res.syncedCount > 0) {
+          updateDocument(() => res.doc, true);
+          showSaveToast(`VPSYNC: Synchronized ${res.syncedCount} viewport(s) to master scale.`, 'success');
+          appendLog(`VPSYNC: Synchronized ${res.syncedCount} viewport(s) to master scale.`, 'info');
+        } else {
+          appendLog('VPSYNC: Switch to a layout with 2+ unlocked viewports to synchronize.', 'info');
+        }
+        setLastCommandId('VPSYNC');
+        return;
+      }
+      if (cmdId === 'VPSCALE') {
+        const layout = currentDoc.layouts.find((l) => l.id === currentDoc.activeLayoutId);
+        if (!layout || layout.isModel) {
+          appendLog('VPSCALE: Switch to a paper layout tab to list viewport scales.', 'info');
+          showSaveToast('Switch to a paper layout tab to inspect viewport scale.', 'error');
+        } else if (layout.viewports.length === 0) {
+          appendLog('VPSCALE: No viewports on active layout.', 'info');
+        } else {
+          const summary = layout.viewports
+            .map((vp, idx) => `${vp.name || `VP${idx + 1}`}=${formatViewportScaleLabel(vp.modelScale)}`)
+            .join(', ');
+          appendLog(`VPSCALE (${layout.name}): ${summary}`, 'info');
+          showSaveToast(`VPSCALE: ${summary}`, 'success');
+        }
+        setLastCommandId('VPSCALE');
+        return;
+      }
+      if (cmdId === 'LAYOUTMERGE') {
+        const res = mergePaperLayoutsIntoActive(currentDoc);
+        if (res.mergedLayouts > 0) {
+          updateDocument(() => res.doc, true);
+          showSaveToast(`LAYOUTMERGE: Merged ${res.mergedLayouts} layout(s) (${res.copiedViewports} viewport(s)).`, 'success');
+          appendLog(`LAYOUTMERGE: Merged ${res.mergedLayouts} layout(s) into active layout.`, 'info');
+        } else {
+          appendLog('LAYOUTMERGE: Need at least two paper layouts with an active paper layout.', 'info');
+        }
+        setLastCommandId('LAYOUTMERGE');
+        return;
+      }
+      if (cmdId === 'DIMREASSOC') {
+        const res = resetDimTextOverrides(currentDoc, selectedIds);
+        if (res.resetCount > 0) {
+          updateDocument(() => res.doc, true);
+          showSaveToast(`DIMREASSOC: Reset ${res.resetCount} dimension text override(s).`, 'success');
+          appendLog(`DIMREASSOC: Reset ${res.resetCount} dimension text override(s).`, 'info');
+        } else {
+          appendLog('DIMREASSOC: No dimension text overrides found to reset.', 'info');
+        }
+        setLastCommandId('DIMREASSOC');
+        return;
+      }
+      if (cmdId === 'GETSEL') {
+        if (selectedIds.size === 0) {
+          appendLog('GETSEL: Select a seed object first.', 'info');
+          showSaveToast('Select a seed object first for GETSEL.', 'error');
+        } else {
+          const next = getSelectionBySeed(currentDoc, selectedIds);
+          setSelectedIds(next);
+          appendLog(`GETSEL: Selected ${next.size} matching object(s) by layer and type.`, 'info');
+          showSaveToast(`GETSEL: Selected ${next.size} matching object(s).`, 'success');
+        }
+        setLastCommandId('GETSEL');
+        return;
+      }
+      if (cmdId === 'FASTSEL') {
+        if (selectedIds.size === 0) {
+          appendLog('FASTSEL: Select a seed object first.', 'info');
+          showSaveToast('Select a seed object first for FASTSEL.', 'error');
+        } else {
+          const next = fastSelectConnected(currentDoc, selectedIds);
+          setSelectedIds(next);
+          appendLog(`FASTSEL: Selected ${next.size} connected/touching object(s).`, 'info');
+          showSaveToast(`FASTSEL: Selected ${next.size} connected object(s).`, 'success');
+        }
+        setLastCommandId('FASTSEL');
+        return;
+      }
+      if (cmdId === 'DIMEX') {
+        const payload = exportDimStylesJson(currentDoc);
+        const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${currentDoc.metadata.filename.replace(/\.[^.]+$/, '')}_dimstyles.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showSaveToast('DIMEX: Exported dimension styles JSON.', 'success');
+        appendLog('DIMEX: Exported dimension styles to JSON.', 'info');
+        setLastCommandId('DIMEX');
+        return;
+      }
+      if (cmdId === 'PROPULATE') {
+        const payload = exportDrawingPropsJson(currentDoc);
+        const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${currentDoc.metadata.filename.replace(/\.[^.]+$/, '')}_properties.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showSaveToast('PROPULATE: Exported drawing properties JSON.', 'success');
+        appendLog('PROPULATE: Exported drawing properties to JSON.', 'info');
+        setLastCommandId('PROPULATE');
+        return;
+      }
       if (cmdId === 'TOLERANCE' && !launchOpts?.fromDialog) {
         openSystemModal('tolerance');
         return;
@@ -6824,6 +7248,19 @@ function CadMasterApp() {
           const next = !v;
           appendLog(`CLEANSCREEN: ${next ? 'ON (Ctrl+0 to restore)' : 'OFF'}.`, 'command');
           return next;
+        });
+        return;
+      }
+      if (cmdId === 'UIMANAGER') {
+        setUiManagerOpen(true);
+        appendLog('UIMANAGER: Opened UI Architecture & Real-Time Controls.', 'command');
+        return;
+      }
+      if (cmdId === 'LOCKUI') {
+        setUiArch((prev) => {
+          const next = !prev.lockUi;
+          appendLog(`LOCKUI: UI layout ${next ? 'LOCKED' : 'UNLOCKED'}.`, 'command');
+          return { ...prev, lockUi: next };
         });
         return;
       }
@@ -13944,6 +14381,11 @@ function CadMasterApp() {
         requestView3dPreset(preset);
       }}
       isWorld3dWorkspace={workspacePreset === 'world3d' || workspaceSystem.activeWorkspaceId === 'world3d'}
+      tabOrder={uiArch.panelTabOrder}
+      hiddenTabs={uiArch.hiddenPanelTabs}
+      onReorderTabs={(nextOrder) => setUiArch((prev) => ({ ...prev, panelTabOrder: nextOrder }))}
+      locked={uiArch.lockUi}
+      onOpenUiManager={() => setUiManagerOpen(true)}
     />
   );
 
@@ -14172,6 +14614,10 @@ function CadMasterApp() {
         onSetWorkspaceMode={setWorkspaceMode}
         workspacePreset={workspacePreset}
         onChangeWorkspacePreset={(preset) => applyWorkspaceProfileById(preset)}
+        civilToolspaceOpen={civilToolspaceOpen}
+        onToggleCivilToolspace={() => setCivilToolspaceOpen((v) => !v)}
+        showCivilEdgeStrips={showCivilEdgeStrips}
+        onToggleCivilEdgeStrips={() => setShowCivilEdgeStrips((v) => !v)}
         workspaceProfiles={workspaceSystem.profiles}
         activeWorkspaceId={workspaceSystem.activeWorkspaceId}
         onSelectWorkspaceProfile={applyWorkspaceProfileById}
@@ -14187,6 +14633,12 @@ function CadMasterApp() {
         onToggleLayoutTabs={() => setShowLayoutTabs((v) => !v)}
         showCommandLine={showCommandLine}
         onToggleCommandLine={() => setShowCommandLine((v) => !v)}
+        showStatusBar={uiArch.showStatusBar}
+        onToggleStatusBar={() => setUiArch((prev) => ({ ...prev, showStatusBar: !prev.showStatusBar }))}
+        showRibbon={uiArch.showRibbon}
+        lockUi={uiArch.lockUi}
+        onToggleLockUi={() => setUiArch((prev) => ({ ...prev, lockUi: !prev.lockUi }))}
+        onOpenUiManager={() => setUiManagerOpen(true)}
         cleanScreen={cleanScreen}
         onToggleCleanScreen={() => setCleanScreen((v) => !v)}
         onOpenFind={() => startCommand('FIND')}
@@ -14565,13 +15017,50 @@ function CadMasterApp() {
         <div className="flex items-center gap-1 min-w-0">
           {tabs.map((tab) => {
             const active = tab.id === activeTabId;
+            const isDropOver = dragOverFileTabId === tab.id && dragFileTabId !== tab.id;
             return (
               <div
                 key={tab.id}
+                draggable={!uiArch.lockUi}
+                onDragStart={(e) => {
+                  if (uiArch.lockUi) return;
+                  setDragFileTabId(tab.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', tab.id);
+                }}
+                onDragOver={(e) => {
+                  if (uiArch.lockUi || !dragFileTabId || dragFileTabId === tab.id) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverFileTabId !== tab.id) setDragOverFileTabId(tab.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverFileTabId === tab.id) setDragOverFileTabId(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragFileTabId && dragFileTabId !== tab.id && !uiArch.lockUi) {
+                    setTabs((prev) => {
+                      const fromIdx = prev.findIndex((t) => t.id === dragFileTabId);
+                      const toIdx = prev.findIndex((t) => t.id === tab.id);
+                      return reorderArray(prev, fromIdx, toIdx);
+                    });
+                  }
+                  setDragFileTabId(null);
+                  setDragOverFileTabId(null);
+                }}
+                onDragEnd={() => {
+                  setDragFileTabId(null);
+                  setDragOverFileTabId(null);
+                }}
                 className={`group flex items-center gap-1.5 pl-2.5 pr-1 h-5.5 rounded-t text-[11px] border transition-colors shrink-0 max-w-[200px] ${
-                  active
-                    ? 'bg-[#252b36] border-[#38bdf8]/60 border-b-[#252b36] text-white font-medium'
-                    : 'bg-[#1b2029] border-transparent text-[#94a3b8] hover:text-[#e2e8f0] hover:bg-[#222834]'
+                  dragFileTabId === tab.id ? 'opacity-50' : ''
+                } ${
+                  isDropOver
+                    ? 'border-l-2 border-l-[#38bdf8] bg-[#243044] text-white'
+                    : active
+                      ? 'bg-[#252b36] border-[#38bdf8]/60 border-b-[#252b36] text-white font-medium'
+                      : 'bg-[#1b2029] border-transparent text-[#94a3b8] hover:text-[#e2e8f0] hover:bg-[#222834]'
                 }`}
               >
                 <button
@@ -14579,7 +15068,7 @@ function CadMasterApp() {
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => switchToTab(tab.id)}
                   className="truncate text-left flex items-center gap-1"
-                  title={`${tab.doc.metadata.filename} (${tab.doc.entities.length} objects)`}
+                  title={`${tab.doc.metadata.filename} (${tab.doc.entities.length} objects)${uiArch.lockUi ? '' : ' · Drag to reorder'}`}
                 >
                   <span
                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -14666,7 +15155,7 @@ function CadMasterApp() {
       )}
 
       {/* Quick Layer & Properties Strip (shown on Desktop when Classic Workspace or Collapsed Ribbon) */}
-      {resolvedPlatform === 'desktop' && !cleanScreen && workspaceMode !== 'fastview' && (workspacePreset === 'classic' || ribbonCollapsed) && (() => {
+      {resolvedPlatform === 'desktop' && !cleanScreen && uiArch.showQuickAccessBar && workspaceMode !== 'fastview' && (workspacePreset === 'classic' || ribbonCollapsed || !uiArch.showRibbon) && (() => {
         const curLay = doc.layers.find((l) => l.id === doc.activeLayerId) || doc.layers[0];
         return (
           <div className="flex items-center gap-2 px-2.5 h-6.5 bg-[#242933] border-b border-[#1c2026] text-[11px] shrink-0 overflow-x-auto cad-scroll">
@@ -14753,43 +15242,83 @@ function CadMasterApp() {
 
       {/* Main CAD Workspace Area */}
       <div ref={workspaceRef} className="flex-1 flex min-h-0 overflow-hidden relative">
-        {/* LEFT-SIDE DOCKABLE PALETTE (Layers, Properties, Blocks, Design, Explorer) */}
+        {/* AUTHENTIC CIVIL 3D 2027 LEFT-DOCKED TOOLSPACE (3D World Workspace) */}
+        {resolvedPlatform !== 'phone' &&
+          !cleanScreen &&
+          (workspacePreset === 'world3d' || workspaceSystem.activeWorkspaceId === 'world3d') &&
+          civilToolspaceOpen && (
+            <div
+              style={{ width: resolvedPlatform === 'tablet' ? 236 : 268 }}
+              className="shrink-0 h-full overflow-hidden"
+            >
+              <Civil3DToolspace
+                doc={doc}
+                onUpdateDocument={updateDocument}
+                onRunCommand={startCommand}
+                onRequestView3dPreset={(preset) => {
+                  if (preset !== 'top' && moduleMode === '2d') {
+                    changeModuleMode('3d');
+                  }
+                  setView3dPresetRequest((prev) => ({ preset, seq: (prev?.seq || 0) + 1 }));
+                }}
+                onOpenPanelTab={(tab) => {
+                  setPanelDockConfig((prev) => ({ ...prev, visible: true, collapsed: false, activeTab: tab }));
+                }}
+                onSelectSolidIds={setSelectedSolidIds}
+                onOpenUnits={() => setActiveModal('units')}
+                onOpenQuickCalc={() => openSystemModal('quickcalc')}
+                showLeftStrip={showCivilEdgeStrips}
+                onClose={() => setCivilToolspaceOpen(false)}
+              />
+            </div>
+          )}
+
+        {/* LEFT-SIDE DOCKABLE PALETTE (Layers, Properties, Blocks, Design, Explorer) + LIVE RESIZE SPLITTER */}
         {resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'left' && (
-          <div
-            style={{
-              width: panelDockConfig.collapsed
-                ? 38
-                : resolvedPlatform === 'tablet'
-                ? Math.min(panelDockConfig.width, 256)
-                : panelDockConfig.width,
-            }}
-            className="shrink-0 h-full overflow-hidden transition-[width] duration-150"
-          >
-            {renderDockablePalette('left')}
-          </div>
+          <>
+            <div
+              style={{
+                width: panelDockConfig.collapsed
+                  ? 38
+                  : resolvedPlatform === 'tablet'
+                  ? Math.min(panelDockConfig.width, 256)
+                  : panelDockConfig.width,
+              }}
+              className="shrink-0 h-full overflow-hidden"
+            >
+              {renderDockablePalette('left')}
+            </div>
+            {!panelDockConfig.collapsed && !uiArch.lockUi && (
+              <div
+                onPointerDown={(e) => startDockedPaletteResize('left', e)}
+                title="Drag to resize left palette width"
+                aria-label="Resize left palette"
+                className="w-1 shrink-0 cursor-col-resize bg-[#222834] hover:bg-[#38bdf8]/70 transition-colors z-10"
+              />
+            )}
+          </>
         )}
 
         {/* LEFT-SIDE CUSTOMIZABLE VERTICAL TOOLBARS (Desktop & Tablet in CAD Edit Mode) */}
         {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' && (
           <div className="flex shrink-0">
-            {ALL_TOOLBAR_IDS
-              .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'left')
-              .map((id) => (
-                <VerticalToolbarColumn
-                  key={id}
-                  toolbarId={id}
-                  title={toolbarConfig[id].title}
-                  tools={TOOLBAR_MASTER_TOOLS[id]}
-                  config={toolbarConfig[id]}
-                  activeCommand={activeCommand?.id || null}
-                  onSelectCommand={startCommand}
-                  side="left"
-                  compactTouch={resolvedPlatform === 'tablet'}
-                  onOpenCustomize={openCustomizeToolbar}
-                  onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
-                  onStartDragToolbar={startToolbarDrag}
-                />
-              ))}
+            {getOrderedToolbarIds(toolbarConfig, 'left', true).map((id) => (
+              <VerticalToolbarColumn
+                key={id}
+                toolbarId={id}
+                title={toolbarConfig[id].title}
+                tools={TOOLBAR_MASTER_TOOLS[id]}
+                config={toolbarConfig[id]}
+                activeCommand={activeCommand?.id || null}
+                onSelectCommand={startCommand}
+                side="left"
+                compactTouch={resolvedPlatform === 'tablet'}
+                onOpenCustomize={openCustomizeToolbar}
+                onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
+                onStartDragToolbar={startToolbarDrag}
+                locked={uiArch.lockUi}
+              />
+            ))}
           </div>
         )}
 
@@ -14813,22 +15342,21 @@ function CadMasterApp() {
           }}
         >
           {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
-            ALL_TOOLBAR_IDS
-              .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'top')
-              .map((id) => (
-                <HorizontalToolbarStrip
-                  key={`top_${id}`}
-                  toolbarId={id}
-                  config={toolbarConfig[id]}
-                  tools={TOOLBAR_MASTER_TOOLS[id]}
-                  activeCommand={activeCommand?.id || null}
-                  onSelectCommand={startCommand}
-                  onOpenCustomize={openCustomizeToolbar}
-                  onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
-                  dockSide="top"
-                  onStartDragToolbar={startToolbarDrag}
-                />
-              ))}
+            getOrderedToolbarIds(toolbarConfig, 'top', true).map((id) => (
+              <HorizontalToolbarStrip
+                key={`top_${id}`}
+                toolbarId={id}
+                config={toolbarConfig[id]}
+                tools={TOOLBAR_MASTER_TOOLS[id]}
+                activeCommand={activeCommand?.id || null}
+                onSelectCommand={startCommand}
+                onOpenCustomize={openCustomizeToolbar}
+                onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
+                dockSide="top"
+                onStartDragToolbar={startToolbarDrag}
+                locked={uiArch.lockUi}
+              />
+            ))}
           <div className="flex-1 flex flex-col sm:flex-row relative overflow-hidden min-w-0 min-h-0">
             {saveToast && (
               <div
@@ -17335,6 +17863,7 @@ function CadMasterApp() {
                     />
                   );
                 }
+                const isDropOverLay = dragOverLayoutTabId === lay.id && dragLayoutTabId !== lay.id;
                 return (
                   <button
                     key={lay.id}
@@ -17342,6 +17871,41 @@ function CadMasterApp() {
                       layoutTabBtnRefs.current[lay.id] = el;
                     }}
                     type="button"
+                    draggable={!uiArch.lockUi}
+                    onDragStart={(e) => {
+                      if (uiArch.lockUi) return;
+                      setDragLayoutTabId(lay.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', lay.id);
+                    }}
+                    onDragOver={(e) => {
+                      if (uiArch.lockUi || !dragLayoutTabId || dragLayoutTabId === lay.id) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverLayoutTabId !== lay.id) setDragOverLayoutTabId(lay.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverLayoutTabId === lay.id) setDragOverLayoutTabId(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (dragLayoutTabId && dragLayoutTabId !== lay.id && !uiArch.lockUi) {
+                        updateDocument(
+                          (prev) => {
+                            const fromIdx = prev.layouts.findIndex((l) => l.id === dragLayoutTabId);
+                            const toIdx = prev.layouts.findIndex((l) => l.id === lay.id);
+                            return { ...prev, layouts: reorderArray(prev.layouts, fromIdx, toIdx) };
+                          },
+                          false
+                        );
+                      }
+                      setDragLayoutTabId(null);
+                      setDragOverLayoutTabId(null);
+                    }}
+                    onDragEnd={() => {
+                      setDragLayoutTabId(null);
+                      setDragOverLayoutTabId(null);
+                    }}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={(e) => {
                       e.currentTarget.blur();
@@ -17361,13 +17925,17 @@ function CadMasterApp() {
                     }}
                     title={
                       lay.isModel
-                        ? 'Model Space (right-click for layout options)'
-                        : `${lay.name} · ${lay.paperSize} ${lay.orientation} (double-click to rename, right-click for menu)`
+                        ? `Model Space (right-click for layout options${uiArch.lockUi ? '' : ', drag to reorder'})`
+                        : `${lay.name} · ${lay.paperSize} ${lay.orientation} (double-click to rename, drag to reorder)`
                     }
                     className={`px-3 h-5 rounded-t text-[11px] font-medium transition-all duration-200 whitespace-nowrap ${
-                      active
-                        ? 'bg-[#2a313e] text-[#38bdf8]'
-                        : 'text-[#94a3b8] hover:text-white hover:bg-[#222731]'
+                      dragLayoutTabId === lay.id ? 'opacity-50' : ''
+                    } ${
+                      isDropOverLay
+                        ? 'bg-[#243044] text-white border-l-2 border-l-[#38bdf8]'
+                        : active
+                          ? 'bg-[#2a313e] text-[#38bdf8]'
+                          : 'text-[#94a3b8] hover:text-white hover:bg-[#222731]'
                     }`}
                   >
                     {lay.name}
@@ -17400,63 +17968,92 @@ function CadMasterApp() {
           </div>
           )}
           {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
-            ALL_TOOLBAR_IDS
-              .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'bottom')
-              .map((id) => (
-                <HorizontalToolbarStrip
-                  key={`bottom_${id}`}
-                  toolbarId={id}
-                  config={toolbarConfig[id]}
-                  tools={TOOLBAR_MASTER_TOOLS[id]}
-                  activeCommand={activeCommand?.id || null}
-                  onSelectCommand={startCommand}
-                  onOpenCustomize={openCustomizeToolbar}
-                  onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
-                  dockSide="bottom"
-                  onStartDragToolbar={startToolbarDrag}
-                />
-              ))}
+            getOrderedToolbarIds(toolbarConfig, 'bottom', true).map((id) => (
+              <HorizontalToolbarStrip
+                key={`bottom_${id}`}
+                toolbarId={id}
+                config={toolbarConfig[id]}
+                tools={TOOLBAR_MASTER_TOOLS[id]}
+                activeCommand={activeCommand?.id || null}
+                onSelectCommand={startCommand}
+                onOpenCustomize={openCustomizeToolbar}
+                onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
+                dockSide="bottom"
+                onStartDragToolbar={startToolbarDrag}
+                locked={uiArch.lockUi}
+              />
+            ))}
         </div>
 
         {/* RIGHT-SIDE CUSTOMIZABLE VERTICAL TOOLBARS (Desktop & Tablet in CAD Edit Mode) */}
         {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' && (
           <div className="flex shrink-0">
-            {ALL_TOOLBAR_IDS
-              .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'right')
-              .map((id) => (
-                <VerticalToolbarColumn
-                  key={id}
-                  toolbarId={id}
-                  title={toolbarConfig[id].title}
-                  tools={TOOLBAR_MASTER_TOOLS[id]}
-                  config={toolbarConfig[id]}
-                  activeCommand={activeCommand?.id || null}
-                  onSelectCommand={startCommand}
-                  side="right"
-                  compactTouch={resolvedPlatform === 'tablet'}
-                  onOpenCustomize={openCustomizeToolbar}
-                  onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
-                  onStartDragToolbar={startToolbarDrag}
-                />
-              ))}
+            {getOrderedToolbarIds(toolbarConfig, 'right', true).map((id) => (
+              <VerticalToolbarColumn
+                key={id}
+                toolbarId={id}
+                title={toolbarConfig[id].title}
+                tools={TOOLBAR_MASTER_TOOLS[id]}
+                config={toolbarConfig[id]}
+                activeCommand={activeCommand?.id || null}
+                onSelectCommand={startCommand}
+                side="right"
+                compactTouch={resolvedPlatform === 'tablet'}
+                onOpenCustomize={openCustomizeToolbar}
+                onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
+                onStartDragToolbar={startToolbarDrag}
+                locked={uiArch.lockUi}
+              />
+            ))}
           </div>
         )}
 
-        {/* RIGHT-SIDE DOCKABLE PALETTE (Layers, Properties, Blocks, Design, Explorer) */}
-        {resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'right' && (
-          <div
-            style={{
-              width: panelDockConfig.collapsed
-                ? 38
-                : resolvedPlatform === 'tablet'
-                ? Math.min(panelDockConfig.width, 256)
-                : panelDockConfig.width,
-            }}
-            className="shrink-0 h-full overflow-hidden transition-[width] duration-150"
-          >
-            {renderDockablePalette('right')}
-          </div>
-        )}
+        {/* RIGHT-SIDE DOCKABLE PALETTE (Layers, Properties, Blocks, Design, Explorer) + LIVE RESIZE SPLITTER */}
+        {resolvedPlatform !== 'phone' &&
+          !cleanScreen &&
+          showRightPanels &&
+          panelDockConfig.dock === 'right' &&
+          !(
+            (workspacePreset === 'world3d' || workspaceSystem.activeWorkspaceId === 'world3d') &&
+            civilToolspaceOpen &&
+            rightTab === 'civil3d'
+          ) && (
+            <>
+              {!panelDockConfig.collapsed && !uiArch.lockUi && (
+                <div
+                  onPointerDown={(e) => startDockedPaletteResize('right', e)}
+                  title="Drag to resize right palette width"
+                  aria-label="Resize right palette"
+                  className="w-1 shrink-0 cursor-col-resize bg-[#222834] hover:bg-[#38bdf8]/70 transition-colors z-10"
+                />
+              )}
+              <div
+                style={{
+                  width: panelDockConfig.collapsed
+                    ? 38
+                    : resolvedPlatform === 'tablet'
+                    ? Math.min(panelDockConfig.width, 256)
+                    : panelDockConfig.width,
+                }}
+                className="shrink-0 h-full overflow-hidden"
+              >
+                {renderDockablePalette('right')}
+              </div>
+            </>
+          )}
+
+        {/* FAR-RIGHT VERTICAL STRIP (QuickCalc / External References) — hidden by default, user can enable via General menu */}
+        {resolvedPlatform !== 'phone' &&
+          !cleanScreen &&
+          showCivilEdgeStrips &&
+          (workspacePreset === 'world3d' || workspaceSystem.activeWorkspaceId === 'world3d') && (
+            <Civil3DRightEdgeStrip
+              onOpenPanelTab={(tab) => {
+                setPanelDockConfig((prev) => ({ ...prev, visible: true, collapsed: false, activeTab: tab }));
+              }}
+              onOpenQuickCalc={() => openSystemModal('quickcalc')}
+            />
+          )}
 
         {/* FLOATING TOOLBAR WINDOWS */}
         {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
@@ -17473,6 +18070,7 @@ function CadMasterApp() {
                 onOpenCustomize={openCustomizeToolbar}
                 onUpdateConfig={(next) => updateSingleToolbarConfig(id, next)}
                 onStartDragToolbar={startToolbarDrag}
+                locked={uiArch.lockUi}
               />
             ))}
 
@@ -17525,36 +18123,52 @@ function CadMasterApp() {
         {/* LIVE DOCK DROP ZONE OVERLAYS */}
         {activeDockDrag && (
           <div className="pointer-events-none absolute inset-0 z-40">
-            <div
-              className={`absolute left-1 top-1 bottom-1 w-12 rounded border-2 border-dashed transition-colors ${
-                activeDockDrag.targetDock === 'left'
-                  ? 'border-[#38bdf8] bg-[#38bdf8]/20'
-                  : 'border-[#38bdf8]/30 bg-[#38bdf8]/5'
-              }`}
-            />
-            <div
-              className={`absolute right-1 top-1 bottom-1 w-12 rounded border-2 border-dashed transition-colors ${
-                activeDockDrag.targetDock === 'right'
-                  ? 'border-[#38bdf8] bg-[#38bdf8]/20'
-                  : 'border-[#38bdf8]/30 bg-[#38bdf8]/5'
-              }`}
-            />
-            {activeDockDrag.kind === 'toolbar' && (
+            {activeDockDrag.kind !== 'command_line' && (
               <>
                 <div
-                  className={`absolute left-16 right-16 top-1 h-10 rounded border-2 border-dashed transition-colors ${
-                    activeDockDrag.targetDock === 'top'
-                      ? 'border-[#38bdf8] bg-[#38bdf8]/20'
-                      : 'border-[#38bdf8]/30 bg-[#38bdf8]/5'
+                  className={`absolute left-1 top-1 bottom-1 w-14 rounded border-2 border-dashed flex items-center justify-center transition-colors ${
+                    activeDockDrag.targetDock === 'left'
+                      ? 'border-[#38bdf8] bg-[#38bdf8]/22 text-white'
+                      : 'border-[#38bdf8]/35 bg-[#38bdf8]/6 text-[#7dd3fc]/70'
                   }`}
-                />
+                >
+                  <span className="-rotate-90 text-[10px] font-semibold tracking-wider uppercase whitespace-nowrap">
+                    Dock Left
+                  </span>
+                </div>
                 <div
-                  className={`absolute left-16 right-16 bottom-1 h-10 rounded border-2 border-dashed transition-colors ${
-                    activeDockDrag.targetDock === 'bottom'
-                      ? 'border-[#38bdf8] bg-[#38bdf8]/20'
-                      : 'border-[#38bdf8]/30 bg-[#38bdf8]/5'
+                  className={`absolute right-1 top-1 bottom-1 w-14 rounded border-2 border-dashed flex items-center justify-center transition-colors ${
+                    activeDockDrag.targetDock === 'right'
+                      ? 'border-[#38bdf8] bg-[#38bdf8]/22 text-white'
+                      : 'border-[#38bdf8]/35 bg-[#38bdf8]/6 text-[#7dd3fc]/70'
                   }`}
-                />
+                >
+                  <span className="rotate-90 text-[10px] font-semibold tracking-wider uppercase whitespace-nowrap">
+                    Dock Right
+                  </span>
+                </div>
+              </>
+            )}
+            {(activeDockDrag.kind === 'toolbar' || activeDockDrag.kind === 'command_line') && (
+              <>
+                <div
+                  className={`absolute left-16 right-16 top-1 h-10 rounded border-2 border-dashed flex items-center justify-center transition-colors ${
+                    activeDockDrag.targetDock === 'top'
+                      ? 'border-[#38bdf8] bg-[#38bdf8]/22 text-white'
+                      : 'border-[#38bdf8]/35 bg-[#38bdf8]/6 text-[#7dd3fc]/70'
+                  }`}
+                >
+                  <span className="text-[10px] font-semibold tracking-wider uppercase">Dock Top</span>
+                </div>
+                <div
+                  className={`absolute left-16 right-16 bottom-1 h-10 rounded border-2 border-dashed flex items-center justify-center transition-colors ${
+                    activeDockDrag.targetDock === 'bottom'
+                      ? 'border-[#38bdf8] bg-[#38bdf8]/22 text-white'
+                      : 'border-[#38bdf8]/35 bg-[#38bdf8]/6 text-[#7dd3fc]/70'
+                  }`}
+                >
+                  <span className="text-[10px] font-semibold tracking-wider uppercase">Dock Bottom</span>
+                </div>
               </>
             )}
             <div
@@ -17818,6 +18432,28 @@ function CadMasterApp() {
         onOpenWorkspaceSaveAs={() => setActiveModal('workspace_save_as')}
         onOpenWorkspaceSettings={() => setActiveModal('workspace_settings')}
         onOpenWorkspaceCustomize={() => openCustomizeToolbar('draw')}
+        commandLineDock={uiArch.commandLineDock}
+        commandLineExpanded={uiArch.commandLineExpanded}
+        commandLineHeight={uiArch.commandLineHeight}
+        commandLineFloatX={uiArch.commandLineFloatX}
+        commandLineFloatY={uiArch.commandLineFloatY}
+        commandLineFloatWidth={uiArch.commandLineFloatWidth}
+        onChangeCommandLineDock={(dock) => setUiArch((prev) => ({ ...prev, commandLineDock: dock }))}
+        onToggleCommandLineExpanded={() =>
+          setUiArch((prev) => ({ ...prev, commandLineExpanded: !prev.commandLineExpanded }))
+        }
+        onChangeCommandLineHeight={(height) =>
+          setUiArch((prev) => ({ ...prev, commandLineHeight: height }))
+        }
+        onStartDragCommandLine={startCommandLineDrag}
+        onChangeCommandLineFloatWidth={(width) =>
+          setUiArch((prev) => ({ ...prev, commandLineFloatWidth: width }))
+        }
+        onToggleCommandLineVisible={() => setShowCommandLine(false)}
+        locked={uiArch.lockUi}
+        onToggleLockUi={() => setUiArch((prev) => ({ ...prev, lockUi: !prev.lockUi }))}
+        showStatusBar={uiArch.showStatusBar && !cleanScreen}
+        onOpenUiManager={() => setUiManagerOpen(true)}
       />
 
       {/* ANDROID PHONE TOUCH BOTTOM DOCK & DRAWERS */}
@@ -18034,6 +18670,90 @@ function CadMasterApp() {
           }
           onSaveWorkspaceAs={() => setActiveModal('workspace_save_as')}
           onClose={() => setActiveModal(null)}
+        />
+      )}
+      {uiManagerOpen && (
+        <UiLayoutManagerPanel
+          uiArch={uiArch}
+          onChangeUiArch={setUiArch}
+          toolbarConfig={toolbarConfig}
+          onChangeToolbarConfig={setToolbarConfig}
+          panelDockConfig={panelDockConfig}
+          onChangePanelDockConfig={setPanelDockConfig}
+          showFileTabs={showFileTabs}
+          onToggleFileTabs={setShowFileTabs}
+          showLayoutTabs={showLayoutTabs}
+          onToggleLayoutTabs={setShowLayoutTabs}
+          showCommandLine={showCommandLine}
+          onToggleCommandLine={setShowCommandLine}
+          ribbonCollapsed={ribbonCollapsed}
+          onToggleRibbonCollapsed={setRibbonCollapsed}
+          cleanScreen={cleanScreen}
+          onToggleCleanScreen={setCleanScreen}
+          quickPropsEnabled={quickPropsEnabled}
+          onToggleQuickProps={setQuickPropsEnabled}
+          settings={doc.settings}
+          onUpdateSettings={(patch) =>
+            updateDocument(
+              (prev) => ({ ...prev, settings: { ...prev.settings, ...patch } }),
+              false
+            )
+          }
+          onResetLayout={() => {
+            const builtIn = getBuiltInWorkspaceProfile(activeWorkspaceProfile.basePreset);
+            setToolbarConfig(cloneToolbarConfig(builtIn.toolbarConfig));
+            setPanelDockConfig(clonePanelDockConfig(builtIn.panelDockConfig));
+            setShowFileTabs(builtIn.showFileTabs);
+            setShowLayoutTabs(builtIn.showLayoutTabs);
+            setShowCommandLine(builtIn.showCommandLine);
+            setRibbonCollapsed(builtIn.ribbonCollapsed);
+            setCleanScreen(false);
+            setUiArch({
+              lockUi: false,
+              showRibbon: true,
+              showStatusBar: true,
+              showQuickAccessBar: true,
+              commandLineDock: 'bottom',
+              commandLineExpanded: false,
+              commandLineHeight: 132,
+              commandLineFloatX: 120,
+              commandLineFloatY: 420,
+              commandLineFloatWidth: 680,
+              panelTabOrder: ['layers', 'properties', 'civil3d', 'blocks', 'groups', 'xrefs', 'markups', 'design', 'explorer'],
+              hiddenPanelTabs: [],
+              realTimePreview: true,
+              crossTabSync: true,
+            });
+            showSaveToast('UI layout reset to workspace default.', 'success');
+          }}
+          onClose={() => setUiManagerOpen(false)}
+        />
+      )}
+      {expressModal && (
+        <ExpressModalRouter
+          modal={expressModal}
+          doc={doc}
+          selectedIds={selectedIds}
+          onUpdateDocument={updateDocument}
+          onApplyTextCase={(mode) => {
+            let changed = 0;
+            updateDocument((prev) => {
+              const res = changeTextCaseInDocument(prev, selectedIds, mode);
+              changed = res.changedCount;
+              return res.doc;
+            }, true);
+            showSaveToast(
+              changed > 0
+                ? `TCASE: Updated case on ${changed} text object(s).`
+                : 'TCASE: No text objects changed.',
+              changed > 0 ? 'success' : 'error'
+            );
+            appendLog(`TCASE (${mode}): Updated ${changed} text object(s).`, 'info');
+          }}
+          onSelectIds={setSelectedIds}
+          onZoomToEntity={zoomToEntity}
+          onToast={showSaveToast}
+          onClose={() => setExpressModal(null)}
         />
       )}
       {activeModal === 'workspace_save_as' && (
