@@ -544,16 +544,41 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
         {
           id: 'c3d-home-explore',
           title: 'Explore',
-          expandedWidth: 74,
+          expandedWidth: 126,
           collapsedWidth: 56,
           collapsedIcon: <CadToolIcon command="SAMPLE_WORLD3D" size={22} />,
           renderContent: () => (
-            <div className="flex items-stretch h-full">
+            <div className="flex items-stretch gap-1 h-full">
               <LargeBtn
-                icon={<CadToolIcon command="SAMPLE_WORLD3D" size={24} />}
+                icon={<CadToolIcon command="SAMPLE_WORLD3D" size={22} />}
                 label="Explorer"
                 onClick={() => onTogglePanelTab('explorer')}
               />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn
+                  icon={<CadToolIcon command="UI_MODE_2D" size={12} />}
+                  label="Top 2D"
+                  active={moduleMode === '2d'}
+                  onClick={() => {
+                    onChangeModuleMode?.('2d');
+                    onSetVisualStyle?.('2d_wireframe');
+                  }}
+                />
+                <MiniBtn
+                  icon={<CadToolIcon command="3DORBIT" size={12} />}
+                  label="3D Orbit"
+                  active={moduleMode !== '2d'}
+                  onClick={() => {
+                    onChangeModuleMode?.('3d');
+                    onRequestView3dPreset?.('sw_iso');
+                  }}
+                />
+                <MiniBtn
+                  icon={<CadToolIcon command="SAMPLE_WORLD3D" size={12} />}
+                  label="3D Site"
+                  onClick={() => runCmd('SAMPLE_WORLD3D')}
+                />
+              </div>
             </div>
           ),
         },
@@ -582,7 +607,12 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               <div className="flex flex-col justify-between">
                 <MiniBtn icon={<CadToolIcon command="PLINE" size={12} />} label="Parcel" onClick={() => runCmd('PLINE')} />
                 <MiniBtn icon={<CadToolIcon command="SPLINE" size={12} />} label="Feature Line" onClick={() => runCmd('SPLINE')} />
-                <MiniBtn icon={<CadToolIcon command="SAMPLE_WORLD3D" size={12} />} label="Grading" onClick={() => runCmd('SAMPLE_WORLD3D')} />
+                <MiniBtn
+                  icon={<CadToolIcon command="TIN_SURFACE" size={12} />}
+                  label="Grading"
+                  active={terrainActive}
+                  onClick={() => runCmd((doc.cogoPoints?.length || 0) >= 3 ? 'TIN_SURFACE' : 'SAMPLE_WORLD3D')}
+                />
               </div>
               <div className="flex flex-col justify-between">
                 <MiniBtn icon={<CadToolIcon command="CIVILALIGNMENT" size={12} />} label="Alignment" active={activeCommand === 'CIVILALIGNMENT'} onClick={() => runCmd('CIVILALIGNMENT')} />

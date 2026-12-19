@@ -15256,7 +15256,25 @@ function CadMasterApp() {
                 onUpdateDocument={updateDocument}
                 onRunCommand={startCommand}
                 onRequestView3dPreset={(preset) => {
-                  if (preset !== 'top' && moduleMode === '2d') {
+                  if (preset === 'top') {
+                    changeModuleMode('2d');
+                    updateDocument(
+                      (prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          visualStyle: '2d_wireframe',
+                          visualStyle3d: 'wireframe_3d',
+                          projection3d: 'orthographic',
+                          viewRotationDeg: 0,
+                        },
+                      }),
+                      false
+                    );
+                    setView3dPresetRequest((prev) => ({ preset: 'top', seq: (prev?.seq || 0) + 1 }));
+                    return;
+                  }
+                  if (moduleMode === '2d') {
                     changeModuleMode('3d');
                   }
                   setView3dPresetRequest((prev) => ({ preset, seq: (prev?.seq || 0) + 1 }));

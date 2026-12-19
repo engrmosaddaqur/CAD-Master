@@ -155,3 +155,87 @@ test('App.tsx mounts left-docked Civil3DToolspace and right-edge strip in 3D Wor
     'Viewport3D must not hijack Top View back to sw_iso when civil data loads'
   );
 });
+
+test('Civil 3D world engineering helpers calculate real volumes, groups, lengths, CSV, pipes, and reports', async () => {
+  const { createBlankDwgDocument } = await import('../src/engine/templates');
+  const {
+    buildSampleCivil3dWorldDocument,
+    computeCutFillVolumeReport,
+    computePointGroupSummaries,
+    computeAlignmentTotalLength,
+    exportCogoPointsToCsv,
+    appendSingleCogoPoint,
+    removeCivilAlignment,
+    createQuickPipeRunSolid,
+    buildCivil3dReportText,
+  } = await import('../src/engine/civil3dWorld');
+
+  const baseDoc = createBlankDwgDocument();
+  const sampleDoc = buildSampleCivil3dWorldDocument(baseDoc);
+  const cogo = sampleDoc.cogoPoints || [];
+  assert.ok(cogo.length >= 10, 'Sample Civil 3D doc should include COGO survey points');
+
+  // Earthwork cut/fill report
+  const vol = computeCutFillVolumeReport(cogo, 102.5, 16);
+  assert.ok(vol, 'Cut/fill volume report should be computed for sample terrain');
+  assert.ok(vol.planArea > 0);
+  assert.ok(Math.abs(vol.netVolume - (vol.cutVolume - vol.fillVolume)) < 1e-6);
+  assert.ok(Number.isFinite(vol.balancedDatumElev));
+  assert.equal(computeCutFillVolumeReport(cogo.slice(0, 2), 100), null);
+
+  // Point groups
+  const groups = computePointGroupSummaries(cogo);
+  assert.ok(groups.length >= 1);
+  assert.equal(groups.reduce((sum, g) => sum + g.count, 0), cogo.length);
+
+  // Alignment total length
+  const alns = sampleDoc.civilAlignments || [];
+  assert.ok(alns.length >= 1);
+  const len = computeAlignmentTotalLength(alns[0]);
+  assert.ok(len > 10, `Expected positive alignment length, got ${len}`);
+
+  // CSV export
+  const csv = exportCogoPointsToCsv(cogo.slice(0, 2));
+  const csvLines = csv.trim().split('\n');
+  assert.equal(csvLines[0], 'PointNumber,Easting,Northing,Elevation,Code');
+  assert.equal(csvLines.length, 3);
+
+  // Append single COGO point
+  const withPt = appendSingleCogoPoint(sampleDoc, {
+    easting: 12.5,
+    northing: -4.25,
+    elevation: 105.75,
+    code: 'bm',
+  });
+  assert.equal((withPt.cogoPoints || []).length, cogo.length + 1);
+  const added = withPt.cogoPoints![withPt.cogoPoints!.length - 1];
+  assert.equal(added.code, 'BM');
+  assert.equal(added.elevation, 105.75);
+
+  // Create quick pipe run solid
+  const prevSolids = (withPt.solids3d || []).length;
+  const withPipe = createQuickPipeRunSolid(withPt, { name: 'Storm Pipe TEST', radius: 1.1, length: 30 });
+  assert.equal((withPipe.solids3d || []).length, prevSolids + 1);
+  const addedPipe = withPipe.solids3d![withPipe.solids3d!.length - 1];
+  assert.equal(addedPipe.primitiveType, 'cylinder');
+  assert.equal(addedPipe.layerId, 'C-STRM-PIPE');
+  assert.equal(addedPipe.name, 'Storm Pipe TEST');
+
+  // Remove alignment
+  const withoutAln = removeCivilAlignment(withPipe, alns[0].id);
+  assert.equal((withoutAln.civilAlignments || []).length, alns.length - 1);
+
+  // Engineering report text
+  const report = buildCivil3dReportText(withPipe);
+  assert.ok(report.includes('CIVIL 3D / 3D WORLD ENGINEERING REPORT'));
+  assert.ok(report.includes('Cut / Fill Earthwork Balance'));
+  assert.ok(report.includes('Point Groups'));
+  assert.ok(report.includes('Alignments'));
+
+  // Toolspace UI wiring check
+  const tsSrc = read('src/components/Civil3DToolspace.tsx');
+  for (const label of ['Add Pt', 'Export CSV', 'Earthwork Report', '+ Add Pipe Run', 'Contour Interval']) {
+    assert.ok(tsSrc.includes(label), `Civil3DToolspace should wire "${label}"`);
+  }
+});
+

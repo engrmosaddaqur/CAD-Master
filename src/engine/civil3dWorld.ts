@@ -728,3 +728,266 @@ export function buildSampleCivil3dWorldDocument(doc: DrawingDocument): DrawingDo
     },
   };
 }
+
+export interface CutFillVolumeReport {
+  datumElev: number;
+  balancedDatumElev: number;
+  planArea: number;
+  cutArea: number;
+  fillArea: number;
+  cutVolume: number;
+  fillVolume: number;
+  netVolume: number;
+}
+
+/**
+ * Grid-integrated earthwork volume report comparing the IDW terrain surface against designDatumElev.
+ */
+export function computeCutFillVolumeReport(
+  points: CogoPointEntry[],
+  datumElev: number,
+  gridDiv = 28
+): CutFillVolumeReport | null {
+  const stats = computeCivilTerrainStats(points, gridDiv);
+  if (!stats) return null;
+  const stepX = (stats.maxX - stats.minX) / gridDiv;
+  const stepY = (stats.maxY - stats.minY) / gridDiv;
+  const cellArea = stepX * stepY;
+
+  let cutVolume = 0;
+  let fillVolume = 0;
+  let cutArea = 0;
+  let fillArea = 0;
+  let sumElev = 0;
+  const cells = gridDiv * gridDiv;
+
+  for (let r = 0; r < gridDiv; r++) {
+    const cy = stats.minY + (r + 0.5) * stepY;
+    for (let c = 0; c < gridDiv; c++) {
+      const cx = stats.minX + (c + 0.5) * stepX;
+      const elev = sampleTerrainElevationAt(points, cx, cy);
+      sumElev += elev;
+      const diff = elev - datumElev;
+      if (diff > 0) {
+        cutVolume += diff * cellArea;
+        cutArea += cellArea;
+      } else if (diff < 0) {
+        fillVolume += -diff * cellArea;
+        fillArea += cellArea;
+      }
+    }
+  }
+
+  return {
+    datumElev,
+    balancedDatumElev: cells > 0 ? sumElev / cells : datumElev,
+    planArea: stats.areaSqUnits,
+    cutArea,
+    fillArea,
+    cutVolume,
+    fillVolume,
+    netVolume: cutVolume - fillVolume,
+  };
+}
+
+export interface PointGroupSummary {
+  code: string;
+  count: number;
+  minElev: number;
+  maxElev: number;
+  meanElev: number;
+}
+
+export function computePointGroupSummaries(points: CogoPointEntry[]): PointGroupSummary[] {
+  const groups = new Map<string, { count: number; min: number; max: number; sum: number }>();
+  for (const pt of points) {
+    const code = (pt.code || 'DEFAULT').trim().toUpperCase() || 'DEFAULT';
+    const cur = groups.get(code);
+    if (!cur) {
+      groups.set(code, { count: 1, min: pt.elevation, max: pt.elevation, sum: pt.elevation });
+    } else {
+      cur.count += 1;
+      if (pt.elevation < cur.min) cur.min = pt.elevation;
+      if (pt.elevation > cur.max) cur.max = pt.elevation;
+      cur.sum += pt.elevation;
+    }
+  }
+  return Array.from(groups.entries())
+    .map(([code, g]) => ({
+      code,
+      count: g.count,
+      minElev: g.min,
+      maxElev: g.max,
+      meanElev: g.sum / g.count,
+    }))
+    .sort((a, b) => b.count - a.count || a.code.localeCompare(b.code));
+}
+
+export function computeAlignmentTotalLength(alignment: HorizontalAlignmentData): number {
+  if (!alignment.pis || alignment.pis.length < 2) return 0;
+  try {
+    const res = generateHorizontalAlignmentGeometry(alignment.pis, {
+      name: alignment.name,
+      startChainage: alignment.startChainage,
+      stationInterval: alignment.stationInterval,
+      designSpeedKmh: alignment.designSpeedKmh,
+      gaugeMm: alignment.gaugeMm,
+      maxCantMm: alignment.maxCantMm,
+      drawRails: false,
+    });
+    const pts = res.centerlinePoints;
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    }
+    return total;
+  } catch {
+    return 0;
+  }
+}
+
+export function exportCogoPointsToCsv(points: CogoPointEntry[]): string {
+  const header = 'PointNumber,Easting,Northing,Elevation,Code';
+  const rows = points.map((p) => {
+    const safeCode = String(p.code || '').replace(/[\r\n,]+/g, ' ').trim();
+    return `${p.pointNumber},${p.easting.toFixed(3)},${p.northing.toFixed(3)},${p.elevation.toFixed(3)},${safeCode}`;
+  });
+  return [header, ...rows].join('\n');
+}
+
+export function appendSingleCogoPoint(
+  doc: DrawingDocument,
+  input: { easting: number; northing: number; elevation: number; code?: string; pointNumber?: number }
+): DrawingDocument {
+  const existing = doc.cogoPoints || [];
+  const nextNum =
+    input.pointNumber !== undefined && Number.isFinite(input.pointNumber)
+      ? Math.round(input.pointNumber)
+      : existing.reduce((m, p) => Math.max(m, p.pointNumber), 0) + 1;
+  const pt: CogoPointEntry = {
+    id: createId('cogo'),
+    pointNumber: nextNum,
+    easting: Number(input.easting),
+    northing: Number(input.northing),
+    elevation: Number(input.elevation),
+    code: (input.code || 'TOPO').trim().toUpperCase() || 'TOPO',
+  };
+  const built = buildCogoPointEntities([pt], 1.4, 1);
+  const nextLayers = ensureCivilLayer(
+    doc.layers,
+    built.layer.id,
+    built.layer.name,
+    built.layer.color,
+    built.layer.linetype
+  );
+  return {
+    ...doc,
+    layers: nextLayers,
+    cogoPoints: [...existing, pt],
+    entities: [...doc.entities, ...built.entities],
+  };
+}
+
+export function removeCivilAlignment(doc: DrawingDocument, alignmentId: string): DrawingDocument {
+  return {
+    ...doc,
+    civilAlignments: (doc.civilAlignments || []).filter((a) => a.id !== alignmentId),
+  };
+}
+
+export function createQuickPipeRunSolid(
+  doc: DrawingDocument,
+  options?: { name?: string; radius?: number; length?: number }
+): DrawingDocument {
+  const existingPipes = (doc.solids3d || []).filter((s) => s.primitiveType === 'cylinder');
+  const nextIndex = existingPipes.length + 1;
+  const nextLayers = ensureCivilLayer(doc.layers, 'C-STRM-PIPE', 'C-STRM-PIPE', '#38bdf8', 'Continuous');
+  const offset = (nextIndex - 1) * 14;
+  const pipe: Solid3DEntity = {
+    id: createId('pipe3d'),
+    name: options?.name || `Storm Pipe P-${nextIndex}`,
+    primitiveType: 'cylinder',
+    layerId: 'C-STRM-PIPE',
+    color: '#38bdf8',
+    materialPreset: 'architectural_concrete',
+    transparency: 0,
+    position: { x: -40 + offset, y: -20 + offset * 0.4, z: 0 },
+    rotation: { x: 0, y: 90, z: 0 },
+    scale: { x: 1, y: 1, z: 1 },
+    params: {
+      radius: options?.radius ?? 0.9,
+      height: options?.length ?? 28,
+      sides: 20,
+    },
+    visible: true,
+  };
+  return {
+    ...doc,
+    layers: nextLayers,
+    solids3d: [...(doc.solids3d || []), pipe],
+  };
+}
+
+export function buildCivil3dReportText(doc: DrawingDocument): string {
+  const cfg = resolveCivil3DSettings(doc);
+  const cogo = doc.cogoPoints || [];
+  const alignments = doc.civilAlignments || [];
+  const solids = doc.solids3d || [];
+  const stats = computeCivilTerrainStats(cogo);
+  const vol = computeCutFillVolumeReport(cogo, cfg.designDatumElev);
+  const groups = computePointGroupSummaries(cogo);
+
+  const lines: string[] = [
+    `=== CIVIL 3D / 3D WORLD ENGINEERING REPORT ===`,
+    `Drawing: ${doc.metadata.filename || 'Drawing1.dwg'}`,
+    `Survey Points: ${cogo.length}`,
+    `Alignments: ${alignments.length}`,
+    `3D Solids / Structures: ${solids.length}`,
+    '',
+    `--- Surface Settings ---`,
+    `Surface Style: ${cfg.surfaceStyle}`,
+    `Vertical Exaggeration: ${cfg.verticalExaggeration.toFixed(1)}x`,
+    `Contour Interval: ${cfg.contourInterval.toFixed(2)} m`,
+    `Corridor Width: ${cfg.corridorWidth.toFixed(2)} m | Depth: ${cfg.roadbedDepth.toFixed(2)} m`,
+    `Cut Slope: ${cfg.cutSlopeRatio.toFixed(2)}:1 | Fill Slope: ${cfg.fillSlopeRatio.toFixed(2)}:1`,
+    `Design Datum Elevation: ${cfg.designDatumElev.toFixed(2)} m`,
+  ];
+
+  if (stats) {
+    lines.push(
+      '',
+      `--- TIN Terrain Summary ---`,
+      `Grid Triangles: ${stats.triangleCount}`,
+      `Elev Min / Mean / Max: ${stats.minElev.toFixed(2)} / ${stats.meanElev.toFixed(2)} / ${stats.maxElev.toFixed(2)} m`,
+      `Plan Area: ${stats.areaSqUnits.toFixed(1)} sq. units`
+    );
+  }
+  if (vol) {
+    lines.push(
+      '',
+      `--- Cut / Fill Earthwork Balance ---`,
+      `Cut Volume: ${vol.cutVolume.toFixed(1)} cu. units (Area: ${vol.cutArea.toFixed(1)})`,
+      `Fill Volume: ${vol.fillVolume.toFixed(1)} cu. units (Area: ${vol.fillArea.toFixed(1)})`,
+      `Net Volume (Cut - Fill): ${vol.netVolume.toFixed(1)} cu. units`,
+      `Balanced Datum Elevation: ${vol.balancedDatumElev.toFixed(2)} m`
+    );
+  }
+  if (groups.length > 0) {
+    lines.push('', `--- Point Groups ---`);
+    for (const g of groups) {
+      lines.push(
+        `  ${g.code}: ${g.count} pts | Elev ${g.minElev.toFixed(2)}..${g.maxElev.toFixed(2)} m (avg ${g.meanElev.toFixed(2)})`
+      );
+    }
+  }
+  if (alignments.length > 0) {
+    lines.push('', `--- Alignments ---`);
+    for (const al of alignments) {
+      const len = computeAlignmentTotalLength(al);
+      lines.push(
+        `  ${al.name}: ${al.pis.length} PIs | Length ${len.toFixed(2)} | Design Speed ${al.designSpeedKmh} km/h`
+      );
+    }
+  }
+  return lines.join('\n');
+}
