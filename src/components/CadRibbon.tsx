@@ -3795,63 +3795,6 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           {collapsed ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
         </button>
 
-        {/* Quick 2D / Split / 3D Switcher & AutoCAD Palette Switcher */}
-        <div className="ml-auto pl-2 flex items-center gap-0.5 shrink-0">
-          {onChangeModuleMode && (
-            <div className="flex items-center gap-0.5 mr-1.5 pr-1.5 border-r border-[#3b4351]">
-              {(
-                [
-                  { id: '2d' as const, label: '2D' },
-                  { id: 'split' as const, label: '2D+3D' },
-                  { id: '3d' as const, label: '3D' },
-                ]
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => onChangeModuleMode(m.id)}
-                  title={`Switch to ${m.label} Viewport Mode`}
-                  className={`px-1.5 h-4.5 rounded-xs border text-[10px] transition-colors whitespace-nowrap shrink-0 ${
-                    moduleMode === m.id
-                      ? 'bg-[#38bdf8] border-[#38bdf8] text-[#0f172a] font-bold'
-                      : 'bg-[#262c36] border-[#3a4353] text-[#cbd5e1] hover:text-white hover:bg-[#313846]'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-          )}
-          {(
-            [
-              { id: 'layers' as const, label: 'Layers' },
-              { id: 'properties' as const, label: 'Props' },
-              { id: 'blocks' as const, label: 'Blocks' },
-              { id: 'groups' as const, label: 'Groups' },
-              { id: 'xrefs' as const, label: 'XREF' },
-              { id: 'markups' as const, label: 'Markup' },
-            ]
-          ).map((p) => {
-            const active = showRightPanels && activeRightTab === p.id;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onTogglePanelTab(p.id)}
-                title={`Toggle ${p.label} Palette`}
-                className={`px-1.5 h-4.5 rounded-xs border text-[10px] transition-colors whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-[#38bdf8]/20 border-[#38bdf8]/60 text-[#38bdf8] font-medium'
-                    : 'bg-[#262c36] border-[#3a4353] text-[#cbd5e1] hover:text-white hover:bg-[#313846]'
-                }`}
-              >
-                {p.label}
-              </button>
-            );
-          })}
-        </div>
       </div>
 
       {/* Ribbon Panel Row: Single Horizontal Row with progressive collapse & ">>" overflow */}
