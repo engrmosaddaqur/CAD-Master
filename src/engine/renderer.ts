@@ -74,6 +74,8 @@ export interface RenderTransientState {
   activePrompt?: string;
   basePoint?: Point2D | null;
   hotGrip?: { entityId: string; gripIndex: number } | null;
+  activeGripOrigin?: Point2D | null;
+  activeGripTarget?: Point2D | null;
   showCrosshair: boolean;
   touchAnchorScreen?: Point2D | null;
   touchCrosshairMode?: boolean;
@@ -1115,6 +1117,25 @@ export function renderCadViewport(
   if (doc.settings.showGrips !== false && transient.selectedIds.size > 0 && transient.selectedIds.size <= 35) {
     const gripSize = Math.max(4, Math.min(16, doc.settings.gripSize ?? 8));
     const gripHalf = gripSize / 2;
+    if (transient.activeGripOrigin && transient.activeGripTarget) {
+      const oScr = worldToScreen(transient.activeGripOrigin, overlayCamera);
+      const tScr = worldToScreen(transient.activeGripTarget, overlayCamera);
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(oScr.x, oScr.y);
+      ctx.lineTo(tScr.x, tScr.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.85)';
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.18)';
+      ctx.lineWidth = 1.25;
+      ctx.fillRect(oScr.x - gripHalf, oScr.y - gripHalf, gripSize, gripSize);
+      ctx.strokeRect(oScr.x - gripHalf, oScr.y - gripHalf, gripSize, gripSize);
+      ctx.restore();
+    }
     for (const ent of overlayEntities) {
       if (!transient.selectedIds.has(ent.id)) continue;
       const grips = getEntityGrips(ent);
@@ -1123,9 +1144,16 @@ export function renderCadViewport(
         const isHot =
           transient.hotGrip?.entityId === ent.id && transient.hotGrip?.gripIndex === idx;
         ctx.save();
+        if (isHot && transient.activeGripOrigin) {
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(gs.x, gs.y, gripHalf + 5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.fillStyle = isHot ? '#ef4444' : '#2563eb';
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1;
+        ctx.lineWidth = isHot ? 1.5 : 1;
         ctx.fillRect(gs.x - gripHalf, gs.y - gripHalf, gripSize, gripSize);
         ctx.strokeRect(gs.x - gripHalf, gs.y - gripHalf, gripSize, gripSize);
         ctx.restore();

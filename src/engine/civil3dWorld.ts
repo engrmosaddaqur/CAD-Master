@@ -206,6 +206,18 @@ export function buildCivilTerrainGroup(
           const tFill = Math.min(1, -diff / Math.max(1, elevSpan * 0.5));
           tmpColor.setRGB(0.2, 0.45 - tFill * 0.12, 0.68 + tFill * 0.28);
         }
+      } else if (settings.surfaceStyle === 'elevation_bands') {
+        const band = Math.min(4, Math.floor(((zElev - baseElev) / elevSpan) * 5));
+        const bandHex = ['#1d4ed8', '#0284c7', '#10b981', '#f59e0b', '#ef4444'][band] || '#10b981';
+        tmpColor.set(bandHex);
+      } else if (settings.surfaceStyle === 'watershed') {
+        const left = elevGrid[r * cols + Math.max(0, c - 1)];
+        const right = elevGrid[r * cols + Math.min(cols - 1, c + 1)];
+        const down = elevGrid[Math.max(0, r - 1) * cols + c];
+        const up = elevGrid[Math.min(rows - 1, r + 1) * cols + c];
+        const aspect = Math.atan2(up - down, right - left);
+        const normA = (aspect + Math.PI) / (2 * Math.PI);
+        tmpColor.setHSL(0.5 + normA * 0.4, 0.58, 0.42);
       } else if (settings.surfaceStyle === 'triangles') {
         tmpColor.setRGB(0.14, 0.24, 0.3);
       } else {

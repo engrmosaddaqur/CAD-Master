@@ -62,6 +62,7 @@ export interface Civil3DToolspaceProps {
   onSelectSolidIds?: (ids: Set<string>) => void;
   onOpenUnits?: () => void;
   onOpenQuickCalc?: () => void;
+  onOpenCivilStudio?: (tab: 'objects' | 'surfaces' | 'pipes' | 'profiles' | 'assemblies' | 'data' | 'panorama') => void;
   showLeftStrip?: boolean;
   onClose?: () => void;
   compact?: boolean;
@@ -109,6 +110,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
   onOpenPanelTab,
   onSelectSolidIds,
   onOpenUnits,
+  onOpenCivilStudio,
   showLeftStrip = false,
   onClose,
   compact = false,
@@ -318,52 +320,57 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
       id: 'feature_lines',
       label: 'Feature Lines',
       icon: <GitBranch size={12} className="text-slate-300 shrink-0" />,
-      onClick: () => onRunCommand?.('SPLINE'),
-      title: 'Draw 3D/smooth feature line (SPLINE)',
+      badge: (doc.civilFeatureLines?.length || 0) > 0 ? doc.civilFeatureLines!.length : undefined,
+      onClick: () => (onOpenCivilStudio ? onOpenCivilStudio('objects') : onRunCommand?.('SPLINE')),
+      title: 'Manage 3D feature lines & TIN breaklines',
     },
     {
       id: 'sites',
       label: 'Sites',
       icon: <Compass size={12} className="text-teal-400 shrink-0" />,
-      onClick: () => onRunCommand?.('GEOGRAPHICLOCATION'),
-      title: 'Open site geographic location settings',
+      badge: (doc.civilParcels?.length || 0) > 0 ? doc.civilParcels!.length : undefined,
+      onClick: () => (onOpenCivilStudio ? onOpenCivilStudio('objects') : onRunCommand?.('GEOGRAPHICLOCATION')),
+      title: 'Manage sites & parcels (area, bearings, setbacks)',
     },
     {
       id: 'catchments',
       label: 'Catchments',
       icon: <Waves size={12} className="text-cyan-400 shrink-0" />,
-      onClick: () => onRunCommand?.('PLINE'),
-      title: 'Trace catchment boundary polyline',
+      badge: (doc.civilCatchments?.length || 0) > 0 ? doc.civilCatchments!.length : undefined,
+      onClick: () => (onOpenCivilStudio ? onOpenCivilStudio('objects') : onRunCommand?.('PLINE')),
+      title: 'Manage drainage catchments & rational runoff',
     },
     {
       id: 'channels',
       label: 'Channels',
       icon: <Waves size={12} className="text-sky-500 shrink-0" />,
-      onClick: () => onRunCommand?.('EXTRUDE'),
-      title: 'Extrude channel profile',
+      onClick: () => (onOpenCivilStudio ? onOpenCivilStudio('surfaces') : onRunCommand?.('EXTRUDE')),
+      title: 'Open surface & watershed channel analysis',
     },
     {
       id: 'stormwater',
       label: 'Stormwater Controls',
       icon: <Waves size={12} className="text-blue-400 shrink-0" />,
-      onClick: () => onRunCommand?.('CIRCLE'),
-      title: 'Draw stormwater detention basin',
+      badge: (doc.civilPonds?.length || 0) > 0 ? doc.civilPonds!.length : undefined,
+      onClick: () => (onOpenCivilStudio ? onOpenCivilStudio('objects') : onRunCommand?.('CIRCLE')),
+      title: 'Manage stormwater detention ponds & stage-storage',
     },
     {
       id: 'pipe_networks',
       label: 'Pipe Networks',
       icon: <Network size={12} className="text-slate-300 shrink-0" />,
-      badge: pipeSolids.length > 0 ? pipeSolids.length : undefined,
+      badge: (doc.civilPipeNetworks?.length || 0) + pipeSolids.length > 0 ? (doc.civilPipeNetworks?.length || 0) + pipeSolids.length : undefined,
       expandable: true,
-      onDoubleClick: () => onUpdateDocument((prev) => createQuickPipeRunSolid(prev), true),
-      title: 'Manage 3D pipe runs (double-click to add pipe)',
+      onDoubleClick: () => (onOpenCivilStudio ? onOpenCivilStudio('pipes') : onUpdateDocument((prev) => createQuickPipeRunSolid(prev), true)),
+      title: 'Connected gravity pipe networks & hydraulics',
     },
     {
       id: 'pressure_networks',
       label: 'Pressure Networks',
       icon: <Network size={12} className="text-indigo-300 shrink-0" />,
-      onClick: () => onRunCommand?.('CYLINDER'),
-      title: 'Insert pressure pipe cylinder',
+      badge: (doc.civilPipeNetworks || []).filter((n) => n.networkType === 'pressure').length || undefined,
+      onClick: () => (onOpenCivilStudio ? onOpenCivilStudio('pipes') : onRunCommand?.('CYLINDER')),
+      title: 'Manage pressure water mains & junctions',
     },
     {
       id: 'bridges',
@@ -378,8 +385,8 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
       id: 'turnouts',
       label: 'Turnouts and Cross...',
       icon: <GitBranch size={12} className="text-rose-300 shrink-0" />,
-      onClick: () => onRunCommand?.('CIVILALIGNMENT'),
-      title: 'Open alignment designer for turnout geometry',
+      onClick: () => (onOpenCivilStudio ? onOpenCivilStudio('profiles') : onRunCommand?.('CIVILALIGNMENT')),
+      title: 'Open profile, cant & turnout alignment studio',
     },
     {
       id: 'corridors',
@@ -394,22 +401,24 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
       id: 'assemblies',
       label: 'Assemblies',
       icon: <Sliders size={12} className="text-violet-300 shrink-0" />,
-      onClick: () => setActiveTab('settings'),
-      title: 'Edit corridor assembly width, depth & slopes',
+      badge: (doc.civilAssemblies?.length || 0) > 0 ? doc.civilAssemblies!.length : undefined,
+      onClick: () => (onOpenCivilStudio ? onOpenCivilStudio('assemblies') : setActiveTab('settings')),
+      title: 'Open interactive Highway & Railway Assembly Builder',
     },
     {
       id: 'subassemblies',
       label: 'Subassemblies',
       icon: <Sliders size={12} className="text-slate-400 shrink-0" />,
-      onClick: () => setActiveTab('settings'),
-      title: 'Configure cut/fill side slopes in Settings',
+      onClick: () => (onOpenCivilStudio ? onOpenCivilStudio('assemblies') : setActiveTab('settings')),
+      title: 'Edit subassembly lanes, shoulders, curbs & ballast',
     },
     {
       id: 'intersections',
       label: 'Intersections',
       icon: <Anchor size={12} className="text-amber-300 shrink-0" />,
-      onClick: () => onRunCommand?.('INTERSECT'),
-      title: 'Boolean intersect 3D corridor/structure solids',
+      badge: (doc.civilIntersections?.length || 0) > 0 ? doc.civilIntersections!.length : undefined,
+      onClick: () => (onOpenCivilStudio ? onOpenCivilStudio('objects') : onRunCommand?.('INTERSECT')),
+      title: 'Manage parametric road intersections & curb returns',
     },
     {
       id: 'survey_node',
@@ -422,8 +431,9 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
       id: 'view_frame_groups',
       label: 'View Frame Groups',
       icon: <FileText size={12} className="text-slate-300 shrink-0" />,
-      onClick: () => onRunCommand?.('NEWLAYOUT'),
-      title: 'Create sheet layout / view frame',
+      badge: (doc.civilViewFrames?.length || 0) > 0 ? doc.civilViewFrames!.length : undefined,
+      onClick: () => (onOpenCivilStudio ? onOpenCivilStudio('data') : onRunCommand?.('NEWLAYOUT')),
+      title: 'Generate Plan & Profile View Frame sheet sets',
     },
   ];
 
@@ -581,6 +591,29 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
               <option value="active">Active Drawing View</option>
               <option value="master">Master View</option>
             </select>
+            {onOpenCivilStudio && (
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    ['objects', 'Objects'],
+                    ['surfaces', 'TIN/Slope'],
+                    ['pipes', 'Pipes'],
+                    ['profiles', 'Profile'],
+                    ['assemblies', 'Assembly'],
+                    ['data', 'LandXML'],
+                  ] as const
+                ).map(([tab, label]) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => onOpenCivilStudio(tab)}
+                    className="px-1 py-0.5 rounded-xs bg-[#212836] hover:bg-[#1d4ed8] border border-[#3e4654] text-[9.5px] font-medium text-[#dbeafe] transition-colors truncate"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
             {viewMode === 'master' && (
               <div className="grid grid-cols-3 gap-1 text-[9.5px] font-mono-cad text-[#cbd5e1] bg-[#1c212b] border border-[#343c4b] rounded-xs px-1.5 py-1 tabular-nums">
                 <div>Pts: {cogoPoints.length}</div>

@@ -1187,7 +1187,9 @@ export type CivilSurfaceStyleId =
   | 'shaded_contours'
   | 'triangles'
   | 'slope_analysis'
-  | 'cut_fill';
+  | 'cut_fill'
+  | 'elevation_bands'
+  | 'watershed';
 
 export interface Civil3DWorldSettings {
   showTerrainSurface: boolean;
@@ -1201,6 +1203,164 @@ export interface Civil3DWorldSettings {
   cutSlopeRatio: number;
   fillSlopeRatio: number;
   designDatumElev: number;
+  showBreaklines?: boolean;
+  showWatershed?: boolean;
+  proposedSurfaceOffset?: number;
+  coordinateSystem?: string;
+  ambientStationFormat?: '0+000' | '0+00';
+}
+
+export interface CivilFeatureLineVertex {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface CivilFeatureLine {
+  id: string;
+  name: string;
+  site?: string;
+  style: 'grading' | 'curb' | 'ditch' | 'breakline' | 'ridge';
+  vertices: CivilFeatureLineVertex[];
+  daylightSlopeRatio?: number;
+  isBreakline?: boolean;
+}
+
+export interface CivilParcel {
+  id: string;
+  name: string;
+  site?: string;
+  lotNumber?: string;
+  vertices: Point2D[];
+  setbackFront?: number;
+  setbackSide?: number;
+  color?: string;
+}
+
+export interface CivilCatchment {
+  id: string;
+  name: string;
+  areaSqUnits: number;
+  runoffCoeff: number;
+  timeOfConcentrationMin: number;
+  rainfallIntensityMmHr: number;
+  outletPoint?: Point2D;
+}
+
+export interface CivilPondStage {
+  elevation: number;
+  areaSqUnits: number;
+}
+
+export interface CivilPond {
+  id: string;
+  name: string;
+  bottomElevation: number;
+  topElevation: number;
+  sideSlopeRatio: number;
+  stages: CivilPondStage[];
+}
+
+export interface CivilPipeStructure {
+  id: string;
+  name: string;
+  type: 'manhole' | 'catch_basin' | 'inlet' | 'junction' | 'headwall';
+  x: number;
+  y: number;
+  rimElevation: number;
+  sumpElevation: number;
+  diameterM: number;
+}
+
+export interface CivilPipeSegment {
+  id: string;
+  name: string;
+  startStructureId: string;
+  endStructureId: string;
+  startInvert: number;
+  endInvert: number;
+  diameterM: number;
+  roughnessN: number;
+  material: 'concrete' | 'hdpe' | 'ductile_iron' | 'pvc';
+}
+
+export interface CivilPipeNetwork {
+  id: string;
+  name: string;
+  networkType: 'gravity' | 'pressure';
+  structures: CivilPipeStructure[];
+  pipes: CivilPipeSegment[];
+}
+
+export interface CivilProfilePvi {
+  id: string;
+  station: number;
+  elevation: number;
+  curveLength: number;
+}
+
+export interface CivilDesignProfile {
+  id: string;
+  name: string;
+  alignmentId: string;
+  isRailway?: boolean;
+  pvis: CivilProfilePvi[];
+}
+
+export interface CivilAssemblyComponent {
+  id: string;
+  name: string;
+  type: 'lane' | 'shoulder' | 'curb' | 'sidewalk' | 'ditch' | 'retaining_wall' | 'ballast' | 'sleeper' | 'daylight';
+  side: 'left' | 'right' | 'center';
+  widthM: number;
+  depthM: number;
+  crossSlopePct: number;
+  slopeRatio?: number;
+}
+
+export interface CivilAssembly {
+  id: string;
+  name: string;
+  mode: 'highway' | 'railway';
+  components: CivilAssemblyComponent[];
+}
+
+export interface CivilSampleLineGroup {
+  id: string;
+  name: string;
+  alignmentId: string;
+  interval: number;
+  halfWidth: number;
+}
+
+export interface CivilIntersection {
+  id: string;
+  name: string;
+  center: Point2D;
+  mainRoadWidthM: number;
+  sideRoadWidthM: number;
+  curbReturnRadiusM: number;
+  angleDeg: number;
+}
+
+export interface CivilViewFrame {
+  id: string;
+  name: string;
+  alignmentId: string;
+  sheetNumber: number;
+  startStation: number;
+  endStation: number;
+  center: Point2D;
+  angleDeg: number;
+  scale: number;
+}
+
+export interface CivilEventLogEntry {
+  id: string;
+  timestamp: string;
+  level: 'info' | 'warning' | 'error';
+  category: string;
+  message: string;
 }
 
 export interface NamedUcsPreset {
@@ -1417,6 +1577,17 @@ export interface DrawingDocument {
   drawingParameters?: DrawingParameter[];
   cogoPoints?: CogoPointEntry[];
   civilAlignments?: HorizontalAlignmentData[];
+  civilFeatureLines?: CivilFeatureLine[];
+  civilParcels?: CivilParcel[];
+  civilCatchments?: CivilCatchment[];
+  civilPonds?: CivilPond[];
+  civilPipeNetworks?: CivilPipeNetwork[];
+  civilProfiles?: CivilDesignProfile[];
+  civilAssemblies?: CivilAssembly[];
+  civilSampleLineGroups?: CivilSampleLineGroup[];
+  civilIntersections?: CivilIntersection[];
+  civilViewFrames?: CivilViewFrame[];
+  civilEventLog?: CivilEventLogEntry[];
   cloudProjectId?: string;
   cloudSharedBy?: string;
   cloudLastSyncedAt?: string;

@@ -239,3 +239,207 @@ test('Civil 3D world engineering helpers calculate real volumes, groups, lengths
   }
 });
 
+test('All 7 Civil 3D engineering modules (Objects, Delaunay TIN, Pipe Hydraulics, Profiles/Sections, Assemblies, LandXML/GeoJSON, Inquiry/Panorama) work end-to-end', async () => {
+  const { createBlankDwgDocument } = await import('../src/engine/templates');
+  const { buildSampleCivil3dWorldDocument } = await import('../src/engine/civil3dWorld');
+  const {
+    buildDelaunayTin,
+    computeCatchmentRunoffLps,
+    computeCurveDataTable,
+    computeElevationBands,
+    computeParcelMetrics,
+    computePondStorageCurve,
+    computeSlopeAnalysisSummary,
+    computeStationOffsetAtPoint,
+    computeSurfaceComparisonVolume,
+    computeWatershedFlowPaths,
+    createDefaultDesignProfile,
+    createDefaultPipeNetwork,
+    createSampleCatchment,
+    createSampleFeatureLine,
+    createSampleIntersection,
+    createSampleParcel,
+    createSamplePond,
+    DEFAULT_HIGHWAY_ASSEMBLY,
+    DEFAULT_RAILWAY_ASSEMBLY,
+    computeAssemblyTotalWidth,
+    evaluateVerticalProfileAtStation,
+    exportCivilGeoJson,
+    exportLandXml,
+    generateSampleLineCrossSections,
+    generateViewFramesForAlignment,
+    importCivilGeoJson,
+    importLandXml,
+    syncPipeNetworkToSolids,
+    validatePipeNetworkHydraulics,
+  } = await import('../src/engine/civil3dEngineering');
+
+  let doc = buildSampleCivil3dWorldDocument(createBlankDwgDocument());
+  const basePts = (doc.cogoPoints || []).length;
+  const baseAlns = (doc.civilAlignments || []).length;
+  assert.ok(basePts >= 10 && baseAlns >= 1);
+
+  // #1 Real Civil Objects
+  doc = createSampleFeatureLine(doc, 'FL-Ridge');
+  doc = createSampleParcel(doc, 'Lot Alpha');
+  doc = createSampleCatchment(doc);
+  doc = createSamplePond(doc);
+  doc = createSampleIntersection(doc);
+  assert.equal(doc.civilFeatureLines?.length, 1);
+  assert.equal(doc.civilParcels?.length, 1);
+  assert.equal(doc.civilCatchments?.length, 1);
+  assert.equal(doc.civilPonds?.length, 1);
+  assert.equal(doc.civilIntersections?.length, 1);
+
+  const parMetrics = computeParcelMetrics(doc.civilParcels![0].vertices);
+  assert.ok(parMetrics.areaSqUnits > 100 && parMetrics.edges.length === 4);
+  assert.ok(computeCatchmentRunoffLps(doc.civilCatchments![0]) > 0);
+  const pondCurve = computePondStorageCurve(doc.civilPonds![0]);
+  assert.ok(pondCurve[pondCurve.length - 1].cumulativeVol > 0);
+
+  // #2 Delaunay TIN, Elevation Bands, Slope, Watershed & EG/FG Comparison
+  const tin = buildDelaunayTin(doc.cogoPoints || [], doc.civilFeatureLines || []);
+  assert.ok(tin.triangles.length > 0 && tin.breaklineCount === 1);
+  assert.equal(computeElevationBands(doc.cogoPoints || [], 5).length, 5);
+  const slope = computeSlopeAnalysisSummary(doc.cogoPoints || [], 12);
+  assert.ok(slope && slope.maxSlopePct >= slope.meanSlopePct);
+  assert.ok(computeWatershedFlowPaths(doc.cogoPoints || [], 4, 8).length > 0);
+  const comp = computeSurfaceComparisonVolume(doc.cogoPoints || [], 0.5, 102, 12);
+  assert.ok(comp && Math.abs(comp.netVolume - (comp.cutVolume - comp.fillVolume)) < 1e-6);
+
+  // #3 Connected Pipe & Pressure Networks + Manning Hydraulics + 3D Solid Sync
+  doc = createDefaultPipeNetwork(doc, 'gravity');
+  doc = createDefaultPipeNetwork(doc, 'pressure');
+  assert.equal(doc.civilPipeNetworks?.length, 2);
+  const checks = validatePipeNetworkHydraulics(doc.civilPipeNetworks![0]);
+  assert.equal(checks.length, 2);
+  assert.ok(checks[0].length > 1 && Number.isFinite(checks[0].velocityMs));
+  const solidsBefore = (doc.solids3d || []).length;
+  doc = syncPipeNetworkToSolids(doc, doc.civilPipeNetworks![0].id);
+  assert.ok((doc.solids3d || []).length > solidsBefore);
+
+  // #4 Profiles, Parabolic Vertical Curves, Curve Data, Superelevation/Cant & Cross-Sections
+  const al = doc.civilAlignments![0];
+  const prof = createDefaultDesignProfile(doc, al.id);
+  assert.ok(prof && prof.pvis.length === 3);
+  const midElev = evaluateVerticalProfileAtStation(prof, prof.pvis[1].station);
+  assert.ok(Number.isFinite(midElev));
+  const curveRows = computeCurveDataTable(al);
+  assert.ok(Array.isArray(curveRows));
+  const sections = generateSampleLineCrossSections(doc, al.id, 20, 12);
+  assert.ok(sections.length >= 2);
+  assert.ok(Number.isFinite(sections[sections.length - 1].cumCutVol));
+
+  // #5 Assemblies
+  assert.ok(computeAssemblyTotalWidth(DEFAULT_HIGHWAY_ASSEMBLY) > 10);
+  assert.ok(computeAssemblyTotalWidth(DEFAULT_RAILWAY_ASSEMBLY) > 5);
+
+  // #6 LandXML 1.2 & GeoJSON round-trips + View Frames
+  const xml = exportLandXml(doc);
+  assert.ok(xml.includes('<LandXML') && xml.includes('<CgPoints') && xml.includes('<Surfaces>') && xml.includes('<Alignments'));
+  const xmlRes = importLandXml(xml, createBlankDwgDocument());
+  assert.equal(xmlRes.importedPoints, basePts);
+  assert.ok(xmlRes.importedAlignments >= 1);
+
+  const geoJson = exportCivilGeoJson(doc);
+  const gjRes = importCivilGeoJson(geoJson, createBlankDwgDocument());
+  assert.ok(gjRes.importedCount >= basePts + 1);
+
+  doc = generateViewFramesForAlignment(doc, al.id, 50, 1000);
+  assert.ok((doc.civilViewFrames?.length || 0) >= 1);
+
+  // #7 Station/Offset Inquiry & Panorama Event Log
+  const so = computeStationOffsetAtPoint(al, al.pis[0].x + 5, al.pis[0].y + 5);
+  assert.ok(so && Number.isFinite(so.station) && Number.isFinite(so.offset));
+  assert.ok((doc.civilEventLog?.length || 0) >= 5, 'Civil operations should populate Panorama event log');
+
+  // Verify TopChrome state-aware disabling & Panorama + Studio wiring
+  const topSrc = read('src/components/TopChrome.tsx');
+  assert.ok(topSrc.includes('disabled: !hasAlignments'), 'TopChrome civilMenus must disable alignment-dependent commands when no alignment exists');
+  assert.ok(topSrc.includes('Panorama (Event Viewer)...'), 'TopChrome must expose Panorama Event Viewer');
+  assert.ok(topSrc.includes('LandXML'), 'TopChrome must expose LandXML');
+  const appSrc = read('src/App.tsx');
+  assert.ok(appSrc.includes('<Civil3DStudioModal'), 'App.tsx must mount Civil3DStudioModal');
+});
+
+test('Unified Ribbon Schema v1.0, responsive <900px rule, and Rail Design tools work end-to-end', async () => {
+  const {
+    RIBBON_SCHEMA_V1,
+    partitionPanelsForViewport,
+    resolveCanonicalRibbonCommand,
+  } = await import('../src/engine/ribbonSchema');
+  const {
+    RAIL_GAUGE_PRESETS,
+    applyRailGaugePreset,
+    computeRailKinematicEnvelope,
+    createAlignmentFromPolylineEntity,
+    generateKmPostsForAlignment,
+  } = await import('../src/engine/railDesignTools');
+  const { createBlankDwgDocument } = await import('../src/engine/templates');
+  const { buildSampleCivil3dWorldDocument } = await import('../src/engine/civil3dWorld');
+
+  // Schema integrity
+  assert.equal(RIBBON_SCHEMA_V1.schemaVersion, '1.0');
+  assert.ok(RIBBON_SCHEMA_V1.workspaces.drafting_annotation.tabs.length >= 6);
+  assert.ok(RIBBON_SCHEMA_V1.workspaces.civil3d_rail_highway.tabs.some((t) => t.id === 'tab_rail'));
+  assert.equal(resolveCanonicalRibbonCommand('LINE_CREATE')?.command, 'LINE');
+  assert.equal(resolveCanonicalRibbonCommand('ALIGN_FROM_LAYOUT')?.command, 'CIVILALIGNMENT');
+  assert.equal(resolveCanonicalRibbonCommand('RAIL_CANT_DEFICIENCY')?.studioTab, 'data');
+
+  // Responsive <900px rule collapses Labels/Tables into overflow while keeping core tools visible
+  const alignTab = RIBBON_SCHEMA_V1.workspaces.civil3d_rail_highway.tabs.find((t) => t.id === 'tab_alignment')!;
+  const desktopPart = partitionPanelsForViewport(alignTab.panels, 1280);
+  const mobilePart = partitionPanelsForViewport(alignTab.panels, 720);
+  assert.equal(desktopPart.overflowPanels.length, 0);
+  assert.ok(mobilePart.overflowPanels.length >= 1 && mobilePart.primaryPanels.length >= 2);
+
+  // Rail presets & kinematic envelope
+  assert.equal(RAIL_GAUGE_PRESETS.length, 3);
+  let doc = buildSampleCivil3dWorldDocument(createBlankDwgDocument());
+  doc = applyRailGaugePreset(doc, 'broad');
+  assert.equal(doc.civilAlignments![0].gaugeMm, 1676);
+  const env = computeRailKinematicEnvelope(1676, 120, 400, 165);
+  assert.ok(env.equilibriumCantMm > 0 && env.minClearanceWidthM > 3);
+
+  // KM Post generation onto C-RAIL-KM layer
+  const entsBefore = doc.entities.length;
+  const kmRes = generateKmPostsForAlignment(doc, undefined, 20);
+  assert.ok(kmRes.createdCount >= 2);
+  assert.ok(kmRes.doc.entities.length > entsBefore);
+  assert.ok(kmRes.doc.layers.some((l) => l.id === 'C-RAIL-KM'));
+
+  // Contextual Polyline -> Alignment
+  const plineDoc = {
+    ...kmRes.doc,
+    entities: [
+      ...kmRes.doc.entities,
+      {
+        id: 'pl-ctx-1',
+        type: 'polyline' as const,
+        layerId: '0',
+        color: 'BYLAYER',
+        linetype: 'Continuous' as const,
+        lineweight: 0.25,
+        transparency: 0,
+        closed: false,
+        points: [
+          { x: 0, y: 0 },
+          { x: 40, y: 10 },
+          { x: 80, y: -15 },
+        ],
+      },
+    ],
+  };
+  const conv = createAlignmentFromPolylineEntity(plineDoc, 'pl-ctx-1');
+  assert.ok(conv.alignment && conv.alignment.pis.length === 3);
+  assert.equal(conv.doc.civilAlignments!.length, kmRes.doc.civilAlignments!.length + 1);
+
+  // Verify dedicated CadRibbon Civil 3D tabs exist
+  const ribSrc = read('src/components/CadRibbon.tsx');
+  for (const label of ["'Alignment'", "'Rail Lines'", "'Platform Edge'", "'Cant'", "'Turnout'", "'Content'", "'Surfaces & Earthwork'", "'Ground Data'", "'Civil Objects'"]) {
+    assert.ok(ribSrc.includes(label), `CadRibbon should include dedicated panel ${label}`);
+  }
+});
+
+
+

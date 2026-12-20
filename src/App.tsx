@@ -125,6 +125,14 @@ import {
   applyParametersAndConstraintsToDoc,
   autoConstrainEntitiesInDoc,
 } from './engine/parametricEngine';
+import {
+  dispatchCommandRequest,
+  resolveDispatcherAlias,
+} from './engine/commandDispatcher';
+import {
+  applyRailGaugePreset,
+  createAlignmentFromPolylineEntity,
+} from './engine/railDesignTools';
 import type { GdtFrameRow } from './components/PublishModal';
 import {
   Plus,
@@ -423,6 +431,8 @@ import { MobileBottomDock, type MobileSheetMode } from './components/MobileDrawe
 import { UiLayoutManagerPanel } from './components/UiLayoutManagerPanel';
 import { ExpressModalRouter, type ExpressModalId } from './components/ExpressModals';
 import { Civil3DRightEdgeStrip, Civil3DToolspace } from './components/Civil3DToolspace';
+import { Civil3DStudioModal, type Civil3DStudioTab } from './components/Civil3DStudioModal';
+import { PlanProfileSplitView } from './components/PlanProfileSplitView';
 import {
   changeTextCaseInDocument,
   convertTextsToMText,
@@ -1958,6 +1968,9 @@ function CadMasterApp() {
   const [expressModal, setExpressModal] = useState<ExpressModalId | null>(null);
   const [civilToolspaceOpen, setCivilToolspaceOpen] = useState(true);
   const [showCivilEdgeStrips, setShowCivilEdgeStrips] = useState(false);
+  const [civilStudioTab, setCivilStudioTab] = useState<Civil3DStudioTab | null>(null);
+  const [planProfileSplitOpen, setPlanProfileSplitOpen] = useState(false);
+  const pendingWorkspaceSwitchCmdRef = useRef<string | null>(null);
   const [dragFileTabId, setDragFileTabId] = useState<string | null>(null);
   const [dragOverFileTabId, setDragOverFileTabId] = useState<string | null>(null);
   const [dragLayoutTabId, setDragLayoutTabId] = useState<string | null>(null);
@@ -2298,8 +2311,26 @@ function CadMasterApp() {
     lastX: 0,
     lastY: 0,
   });
-  const gripDragRef = useRef<{ active: boolean; entityId: string; gripIndex: number; snapshotDoc: DrawingDocument } | null>(null);
-  const viewportGripDragRef = useRef<{ active: boolean; viewportId: string; gripIndex: number; snapshotDoc: DrawingDocument } | null>(null);
+  const gripDragRef = useRef<{
+    active: boolean;
+    entityId: string;
+    gripIndex: number;
+    snapshotDoc: DrawingDocument;
+    originWorld: Point2D;
+    targetWorld: Point2D;
+    startScreen: Point2D;
+    clickMode: boolean;
+  } | null>(null);
+  const viewportGripDragRef = useRef<{
+    active: boolean;
+    viewportId: string;
+    gripIndex: number;
+    snapshotDoc: DrawingDocument;
+    originWorld: Point2D;
+    targetWorld: Point2D;
+    startScreen: Point2D;
+    clickMode: boolean;
+  } | null>(null);
   const [maximizedViewportId, setMaximizedViewportId] = useState<string | null>(null);
   const maximizedViewportIdRef = useRef<string | null>(null);
   const vpMaxRestoreRef = useRef<{
@@ -4405,9 +4436,14 @@ function CadMasterApp() {
       selectionPolygon: selectionPolygonState,
       overlapCount: overlapCountRef.current,
       previewEntities,
-      activePrompt: hudPrompt.hudInstruction || undefined,
+      activePrompt:
+        gripDragRef.current?.active || viewportGripDragRef.current?.active
+          ? 'Specify new vertex position (Click to place, Esc to cancel)'
+          : hudPrompt.hudInstruction || undefined,
       basePoint: cmd && cmd.points.length > 0 ? cmd.points[cmd.points.length - 1] : null,
       hotGrip: hotGripRef.current,
+      activeGripOrigin: gripDragRef.current?.active ? gripDragRef.current.originWorld : null,
+      activeGripTarget: gripDragRef.current?.active ? gripDragRef.current.targetWorld : null,
       showCrosshair:
         spec.mode === 'pan' && resolvedPlatform !== 'phone' && !touchCrosshairMode
           ? false
@@ -11264,6 +11300,110 @@ function CadMasterApp() {
     [activeCommand, appendLog, baseEntityProps, confirmSelectionStep, doc.settings, isLayerLocked, multiSelectMode, updateSpaceEntities, visibleEntities]
   );
 
+  const executeDispatchedCommand = useCallback(
+    (commandId: string, args: string[]) => {
+      if (commandId === 'TOOLSPACE_TOGGLE') {
+        setCivilToolspaceOpen((v) => !v);
+        appendLog('TOOLSPACE: Toggled Toolspace (Prospector / Settings).', 'info');
+        return true;
+      }
+      if (commandId === 'PALETTE_TOGGLE') {
+        setPanelDockConfig((prev) => ({
+          ...prev,
+          visible: !prev.visible,
+          collapsed: false,
+          activeTab: 'properties',
+        }));
+        appendLog('PROPERTIES: Toggled Properties Palette.', 'info');
+        return true;
+      }
+      if (commandId === 'PLAN_PROFILE_SPLIT_TOGGLE') {
+        setPlanProfileSplitOpen((v) => !v);
+        appendLog('PLANPROFILESPLIT: Toggled Plan-Profile Split Viewport.', 'info');
+        return true;
+      }
+      if (commandId === 'PANORAMA_TOGGLE') {
+        setCivilStudioTab((prev) => (prev === 'panorama' ? null : 'panorama'));
+        appendLog('PANORAMA: Toggled Panorama / Command Event Viewer.', 'info');
+        return true;
+      }
+      if (commandId === 'PROF_VIEW_CREATE') {
+        setPlanProfileSplitOpen(true);
+        appendLog('PVIEW: Opened Plan-Profile Split Viewport with data bands.', 'info');
+        return true;
+      }
+      if (commandId === 'ALIGN_FROM_LAYOUT') {
+        startCommand('CIVILALIGNMENT');
+        return true;
+      }
+      if (commandId === 'ALIGN_FROM_POLYLINE') {
+        const selectedPoly = docRef.current.entities.find(
+          (ent) => selectedIdsRef.current.has(ent.id) && ent.type === 'polyline'
+        );
+        if (selectedPoly) {
+          updateDocument((prev) => {
+            const res = createAlignmentFromPolylineEntity(prev, selectedPoly.id);
+            if (res.alignment) {
+              appendLog(
+                `ALNPL: Created alignment "${res.alignment.name}" from selected polyline (${res.alignment.pis.length} PIs).`,
+                'info'
+              );
+            }
+            return res.doc;
+          }, true);
+        } else {
+          appendLog('ALNPL: Select a polyline first, or opening Alignment Builder.', 'info');
+          startCommand('CIVILALIGNMENT');
+        }
+        return true;
+      }
+      if (commandId === 'PROF_SURFACE_CREATE') {
+        startCommand('CIVILPROFILE');
+        return true;
+      }
+      if (commandId === 'CANT_DESIGN_CALC') {
+        setCivilStudioTab('profiles');
+        appendLog('CANT / SUPERELEV: Opened Profiles & Cant/Superelevation studio.', 'info');
+        return true;
+      }
+      if (commandId === 'CORRIDOR_CREATE') {
+        startCommand('CORRIDOR_3D');
+        return true;
+      }
+      if (commandId === 'SAMPLE_LINES_CREATE') {
+        setCivilStudioTab('profiles');
+        appendLog('SL: Opened Sample Lines & Cross-Section generator.', 'info');
+        return true;
+      }
+      if (commandId === 'VOLUME_DASHBOARD') {
+        setCivilStudioTab('surfaces');
+        appendLog('QVOL: Opened Surface Cut/Fill Volume Dashboard.', 'info');
+        return true;
+      }
+      if (commandId === 'RAIL_GAUGE_SET') {
+        const rawGauge = args[0];
+        const presetId: 'broad' | 'standard' | 'meter' | null =
+          rawGauge === '1676' || rawGauge?.toLowerCase() === 'broad'
+            ? 'broad'
+            : rawGauge === '1435' || rawGauge?.toLowerCase() === 'standard'
+              ? 'standard'
+              : rawGauge === '1000' || rawGauge?.toLowerCase() === 'meter'
+                ? 'meter'
+                : null;
+        if (presetId) {
+          updateDocument((prev) => applyRailGaugePreset(prev, presetId), true);
+          appendLog(`RAILGAUGE: Applied ${presetId} gauge preset (${rawGauge}).`, 'info');
+        } else {
+          setCivilStudioTab('profiles');
+          appendLog('RAILGAUGE: Select Broad (1676), Standard (1435), or Meter (1000) mm.', 'info');
+        }
+        return true;
+      }
+      return false;
+    },
+    [appendLog, setPanelDockConfig, startCommand, updateDocument]
+  );
+
   // Command Line text submission
   const handleCommandLineSubmit = useCallback(
     (raw: string) => {
@@ -11273,11 +11413,52 @@ function CadMasterApp() {
           startCommand(lastCommandId);
           return;
         }
+        const upperTrim = trimmed.toUpperCase();
+        // Handle pending workspace switch auto-prompt (e.g., CANT typed in Drafting)
+        if (pendingWorkspaceSwitchCmdRef.current) {
+          const pendingRaw = pendingWorkspaceSwitchCmdRef.current;
+          if (upperTrim === 'Y' || upperTrim === 'YES') {
+            pendingWorkspaceSwitchCmdRef.current = null;
+            applyWorkspaceProfileById('world3d');
+            const retryResolved = resolveDispatcherAlias(pendingRaw);
+            if (retryResolved) {
+              executeDispatchedCommand(retryResolved.commandId, retryResolved.args);
+            }
+            return;
+          }
+          if (upperTrim === 'N' || upperTrim === 'NO' || upperTrim === 'ESC') {
+            pendingWorkspaceSwitchCmdRef.current = null;
+            appendLog('Workspace switch cancelled.', 'info');
+            return;
+          }
+          pendingWorkspaceSwitchCmdRef.current = null;
+        }
+
+        // Check Unified Command Dispatcher v1.0 first (aliases, workspace guard, Civil 3D rail/highway)
+        const inCivilWorkspace =
+          workspacePresetRef.current === 'world3d' ||
+          workspaceSystemRef.current.activeWorkspaceId === 'world3d';
+        const dispatched = dispatchCommandRequest(trimmed, {
+          activeWorkspace: inCivilWorkspace ? 'civil3d_rail_highway' : 'drafting',
+          selectedCount: selectedIdsRef.current.size,
+        });
+        if (dispatched.status === 'needs_workspace_switch') {
+          pendingWorkspaceSwitchCmdRef.current = trimmed;
+          appendLog(dispatched.prompt, 'prompt');
+          return;
+        }
+        if (dispatched.status === 'ready') {
+          const handled = executeDispatchedCommand(dispatched.commandId, dispatched.args);
+          if (handled) {
+            return;
+          }
+        }
+
         const resolved = resolveCommandInput(trimmed);
         if (resolved) {
           startCommand(resolved.id);
         } else {
-          const customTarget = docRef.current.customCommandAliases?.[trimmed.toUpperCase()];
+          const customTarget = docRef.current.customCommandAliases?.[upperTrim];
           const customResolved = customTarget ? resolveCommandInput(customTarget) : null;
           if (customResolved) {
             startCommand(customResolved.id);
@@ -12102,9 +12283,11 @@ function CadMasterApp() {
     [
       activeCommand,
       appendLog,
+      applyWorkspaceProfileById,
       baseEntityProps,
       confirmSelectionStep,
       doc.settings,
+      executeDispatchedCommand,
       finishMultiPointCommand,
       handleCommandPoint,
       isLayerLocked,
@@ -12203,6 +12386,26 @@ function CadMasterApp() {
           setActiveModal(null);
           return;
         }
+        if (gripDragRef.current?.active) {
+          const snapDoc = gripDragRef.current.snapshotDoc;
+          gripDragRef.current = null;
+          hotGripRef.current = null;
+          docRef.current = snapDoc;
+          setDoc(snapDoc);
+          appendLog('** STRETCH ** Vertex move cancelled.', 'info');
+          scheduleCanvasRender();
+          return;
+        }
+        if (viewportGripDragRef.current?.active) {
+          const snapDoc = viewportGripDragRef.current.snapshotDoc;
+          viewportGripDragRef.current = null;
+          hotViewportGripRef.current = null;
+          docRef.current = snapDoc;
+          setDoc(snapDoc);
+          appendLog('** STRETCH ** Viewport grip move cancelled.', 'info');
+          scheduleCanvasRender();
+          return;
+        }
         if (activeCommand) {
           setActiveCommand(null);
           appendLog('Command cancelled (*Cancel*).', 'info');
@@ -12277,9 +12480,19 @@ function CadMasterApp() {
         startCommand(e.shiftKey ? 'SAVEAS' : 'SAVE');
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setPlanProfileSplitOpen((v) => !v);
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setActiveModal('print');
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        setCivilToolspaceOpen((v) => !v);
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -12424,6 +12637,11 @@ function CadMasterApp() {
       if (e.key === 'F1') {
         e.preventDefault();
         setActiveModal((m) => (m === 'tool_guide' ? null : 'tool_guide'));
+        return;
+      }
+      if (e.key === 'F2') {
+        e.preventDefault();
+        setCivilStudioTab((prev) => (prev === 'panorama' ? null : 'panorama'));
         return;
       }
       if (e.key === 'F3') toggle('osnap');
@@ -12743,6 +12961,83 @@ function CadMasterApp() {
     const { w, snap, effCam } = updatePointerAndSnap(scr);
     const resolvedPt = snap ? snap.point : w;
 
+    // Manual Click-to-Move Vertex Grip: 2nd click places the active vertex
+    if (gripDragRef.current?.active) {
+      const { entityId, gripIndex, snapshotDoc } = gripDragRef.current;
+      const activeLay = currentDoc.layouts.find((l) => l.id === currentDoc.activeLayoutId) || currentDoc.layouts[0];
+      const nextDoc: DrawingDocument =
+        !activeLay || activeLay.isModel || activeViewportIdRef.current
+          ? {
+              ...currentDoc,
+              entities: syncAssociativeDimensions(
+                currentDoc.entities.map((ent) =>
+                  ent.id === entityId ? updateEntityGrip(ent, gripIndex, resolvedPt) : ent
+                )
+              ),
+            }
+          : {
+              ...currentDoc,
+              layouts: currentDoc.layouts.map((l) =>
+                l.id === activeLay.id
+                  ? {
+                      ...l,
+                      paperEntities: syncAssociativeDimensions(
+                        (l.paperEntities || []).map((ent) =>
+                          ent.id === entityId ? updateEntityGrip(ent, gripIndex, resolvedPt) : ent
+                        )
+                      ),
+                    }
+                  : l
+              ),
+            };
+      docRef.current = nextDoc;
+      gripDragRef.current = null;
+      hotGripRef.current = null;
+      setDoc(nextDoc);
+      const undoLimit = snapshotDoc.entities.length > 100000 ? 3 : snapshotDoc.entities.length > 25000 ? 8 : MAX_UNDO;
+      setUndoStack((u) => [...u.slice(-(undoLimit - 1)), snapshotDoc]);
+      setRedoStack([]);
+      setIsDirty(true);
+      appendLog(
+        `** STRETCH ** Vertex placed at (${resolvedPt.x.toFixed(3)}, ${resolvedPt.y.toFixed(3)}).`,
+        'command'
+      );
+      scheduleCanvasRender();
+      return;
+    }
+
+    if (viewportGripDragRef.current?.active) {
+      const { viewportId, gripIndex, snapshotDoc } = viewportGripDragRef.current;
+      const activeLay = currentDoc.layouts.find((l) => l.id === currentDoc.activeLayoutId) || currentDoc.layouts[0];
+      if (activeLay && !activeLay.isModel) {
+        const { height: sheetH } = getPaperSheetSizeMm(activeLay);
+        const paperPt = screenToWorld(scr, cameraRef.current);
+        const nextDoc: DrawingDocument = {
+          ...currentDoc,
+          layouts: currentDoc.layouts.map((l) =>
+            l.id === activeLay.id
+              ? {
+                  ...l,
+                  viewports: l.viewports.map((vp) =>
+                    vp.id === viewportId ? updatePaperViewportGrip(vp, gripIndex, paperPt, sheetH) : vp
+                  ),
+                }
+              : l
+          ),
+        };
+        docRef.current = nextDoc;
+        setDoc(nextDoc);
+      }
+      viewportGripDragRef.current = null;
+      hotViewportGripRef.current = null;
+      const undoLimit = snapshotDoc.entities.length > 100000 ? 3 : snapshotDoc.entities.length > 25000 ? 8 : MAX_UNDO;
+      setUndoStack((u) => [...u.slice(-(undoLimit - 1)), snapshotDoc]);
+      setRedoStack([]);
+      setIsDirty(true);
+      scheduleCanvasRender();
+      return;
+    }
+
     // AutoCAD 2-Click Selection Completion (Click 2 finishes active Window / Crossing box)
     if (selectionBoxRef.current && (!activeCommand || isSelectionPhase(activeCommand))) {
       const box = selectionBoxRef.current;
@@ -12857,20 +13152,24 @@ function CadMasterApp() {
     const lay = currentDoc.layouts.find((l) => l.id === currentDoc.activeLayoutId) || currentDoc.layouts[0];
     const inPaperSpace = Boolean(lay && !lay.isModel && !activeViewportIdRef.current);
 
-    // Check Paper Viewport grips when a Paper Viewport is selected
-    if (inPaperSpace && workspaceMode !== 'fastview' && selectedViewportIdRef.current) {
+    // Check Paper Viewport grips when a Paper Viewport is selected (enabled in ALL workspace modes)
+    if (inPaperSpace && selectedViewportIdRef.current) {
       const selVp = lay.viewports.find((v) => v.id === selectedViewportIdRef.current);
       if (selVp) {
         const { height: sheetH } = getPaperSheetSizeMm(lay);
         const vpGrips = getPaperViewportGrips(selVp, sheetH);
         for (let gi = 0; gi < vpGrips.length; gi++) {
           const gs = worldToScreen(vpGrips[gi], cameraRef.current);
-          if (Math.hypot(gs.x - scr.x, gs.y - scr.y) <= 9) {
+          if (Math.hypot(gs.x - scr.x, gs.y - scr.y) <= 10) {
             viewportGripDragRef.current = {
               active: true,
               viewportId: selVp.id,
               gripIndex: gi,
               snapshotDoc: currentDoc,
+              originWorld: { ...vpGrips[gi] },
+              targetWorld: { ...vpGrips[gi] },
+              startScreen: { ...scr },
+              clickMode: false,
             };
             hotViewportGripRef.current = { viewportId: selVp.id, gripIndex: gi };
             scheduleCanvasRender();
@@ -12880,18 +13179,28 @@ function CadMasterApp() {
       }
     }
 
-    // Check if clicking an Object Grip on currently selected entities (disabled in FastView mode to protect geometry)
+    // Check if clicking an Object Grip on currently selected entities (enabled in ALL workspace modes)
     const spaceEnts = getSpaceEntities(currentDoc);
-    const gripHitPx = Math.max(6, currentDoc.settings.gripSize ?? 8);
-    if (workspaceMode !== 'fastview' && currentDoc.settings.showGrips !== false && selectedIds.size > 0 && selectedIds.size <= 35) {
+    const gripHitPx = Math.max(8, currentDoc.settings.gripSize ?? 8);
+    if (currentDoc.settings.showGrips !== false && selectedIds.size > 0 && selectedIds.size <= 35) {
       for (const ent of spaceEnts) {
         if (!selectedIds.has(ent.id) || isLayerLocked(ent.layerId)) continue;
         const grips = getEntityGrips(ent);
         for (let gi = 0; gi < grips.length; gi++) {
           const gs = worldToScreen(grips[gi], effCam);
           if (Math.hypot(gs.x - scr.x, gs.y - scr.y) <= gripHitPx) {
-            gripDragRef.current = { active: true, entityId: ent.id, gripIndex: gi, snapshotDoc: currentDoc };
+            gripDragRef.current = {
+              active: true,
+              entityId: ent.id,
+              gripIndex: gi,
+              snapshotDoc: currentDoc,
+              originWorld: { ...grips[gi] },
+              targetWorld: { ...grips[gi] },
+              startScreen: { ...scr },
+              clickMode: false,
+            };
             hotGripRef.current = { entityId: ent.id, gripIndex: gi };
+            appendLog('** STRETCH ** Vertex active — move mouse and click to place (Esc to cancel).', 'info');
             scheduleCanvasRender();
             return;
           }
@@ -13031,6 +13340,7 @@ function CadMasterApp() {
       if (lay && !lay.isModel) {
         const { height: sheetH } = getPaperSheetSizeMm(lay);
         const paperPt = screenToWorld(scr, cameraRef.current);
+        viewportGripDragRef.current.targetWorld = paperPt;
         docRef.current = {
           ...currentDoc,
           layouts: currentDoc.layouts.map((l) =>
@@ -13052,6 +13362,7 @@ function CadMasterApp() {
     if (gripDragRef.current?.active) {
       const targetPt = snap ? snap.point : w;
       const { entityId, gripIndex } = gripDragRef.current;
+      gripDragRef.current.targetWorld = targetPt;
       const activeLay = currentDoc.layouts.find((l) => l.id === currentDoc.activeLayoutId) || currentDoc.layouts[0];
       if (!activeLay || activeLay.isModel || activeViewportIdRef.current) {
         docRef.current = {
@@ -13081,11 +13392,11 @@ function CadMasterApp() {
       return;
     }
 
-    // Highlight hovered grip handle when idle so user gets instant AutoCAD hot-grip feedback
+    // Highlight hovered grip handle when idle so user gets instant AutoCAD hot-grip feedback in ALL workspace modes
     let gripHoverChanged = false;
     const lay = currentDoc.layouts.find((l) => l.id === currentDoc.activeLayoutId) || currentDoc.layouts[0];
     const inPaperSpace = Boolean(lay && !lay.isModel && !activeViewportIdRef.current);
-    if (!activeCommand && !selectionBoxRef.current && workspaceMode !== 'fastview' && inPaperSpace && selectedViewportIdRef.current) {
+    if (!activeCommand && !selectionBoxRef.current && inPaperSpace && selectedViewportIdRef.current) {
       let foundVpGrip: { viewportId: string; gripIndex: number } | null = null;
       const selVp = lay.viewports.find((v) => v.id === selectedViewportIdRef.current);
       if (selVp) {
@@ -13093,7 +13404,7 @@ function CadMasterApp() {
         const vpGrips = getPaperViewportGrips(selVp, sheetH);
         for (let gi = 0; gi < vpGrips.length; gi++) {
           const gs = worldToScreen(vpGrips[gi], cameraRef.current);
-          if (Math.hypot(gs.x - scr.x, gs.y - scr.y) <= 9) {
+          if (Math.hypot(gs.x - scr.x, gs.y - scr.y) <= 10) {
             foundVpGrip = { viewportId: selVp.id, gripIndex: gi };
             break;
           }
@@ -13111,10 +13422,10 @@ function CadMasterApp() {
       gripHoverChanged = true;
     }
 
-    if (!activeCommand && !selectionBoxRef.current && workspaceMode !== 'fastview' && currentDoc.settings.showGrips !== false && selectedIds.size > 0 && selectedIds.size <= 35) {
+    if (!activeCommand && !selectionBoxRef.current && currentDoc.settings.showGrips !== false && selectedIds.size > 0 && selectedIds.size <= 35) {
       let foundGrip: { entityId: string; gripIndex: number } | null = null;
       const spaceEnts = getSpaceEntities(currentDoc);
-      const gripHoverPx = Math.max(6, currentDoc.settings.gripSize ?? 8);
+      const gripHoverPx = Math.max(8, currentDoc.settings.gripSize ?? 8);
       for (const ent of spaceEnts) {
         if (!selectedIds.has(ent.id) || isLayerLocked(ent.layerId)) continue;
         const grips = getEntityGrips(ent);
@@ -13157,7 +13468,18 @@ function CadMasterApp() {
     }
 
     if (viewportGripDragRef.current?.active) {
-      const snapDoc = viewportGripDragRef.current.snapshotDoc;
+      const activeDrag = viewportGripDragRef.current;
+      const curScr = getCanvasPoint(e.clientX, e.clientY);
+      const movedPx = Math.hypot(curScr.x - activeDrag.startScreen.x, curScr.y - activeDrag.startScreen.y);
+      if (activeDrag.clickMode) {
+        return;
+      }
+      if (movedPx < 6) {
+        activeDrag.clickMode = true;
+        scheduleCanvasRender();
+        return;
+      }
+      const snapDoc = activeDrag.snapshotDoc;
       viewportGripDragRef.current = null;
       hotViewportGripRef.current = null;
       setDoc(docRef.current);
@@ -13170,7 +13492,20 @@ function CadMasterApp() {
     }
 
     if (gripDragRef.current?.active) {
-      const snapDoc = gripDragRef.current.snapshotDoc;
+      const activeDrag = gripDragRef.current;
+      const curScr = getCanvasPoint(e.clientX, e.clientY);
+      const movedPx = Math.hypot(curScr.x - activeDrag.startScreen.x, curScr.y - activeDrag.startScreen.y);
+      if (activeDrag.clickMode) {
+        return;
+      }
+      if (movedPx < 6) {
+        // Manual click-and-release: keep vertex movable until user clicks destination
+        activeDrag.clickMode = true;
+        scheduleCanvasRender();
+        return;
+      }
+      const snapDoc = activeDrag.snapshotDoc;
+      const finalPt = activeDrag.targetWorld;
       gripDragRef.current = null;
       hotGripRef.current = null;
       setDoc(docRef.current);
@@ -13178,6 +13513,10 @@ function CadMasterApp() {
       setUndoStack((u) => [...u.slice(-(undoLimit - 1)), snapDoc]);
       setRedoStack([]);
       setIsDirty(true);
+      appendLog(
+        `** STRETCH ** Vertex placed at (${finalPt.x.toFixed(3)}, ${finalPt.y.toFixed(3)}).`,
+        'command'
+      );
       scheduleCanvasRender();
       return;
     }
@@ -13382,9 +13721,11 @@ function CadMasterApp() {
       const scr = getCanvasPoint(touch.clientX, touch.clientY);
       const targetScr = getTouchCursorPoint(scr);
       const enableBox = Boolean(
-        touchBoxSelectMode ||
-          (!activeCommand && !touchCrosshairMode) ||
-          (isSelectionPhase(activeCommand) && !touchCrosshairMode)
+        !gripDragRef.current?.active &&
+          !viewportGripDragRef.current?.active &&
+          (touchBoxSelectMode ||
+            (!activeCommand && !touchCrosshairMode) ||
+            (isSelectionPhase(activeCommand) && !touchCrosshairMode))
       );
 
       touchStateRef.current = {
@@ -13465,7 +13806,41 @@ function CadMasterApp() {
 
       const targetScr = getTouchCursorPoint(scr);
       touchAnchorScreenRef.current = touchCrosshairMode ? scr : null;
-      updatePointerAndSnap(targetScr, 22);
+      const { w: touchW, snap: touchSnap } = updatePointerAndSnap(targetScr, 22);
+
+      if (gripDragRef.current?.active) {
+        const targetPt = touchSnap ? touchSnap.point : touchW;
+        const { entityId, gripIndex } = gripDragRef.current;
+        gripDragRef.current.targetWorld = targetPt;
+        const curDoc = docRef.current;
+        const activeLay = curDoc.layouts.find((l) => l.id === curDoc.activeLayoutId) || curDoc.layouts[0];
+        if (!activeLay || activeLay.isModel || activeViewportIdRef.current) {
+          docRef.current = {
+            ...curDoc,
+            entities: syncAssociativeDimensions(
+              curDoc.entities.map((ent) => (ent.id === entityId ? updateEntityGrip(ent, gripIndex, targetPt) : ent))
+            ),
+          };
+        } else {
+          docRef.current = {
+            ...curDoc,
+            layouts: curDoc.layouts.map((l) =>
+              l.id === activeLay.id
+                ? {
+                    ...l,
+                    paperEntities: syncAssociativeDimensions(
+                      (l.paperEntities || []).map((ent) =>
+                        ent.id === entityId ? updateEntityGrip(ent, gripIndex, targetPt) : ent
+                      )
+                    ),
+                  }
+                : l
+            ),
+          };
+        }
+        scheduleCanvasRender();
+        return;
+      }
 
       if (touchStateRef.current.boxActive && start && dragDist > 8) {
         const boxStart = touchCrosshairMode ? getTouchCursorPoint(start) : start;
@@ -13544,13 +13919,80 @@ function CadMasterApp() {
       }
     } else if (activeCommand) {
       handleCommandPoint(pt, snap, 22, w);
+    } else if (gripDragRef.current?.active) {
+      const { entityId, gripIndex, snapshotDoc } = gripDragRef.current;
+      const curDoc = docRef.current;
+      const activeLay = curDoc.layouts.find((l) => l.id === curDoc.activeLayoutId) || curDoc.layouts[0];
+      const nextDoc: DrawingDocument =
+        !activeLay || activeLay.isModel || activeViewportIdRef.current
+          ? {
+              ...curDoc,
+              entities: syncAssociativeDimensions(
+                curDoc.entities.map((ent) => (ent.id === entityId ? updateEntityGrip(ent, gripIndex, pt) : ent))
+              ),
+            }
+          : {
+              ...curDoc,
+              layouts: curDoc.layouts.map((l) =>
+                l.id === activeLay.id
+                  ? {
+                      ...l,
+                      paperEntities: syncAssociativeDimensions(
+                        (l.paperEntities || []).map((ent) =>
+                          ent.id === entityId ? updateEntityGrip(ent, gripIndex, pt) : ent
+                        )
+                      ),
+                    }
+                  : l
+              ),
+            };
+      docRef.current = nextDoc;
+      gripDragRef.current = null;
+      hotGripRef.current = null;
+      setDoc(nextDoc);
+      const undoLimit = snapshotDoc.entities.length > 100000 ? 3 : snapshotDoc.entities.length > 25000 ? 8 : MAX_UNDO;
+      setUndoStack((u) => [...u.slice(-(undoLimit - 1)), snapshotDoc]);
+      setRedoStack([]);
+      setIsDirty(true);
+      appendLog(`** STRETCH ** Vertex placed at (${pt.x.toFixed(3)}, ${pt.y.toFixed(3)}).`, 'command');
     } else {
-      const hit = hitTestEntities(w, visibleEntities, 22 / effCam.zoom, docRef.current.blocks);
-      if (hit) {
-        selectEntityViaPick(hit.id, false, false);
-      } else if (!multiSelectMode) {
-        selectedIdsRef.current = new Set();
-        setSelectedIds(new Set());
+      const curDoc = docRef.current;
+      const spaceEnts = getSpaceEntities(curDoc);
+      let pickedGrip = false;
+      if (curDoc.settings.showGrips !== false && selectedIdsRef.current.size > 0 && selectedIdsRef.current.size <= 35) {
+        for (const ent of spaceEnts) {
+          if (!selectedIdsRef.current.has(ent.id) || isLayerLocked(ent.layerId)) continue;
+          const grips = getEntityGrips(ent);
+          for (let gi = 0; gi < grips.length; gi++) {
+            const gs = worldToScreen(grips[gi], effCam);
+            if (Math.hypot(gs.x - targetScr.x, gs.y - targetScr.y) <= 20) {
+              gripDragRef.current = {
+                active: true,
+                entityId: ent.id,
+                gripIndex: gi,
+                snapshotDoc: curDoc,
+                originWorld: { ...grips[gi] },
+                targetWorld: { ...grips[gi] },
+                startScreen: { ...targetScr },
+                clickMode: true,
+              };
+              hotGripRef.current = { entityId: ent.id, gripIndex: gi };
+              appendLog('** STRETCH ** Vertex active — tap destination to place.', 'info');
+              pickedGrip = true;
+              break;
+            }
+          }
+          if (pickedGrip) break;
+        }
+      }
+      if (!pickedGrip) {
+        const hit = hitTestEntities(w, visibleEntities, 22 / effCam.zoom, curDoc.blocks);
+        if (hit) {
+          selectEntityViaPick(hit.id, false, false);
+        } else if (!multiSelectMode) {
+          selectedIdsRef.current = new Set();
+          setSelectedIds(new Set());
+        }
       }
     }
     setTouchBoxSelectMode(false);
@@ -14618,6 +15060,18 @@ function CadMasterApp() {
         onToggleCivilToolspace={() => setCivilToolspaceOpen((v) => !v)}
         showCivilEdgeStrips={showCivilEdgeStrips}
         onToggleCivilEdgeStrips={() => setShowCivilEdgeStrips((v) => !v)}
+        onOpenCivilStudio={(tab) => setCivilStudioTab(tab)}
+        onOpenPlanProfileSplit={() => setPlanProfileSplitOpen(true)}
+        onUpdateDocument={updateDocument}
+        selectedPolylineId={
+          selectedIds.size === 1
+            ? (() => {
+                const onlyId = Array.from(selectedIds)[0];
+                const ent = doc.entities.find((e) => e.id === onlyId);
+                return ent?.type === 'polyline' ? ent.id : null;
+              })()
+            : null
+        }
         workspaceProfiles={workspaceSystem.profiles}
         activeWorkspaceId={workspaceSystem.activeWorkspaceId}
         onSelectWorkspaceProfile={applyWorkspaceProfileById}
@@ -15285,6 +15739,7 @@ function CadMasterApp() {
                 onSelectSolidIds={setSelectedSolidIds}
                 onOpenUnits={() => setActiveModal('units')}
                 onOpenQuickCalc={() => openSystemModal('quickcalc')}
+                onOpenCivilStudio={(tab) => setCivilStudioTab(tab)}
                 showLeftStrip={showCivilEdgeStrips}
                 onClose={() => setCivilToolspaceOpen(false)}
               />
@@ -18872,6 +19327,31 @@ function CadMasterApp() {
         <ToolGuideModal onRunCommand={startCommand} onClose={() => setActiveModal(null)} />
       )}
       {activeModal === 'about' && <AboutModal onClose={() => setActiveModal(null)} />}
+
+      {civilStudioTab && (
+        <Civil3DStudioModal
+          doc={doc}
+          initialTab={civilStudioTab}
+          onUpdateDocument={updateDocument}
+          onClose={() => setCivilStudioTab(null)}
+          onLoadSampleSite={() => startCommand('SAMPLE_WORLD3D')}
+          onSwitch3dOrbit={() => {
+            changeModuleMode('3d');
+            setView3dPresetRequest((prev) => ({ preset: 'sw_iso', seq: (prev?.seq || 0) + 1 }));
+          }}
+          onOpenSplitViewport={() => setPlanProfileSplitOpen(true)}
+          onStatusMessage={(msg) => showSaveToast(msg, 'success')}
+        />
+      )}
+
+      {planProfileSplitOpen && (
+        <PlanProfileSplitView
+          doc={doc}
+          onUpdateDocument={updateDocument}
+          onClose={() => setPlanProfileSplitOpen(false)}
+          onStatusMessage={(msg) => showSaveToast(msg, 'success')}
+        />
+      )}
 
       {systemModalState && (
         <CadSystemModals

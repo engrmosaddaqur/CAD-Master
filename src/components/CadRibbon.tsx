@@ -23,6 +23,170 @@ import {
   computeRibbonOverflowLayout,
 } from '../engine/toolbarConfig';
 import { DEFAULT_ANNO_SCALES } from '../engine/templates';
+import {
+  computeHorizontalRegression,
+  createAlignmentFromPolylineEntity,
+  createCantDiagramEntities,
+  createCrossoverGeometry,
+  createDivertedProfile,
+  createPlatformEdgeForAlignment,
+  createRailLinesForAlignment,
+  createTurnoutGeometry,
+  createTurnoutProfileMarkers,
+  exportPlatformEdgeCsv,
+  exportRailLinesCsv,
+  generateKmPostsForAlignment,
+} from '../engine/railDesignTools';
+import {
+  CantCalculateIcon,
+  CantTabularIcon,
+  CantViewIcon,
+  CrossoverCreateIcon,
+  DivertedProfileIcon,
+  PlatformCreateIcon,
+  PlatformEditIcon,
+  PlatformExportIcon,
+  RailAlignCreationIcon,
+  RailFromObjectsIcon,
+  RailLinesCreateIcon,
+  RailLinesEditIcon,
+  RailLinesExportIcon,
+  RailRegressionIcon,
+  RailSubassembliesIcon,
+  TurnoutCatalogIcon,
+  TurnoutCreateIcon,
+  TurnoutInProfileIcon,
+} from './RailRibbonIcons';
+import {
+  C3DAlignmentIcon,
+  C3DAssemblyIcon,
+  C3DChannelIcon,
+  C3DCorridorIcon,
+  C3DFeatureLineIcon,
+  C3DGradingIcon,
+  C3DIntersectionIcon,
+  C3DLayerPropsIcon,
+  C3DParcelIcon,
+  C3DPasteClipboardIcon,
+  C3DPipeNetworkIcon,
+  C3DPointsIcon,
+  C3DPondIcon,
+  C3DProfileIcon,
+  C3DProfileViewIcon,
+  C3DProjectExplorerIcon,
+  C3DSampleLinesIcon,
+  C3DSectionViewsIcon,
+  C3DSurfacesIcon,
+  C3DToolspaceIcon,
+  C3DTraverseIcon,
+  C3DUndergroundIcon,
+} from './CivilHomeRibbonIcons';
+import {
+  C3DInsArcGisIcon,
+  C3DInsConnEditIcon,
+  C3DInsConnInsertIcon,
+  C3DInsDataLinkIcon,
+  C3DInsDataSourceIcon,
+  C3DInsFieldIcon,
+  C3DInsImportIcon,
+  C3DInsInfraWorksIcon,
+  C3DInsLandDesktopIcon,
+  C3DInsLandXmlIcon,
+  C3DInsLocationIcon,
+  C3DInsPointCloudIcon,
+  C3DInsPointsFileIcon,
+  C3DInsStormSewersIcon,
+  C3DInsSubassembliesIcon,
+  C3DInsSurveyDataIcon,
+} from './CivilInsertRibbonIcons';
+import {
+  C3DAnnAddLabelsIcon,
+  C3DAnnAddScaleIcon,
+  C3DAnnAddTablesIcon,
+  C3DAnnCenterMarkIcon,
+  C3DAnnCenterlineIcon,
+  C3DAnnDimensionIcon,
+  C3DAnnMTextIcon,
+  C3DAnnMultileaderIcon,
+  C3DAnnOverrideGlyphIcon,
+  C3DAnnRevCloudIcon,
+  C3DAnnWipeoutIcon,
+} from './CivilAnnotateRibbonIcons';
+import {
+  C3DElevAdjacentRefIcon,
+  C3DElevByRefIcon,
+  C3DElevFromSurfaceIcon,
+  C3DElevGradeExtRefIcon,
+  C3DElevGradeSlopeIcon,
+  C3DElevHighLowIcon,
+  C3DElevPointsIcon,
+  C3DElevQuickEditIcon,
+  C3DElevRaiseLowerIcon,
+  C3DElevRaiseLowerRefIcon,
+  C3DElevSetRefIcon,
+  C3DElevTerrainIcon,
+  C3DGeomBreakIcon,
+  C3DGeomEditCurveIcon,
+  C3DGeomExtendIcon,
+  C3DGeomFilletIcon,
+  C3DGeomFitCurveIcon,
+  C3DGeomJoinIcon,
+  C3DGeomPEditIcon,
+  C3DGeomReverseIcon,
+  C3DGeomSmoothIcon,
+  C3DGeomSteppedOffsetIcon,
+  C3DGeomTrimIcon,
+  C3DGeomWeedIcon,
+  C3DModAssemblyFlagIcon,
+  C3DModDeleteElevPtIcon,
+  C3DModDeletePiIcon,
+  C3DModElevEditorIcon,
+  C3DModEraseIcon,
+  C3DModExplodeIcon,
+  C3DModInsertElevPtIcon,
+  C3DModInsertPiIcon,
+  C3DModOffsetIcon,
+  C3DModPointsIcon,
+  C3DModSurfaceIcon,
+  C3DModSurveyQueryIcon,
+} from './CivilModifyRibbonIcons';
+import {
+  C3DExpAlignSpaceIcon,
+  C3DExpAnnotAttachIcon,
+  C3DExpArcTextIcon,
+  C3DExpAttachXdataIcon,
+  C3DExpAutoNumberIcon,
+  C3DExpBreaklineIcon,
+  C3DExpCmdAliasesIcon,
+  C3DExpEncloseIcon,
+  C3DExpExplodeAttrIcon,
+  C3DExpExportAttrIcon,
+  C3DExpExportStyleIcon,
+  C3DExpImportAttrIcon,
+  C3DExpImportStyleIcon,
+  C3DExpListPropsIcon,
+  C3DExpListXdataIcon,
+  C3DExpMergeLayoutIcon,
+  C3DExpMoCoRoIcon,
+  C3DExpModifyTextIcon,
+  C3DExpReplaceBlockIcon,
+  C3DExpResetTextIcon,
+  C3DExpStretchMultiIcon,
+  C3DExpSuperHatchIcon,
+  C3DExpSyncVportsIcon,
+  C3DExpSysVarsIcon,
+  C3DExpTxt2MtxtIcon,
+  C3DExpUrlOptionsIcon,
+} from './CivilExpressRibbonIcons';
+import {
+  createDefaultPipeNetwork,
+  createSampleCatchment,
+  createSampleFeatureLine,
+  createSampleIntersection,
+  createSampleParcel,
+  createSamplePond,
+} from '../engine/civil3dEngineering';
+import { RailToolsModal, type RailToolModalId } from './RailToolsModal';
 import type {
   Cad3DViewPreset,
   CadEditAction,
@@ -130,6 +294,9 @@ interface CadRibbonProps {
   onChangeModuleMode?: (mode: WorkspaceModuleMode) => void;
   onRequestView3dPreset?: (preset: Cad3DViewPreset) => void;
   onLayoutAction?: (action: LayoutRibbonAction) => void;
+  onOpenCivilStudio?: (tab: 'objects' | 'surfaces' | 'pipes' | 'profiles' | 'assemblies' | 'data' | 'panorama') => void;
+  onUpdateDocument?: (updater: (prev: DrawingDocument) => DrawingDocument, pushHistory?: boolean) => void;
+  selectedPolylineId?: string | null;
 }
 
 interface RibbonPanelDef {
@@ -254,6 +421,9 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
   onChangeModuleMode,
   onRequestView3dPreset,
   onLayoutAction,
+  onOpenCivilStudio,
+  onUpdateDocument,
+  selectedPolylineId,
 }) => {
   const activeLayer = doc.layers.find((l) => l.id === doc.activeLayerId) || doc.layers[0];
   const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
@@ -284,6 +454,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
     left: number;
     top: number;
   } | null>(null);
+  const [railModal, setRailModal] = useState<RailToolModalId | null>(null);
 
   const [openMenu, setOpenMenu] = useState<{
     id: string;
@@ -523,111 +694,309 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           {icon}
         </button>
       );
+
+      const CivilDropBtn = ({
+        id,
+        icon,
+        label,
+        active = false,
+        onClick,
+        items,
+      }: {
+        id: string;
+        icon: React.ReactNode;
+        label: string;
+        active?: boolean;
+        onClick: () => void;
+        items: Array<{ label: string; onSelect: () => void }>;
+      }) => (
+        <button
+          type="button"
+          data-keep-popover="true"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (items.length > 0) {
+              const anchor = e.currentTarget;
+              toggleMenu(
+                id,
+                anchor,
+                (close) => (
+                  <>
+                    <DropdownItem
+                      icon={icon}
+                      label={label}
+                      onClick={() => {
+                        onClick();
+                        close();
+                      }}
+                    />
+                    <DropdownDivider />
+                    {items.map((it) => (
+                      <DropdownItem
+                        key={it.label}
+                        label={it.label}
+                        onClick={() => {
+                          it.onSelect();
+                          close();
+                        }}
+                      />
+                    ))}
+                  </>
+                ),
+                188
+              );
+            } else {
+              onClick();
+            }
+          }}
+          className={`flex items-center gap-1 h-[19px] px-1 rounded-xs border text-[10px] whitespace-nowrap transition-colors ${
+            active || openMenu?.id === id
+              ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white'
+              : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+          }`}
+        >
+          <span className="w-[15px] h-[15px] flex items-center justify-center shrink-0">{icon}</span>
+          <span>{label}</span>
+          {items.length > 0 && <ChevronDown size={8} className="text-[#94a3b8] shrink-0" />}
+        </button>
+      );
+
       return [
         {
           id: 'c3d-home-palettes',
           title: 'Palettes',
-          expandedWidth: 68,
-          collapsedWidth: 56,
-          collapsedIcon: <CadToolIcon command="UI_DESIGN_CENTER" size={22} />,
+          expandedWidth: 122,
+          collapsedWidth: 58,
+          collapsedIcon: <C3DToolspaceIcon size={22} />,
           renderContent: () => (
-            <div className="flex items-stretch h-full">
-              <LargeBtn
-                icon={<CadToolIcon command="UI_DESIGN_CENTER" size={24} />}
-                label="Toolspace"
-                active={civilToolspaceOpen}
+            <div className="flex items-stretch gap-1 h-full">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => (onToggleCivilToolspace ? onToggleCivilToolspace() : onTogglePanelTab('civil3d'))}
-              />
+                className={`flex flex-col items-center justify-center gap-0.5 px-1.5 min-w-[54px] h-full rounded-xs border transition-colors ${
+                  civilToolspaceOpen
+                    ? 'bg-[#1d4d73]/70 border-[#38bdf8] text-white'
+                    : 'border-transparent hover:bg-[#424b59] text-[#e2e8f0]'
+                }`}
+              >
+                <C3DToolspaceIcon size={26} />
+                <span className="text-[10px] leading-tight">Toolspace</span>
+              </button>
+              <div className="grid grid-cols-2 gap-0.5 content-center py-0.5">
+                <TinyIconBtn icon={<CadToolIcon command="PROPERTIES" size={13} />} title="Properties Palette" active={showRightPanels && activeRightTab === 'properties'} onClick={() => onTogglePanelTab('properties')} />
+                <TinyIconBtn icon={<CadToolIcon command="OPTIONS" size={13} />} title="Settings / Civil Studio" onClick={() => onOpenCivilStudio?.('data')} />
+                <TinyIconBtn icon={<CadToolIcon command="COGOIMPORT" size={13} />} title="Survey & COGO" onClick={() => runCmd('COGOIMPORT')} />
+                <TinyIconBtn icon={<CadToolIcon command="TOOLPALETTES" size={13} />} title="Assemblies & Tool Palettes" onClick={() => onOpenCivilStudio?.('assemblies')} />
+                <TinyIconBtn icon={<CadToolIcon command="LIST" size={13} />} title="Panorama Event Viewer" onClick={() => onOpenCivilStudio?.('panorama')} />
+                <TinyIconBtn icon={<CadToolIcon command="QUICKCALC" size={13} />} title="QuickCalc / Earthwork" onClick={() => onOpenCivilStudio?.('surfaces')} />
+              </div>
             </div>
           ),
         },
         {
           id: 'c3d-home-explore',
           title: 'Explore',
-          expandedWidth: 126,
+          expandedWidth: 68,
           collapsedWidth: 56,
-          collapsedIcon: <CadToolIcon command="SAMPLE_WORLD3D" size={22} />,
+          collapsedIcon: <C3DProjectExplorerIcon size={22} />,
           renderContent: () => (
-            <div className="flex items-stretch gap-1 h-full">
-              <LargeBtn
-                icon={<CadToolIcon command="SAMPLE_WORLD3D" size={22} />}
-                label="Explorer"
-                onClick={() => onTogglePanelTab('explorer')}
-              />
-              <div className="flex flex-col justify-between py-0.5">
-                <MiniBtn
-                  icon={<CadToolIcon command="UI_MODE_2D" size={12} />}
-                  label="Top 2D"
-                  active={moduleMode === '2d'}
-                  onClick={() => {
-                    onChangeModuleMode?.('2d');
-                    onSetVisualStyle?.('2d_wireframe');
-                  }}
-                />
-                <MiniBtn
-                  icon={<CadToolIcon command="3DORBIT" size={12} />}
-                  label="3D Orbit"
-                  active={moduleMode !== '2d'}
-                  onClick={() => {
-                    onChangeModuleMode?.('3d');
-                    onRequestView3dPreset?.('sw_iso');
-                  }}
-                />
-                <MiniBtn
-                  icon={<CadToolIcon command="SAMPLE_WORLD3D" size={12} />}
-                  label="3D Site"
-                  onClick={() => runCmd('SAMPLE_WORLD3D')}
-                />
-              </div>
+            <div className="flex items-stretch h-full">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onOpenCivilStudio?.('objects')}
+                className="flex flex-col items-center justify-center gap-0.5 px-1.5 min-w-[56px] h-full rounded-xs border border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0] transition-colors"
+                title="Open Project Explorer (Civil 3D Studio)"
+              >
+                <C3DProjectExplorerIcon size={24} />
+                <span className="text-[10px] leading-[11px] text-center whitespace-pre-line">{'Project\nExplorer'}</span>
+              </button>
             </div>
           ),
         },
         {
           id: 'c3d-home-ground',
           title: 'Create Ground Data',
-          expandedWidth: 108,
+          expandedWidth: 112,
           collapsedWidth: 58,
-          collapsedIcon: <CadToolIcon command="TIN_SURFACE" size={22} />,
+          collapsedIcon: <C3DSurfacesIcon size={20} />,
           renderContent: () => (
             <div className="flex flex-col justify-between py-0.5 h-full">
-              <MiniBtn icon={<CadToolIcon command="COGOIMPORT" size={12} />} label="Points" active={activeCommand === 'COGOIMPORT'} onClick={() => runCmd('COGOIMPORT')} />
-              <MiniBtn icon={<CadToolIcon command="TIN_SURFACE" size={12} />} label="Surfaces" active={terrainActive} onClick={() => runCmd('TIN_SURFACE')} />
-              <MiniBtn icon={<CadToolIcon command="GEOGRAPHICLOCATION" size={12} />} label="Traverse" onClick={() => runCmd('GEOGRAPHICLOCATION')} />
+              <CivilDropBtn
+                id="c3d-gd-points"
+                icon={<C3DPointsIcon size={15} />}
+                label="Points"
+                active={activeCommand === 'COGOIMPORT'}
+                onClick={() => runCmd('COGOIMPORT')}
+                items={[
+                  { label: 'Import COGO Points (CSV)', onSelect: () => runCmd('COGOIMPORT') },
+                  { label: 'Create Sample 3D Site', onSelect: () => runCmd('SAMPLE_WORLD3D') },
+                  { label: 'Top 2D Wireframe', onSelect: () => { onChangeModuleMode?.('2d'); onSetVisualStyle?.('2d_wireframe'); } },
+                ]}
+              />
+              <CivilDropBtn
+                id="c3d-gd-surfaces"
+                icon={<C3DSurfacesIcon size={15} />}
+                label="Surfaces"
+                active={terrainActive}
+                onClick={() => runCmd('TIN_SURFACE')}
+                items={[
+                  { label: 'Create / Rebuild TIN Surface', onSelect: () => runCmd('TIN_SURFACE') },
+                  { label: 'TIN Analysis & Cut/Fill', onSelect: () => onOpenCivilStudio?.('surfaces') },
+                  { label: '3D Orbit Preview', onSelect: () => { onChangeModuleMode?.('3d'); onRequestView3dPreset?.('sw_iso'); } },
+                ]}
+              />
+              <CivilDropBtn
+                id="c3d-gd-traverse"
+                icon={<C3DTraverseIcon size={15} />}
+                label="Traverse"
+                onClick={() => runCmd('GEOGRAPHICLOCATION')}
+                items={[
+                  { label: 'Geographic Location / CRS', onSelect: () => runCmd('GEOGRAPHICLOCATION') },
+                  { label: 'Inquiry & Station/Offset', onSelect: () => onOpenCivilStudio?.('data') },
+                ]}
+              />
             </div>
           ),
         },
         {
           id: 'c3d-home-design',
           title: 'Create Design',
-          expandedWidth: 360,
+          expandedWidth: 428,
           collapsedWidth: 68,
-          collapsedIcon: <CadToolIcon command="CIVILALIGNMENT" size={22} />,
+          collapsedIcon: <C3DAlignmentIcon size={20} />,
           renderContent: () => (
-            <div className="flex items-stretch gap-2 h-full py-0.5">
+            <div className="flex items-stretch gap-1.5 h-full py-0.5">
               <div className="flex flex-col justify-between">
-                <MiniBtn icon={<CadToolIcon command="PLINE" size={12} />} label="Parcel" onClick={() => runCmd('PLINE')} />
-                <MiniBtn icon={<CadToolIcon command="SPLINE" size={12} />} label="Feature Line" onClick={() => runCmd('SPLINE')} />
-                <MiniBtn
-                  icon={<CadToolIcon command="TIN_SURFACE" size={12} />}
+                <CivilDropBtn
+                  id="c3d-cd-parcel"
+                  icon={<C3DParcelIcon size={15} />}
+                  label="Parcel"
+                  onClick={() => onOpenCivilStudio?.('objects')}
+                  items={[
+                    { label: 'Add Sample Parcel', onSelect: () => onUpdateDocument?.((prev) => createSampleParcel(prev), true) },
+                    { label: 'Manage Parcels', onSelect: () => onOpenCivilStudio?.('objects') },
+                  ]}
+                />
+                <CivilDropBtn
+                  id="c3d-cd-fl"
+                  icon={<C3DFeatureLineIcon size={15} />}
+                  label="Feature Line"
+                  onClick={() => onOpenCivilStudio?.('objects')}
+                  items={[
+                    { label: 'Add Sample Feature Line', onSelect: () => onUpdateDocument?.((prev) => createSampleFeatureLine(prev), true) },
+                    { label: 'Manage Feature Lines', onSelect: () => onOpenCivilStudio?.('objects') },
+                  ]}
+                />
+                <CivilDropBtn
+                  id="c3d-cd-grading"
+                  icon={<C3DGradingIcon size={15} />}
                   label="Grading"
                   active={terrainActive}
                   onClick={() => runCmd((doc.cogoPoints?.length || 0) >= 3 ? 'TIN_SURFACE' : 'SAMPLE_WORLD3D')}
+                  items={[
+                    { label: 'Grading & Cut/Fill Volumes', onSelect: () => onOpenCivilStudio?.('surfaces') },
+                    { label: 'Add Catchment Area', onSelect: () => onUpdateDocument?.((prev) => createSampleCatchment(prev), true) },
+                  ]}
                 />
               </div>
               <div className="flex flex-col justify-between">
-                <MiniBtn icon={<CadToolIcon command="CIVILALIGNMENT" size={12} />} label="Alignment" active={activeCommand === 'CIVILALIGNMENT'} onClick={() => runCmd('CIVILALIGNMENT')} />
-                <MiniBtn icon={<CadToolIcon command="CIVILPROFILE" size={12} />} label="Profile" active={activeCommand === 'CIVILPROFILE'} onClick={() => runCmd('CIVILPROFILE')} />
-                <MiniBtn icon={<CadToolIcon command="CORRIDOR_3D" size={12} />} label="Corridor" active={corridorActive} onClick={() => runCmd('CORRIDOR_3D')} />
+                <CivilDropBtn
+                  id="c3d-cd-align"
+                  icon={<C3DAlignmentIcon size={15} />}
+                  label="Alignment"
+                  active={activeCommand === 'CIVILALIGNMENT'}
+                  onClick={() => runCmd('CIVILALIGNMENT')}
+                  items={[
+                    { label: 'Alignment Creation Tools', onSelect: () => runCmd('CIVILALIGNMENT') },
+                    { label: 'From Selected Polyline', onSelect: () => { if (selectedPolylineId && onUpdateDocument) onUpdateDocument((prev) => createAlignmentFromPolylineEntity(prev, selectedPolylineId).doc, true); } },
+                  ]}
+                />
+                <CivilDropBtn
+                  id="c3d-cd-profile"
+                  icon={<C3DProfileIcon size={15} />}
+                  label="Profile"
+                  active={activeCommand === 'CIVILPROFILE'}
+                  onClick={() => runCmd('CIVILPROFILE')}
+                  items={[
+                    { label: 'Create Design Profile', onSelect: () => runCmd('CIVILPROFILE') },
+                    { label: 'Profile & Sections Studio', onSelect: () => onOpenCivilStudio?.('profiles') },
+                  ]}
+                />
+                <CivilDropBtn
+                  id="c3d-cd-corridor"
+                  icon={<C3DCorridorIcon size={15} />}
+                  label="Corridor"
+                  active={corridorActive}
+                  onClick={() => runCmd('CORRIDOR_3D')}
+                  items={[
+                    { label: 'Toggle 3D Corridor Mesh', onSelect: () => runCmd('CORRIDOR_3D') },
+                    { label: 'Edit Assemblies', onSelect: () => onOpenCivilStudio?.('assemblies') },
+                  ]}
+                />
               </div>
               <div className="flex flex-col justify-between">
-                <MiniBtn icon={<CadToolIcon command="INTERSECT" size={12} />} label="Intersections" onClick={() => runCmd('INTERSECT')} />
-                <MiniBtn icon={<CadToolIcon command="BOX" size={12} />} label="Assembly" onClick={() => runCmd('BOX')} />
-                <MiniBtn icon={<CadToolIcon command="CYLINDER" size={12} />} label="Pipe Network" onClick={() => runCmd('CYLINDER')} />
+                <CivilDropBtn
+                  id="c3d-cd-inter"
+                  icon={<C3DIntersectionIcon size={15} />}
+                  label="Intersections"
+                  onClick={() => onOpenCivilStudio?.('objects')}
+                  items={[
+                    { label: 'Add Sample Intersection', onSelect: () => onUpdateDocument?.((prev) => createSampleIntersection(prev), true) },
+                    { label: 'Manage Intersections', onSelect: () => onOpenCivilStudio?.('objects') },
+                  ]}
+                />
+                <CivilDropBtn
+                  id="c3d-cd-asm"
+                  icon={<C3DAssemblyIcon size={15} />}
+                  label="Assembly"
+                  onClick={() => onOpenCivilStudio?.('assemblies')}
+                  items={[
+                    { label: 'Railway / Highway Assemblies', onSelect: () => onOpenCivilStudio?.('assemblies') },
+                  ]}
+                />
+                <CivilDropBtn
+                  id="c3d-cd-pipe"
+                  icon={<C3DPipeNetworkIcon size={15} />}
+                  label="Pipe Network"
+                  onClick={() => onOpenCivilStudio?.('pipes')}
+                  items={[
+                    { label: 'Create Gravity Pipe Network', onSelect: () => onUpdateDocument?.((prev) => createDefaultPipeNetwork(prev), true) },
+                    { label: 'Pipe Hydraulics Studio', onSelect: () => onOpenCivilStudio?.('pipes') },
+                  ]}
+                />
               </div>
               <div className="flex flex-col justify-between">
-                <MiniBtn icon={<CadToolIcon command="CIRCLE" size={12} />} label="Pond" onClick={() => runCmd('CIRCLE')} />
-                <MiniBtn icon={<CadToolIcon command="RECTANG" size={12} />} label="Underground" onClick={() => runCmd('RECTANG')} />
-                <MiniBtn icon={<CadToolIcon command="EXTRUDE" size={12} />} label="Channel" onClick={() => runCmd('EXTRUDE')} />
+                <CivilDropBtn
+                  id="c3d-cd-pond"
+                  icon={<C3DPondIcon size={15} />}
+                  label="Pond"
+                  onClick={() => onOpenCivilStudio?.('objects')}
+                  items={[
+                    { label: 'Create Detention Pond', onSelect: () => onUpdateDocument?.((prev) => createSamplePond(prev), true) },
+                    { label: 'Storage Curve Viewer', onSelect: () => onOpenCivilStudio?.('objects') },
+                  ]}
+                />
+                <CivilDropBtn
+                  id="c3d-cd-ug"
+                  icon={<C3DUndergroundIcon size={15} />}
+                  label="Underground Storage"
+                  onClick={() => onOpenCivilStudio?.('pipes')}
+                  items={[
+                    { label: 'Manage Underground Storage', onSelect: () => onOpenCivilStudio?.('pipes') },
+                  ]}
+                />
+                <CivilDropBtn
+                  id="c3d-cd-channel"
+                  icon={<C3DChannelIcon size={15} />}
+                  label="Channel"
+                  onClick={() => onOpenCivilStudio?.('objects')}
+                  items={[
+                    { label: 'Manage Channels & Catchments', onSelect: () => onOpenCivilStudio?.('objects') },
+                  ]}
+                />
               </div>
             </div>
           ),
@@ -635,41 +1004,66 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
         {
           id: 'c3d-home-views',
           title: 'Profile & Section Views',
-          expandedWidth: 118,
+          expandedWidth: 122,
           collapsedWidth: 60,
-          collapsedIcon: <CadToolIcon command="CIVILPROFILE" size={22} />,
+          collapsedIcon: <C3DProfileViewIcon size={20} />,
           renderContent: () => (
             <div className="flex flex-col justify-between py-0.5 h-full">
-              <MiniBtn icon={<CadToolIcon command="CIVILPROFILE" size={12} />} label="Profile View" onClick={() => runCmd('CIVILPROFILE')} />
-              <MiniBtn icon={<CadToolIcon command="LINE" size={12} />} label="Sample Lines" onClick={() => runCmd('LINE')} />
-              <MiniBtn icon={<CadToolIcon command="SECTIONPLANE" size={12} />} label="Section Views" active={Boolean(doc.settings.sectionPlane3d?.enabled)} onClick={() => runCmd('SECTIONPLANE')} />
+              <CivilDropBtn
+                id="c3d-pv-prof"
+                icon={<C3DProfileViewIcon size={15} />}
+                label="Profile View"
+                onClick={() => onOpenCivilStudio?.('profiles')}
+                items={[
+                  { label: 'Open Profile Studio', onSelect: () => onOpenCivilStudio?.('profiles') },
+                  { label: 'Create Vertical Profile', onSelect: () => runCmd('CIVILPROFILE') },
+                ]}
+              />
+              <CivilDropBtn
+                id="c3d-pv-sl"
+                icon={<C3DSampleLinesIcon size={15} />}
+                label="Sample Lines"
+                onClick={() => onOpenCivilStudio?.('profiles')}
+                items={[]}
+              />
+              <CivilDropBtn
+                id="c3d-pv-sec"
+                icon={<C3DSectionViewsIcon size={15} />}
+                label="Section Views"
+                active={Boolean(doc.settings.sectionPlane3d?.enabled)}
+                onClick={() => onOpenCivilStudio?.('profiles')}
+                items={[
+                  { label: 'Cross-Section Viewer', onSelect: () => onOpenCivilStudio?.('profiles') },
+                  { label: '3D Section Plane', onSelect: () => runCmd('SECTIONPLANE') },
+                ]}
+              />
             </div>
           ),
         },
         {
           id: 'c3d-home-draw',
           title: 'Draw',
-          expandedWidth: 110,
+          expandedWidth: 88,
           collapsedWidth: 52,
           collapsedIcon: <CadToolIcon command="LINE" size={22} />,
           renderContent: () => (
             <div className="grid grid-cols-3 gap-0.5 content-center h-full">
               <TinyIconBtn icon={<CadToolIcon command="LINE" size={13} />} title="Line" active={activeCommand === 'LINE'} onClick={() => runCmd('LINE')} />
               <TinyIconBtn icon={<CadToolIcon command="PLINE" size={13} />} title="Polyline" active={activeCommand === 'PLINE'} onClick={() => runCmd('PLINE')} />
-              <TinyIconBtn icon={<CadToolIcon command="CIRCLE" size={13} />} title="Circle" active={activeCommand === 'CIRCLE'} onClick={() => runCmd('CIRCLE')} />
-              <TinyIconBtn icon={<CadToolIcon command="ARC" size={13} />} title="Arc" active={activeCommand === 'ARC'} onClick={() => runCmd('ARC')} />
-              <TinyIconBtn icon={<CadToolIcon command="RECTANG" size={13} />} title="Rectangle" active={activeCommand === 'RECTANG'} onClick={() => runCmd('RECTANG')} />
               <TinyIconBtn icon={<CadToolIcon command="SPLINE" size={13} />} title="Spline" active={activeCommand === 'SPLINE'} onClick={() => runCmd('SPLINE')} />
-              <TinyIconBtn icon={<CadToolIcon command="HATCH" size={13} />} title="Hatch" active={activeCommand === 'HATCH'} onClick={() => runCmd('HATCH')} />
+              <TinyIconBtn icon={<CadToolIcon command="ARC" size={13} />} title="Arc" active={activeCommand === 'ARC'} onClick={() => runCmd('ARC')} />
+              <TinyIconBtn icon={<CadToolIcon command="CIRCLE" size={13} />} title="Circle" active={activeCommand === 'CIRCLE'} onClick={() => runCmd('CIRCLE')} />
+              <TinyIconBtn icon={<CadToolIcon command="RECTANG" size={13} />} title="Rectangle" active={activeCommand === 'RECTANG'} onClick={() => runCmd('RECTANG')} />
               <TinyIconBtn icon={<CadToolIcon command="POINT" size={13} />} title="Point" active={activeCommand === 'POINT'} onClick={() => runCmd('POINT')} />
               <TinyIconBtn icon={<CadToolIcon command="TEXT" size={13} />} title="Text" active={activeCommand === 'TEXT'} onClick={() => runCmd('TEXT')} />
+              <TinyIconBtn icon={<CadToolIcon command="HATCH" size={13} />} title="Hatch" active={activeCommand === 'HATCH'} onClick={() => runCmd('HATCH')} />
             </div>
           ),
         },
         {
           id: 'c3d-home-modify',
           title: 'Modify',
-          expandedWidth: 190,
+          expandedWidth: 214,
           collapsedWidth: 54,
           collapsedIcon: <CadToolIcon command="MOVE" size={22} />,
           renderContent: () => (
@@ -689,35 +1083,67 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 <MiniBtn icon={<CadToolIcon command="FILLET" size={12} />} label="Fillet" active={activeCommand === 'FILLET'} onClick={() => runCmd('FILLET')} />
                 <MiniBtn icon={<CadToolIcon command="ARRAY" size={12} />} label="Array" active={activeCommand === 'ARRAY'} onClick={() => runCmd('ARRAY')} />
               </div>
+              <div className="flex flex-col justify-between">
+                <TinyIconBtn icon={<CadToolIcon command="ERASE" size={12} />} title="Erase" active={activeCommand === 'ERASE'} onClick={() => runCmd('ERASE')} />
+                <TinyIconBtn icon={<CadToolIcon command="EXPLODE" size={12} />} title="Explode" active={activeCommand === 'EXPLODE'} onClick={() => runCmd('EXPLODE')} />
+                <TinyIconBtn icon={<CadToolIcon command="OFFSET" size={12} />} title="Offset" active={activeCommand === 'OFFSET'} onClick={() => runCmd('OFFSET')} />
+              </div>
             </div>
           ),
         },
         {
           id: 'c3d-home-layers',
           title: 'Layers',
-          expandedWidth: 162,
+          expandedWidth: 236,
           collapsedWidth: 56,
-          collapsedIcon: <CadToolIcon command="LAYER" size={22} />,
+          collapsedIcon: <C3DLayerPropsIcon size={22} />,
           renderContent: () => (
-            <div className="flex items-stretch gap-1 h-full">
-              <LargeBtn
-                icon={<CadToolIcon command="LAYER" size={22} />}
-                label="Layers"
-                active={showRightPanels && activeRightTab === 'layers'}
+            <div className="flex items-stretch gap-1.5 h-full">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onTogglePanelTab('layers')}
-              />
-              <div className="flex flex-col justify-between py-0.5 min-w-0">
-                <select
-                  value={doc.activeLayerId}
-                  onChange={(e) => onSetActiveLayer(e.target.value)}
-                  className="h-[19px] max-w-[92px] px-1 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white"
-                >
-                  {doc.layers.map((l) => (
-                    <option key={l.id} value={l.id}>{l.name}</option>
-                  ))}
-                </select>
-                <MiniBtn icon={<CadToolIcon command="LAYMCUR" size={12} />} label="Make Cur" onClick={() => runCmd('LAYMCUR')} />
-                <MiniBtn icon={<CadToolIcon command="MATCHPROP" size={12} />} label="Match" onClick={() => runCmd('MATCHPROP')} />
+                className={`flex flex-col items-center justify-center gap-0.5 px-1.5 min-w-[54px] h-full rounded-xs border transition-colors ${
+                  showRightPanels && activeRightTab === 'layers'
+                    ? 'bg-[#1d4d73]/70 border-[#38bdf8] text-white'
+                    : 'border-transparent hover:bg-[#424b59] text-[#e2e8f0]'
+                }`}
+              >
+                <C3DLayerPropsIcon size={24} />
+                <span className="text-[10px] leading-[11px] text-center whitespace-pre-line">{'Layer\nProperties'}</span>
+              </button>
+              <div className="flex flex-col justify-between py-0.5 min-w-0 flex-1">
+                <div className="flex items-center gap-1 h-[20px] px-1 rounded-xs bg-[#222731] border border-[#4a5364]">
+                  <span
+                    className="w-2.5 h-2.5 rounded-[2px] border border-white/40 shrink-0"
+                    style={{ backgroundColor: activeLayer?.color || '#ffffff' }}
+                  />
+                  <select
+                    value={doc.activeLayerId}
+                    onChange={(e) => onSetActiveLayer(e.target.value)}
+                    className="flex-1 min-w-0 bg-transparent text-[10px] text-white focus:outline-none"
+                  >
+                    {doc.layers.map((l) => (
+                      <option key={l.id} value={l.id} className="bg-[#1b2029] text-white">{l.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center justify-between gap-0.5">
+                  <div className="flex items-center gap-0.5">
+                    <TinyIconBtn icon={<CadToolIcon command="LAYISO" size={12} />} title="Layer Off / On" onClick={() => onToggleActiveLayerProp('visible')} />
+                    <TinyIconBtn icon={<CadToolIcon command="LAYFRZ" size={12} />} title="Freeze / Thaw" onClick={() => onToggleActiveLayerProp('frozen')} />
+                    <TinyIconBtn icon={<CadToolIcon command="LAYLCK" size={12} />} title="Lock / Unlock" onClick={() => onToggleActiveLayerProp('locked')} />
+                  </div>
+                  <MiniBtn icon={<CadToolIcon command="LAYMCUR" size={12} />} label="Make Current" onClick={() => runCmd('LAYMCUR')} />
+                </div>
+                <div className="flex items-center justify-between gap-0.5">
+                  <div className="flex items-center gap-0.5">
+                    <TinyIconBtn icon={<CadToolIcon command="LAYON" size={12} />} title="Turn All Layers On" onClick={() => runCmd('LAYON')} />
+                    <TinyIconBtn icon={<CadToolIcon command="LAYTHW" size={12} />} title="Thaw All Layers" onClick={() => runCmd('LAYTHW')} />
+                    <TinyIconBtn icon={<CadToolIcon command="LAYULK" size={12} />} title="Unlock Layer" onClick={() => runCmd('LAYULK')} />
+                  </div>
+                  <MiniBtn icon={<CadToolIcon command="MATCHPROP" size={12} />} label="Match Layer" onClick={() => runCmd('MATCHPROP')} />
+                </div>
               </div>
             </div>
           ),
@@ -727,10 +1153,10 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           title: 'Clipboard',
           expandedWidth: 82,
           collapsedWidth: 52,
-          collapsedIcon: <CadToolIcon command="PASTECLIP" size={22} />,
+          collapsedIcon: <C3DPasteClipboardIcon size={22} />,
           renderContent: () => (
             <div className="flex items-stretch gap-0.5 h-full">
-              <LargeBtn icon={<CadToolIcon command="PASTECLIP" size={22} />} label="Paste" onClick={() => onEditAction('paste_clip')} />
+              <LargeBtn icon={<C3DPasteClipboardIcon size={24} />} label="Paste" onClick={() => onEditAction('paste_clip')} />
               <div className="flex flex-col justify-between py-0.5">
                 <TinyIconBtn icon={<CadToolIcon command="CUTCLIP" size={12} />} title="Cut" onClick={() => onEditAction('cut_clip')} />
                 <TinyIconBtn icon={<CadToolIcon command="COPYCLIP" size={12} />} title="Copy" onClick={() => onEditAction('copy_clip')} />
@@ -1736,6 +2162,204 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
       ];
     }
 
+    if (activeTab === 'Insert' && isWorld3dWorkspace) {
+      return [
+        {
+          id: 'c3d-ins-import',
+          title: 'Import',
+          expandedWidth: 326,
+          collapsedWidth: 56,
+          collapsedIcon: <C3DInsImportIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <RailRibbonBtn
+                icon={<C3DInsImportIcon size={24} />}
+                label="Import"
+                onClick={() => onFileAction('open')}
+              />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<C3DInsLandDesktopIcon size={14} />} label="Land Desktop" onClick={() => onOpenCivilStudio?.('data')} />
+                <MiniBtn icon={<C3DInsLandXmlIcon size={14} />} label="LandXML" onClick={() => onOpenCivilStudio?.('data')} />
+                <MiniBtn icon={<C3DInsPointsFileIcon size={14} />} label="Points from File" onClick={() => runCmd('COGOIMPORT')} />
+              </div>
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<C3DInsStormSewersIcon size={14} />} label="Storm Sewers" onClick={() => onOpenCivilStudio?.('pipes')} />
+                <MiniBtn icon={<C3DInsSurveyDataIcon size={14} />} label="Import Survey Data" onClick={() => runCmd('COGOIMPORT')} />
+                <MiniBtn icon={<C3DInsSubassembliesIcon size={14} />} label="Import Subassemblies" onClick={() => onOpenCivilStudio?.('assemblies')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ins-infraworks',
+          title: 'InfraWorks',
+          expandedWidth: 94,
+          collapsedWidth: 62,
+          collapsedIcon: <C3DInsInfraWorksIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch h-full">
+              <RailRibbonBtn
+                icon={<C3DInsInfraWorksIcon size={24} />}
+                label={'Open InfraWorks\nModel'}
+                onClick={() => onChangeTab('InfraWorks')}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ins-arcgis',
+          title: 'ArcGIS',
+          expandedWidth: 168,
+          collapsedWidth: 58,
+          collapsedIcon: <C3DInsArcGisIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <RailRibbonBtn
+                icon={<C3DInsArcGisIcon size={24} />}
+                label={'Connector\nfor ArcGIS'}
+                onClick={() => onOpenCivilStudio?.('data')}
+              />
+              <RailRibbonBtn
+                icon={<C3DInsDataSourceIcon size={24} />}
+                label={'Data Source\nManager'}
+                onClick={() => onOpenCivilStudio?.('data')}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ins-block',
+          title: 'Block',
+          expandedWidth: 164,
+          collapsedWidth: 56,
+          collapsedIcon: <CadToolIcon command="INSERT" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <SplitLargeBtn
+                icon={<CadToolIcon command="INSERT" size={22} />}
+                label="Insert"
+                active={activeCommand === 'INSERT'}
+                menuOpen={openMenu?.id === 'c3d-ins-blk'}
+                onClick={() => runCmd('INSERT')}
+                onToggleMenu={(el) => toggleMenu('c3d-ins-blk', el, renderInsertBlockMenu, 210)}
+              />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="BLOCK" size={12} />} label="Create" onClick={() => runCmd('BLOCK')} />
+                <MiniBtn icon={<CadToolIcon command="BEDIT" size={12} />} label="Edit" onClick={() => openSys('bedit', 'BEDIT')} />
+                <MiniBtn icon={<CadToolIcon command="EATTEDIT" size={12} />} label="Edit Attributes" onClick={() => runCmd('EATTEDIT')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ins-reference',
+          title: 'Reference',
+          expandedWidth: 274,
+          collapsedWidth: 62,
+          collapsedIcon: <CadToolIcon command="ATTACH" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <RailRibbonBtn icon={<CadToolIcon command="ATTACH" size={22} />} label="Attach" onClick={() => runCmd('ATTACH')} />
+              <RailRibbonBtn icon={<CadToolIcon command="XREF" size={22} />} label="Clip" onClick={() => runCmd('XREF')} />
+              <RailRibbonBtn icon={<CadToolIcon command="IMAGEADJUST" size={22} />} label="Adjust" onClick={() => runCmd('IMAGEADJUST')} />
+              <div className="flex flex-col justify-between py-0.5 pl-0.5">
+                <MiniBtn icon={<CadToolIcon command="LAYER" size={12} />} label="Underlay Layers" onClick={() => onTogglePanelTab('layers')} />
+                <MiniBtn icon={<CadToolIcon command="XREF" size={12} />} label="*Frames vary*" onClick={() => runCmd('XREF')} />
+                <MiniBtn icon={<CadToolIcon command="DSETTINGS" size={12} />} label="Snap to Underlays" onClick={() => runCmd('DSETTINGS')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ins-pointcloud',
+          title: 'Point Cloud',
+          expandedWidth: 74,
+          collapsedWidth: 60,
+          collapsedIcon: <C3DInsPointCloudIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch h-full">
+              <RailRibbonBtn
+                icon={<C3DInsPointCloudIcon size={24} />}
+                label="Attach"
+                onClick={() => runCmd('COGOIMPORT')}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ins-data',
+          title: 'Data',
+          expandedWidth: 162,
+          collapsedWidth: 54,
+          collapsedIcon: <C3DInsFieldIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <RailRibbonBtn icon={<C3DInsFieldIcon size={24} />} label="Field" onClick={() => runCmd('FIELD')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="UPDATEFIELD" size={12} />} label="Update Fields" onClick={() => runCmd('UPDATEFIELD')} />
+                <MiniBtn icon={<CadToolIcon command="INSERTOBJ" size={12} />} label="OLE Object" onClick={() => runCmd('INSERTOBJ')} />
+                <MiniBtn icon={<CadToolIcon command="HYPERLINK" size={12} />} label="Hyperlink" onClick={() => runCmd('HYPERLINK')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ins-linking',
+          title: 'Linking & Extraction',
+          expandedWidth: 198,
+          collapsedWidth: 68,
+          collapsedIcon: <C3DInsDataLinkIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <RailRibbonBtn icon={<C3DInsDataLinkIcon size={24} />} label={'Data\nLink'} onClick={() => runCmd('DATALINK')} />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="DATALINKUPDATE" size={12} />} label="Download from Source" onClick={() => runCmd('DATALINKUPDATE')} />
+                <MiniBtn icon={<CadToolIcon command="DATALINKUPDATE" size={12} />} label="Upload to Source" onClick={() => onOpenCivilStudio?.('data')} />
+                <MiniBtn icon={<CadToolIcon command="DATAEXTRACTION" size={12} />} label="Extract Data" onClick={() => runCmd('DATAEXTRACTION')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ins-location',
+          title: 'Location',
+          expandedWidth: 72,
+          collapsedWidth: 56,
+          collapsedIcon: <C3DInsLocationIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch h-full">
+              <RailRibbonBtn
+                icon={<C3DInsLocationIcon size={24} />}
+                label={'Set\nLocation'}
+                onClick={() => runCmd('GEOGRAPHICLOCATION')}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ins-conn',
+          title: 'Connection Point',
+          expandedWidth: 102,
+          collapsedWidth: 64,
+          collapsedIcon: <C3DInsConnInsertIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <RailRibbonBtn
+                icon={<C3DInsConnInsertIcon size={24} />}
+                label="Insert"
+                onClick={() => onOpenCivilStudio?.('pipes')}
+              />
+              <RailRibbonBtn
+                icon={<C3DInsConnEditIcon size={24} />}
+                label="Edit"
+                onClick={() => onOpenCivilStudio?.('pipes')}
+              />
+            </div>
+          ),
+        },
+      ];
+    }
+
     if (activeTab === 'Insert') {
       return [
         {
@@ -1826,6 +2450,308 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               <LargeBtn icon={<CadToolIcon command="MVIEW" size={22} />} label="Viewport" active={activeCommand === 'MVIEW'} onClick={() => runCmd('MVIEW')} />
               <LargeBtn icon={<CadToolIcon command="VPORTS" size={22} />} label="Multi-VP" onClick={() => (onOpenMultiViewport ? onOpenMultiViewport() : runCmd('VPORTS'))} />
               <LargeBtn icon={<CadToolIcon command="PRINT" size={22} />} label="Plot PDF" onClick={() => onFileAction('print')} />
+            </div>
+          ),
+        },
+      ];
+    }
+
+    if (activeTab === 'Annotate' && isWorld3dWorkspace) {
+      return [
+        {
+          id: 'c3d-ann-labels-tables',
+          title: 'Labels & Tables',
+          expandedWidth: 112,
+          collapsedWidth: 62,
+          collapsedIcon: <C3DAnnAddLabelsIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <SplitLargeBtn
+                icon={<C3DAnnAddLabelsIcon size={24} />}
+                label="Add Labels"
+                menuOpen={openMenu?.id === 'c3d-ann-lbl'}
+                onClick={() => onOpenCivilStudio?.('data')}
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    'c3d-ann-lbl',
+                    el,
+                    (close) => (
+                      <>
+                        <DropdownItem
+                          label="Alignment KM / Chainage Labels"
+                          onClick={() => {
+                            onUpdateDocument?.((prev) => generateKmPostsForAlignment(prev, undefined, 20).doc, true);
+                            close();
+                          }}
+                        />
+                        <DropdownItem label="Surface / Contour Labels" onClick={() => { onOpenCivilStudio?.('surfaces'); close(); }} />
+                        <DropdownItem label="Pipe Network Labels" onClick={() => { onOpenCivilStudio?.('pipes'); close(); }} />
+                        <DropdownDivider />
+                        <DropdownItem label="Station / Offset Inquiry Label" onClick={() => { onOpenCivilStudio?.('data'); close(); }} />
+                      </>
+                    ),
+                    215
+                  )
+                }
+              />
+              <SplitLargeBtn
+                icon={<C3DAnnAddTablesIcon size={24} />}
+                label="Add Tables"
+                menuOpen={openMenu?.id === 'c3d-ann-tbl'}
+                onClick={() => runCmd('TABLE')}
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    'c3d-ann-tbl',
+                    el,
+                    (close) => (
+                      <>
+                        <DropdownItem label="Curve Data Table" onClick={() => { onOpenCivilStudio?.('data'); close(); }} />
+                        <DropdownItem label="Cant / Superelevation Table" onClick={() => { onOpenCivilStudio?.('profiles'); close(); }} />
+                        <DropdownItem label="Cut / Fill Volume Table" onClick={() => { onOpenCivilStudio?.('surfaces'); close(); }} />
+                        <DropdownItem label="Insert Drafting Table" onClick={() => { runCmd('TABLE'); close(); }} />
+                      </>
+                    ),
+                    215
+                  )
+                }
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ann-text',
+          title: 'Text',
+          expandedWidth: 230,
+          collapsedWidth: 54,
+          collapsedIcon: <C3DAnnMTextIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <RailRibbonBtn
+                icon={<C3DAnnMTextIcon size={24} />}
+                label={'Multiline\nText'}
+                onClick={() => runCmd('MTEXT')}
+              />
+              <div className="flex flex-col justify-between py-0.5 flex-1 min-w-[145px]">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    title="Check Spelling"
+                    onClick={() => runCmd('SPELL')}
+                    className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59] shrink-0"
+                  >
+                    <CadToolIcon command="SPELL" size={12} />
+                  </button>
+                  <select
+                    value={activeTextStyle?.id || ''}
+                    onChange={(e) => onSelectTextStyle?.(e.target.value)}
+                    className="flex-1 h-[18px] px-1 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white"
+                  >
+                    {doc.textStyles.map((st) => (
+                      <option key={st.id} value={st.id} className="bg-[#1b2029] text-white">{st.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    title="Text Style"
+                    onClick={() => openSys('style', 'STYLE')}
+                    className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59] shrink-0"
+                  >
+                    <CadToolIcon command="TEXT" size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenFind}
+                    className="flex-1 h-[18px] px-1.5 rounded-xs bg-[#181c24] border border-[#4a5364] text-[10px] text-[#94a3b8] italic text-left hover:border-[#38bdf8] flex items-center justify-between"
+                  >
+                    <span>Find text</span>
+                    <CadToolIcon command="FIND" size={11} />
+                  </button>
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="w-[18px] h-[18px] flex items-center justify-center text-[9px] font-mono-cad text-[#cbd5e1] border border-[#4a5364] rounded-xs shrink-0">A</span>
+                  <div className="flex-1 h-[18px] px-1.5 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white flex items-center justify-between font-mono-cad">
+                    <span>{(activeTextStyle?.height || 0.2).toFixed(3)}</span>
+                    <ChevronDown size={8} className="text-[#94a3b8]" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ann-dims',
+          title: 'Dimensions',
+          expandedWidth: 274,
+          collapsedWidth: 62,
+          collapsedIcon: <C3DAnnDimensionIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <RailRibbonBtn
+                icon={<C3DAnnDimensionIcon size={24} />}
+                label="Dimension"
+                onClick={() => runCmd('DIMLINEAR')}
+              />
+              <div className="flex flex-col justify-between py-0.5 flex-1 min-w-0">
+                <div className="flex items-center gap-1">
+                  <select
+                    value={activeDimStyle?.id || ''}
+                    onChange={(e) => onSelectDimStyle?.(e.target.value)}
+                    className="flex-1 h-[18px] min-w-[96px] px-1 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white"
+                  >
+                    {doc.dimStyles.map((ds) => (
+                      <option key={ds.id} value={ds.id} className="bg-[#1b2029] text-white">{ds.name}</option>
+                    ))}
+                  </select>
+                  <button type="button" title="Continue Dimension" onClick={() => runCmd('DIMCONTINUE')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59]"><CadToolIcon command="DIMCONTINUE" size={12} /></button>
+                  <button type="button" title="Adjust Space" onClick={() => runCmd('DIMSPACE')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59]"><CadToolIcon command="DIMSPACE" size={12} /></button>
+                  <button type="button" title="Dimension Style" onClick={() => onOpenModal('dimstyle')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59]"><CadToolIcon command="DIMSTYLE" size={12} /></button>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="flex-1 h-[18px] px-1 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-[2px] border border-white/40 shrink-0" style={{ backgroundColor: activeLayer?.color || '#fff' }} />
+                    <span className="truncate">Use Current</span>
+                  </div>
+                  <button type="button" title="Baseline" onClick={() => runCmd('DIMBASELINE')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59]"><CadToolIcon command="DIMBASELINE" size={12} /></button>
+                  <button type="button" title="Aligned" onClick={() => runCmd('DIMALIGNED')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59]"><CadToolIcon command="DIMALIGNED" size={12} /></button>
+                  <button type="button" title="Linear" onClick={() => runCmd('DIMLINEAR')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59]"><CadToolIcon command="DIMLINEAR" size={12} /></button>
+                </div>
+                <div className="flex items-center justify-between gap-0.5">
+                  <MiniBtn icon={<CadToolIcon command="DIMLINEAR" size={12} />} label="Linear" active={activeCommand === 'DIMLINEAR'} onClick={() => runCmd('DIMLINEAR')} />
+                  <MiniBtn icon={<CadToolIcon command="DIMALIGNED" size={12} />} label="Quick" onClick={() => runCmd('DIMALIGNED')} />
+                  <MiniBtn icon={<CadToolIcon command="DIMCONTINUE" size={12} />} label="Continue" active={activeCommand === 'DIMCONTINUE'} onClick={() => runCmd('DIMCONTINUE')} />
+                </div>
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ann-centerlines',
+          title: 'Centerlines',
+          expandedWidth: 112,
+          collapsedWidth: 56,
+          collapsedIcon: <C3DAnnCenterMarkIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <RailRibbonBtn icon={<C3DAnnCenterMarkIcon size={24} />} label={'Center\nMark'} onClick={() => runCmd('CENTERMARK')} />
+              <RailRibbonBtn icon={<C3DAnnCenterlineIcon size={24} />} label="Centerline" onClick={() => runCmd('CENTERLINE')} />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ann-leaders',
+          title: 'Leaders',
+          expandedWidth: 192,
+          collapsedWidth: 56,
+          collapsedIcon: <C3DAnnMultileaderIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <RailRibbonBtn icon={<C3DAnnMultileaderIcon size={24} />} label="Multileader" onClick={() => runCmd('MLEADER')} />
+              <div className="flex flex-col justify-between py-0.5 flex-1 min-w-[104px]">
+                <select
+                  value={activeMLeaderStyle?.id || ''}
+                  onChange={(e) => onSelectMLeaderStyle?.(e.target.value)}
+                  className="h-[18px] px-1 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white"
+                >
+                  {(doc.mleaderStyles && doc.mleaderStyles.length > 0
+                    ? doc.mleaderStyles
+                    : [{ id: 'standard', name: 'Standard' }]
+                  ).map((st) => (
+                    <option key={st.id} value={st.id} className="bg-[#1b2029] text-white">{st.name}</option>
+                  ))}
+                </select>
+                <MiniBtn icon={<CadToolIcon command="MLEADER" size={12} />} label="Add Leader" onClick={() => runCmd('MLEADER')} />
+                <MiniBtn icon={<CadToolIcon command="MLEADERSTYLE" size={12} />} label="Remove Leader" onClick={() => openSys('mleaderstyle', 'MLEADERSTYLE')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ann-tables',
+          title: 'Tables',
+          expandedWidth: 162,
+          collapsedWidth: 56,
+          collapsedIcon: <C3DAnnAddTablesIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <RailRibbonBtn icon={<C3DAnnAddTablesIcon size={24} />} label="Table" onClick={() => runCmd('TABLE')} />
+              <div className="flex flex-col justify-between py-0.5 flex-1 min-w-[96px]">
+                <button
+                  type="button"
+                  onClick={() => openSys('tablestyle', 'TABLESTYLE')}
+                  className="h-[18px] px-1.5 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white flex items-center justify-between"
+                >
+                  <span>Standard</span>
+                  <ChevronDown size={8} className="text-[#94a3b8]" />
+                </button>
+                <MiniBtn icon={<CadToolIcon command="DATAEXTRACTION" size={12} />} label="Extract Data" onClick={() => runCmd('DATAEXTRACTION')} />
+                <MiniBtn icon={<CadToolIcon command="DATALINK" size={12} />} label="Link Data" onClick={() => runCmd('DATALINK')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ann-markup',
+          title: 'Markup',
+          expandedWidth: 108,
+          collapsedWidth: 54,
+          collapsedIcon: <C3DAnnRevCloudIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <RailRibbonBtn icon={<C3DAnnWipeoutIcon size={24} />} label="Wipeout" onClick={() => runCmd('WIPEOUT')} />
+              <RailRibbonBtn icon={<C3DAnnRevCloudIcon size={24} />} label={'Revision\nCloud'} onClick={() => runCmd('REVCLOUD')} />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ann-scaling',
+          title: 'Annotation Scaling',
+          expandedWidth: 204,
+          collapsedWidth: 64,
+          collapsedIcon: <C3DAnnAddScaleIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <RailRibbonBtn
+                icon={<C3DAnnAddScaleIcon size={24} />}
+                label={'Add\nCurrent Scale'}
+                onClick={() => openSys('scalelist', 'SCALELISTEDIT')}
+              />
+              <div className="flex flex-col justify-between py-0.5">
+                <MiniBtn icon={<CadToolIcon command="SCALELISTEDIT" size={12} />} label="Scale List" onClick={() => openSys('scalelist', 'SCALELISTEDIT')} />
+                <MiniBtn icon={<CadToolIcon command="SCALELISTEDIT" size={12} />} label="Add/Delete Scales" onClick={() => openSys('scalelist', 'SCALELISTEDIT')} />
+                <MiniBtn icon={<CadToolIcon command="REGEN" size={12} />} label="Sync Scale Positions" onClick={() => runCmd('REGEN')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-ann-labeltext',
+          title: 'Label Text',
+          expandedWidth: 84,
+          collapsedWidth: 56,
+          collapsedIcon: <C3DAnnOverrideGlyphIcon size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch h-full">
+              <SplitLargeBtn
+                icon={<C3DAnnOverrideGlyphIcon size={24} />}
+                label="Override Glyph"
+                menuOpen={openMenu?.id === 'c3d-ann-ovg'}
+                onClick={() => onOpenCivilStudio?.('data')}
+                onToggleMenu={(el) =>
+                  toggleMenu(
+                    'c3d-ann-ovg',
+                    el,
+                    (close) => (
+                      <>
+                        <DropdownItem label="Show Label Override Glyphs" onClick={() => { onOpenCivilStudio?.('panorama'); close(); }} />
+                        <DropdownItem label="Reset Label Text Overrides" onClick={() => { onOpenCivilStudio?.('data'); close(); }} />
+                      </>
+                    ),
+                    205
+                  )
+                }
+              />
             </div>
           ),
         },
@@ -2611,6 +3537,429 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 <MiniBtn icon={<CadToolIcon command="DIST" size={12} />} label="Measure" onClick={() => runCmd('DIST')} />
                 <MiniBtn icon={<CadToolIcon command="LAYER" size={12} />} label="Layers" active={showRightPanels && activeRightTab === 'layers'} onClick={() => onTogglePanelTab('layers')} />
               </div>
+            </div>
+          ),
+        },
+      ];
+    }
+
+    if (activeTab === 'Express Tools' && isWorld3dWorkspace) {
+      const ExpRowBtn = ({
+        id,
+        icon,
+        label,
+        active = false,
+        onClick,
+        items,
+      }: {
+        id: string;
+        icon: React.ReactNode;
+        label: string;
+        active?: boolean;
+        onClick: () => void;
+        items?: Array<{ label: string; onSelect: () => void }>;
+      }) => (
+        <button
+          type="button"
+          data-keep-popover={items && items.length > 0 ? 'true' : undefined}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            if (items && items.length > 0) {
+              e.stopPropagation();
+              const anchor = e.currentTarget;
+              toggleMenu(
+                id,
+                anchor,
+                (close) => (
+                  <>
+                    <DropdownItem
+                      icon={icon}
+                      label={label}
+                      onClick={() => {
+                        onClick();
+                        close();
+                      }}
+                    />
+                    <DropdownDivider />
+                    {items.map((it) => (
+                      <DropdownItem
+                        key={it.label}
+                        label={it.label}
+                        onClick={() => {
+                          it.onSelect();
+                          close();
+                        }}
+                      />
+                    ))}
+                  </>
+                ),
+                192
+              );
+            } else {
+              onClick();
+            }
+          }}
+          className={`flex items-center gap-1.5 h-[20px] px-1.5 rounded-xs border text-[10.5px] whitespace-nowrap transition-colors ${
+            active || openMenu?.id === id
+              ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white'
+              : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+          }`}
+        >
+          <span className="shrink-0 flex items-center justify-center">{icon}</span>
+          <span className="truncate">{label}</span>
+          {items && items.length > 0 && <ChevronDown size={9} className="opacity-75 shrink-0 ml-0.5" />}
+        </button>
+      );
+
+      const ExpDropLargeBtn = ({
+        id,
+        icon,
+        label,
+        active = false,
+        onClick,
+        items,
+      }: {
+        id: string;
+        icon: React.ReactNode;
+        label: string;
+        active?: boolean;
+        onClick: () => void;
+        items: Array<{ label: string; onSelect: () => void }>;
+      }) => (
+        <button
+          type="button"
+          data-keep-popover="true"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            const anchor = e.currentTarget;
+            toggleMenu(
+              id,
+              anchor,
+              (close) => (
+                <>
+                  <DropdownItem
+                    icon={icon}
+                    label={label.replace('\n', ' ')}
+                    onClick={() => {
+                      onClick();
+                      close();
+                    }}
+                  />
+                  <DropdownDivider />
+                  {items.map((it) => (
+                    <DropdownItem
+                      key={it.label}
+                      label={it.label}
+                      onClick={() => {
+                        it.onSelect();
+                        close();
+                      }}
+                    />
+                  ))}
+                </>
+              ),
+              196
+            );
+          }}
+          className={`flex flex-col items-center justify-center gap-0.5 px-1.5 min-w-[56px] h-full rounded-xs border transition-colors ${
+            active || openMenu?.id === id
+              ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white'
+              : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+          }`}
+        >
+          <span className="shrink-0 flex items-center justify-center">{icon}</span>
+          <span className="text-[10px] leading-[11px] text-center whitespace-pre-line flex items-center gap-0.5">
+            <span>{label}</span>
+            <ChevronDown size={8} className="opacity-75 shrink-0" />
+          </span>
+        </button>
+      );
+
+      return [
+        {
+          id: 'c3d-exp-blocks',
+          title: 'Blocks',
+          expandedWidth: 256,
+          collapsedWidth: 62,
+          collapsedIcon: <C3DExpExplodeAttrIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <RailRibbonBtn
+                icon={<C3DExpExplodeAttrIcon size={26} />}
+                label={'Explode\nAttributes'}
+                active={activeCommand === 'BURST'}
+                onClick={() => runCmd('BURST')}
+              />
+              <RailRibbonBtn
+                icon={<C3DExpReplaceBlockIcon size={26} />}
+                label={'Replace\nBlock'}
+                active={activeCommand === 'BLOCKREPLACE'}
+                onClick={() => runCmd('BLOCKREPLACE')}
+              />
+              <div className="flex flex-col justify-between py-0.5 pl-0.5">
+                <ExpRowBtn
+                  id="c3d-exp-list-props"
+                  icon={<C3DExpListPropsIcon size={15} />}
+                  label="List Properties"
+                  active={activeCommand === 'XLIST'}
+                  onClick={() => runCmd('XLIST')}
+                />
+                <ExpRowBtn
+                  id="c3d-exp-import-attr"
+                  icon={<C3DExpImportAttrIcon size={15} />}
+                  label="Import Attributes"
+                  active={activeCommand === 'ATTIN'}
+                  onClick={() => runCmd('ATTIN')}
+                />
+                <ExpRowBtn
+                  id="c3d-exp-export-attr"
+                  icon={<C3DExpExportAttrIcon size={15} />}
+                  label="Export Attributes"
+                  active={activeCommand === 'ATTOUT'}
+                  onClick={() => runCmd('ATTOUT')}
+                />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-exp-text',
+          title: 'Text',
+          expandedWidth: 268,
+          collapsedWidth: 60,
+          collapsedIcon: <C3DExpArcTextIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <RailRibbonBtn
+                icon={<C3DExpArcTextIcon size={26} />}
+                label={'Arc\nAligned'}
+                active={activeCommand === 'ARCTEXT'}
+                onClick={() => runCmd('ARCTEXT')}
+              />
+              <ExpDropLargeBtn
+                id="c3d-exp-mod-text"
+                icon={<C3DExpModifyTextIcon size={26} />}
+                label={'Modify\nText'}
+                active={activeCommand === 'TCASE'}
+                onClick={() => runCmd('TCASE')}
+                items={[
+                  { label: 'Change Text Case (TCASE)', onSelect: () => runCmd('TCASE') },
+                  { label: 'Justify Text (TJUST)', onSelect: () => runCmd('TJUST') },
+                  { label: 'Rotate Text (TORIENT)', onSelect: () => runCmd('TORIENT') },
+                  { label: 'Explode Text (TXTEXP)', onSelect: () => runCmd('TXTEXP') },
+                  { label: 'Text Mask (TEXTMASK)', onSelect: () => runCmd('TEXTMASK') },
+                  { label: 'Unmask Text (TEXTUNMASK)', onSelect: () => runCmd('TEXTUNMASK') },
+                ]}
+              />
+              <div className="flex flex-col justify-between py-0.5 pl-0.5">
+                <ExpRowBtn
+                  id="c3d-exp-txt2mtxt"
+                  icon={<C3DExpTxt2MtxtIcon size={15} />}
+                  label="Convert to Mtext"
+                  active={activeCommand === 'TXT2MTXT'}
+                  onClick={() => runCmd('TXT2MTXT')}
+                />
+                <ExpRowBtn
+                  id="c3d-exp-tcount"
+                  icon={<C3DExpAutoNumberIcon size={15} />}
+                  label="Auto Number"
+                  active={activeCommand === 'TCOUNT'}
+                  onClick={() => runCmd('TCOUNT')}
+                />
+                <ExpRowBtn
+                  id="c3d-exp-tcircle"
+                  icon={<C3DExpEncloseIcon size={15} />}
+                  label="Enclose in Object"
+                  active={activeCommand === 'TCIRCLE'}
+                  onClick={() => runCmd('TCIRCLE')}
+                />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-exp-modify',
+          title: 'Modify',
+          expandedWidth: 146,
+          collapsedWidth: 56,
+          collapsedIcon: <C3DExpMoCoRoIcon size={20} />,
+          renderContent: () => (
+            <div className="flex flex-col justify-center gap-2 py-0.5 h-full">
+              <ExpRowBtn
+                id="c3d-exp-mocoro"
+                icon={<C3DExpMoCoRoIcon size={16} />}
+                label="Move/Copy/Rotate"
+                active={activeCommand === 'MOVE'}
+                onClick={() => runCmd('MOVE')}
+                items={[
+                  { label: 'Move', onSelect: () => runCmd('MOVE') },
+                  { label: 'Copy', onSelect: () => runCmd('COPY') },
+                  { label: 'Rotate', onSelect: () => runCmd('ROTATE') },
+                ]}
+              />
+              <ExpRowBtn
+                id="c3d-exp-mstretch"
+                icon={<C3DExpStretchMultiIcon size={16} />}
+                label="Stretch Multiple"
+                active={activeCommand === 'STRETCH'}
+                onClick={() => runCmd('STRETCH')}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-exp-layout',
+          title: 'Layout',
+          expandedWidth: 162,
+          collapsedWidth: 56,
+          collapsedIcon: <C3DExpSyncVportsIcon size={20} />,
+          renderContent: () => (
+            <div className="flex flex-col justify-between py-0.5 h-full">
+              <ExpRowBtn
+                id="c3d-exp-align-space"
+                icon={<C3DExpAlignSpaceIcon size={15} />}
+                label="Align Space"
+                active={activeCommand === 'CHSPACE'}
+                onClick={() => runCmd('CHSPACE')}
+              />
+              <ExpRowBtn
+                id="c3d-exp-vpsync"
+                icon={<C3DExpSyncVportsIcon size={15} />}
+                label="Synchronize Viewports"
+                active={activeCommand === 'VPSYNC'}
+                onClick={() => runCmd('VPSYNC')}
+              />
+              <ExpRowBtn
+                id="c3d-exp-merge-layout"
+                icon={<C3DExpMergeLayoutIcon size={15} />}
+                label="Merge Layout"
+                active={activeCommand === 'LAYOUTMERGE'}
+                onClick={() => runCmd('LAYOUTMERGE')}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-exp-draw',
+          title: 'Draw',
+          expandedWidth: 126,
+          collapsedWidth: 56,
+          collapsedIcon: <C3DExpBreaklineIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <RailRibbonBtn
+                icon={<C3DExpBreaklineIcon size={26} />}
+                label={'Break-line\nSymbol'}
+                active={activeCommand === 'BREAKLINE'}
+                onClick={() => runCmd('BREAKLINE')}
+              />
+              <RailRibbonBtn
+                icon={<C3DExpSuperHatchIcon size={26} />}
+                label={'Super\nHatch'}
+                onClick={() => openSys('bhatch', 'BHATCH')}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-exp-dimension',
+          title: 'Dimension',
+          expandedWidth: 196,
+          collapsedWidth: 60,
+          collapsedIcon: <C3DExpAnnotAttachIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <ExpDropLargeBtn
+                id="c3d-exp-annot-attach"
+                icon={<C3DExpAnnotAttachIcon size={26} />}
+                label={'Annotation\nAttachment'}
+                active={activeCommand === 'DIMREASSOC'}
+                onClick={() => runCmd('DIMREASSOC')}
+                items={[
+                  { label: 'Reassociate Dimension', onSelect: () => runCmd('DIMREASSOC') },
+                  { label: 'Dimension Style Manager', onSelect: () => onOpenModal('dimstyle') },
+                ]}
+              />
+              <div className="flex flex-col justify-between py-0.5 pl-0.5">
+                <ExpRowBtn
+                  id="c3d-exp-reset-text"
+                  icon={<C3DExpResetTextIcon size={15} />}
+                  label="Reset Text"
+                  active={activeCommand === 'DIMREASSOC'}
+                  onClick={() => runCmd('DIMREASSOC')}
+                />
+                <ExpRowBtn
+                  id="c3d-exp-import-style"
+                  icon={<C3DExpImportStyleIcon size={15} />}
+                  label="Import Style"
+                  onClick={() => onOpenModal('dimstyle')}
+                />
+                <ExpRowBtn
+                  id="c3d-exp-export-style"
+                  icon={<C3DExpExportStyleIcon size={15} />}
+                  label="Export Style"
+                  active={activeCommand === 'DIMEX'}
+                  onClick={() => runCmd('DIMEX')}
+                />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-exp-tools',
+          title: 'Tools',
+          expandedWidth: 198,
+          collapsedWidth: 60,
+          collapsedIcon: <C3DExpCmdAliasesIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <RailRibbonBtn
+                icon={<C3DExpCmdAliasesIcon size={26} />}
+                label={'Command\nAliases'}
+                active={activeCommand === 'ALIASEDIT'}
+                onClick={() => runCmd('ALIASEDIT')}
+              />
+              <div className="flex flex-col justify-between py-0.5 pl-0.5">
+                <ExpRowBtn
+                  id="c3d-exp-attach-xdata"
+                  icon={<C3DExpAttachXdataIcon size={15} />}
+                  label="Attach Xdata"
+                  active={activeCommand === 'PROPULATE'}
+                  onClick={() => runCmd('PROPULATE')}
+                />
+                <ExpRowBtn
+                  id="c3d-exp-list-xdata"
+                  icon={<C3DExpListXdataIcon size={15} />}
+                  label="List Xdata"
+                  active={activeCommand === 'LIST'}
+                  onClick={() => runCmd('LIST')}
+                />
+                <ExpRowBtn
+                  id="c3d-exp-sys-vars"
+                  icon={<C3DExpSysVarsIcon size={15} />}
+                  label="System Variables"
+                  active={activeCommand === 'SETVAR'}
+                  onClick={() => runCmd('SETVAR')}
+                />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-exp-web',
+          title: 'Web',
+          expandedWidth: 82,
+          collapsedWidth: 54,
+          collapsedIcon: <C3DExpUrlOptionsIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch justify-center h-full">
+              <RailRibbonBtn
+                icon={<C3DExpUrlOptionsIcon size={26} />}
+                label={'URL\nOptions'}
+                active={activeCommand === 'SHOWURLS'}
+                onClick={() => runCmd('SHOWURLS')}
+              />
             </div>
           ),
         },
@@ -3558,6 +4907,389 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
       ];
     }
 
+    if (activeTab === 'Modify' && isWorld3dWorkspace) {
+      const ModTinyBtn = ({
+        icon,
+        title,
+        active = false,
+        onClick,
+      }: {
+        icon: React.ReactNode;
+        title: string;
+        active?: boolean;
+        onClick: () => void;
+      }) => (
+        <button
+          type="button"
+          title={title}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={onClick}
+          className={`w-[22px] h-[20px] flex items-center justify-center rounded-xs border transition-colors ${
+            active
+              ? 'bg-[#38bdf8]/25 border-[#38bdf8] text-white'
+              : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+          }`}
+        >
+          {icon}
+        </button>
+      );
+
+      const ModRowBtn = ({
+        id,
+        icon,
+        label,
+        active = false,
+        trailing,
+        onClick,
+        items,
+      }: {
+        id: string;
+        icon: React.ReactNode;
+        label: string;
+        active?: boolean;
+        trailing?: React.ReactNode;
+        onClick: () => void;
+        items?: Array<{ label: string; onSelect: () => void }>;
+      }) => (
+        <button
+          type="button"
+          data-keep-popover={items && items.length > 0 ? 'true' : undefined}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            if (items && items.length > 0) {
+              e.stopPropagation();
+              const anchor = e.currentTarget;
+              toggleMenu(
+                id,
+                anchor,
+                (close) => (
+                  <>
+                    <DropdownItem
+                      icon={icon}
+                      label={label}
+                      onClick={() => {
+                        onClick();
+                        close();
+                      }}
+                    />
+                    <DropdownDivider />
+                    {items.map((it) => (
+                      <DropdownItem
+                        key={it.label}
+                        label={it.label}
+                        onClick={() => {
+                          it.onSelect();
+                          close();
+                        }}
+                      />
+                    ))}
+                  </>
+                ),
+                188
+              );
+            } else {
+              onClick();
+            }
+          }}
+          className={`flex items-center gap-1.5 h-[20px] px-1.5 rounded-xs border text-[10.5px] whitespace-nowrap transition-colors ${
+            active || openMenu?.id === id
+              ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white'
+              : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+          }`}
+        >
+          <span className="shrink-0 flex items-center justify-center">{icon}</span>
+          <span className="truncate">{label}</span>
+          {trailing && <span className="shrink-0 flex items-center ml-0.5">{trailing}</span>}
+          {items && items.length > 0 && <ChevronDown size={9} className="opacity-75 shrink-0 ml-0.5" />}
+        </button>
+      );
+
+      const civilCfg = doc.settings.civil3dWorld;
+      const terrainActive = civilCfg?.showTerrainSurface !== false;
+      const corridorActive = civilCfg?.showCorridor3d !== false;
+
+      return [
+        {
+          id: 'c3d-mod-ground-data',
+          title: 'Ground Data',
+          expandedWidth: 112,
+          collapsedWidth: 56,
+          collapsedIcon: <C3DModSurfaceIcon size={20} />,
+          renderContent: () => (
+            <div className="flex flex-col justify-between py-0.5 h-full">
+              <ModRowBtn
+                id="c3d-m-points"
+                icon={<C3DModPointsIcon size={15} />}
+                label="Points"
+                active={activeCommand === 'COGOIMPORT'}
+                onClick={() => runCmd('COGOIMPORT')}
+              />
+              <ModRowBtn
+                id="c3d-m-surface"
+                icon={<C3DModSurfaceIcon size={15} />}
+                label="Surface"
+                active={terrainActive}
+                onClick={() => onOpenCivilStudio?.('surfaces')}
+              />
+              <ModRowBtn
+                id="c3d-m-survey-query"
+                icon={<C3DModSurveyQueryIcon size={15} />}
+                label="Survey Query"
+                onClick={() => onOpenCivilStudio?.('data')}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-mod-design',
+          title: 'Design',
+          expandedWidth: 288,
+          collapsedWidth: 64,
+          collapsedIcon: <C3DAlignmentIcon size={20} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full py-0.5">
+              <div className="flex flex-col justify-between">
+                <ModRowBtn
+                  id="c3d-m-parcel"
+                  icon={<C3DParcelIcon size={15} />}
+                  label="Parcel"
+                  onClick={() => onOpenCivilStudio?.('objects')}
+                />
+                <ModRowBtn
+                  id="c3d-m-fl"
+                  icon={<C3DFeatureLineIcon size={15} />}
+                  label="Feature Line"
+                  onClick={() => onOpenCivilStudio?.('objects')}
+                />
+                <ModRowBtn
+                  id="c3d-m-grading"
+                  icon={<C3DGradingIcon size={15} />}
+                  label="Grading"
+                  active={terrainActive}
+                  onClick={() => onOpenCivilStudio?.('surfaces')}
+                />
+              </div>
+              <div className="flex flex-col justify-between">
+                <ModRowBtn
+                  id="c3d-m-align"
+                  icon={<C3DAlignmentIcon size={15} />}
+                  label="Alignment"
+                  active={activeCommand === 'CIVILALIGNMENT'}
+                  onClick={() => runCmd('CIVILALIGNMENT')}
+                />
+                <ModRowBtn
+                  id="c3d-m-profile"
+                  icon={<C3DProfileIcon size={15} />}
+                  label="Profile"
+                  active={activeCommand === 'CIVILPROFILE'}
+                  onClick={() => runCmd('CIVILPROFILE')}
+                />
+                <ModRowBtn
+                  id="c3d-m-corridor"
+                  icon={<C3DCorridorIcon size={15} />}
+                  label="Corridor"
+                  active={corridorActive}
+                  onClick={() => runCmd('CORRIDOR_3D')}
+                />
+              </div>
+              <div className="flex flex-col justify-between">
+                <ModRowBtn
+                  id="c3d-m-intersection"
+                  icon={<C3DIntersectionIcon size={15} />}
+                  label="Intersection"
+                  onClick={() => onOpenCivilStudio?.('objects')}
+                  items={[
+                    { label: 'Add Sample Intersection', onSelect: () => onUpdateDocument?.((prev) => createSampleIntersection(prev), true) },
+                    { label: 'Manage Intersections', onSelect: () => onOpenCivilStudio?.('objects') },
+                  ]}
+                />
+                <ModRowBtn
+                  id="c3d-m-assembly"
+                  icon={<C3DAssemblyIcon size={15} />}
+                  label="Assembly"
+                  trailing={<C3DModAssemblyFlagIcon size={11} />}
+                  onClick={() => onOpenCivilStudio?.('assemblies')}
+                />
+                <ModRowBtn
+                  id="c3d-m-pipe"
+                  icon={<C3DPipeNetworkIcon size={15} />}
+                  label="Pipe Network"
+                  onClick={() => onOpenCivilStudio?.('pipes')}
+                />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-mod-views',
+          title: 'Profile & Section Views',
+          expandedWidth: 120,
+          collapsedWidth: 58,
+          collapsedIcon: <C3DProfileViewIcon size={20} />,
+          renderContent: () => (
+            <div className="flex flex-col justify-between py-0.5 h-full">
+              <ModRowBtn
+                id="c3d-m-prof-view"
+                icon={<C3DProfileViewIcon size={15} />}
+                label="Profile View"
+                onClick={() => onOpenCivilStudio?.('profiles')}
+              />
+              <ModRowBtn
+                id="c3d-m-sample-line"
+                icon={<C3DSampleLinesIcon size={15} />}
+                label="Sample Line"
+                onClick={() => onOpenCivilStudio?.('profiles')}
+              />
+              <ModRowBtn
+                id="c3d-m-section-view"
+                icon={<C3DSectionViewsIcon size={15} />}
+                label="Section View"
+                active={Boolean(doc.settings.sectionPlane3d?.enabled)}
+                onClick={() => onOpenCivilStudio?.('profiles')}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-mod-edit-geometry',
+          title: 'Edit Geometry',
+          expandedWidth: 214,
+          collapsedWidth: 60,
+          collapsedIcon: <C3DModInsertPiIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <RailRibbonBtn
+                icon={<C3DModInsertPiIcon size={26} />}
+                label="Insert PI"
+                onClick={() => runCmd('CIVILALIGNMENT')}
+              />
+              <RailRibbonBtn
+                icon={<C3DModDeletePiIcon size={26} />}
+                label="Delete PI"
+                onClick={() => onOpenCivilStudio?.('objects')}
+              />
+              <div className="grid grid-cols-4 gap-0.5 content-center py-0.5 pl-0.5">
+                <ModTinyBtn icon={<C3DGeomBreakIcon size={14} />} title="Break" active={activeCommand === 'BREAK'} onClick={() => runCmd('BREAK')} />
+                <ModTinyBtn icon={<C3DGeomTrimIcon size={14} />} title="Trim" active={activeCommand === 'TRIM'} onClick={() => runCmd('TRIM')} />
+                <ModTinyBtn icon={<C3DGeomExtendIcon size={14} />} title="Extend" active={activeCommand === 'EXTEND'} onClick={() => runCmd('EXTEND')} />
+                <ModTinyBtn icon={<C3DGeomJoinIcon size={14} />} title="Join" active={activeCommand === 'JOIN'} onClick={() => runCmd('JOIN')} />
+                <ModTinyBtn icon={<C3DGeomReverseIcon size={14} />} title="Reverse" active={activeCommand === 'REVERSE'} onClick={() => runCmd('REVERSE')} />
+                <ModTinyBtn icon={<C3DGeomEditCurveIcon size={14} />} title="Edit Curve" onClick={() => runCmd('CIVILALIGNMENT')} />
+                <ModTinyBtn icon={<C3DGeomFilletIcon size={14} />} title="Fillet" active={activeCommand === 'FILLET'} onClick={() => runCmd('FILLET')} />
+                <ModTinyBtn icon={<C3DGeomFitCurveIcon size={14} />} title="Fit Curve" onClick={() => runCmd('PEDIT')} />
+                <ModTinyBtn icon={<C3DGeomSmoothIcon size={14} />} title="Smooth" onClick={() => runCmd('OVERKILL')} />
+                <ModTinyBtn icon={<C3DGeomWeedIcon size={14} />} title="Weed Vertices" onClick={() => runCmd('OVERKILL')} />
+                <ModTinyBtn icon={<C3DGeomSteppedOffsetIcon size={14} />} title="Stepped Offset" active={activeCommand === 'OFFSET'} onClick={() => runCmd('OFFSET')} />
+                <ModTinyBtn icon={<C3DGeomPEditIcon size={14} />} title="Edit Polyline" active={activeCommand === 'PEDIT'} onClick={() => runCmd('PEDIT')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-mod-edit-elevations',
+          title: 'Edit Elevations',
+          expandedWidth: 312,
+          collapsedWidth: 64,
+          collapsedIcon: <C3DModElevEditorIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full">
+              <RailRibbonBtn
+                icon={<C3DModElevEditorIcon size={26} />}
+                label={'Elevation\nEditor'}
+                onClick={() => onOpenCivilStudio?.('profiles')}
+              />
+              <RailRibbonBtn
+                icon={<C3DModInsertElevPtIcon size={26} />}
+                label={'Insert Elevation\nPoint'}
+                onClick={() => runCmd('CIVILPROFILE')}
+              />
+              <RailRibbonBtn
+                icon={<C3DModDeleteElevPtIcon size={26} />}
+                label={'Delete Elevation\nPoint'}
+                onClick={() => onOpenCivilStudio?.('profiles')}
+              />
+              <div className="grid grid-cols-4 gap-0.5 content-center py-0.5 pl-0.5">
+                <ModTinyBtn icon={<C3DElevQuickEditIcon size={14} />} title="Quick Elevation Edit" onClick={() => onOpenCivilStudio?.('profiles')} />
+                <ModTinyBtn icon={<C3DElevByRefIcon size={14} />} title="Edit Elevations by Reference" onClick={() => onOpenCivilStudio?.('profiles')} />
+                <ModTinyBtn icon={<C3DElevGradeSlopeIcon size={14} />} title="Set Grade/Slope Between Points" onClick={() => onOpenCivilStudio?.('profiles')} />
+                <ModTinyBtn icon={<C3DElevHighLowIcon size={14} />} title="Insert High/Low Elevation Point" onClick={() => runCmd('CIVILPROFILE')} />
+                <ModTinyBtn icon={<C3DElevRaiseLowerIcon size={14} />} title="Raise/Lower" onClick={() => onOpenCivilStudio?.('surfaces')} />
+                <ModTinyBtn icon={<C3DElevRaiseLowerRefIcon size={14} />} title="Raise/Lower by Reference" onClick={() => onOpenCivilStudio?.('surfaces')} />
+                <ModTinyBtn icon={<C3DElevFromSurfaceIcon size={14} />} title="Elevations from Surface" active={terrainActive} onClick={() => runCmd('TIN_SURFACE')} />
+                <ModTinyBtn icon={<C3DElevAdjacentRefIcon size={14} />} title="Adjacent Elevations by Reference" onClick={() => onOpenCivilStudio?.('objects')} />
+                <ModTinyBtn icon={<C3DElevGradeExtRefIcon size={14} />} title="Grade Extension by Reference" onClick={() => onOpenCivilStudio?.('profiles')} />
+                <ModTinyBtn icon={<C3DElevSetRefIcon size={14} />} title="Set Elevation by Reference" onClick={() => onOpenCivilStudio?.('objects')} />
+                <ModTinyBtn icon={<C3DElevPointsIcon size={14} />} title="Raise/Lower Points" onClick={() => runCmd('COGOIMPORT')} />
+                <ModTinyBtn icon={<C3DElevTerrainIcon size={14} />} title="Flatten / Terrain Elevation" onClick={() => runCmd('FLATTEN')} />
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-mod-modify',
+          title: 'Modify',
+          expandedWidth: 222,
+          collapsedWidth: 56,
+          collapsedIcon: <CadToolIcon command="MOVE" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-1 h-full py-0.5">
+              <div className="flex flex-col justify-between">
+                <ModRowBtn id="c3d-m-move" icon={<CadToolIcon command="MOVE" size={13} />} label="Move" active={activeCommand === 'MOVE'} onClick={() => runCmd('MOVE')} />
+                <ModRowBtn id="c3d-m-copy" icon={<CadToolIcon command="COPY" size={13} />} label="Copy" active={activeCommand === 'COPY'} onClick={() => runCmd('COPY')} />
+                <ModRowBtn id="c3d-m-stretch" icon={<CadToolIcon command="STRETCH" size={13} />} label="Stretch" active={activeCommand === 'STRETCH'} onClick={() => runCmd('STRETCH')} />
+              </div>
+              <div className="flex flex-col justify-between">
+                <ModRowBtn id="c3d-m-rotate" icon={<CadToolIcon command="ROTATE" size={13} />} label="Rotate" active={activeCommand === 'ROTATE'} onClick={() => runCmd('ROTATE')} />
+                <ModRowBtn id="c3d-m-mirror" icon={<CadToolIcon command="MIRROR" size={13} />} label="Mirror" active={activeCommand === 'MIRROR'} onClick={() => runCmd('MIRROR')} />
+                <ModRowBtn id="c3d-m-scale" icon={<CadToolIcon command="SCALE" size={13} />} label="Scale" active={activeCommand === 'SCALE'} onClick={() => runCmd('SCALE')} />
+              </div>
+              <div className="flex flex-col justify-between">
+                <ModRowBtn
+                  id="c3d-m-trim"
+                  icon={<CadToolIcon command="TRIM" size={13} />}
+                  label="Trim"
+                  active={activeCommand === 'TRIM'}
+                  onClick={() => runCmd('TRIM')}
+                  items={[
+                    { label: 'Trim', onSelect: () => runCmd('TRIM') },
+                    { label: 'Extend', onSelect: () => runCmd('EXTEND') },
+                  ]}
+                />
+                <ModRowBtn
+                  id="c3d-m-fillet"
+                  icon={<CadToolIcon command="FILLET" size={13} />}
+                  label="Fillet"
+                  active={activeCommand === 'FILLET'}
+                  onClick={() => runCmd('FILLET')}
+                  items={[
+                    { label: 'Fillet', onSelect: () => runCmd('FILLET') },
+                    { label: 'Chamfer', onSelect: () => runCmd('CHAMFER') },
+                  ]}
+                />
+                <ModRowBtn
+                  id="c3d-m-array"
+                  icon={<CadToolIcon command="ARRAY" size={13} />}
+                  label="Array"
+                  active={activeCommand === 'ARRAY'}
+                  onClick={() => runCmd('ARRAY')}
+                  items={[
+                    { label: 'Rectangular Array', onSelect: () => runCmd('ARRAY') },
+                    { label: 'Path Array', onSelect: () => runCmd('ARRAYPATH') },
+                    { label: 'Polar Array', onSelect: () => runCmd('ARRAYPOLAR') },
+                  ]}
+                />
+              </div>
+              <div className="flex flex-col justify-between pl-0.5">
+                <ModTinyBtn icon={<C3DModEraseIcon size={14} />} title="Erase" active={activeCommand === 'ERASE'} onClick={() => runCmd('ERASE')} />
+                <ModTinyBtn icon={<C3DModExplodeIcon size={14} />} title="Explode" active={activeCommand === 'EXPLODE'} onClick={() => runCmd('EXPLODE')} />
+                <ModTinyBtn icon={<C3DModOffsetIcon size={14} />} title="Offset" active={activeCommand === 'OFFSET'} onClick={() => runCmd('OFFSET')} />
+              </div>
+            </div>
+          ),
+        },
+      ];
+    }
+
     if (activeTab === 'Modify') {
       return [
         {
@@ -3599,12 +5331,371 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
       ];
     }
 
+    if (activeTab === 'Rail') {
+      const downloadRailCsv = (filename: string, csv: string) => {
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+      };
+      return [
+        {
+          id: 'c3d-rail-alignment',
+          title: 'Alignment',
+          expandedWidth: 224,
+          collapsedWidth: 64,
+          collapsedIcon: <RailAlignCreationIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <RailRibbonBtn
+                icon={<RailAlignCreationIcon size={24} />}
+                label="Creation Tools"
+                onClick={() => runCmd('CIVILALIGNMENT')}
+              />
+              <RailRibbonBtn
+                icon={<RailFromObjectsIcon size={24} />}
+                label="From Objects"
+                onClick={() => {
+                  if (selectedPolylineId && onUpdateDocument) {
+                    onUpdateDocument(
+                      (prev) => createAlignmentFromPolylineEntity(prev, selectedPolylineId).doc,
+                      true
+                    );
+                  } else {
+                    runCmd('CIVILALIGNMENT');
+                  }
+                }}
+              />
+              <RailRibbonBtn
+                icon={<RailRegressionIcon size={24} />}
+                label={'Horizontal\nRegression Analysis'}
+                onClick={() => {
+                  onUpdateDocument?.((prev) => computeHorizontalRegression(prev).doc, false);
+                  setRailModal('regression');
+                }}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-rail-lines',
+          title: 'Rail Lines',
+          expandedWidth: 148,
+          collapsedWidth: 62,
+          collapsedIcon: <RailLinesCreateIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <RailRibbonBtn
+                icon={<RailLinesCreateIcon size={24} />}
+                label="Create"
+                onClick={() => {
+                  if (onUpdateDocument) {
+                    onUpdateDocument((prev) => createRailLinesForAlignment(prev).doc, true);
+                  } else {
+                    setRailModal('rail_lines');
+                  }
+                }}
+              />
+              <RailRibbonBtn
+                icon={<RailLinesEditIcon size={24} />}
+                label="Edit"
+                onClick={() => setRailModal('rail_lines')}
+              />
+              <RailRibbonBtn
+                icon={<RailLinesExportIcon size={24} />}
+                label="Export"
+                onClick={() => downloadRailCsv('rail-lines.csv', exportRailLinesCsv(doc))}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-rail-platform',
+          title: 'Platform Edge',
+          expandedWidth: 148,
+          collapsedWidth: 66,
+          collapsedIcon: <PlatformCreateIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <RailRibbonBtn
+                icon={<PlatformCreateIcon size={24} />}
+                label="Create"
+                onClick={() => {
+                  if (onUpdateDocument) {
+                    onUpdateDocument(
+                      (prev) =>
+                        createPlatformEdgeForAlignment(prev, {
+                          side: 'left',
+                          offsetM: 1.67,
+                          startOffsetStaM: 0,
+                          lengthM: 120,
+                        }).doc,
+                      true
+                    );
+                  } else {
+                    setRailModal('platform_edge');
+                  }
+                }}
+              />
+              <RailRibbonBtn
+                icon={<PlatformEditIcon size={24} />}
+                label="Edit"
+                onClick={() => setRailModal('platform_edge')}
+              />
+              <RailRibbonBtn
+                icon={<PlatformExportIcon size={24} />}
+                label="Export"
+                onClick={() => downloadRailCsv('platform-edge.csv', exportPlatformEdgeCsv(doc))}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-rail-cant',
+          title: 'Cant',
+          expandedWidth: 196,
+          collapsedWidth: 56,
+          collapsedIcon: <CantCalculateIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <RailRibbonBtn
+                icon={<CantCalculateIcon size={24} />}
+                label="Calculate"
+                onClick={() => setRailModal('cant_editor')}
+              />
+              <RailRibbonBtn
+                icon={<CantTabularIcon size={24} />}
+                label={'View Tabular\nEditor'}
+                onClick={() => setRailModal('cant_editor')}
+              />
+              <RailRibbonBtn
+                icon={<CantViewIcon size={24} />}
+                label={'Create Cant\nView'}
+                onClick={() => {
+                  if (onUpdateDocument) {
+                    onUpdateDocument((prev) => createCantDiagramEntities(prev).doc, true);
+                  }
+                  onOpenCivilStudio?.('profiles');
+                }}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-rail-turnout',
+          title: 'Turnout',
+          expandedWidth: 294,
+          collapsedWidth: 62,
+          collapsedIcon: <TurnoutCreateIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <RailRibbonBtn
+                icon={<TurnoutCreateIcon size={24} />}
+                label={'Create\nTurnout'}
+                onClick={() => {
+                  if (onUpdateDocument) {
+                    onUpdateDocument((prev) => createTurnoutGeometry(prev, 'bg_1_12').doc, true);
+                  } else {
+                    setRailModal('turnout_catalog');
+                  }
+                }}
+              />
+              <RailRibbonBtn
+                icon={<CrossoverCreateIcon size={24} />}
+                label={'Create\nCrossover'}
+                onClick={() => {
+                  if (onUpdateDocument) {
+                    onUpdateDocument((prev) => createCrossoverGeometry(prev, 'bg_1_12').doc, true);
+                  } else {
+                    setRailModal('turnout_catalog');
+                  }
+                }}
+              />
+              <RailRibbonBtn
+                icon={<DivertedProfileIcon size={24} />}
+                label={'Create Diverted\nProfile'}
+                onClick={() => {
+                  if (onUpdateDocument) {
+                    onUpdateDocument((prev) => createDivertedProfile(prev).doc, true);
+                  }
+                  onOpenCivilStudio?.('profiles');
+                }}
+              />
+              <RailRibbonBtn
+                icon={<TurnoutInProfileIcon size={24} />}
+                label={'Draw Turnouts\nIn Profile View'}
+                onClick={() => {
+                  if (onUpdateDocument) {
+                    onUpdateDocument((prev) => createTurnoutProfileMarkers(prev), false);
+                  }
+                  onOpenCivilStudio?.('profiles');
+                }}
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-rail-content',
+          title: 'Content',
+          expandedWidth: 138,
+          collapsedWidth: 60,
+          collapsedIcon: <TurnoutCatalogIcon size={24} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <RailRibbonBtn
+                icon={<TurnoutCatalogIcon size={24} />}
+                label={'Turnout\nCatalog'}
+                onClick={() => setRailModal('turnout_catalog')}
+              />
+              <RailRibbonBtn
+                icon={<RailSubassembliesIcon size={24} />}
+                label="Subassemblies"
+                onClick={() => onOpenCivilStudio?.('assemblies')}
+              />
+            </div>
+          ),
+        },
+        ...(selectedPolylineId && onUpdateDocument
+          ? [
+              {
+                id: 'c3d-ctx-pline-align',
+                title: 'Polyline Context',
+                expandedWidth: 102,
+                collapsedWidth: 56,
+                collapsedIcon: <RailFromObjectsIcon size={22} />,
+                renderContent: () => (
+                  <div className="flex items-stretch gap-0.5 h-full">
+                    <RailRibbonBtn
+                      icon={<RailFromObjectsIcon size={22} />}
+                      label="To Align"
+                      onClick={() => {
+                        onUpdateDocument(
+                          (prev) => createAlignmentFromPolylineEntity(prev, selectedPolylineId).doc,
+                          true
+                        );
+                        onOpenCivilStudio?.('profiles');
+                      }}
+                    />
+                  </div>
+                ),
+              },
+            ]
+          : []),
+      ];
+    }
+
+    if (activeTab === 'Analyze') {
+      return [
+        {
+          id: 'c3d-analyze-surf',
+          title: 'Surfaces & Earthwork',
+          expandedWidth: 262,
+          collapsedWidth: 66,
+          collapsedIcon: <CadToolIcon command="TIN_SURFACE" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="TIN_SURFACE" size={22} />} label="TIN/Slope" onClick={() => onOpenCivilStudio?.('surfaces')} />
+              <LargeBtn icon={<CadToolIcon command="CIVILPROFILE" size={22} />} label="Cut/Fill" onClick={() => onOpenCivilStudio?.('surfaces')} />
+              <LargeBtn icon={<CadToolIcon command="AREA" size={22} />} label="Watershed" onClick={() => onOpenCivilStudio?.('surfaces')} />
+              <LargeBtn icon={<CadToolIcon command="LIST" size={22} />} label="Report" onClick={() => onOpenCivilStudio?.('data')} />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-analyze-hwy',
+          title: 'Highway & Rail',
+          expandedWidth: 262,
+          collapsedWidth: 64,
+          collapsedIcon: <CadToolIcon command="DIST" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="CIVILALIGNMENT" size={22} />} label="Superelev." onClick={() => onOpenCivilStudio?.('data')} />
+              <LargeBtn icon={<CadToolIcon command="SECTIONPLANE" size={22} />} label="Sections" onClick={() => onOpenCivilStudio?.('profiles')} />
+              <LargeBtn icon={<CadToolIcon command="DIST" size={22} />} label="Sta/Offset" onClick={() => onOpenCivilStudio?.('data')} />
+              <LargeBtn icon={<CadToolIcon command="PROPERTIES" size={22} />} label="Panorama" onClick={() => onOpenCivilStudio?.('panorama')} />
+            </div>
+          ),
+        },
+      ];
+    }
+
+    if (activeTab === 'Survey') {
+      return [
+        {
+          id: 'c3d-survey-ground',
+          title: 'Ground Data',
+          expandedWidth: 260,
+          collapsedWidth: 66,
+          collapsedIcon: <CadToolIcon command="COGOIMPORT" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="COGOIMPORT" size={22} />} label="Import CSV" onClick={() => runCmd('COGOIMPORT')} />
+              <LargeBtn icon={<CadToolIcon command="OPEN" size={22} />} label="LandXML" onClick={() => onOpenCivilStudio?.('data')} />
+              <LargeBtn icon={<CadToolIcon command="GEOGRAPHICLOCATION" size={22} />} label="GeoJSON" onClick={() => onOpenCivilStudio?.('data')} />
+              <LargeBtn icon={<CadToolIcon command="SAMPLE_WORLD3D" size={22} />} label="3D Site" onClick={() => runCmd('SAMPLE_WORLD3D')} />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-survey-ctrl',
+          title: 'Control & Groups',
+          expandedWidth: 196,
+          collapsedWidth: 56,
+          collapsedIcon: <CadToolIcon command="TIN_SURFACE" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="TIN_SURFACE" size={22} />} label="TIN Surf" onClick={() => runCmd('TIN_SURFACE')} />
+              <div className="flex flex-col justify-between py-0.5 pl-1">
+                <MiniBtn icon={<CadToolIcon command="PROPERTIES" size={12} />} label="Toolspace" onClick={() => onToggleCivilToolspace?.()} />
+                <MiniBtn icon={<CadToolIcon command="GEOGRAPHICLOCATION" size={12} />} label="CRS / Geo" onClick={() => onOpenCivilStudio?.('data')} />
+                <MiniBtn icon={<CadToolIcon command="UNITS" size={12} />} label="Units" onClick={() => onOpenModal('units')} />
+              </div>
+            </div>
+          ),
+        },
+      ];
+    }
+
+    if (activeTab === 'InfraWorks') {
+      return [
+        {
+          id: 'c3d-infra-obj',
+          title: 'Civil Objects',
+          expandedWidth: 262,
+          collapsedWidth: 66,
+          collapsedIcon: <CadToolIcon command="PLINE" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="SPLINE" size={22} />} label="Features" onClick={() => onOpenCivilStudio?.('objects')} />
+              <LargeBtn icon={<CadToolIcon command="PLINE" size={22} />} label="Parcels" onClick={() => onOpenCivilStudio?.('objects')} />
+              <LargeBtn icon={<CadToolIcon command="CIRCLE" size={22} />} label="Ponds" onClick={() => onOpenCivilStudio?.('objects')} />
+              <LargeBtn icon={<CadToolIcon command="INTERSECT" size={22} />} label="Junctions" onClick={() => onOpenCivilStudio?.('objects')} />
+            </div>
+          ),
+        },
+        {
+          id: 'c3d-infra-net',
+          title: 'Networks & Sheets',
+          expandedWidth: 262,
+          collapsedWidth: 64,
+          collapsedIcon: <CadToolIcon command="CYLINDER" size={22} />,
+          renderContent: () => (
+            <div className="flex items-stretch gap-0.5 h-full">
+              <LargeBtn icon={<CadToolIcon command="CYLINDER" size={22} />} label="Pipes" onClick={() => onOpenCivilStudio?.('pipes')} />
+              <LargeBtn icon={<CadToolIcon command="CORRIDOR_3D" size={22} />} label="Assembly" onClick={() => onOpenCivilStudio?.('assemblies')} />
+              <LargeBtn icon={<CadToolIcon command="CIVILPROFILE" size={22} />} label="Profile" onClick={() => onOpenCivilStudio?.('profiles')} />
+              <LargeBtn icon={<CadToolIcon command="NEWLAYOUT" size={22} />} label="Sheets" onClick={() => onOpenCivilStudio?.('data')} />
+            </div>
+          ),
+        },
+      ];
+    }
+
     if (
-      activeTab === 'Analyze' ||
-      activeTab === 'Survey' ||
-      activeTab === 'Rail' ||
       activeTab === 'Transparent' ||
-      activeTab === 'InfraWorks' ||
       activeTab === 'Help' ||
       activeTab === 'Add-ins' ||
       activeTab === 'Featured Apps'
@@ -3678,6 +5769,9 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
     isWorld3dWorkspace,
     civilToolspaceOpen,
     onToggleCivilToolspace,
+    onOpenCivilStudio,
+    onUpdateDocument,
+    selectedPolylineId,
     openMenu?.id,
     selectedCount,
     showFileTabs,
@@ -3969,9 +6063,42 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
       >
         {openMenu?.render(() => setOpenMenu(null))}
       </PortalDropdown>
+
+      {railModal && onUpdateDocument && (
+        <RailToolsModal
+          mode={railModal}
+          doc={doc}
+          onUpdateDocument={onUpdateDocument}
+          onClose={() => setRailModal(null)}
+        />
+      )}
     </div>
   );
 };
+
+const RailRibbonBtn: React.FC<{
+  icon: React.ReactNode;
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+}> = ({ icon, label, active = false, onClick }) => (
+  <button
+    type="button"
+    onMouseDown={(e) => e.preventDefault()}
+    onClick={(e) => {
+      e.currentTarget.blur();
+      onClick();
+    }}
+    className={`flex flex-col items-center justify-start gap-1 px-1.5 py-1 min-w-[44px] h-full rounded-xs border transition-colors shrink-0 ${
+      active
+        ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white'
+        : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+    }`}
+  >
+    <span className="flex items-center justify-center h-[26px] shrink-0">{icon}</span>
+    <span className="text-[10px] leading-[11.5px] whitespace-pre-line text-center">{label}</span>
+  </button>
+);
 
 const CollapsedPanelTile: React.FC<{
   panelId: string;

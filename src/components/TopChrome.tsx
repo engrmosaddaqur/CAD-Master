@@ -122,6 +122,10 @@ interface TopChromeProps {
   onToggleCivilToolspace?: () => void;
   showCivilEdgeStrips?: boolean;
   onToggleCivilEdgeStrips?: () => void;
+  onOpenCivilStudio?: (tab: 'objects' | 'surfaces' | 'pipes' | 'profiles' | 'assemblies' | 'data' | 'panorama') => void;
+  onOpenPlanProfileSplit?: () => void;
+  onUpdateDocument?: (updater: (prev: DrawingDocument) => DrawingDocument, pushHistory?: boolean) => void;
+  selectedPolylineId?: string | null;
   workspaceProfiles?: WorkspaceProfile[];
   activeWorkspaceId?: string;
   onSelectWorkspaceProfile?: (profileId: string) => void;
@@ -266,6 +270,10 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   onToggleCivilToolspace,
   showCivilEdgeStrips,
   onToggleCivilEdgeStrips,
+  onOpenCivilStudio,
+  onOpenPlanProfileSplit,
+  onUpdateDocument,
+  selectedPolylineId,
   showFileTabs = true,
   onToggleFileTabs,
   showLayoutTabs = true,
@@ -1720,24 +1728,28 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   };
 
   const isWorld3dMenu = activeWorkspaceId === 'world3d' || workspacePreset === 'world3d';
+  const hasAlignments = (doc.civilAlignments?.length || 0) > 0;
   const civilMenus: Record<string, MenuItemDef[]> = {
     File: menus.File,
     Edit: menus.Edit,
     View: menus.View,
     Insert: menus.Insert,
     General: [
-      { label: 'Toolspace', checked: civilToolspaceOpen !== false, isCadIcon: true, icon: <CadToolIcon command="PROPERTIES" size={12} />, action: () => (onToggleCivilToolspace ? onToggleCivilToolspace() : onTogglePanelTab('civil3d')) },
+      { label: 'Toolspace (Prospector / Settings)', checked: civilToolspaceOpen !== false, isCadIcon: true, icon: <CadToolIcon command="PROPERTIES" size={12} />, action: () => (onToggleCivilToolspace ? onToggleCivilToolspace() : onTogglePanelTab('civil3d')) },
+      { label: 'Panorama (Event Viewer)...', isCadIcon: true, icon: <CadToolIcon command="LIST" size={12} />, action: () => onOpenCivilStudio?.('panorama') },
       { label: 'Side Edge Tabs (QuickCalc / Xref / Palettes)', checked: Boolean(showCivilEdgeStrips), isCadIcon: true, icon: <CadToolIcon command="UI_TOOLBARS" size={12} />, action: () => onToggleCivilEdgeStrips?.() },
       { label: 'Project Explorer', isCadIcon: true, icon: <CadToolIcon command="UI_EXPLORER" size={12} />, action: () => onTogglePanelTab('explorer') },
       { label: 'Properties', shortcut: 'PR', isCadIcon: true, icon: <CadToolIcon command="PROPERTIES" size={12} />, action: () => onTogglePanelTab('properties') },
       { label: 'Layer Properties Manager', divider: true, shortcut: 'LA', isCadIcon: true, icon: <CadToolIcon command="LAYER" size={12} />, action: () => onTogglePanelTab('layers') },
       { label: 'Top View (2D Wireframe)', divider: true, checked: moduleMode === '2d', isCadIcon: true, icon: <CadToolIcon command="UI_MODE_2D" size={12} />, action: () => { onChangeModuleMode?.('2d'); onSetVisualStyle?.('2d_wireframe'); } },
       { label: '3D Orbit View (SW Isometric)', checked: moduleMode !== '2d', isCadIcon: true, icon: <CadToolIcon command="3DORBIT" size={12} />, action: () => { onChangeModuleMode?.('3d'); onRequestView3dPreset?.('sw_iso'); } },
-      { label: 'Drawing Units & Settings...', divider: true, shortcut: 'UN', isCadIcon: true, icon: <CadToolIcon command="UNITS" size={12} />, action: () => onOpenModal('units') },
+      { label: 'Drawing Units & Ambient Settings...', divider: true, shortcut: 'UN', isCadIcon: true, icon: <CadToolIcon command="UNITS" size={12} />, action: () => onOpenModal('units') },
+      { label: 'Coordinate System / CRS & LandXML...', isCadIcon: true, icon: <CadToolIcon command="GEOGRAPHICLOCATION" size={12} />, action: () => onOpenCivilStudio?.('data') },
       { label: 'Geographic Location...', isCadIcon: true, icon: <CadToolIcon command="GEOGRAPHICLOCATION" size={12} />, action: () => onExecuteCommand('GEOGRAPHICLOCATION') },
     ],
     Survey: [
       { label: 'Import Survey Points (CSV)...', shortcut: 'COGOIMPORT', isCadIcon: true, icon: <CadToolIcon command="COGOIMPORT" size={12} />, action: () => onExecuteCommand('COGOIMPORT') },
+      { label: 'Import / Export LandXML & GeoJSON...', isCadIcon: true, icon: <CadToolIcon command="COGOIMPORT" size={12} />, action: () => onOpenCivilStudio?.('data') },
       { label: 'Load Sample 3D Terrain & Corridor', shortcut: 'SAMPLE_WORLD3D', isCadIcon: true, icon: <CadToolIcon command="SAMPLE_WORLD3D" size={12} />, action: () => onExecuteCommand('SAMPLE_WORLD3D') },
       { label: 'Toggle TIN Surface', divider: true, shortcut: 'TIN_SURFACE', isCadIcon: true, icon: <CadToolIcon command="TIN_SURFACE" size={12} />, action: () => onExecuteCommand('TIN_SURFACE') },
       { label: 'Open Survey & Point Groups in Toolspace', isCadIcon: true, icon: <CadToolIcon command="PROPERTIES" size={12} />, action: () => (onToggleCivilToolspace ? onToggleCivilToolspace() : onTogglePanelTab('civil3d')) },
@@ -1748,39 +1760,52 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Arc', shortcut: 'A', isCadIcon: true, icon: <CadToolIcon command="ARC" size={12} />, action: () => onExecuteCommand('ARC') },
       { label: 'Circle', shortcut: 'C', isCadIcon: true, icon: <CadToolIcon command="CIRCLE" size={12} />, action: () => onExecuteCommand('CIRCLE') },
       { label: 'Spline', shortcut: 'SPL', isCadIcon: true, icon: <CadToolIcon command="SPLINE" size={12} />, action: () => onExecuteCommand('SPLINE') },
+      { label: 'Feature Lines & Breaklines Studio...', divider: true, isCadIcon: true, icon: <CadToolIcon command="SPLINE" size={12} />, action: () => onOpenCivilStudio?.('objects') },
     ],
     Parcels: [
+      { label: 'Parcels, Catchments & Ponds Studio...', isCadIcon: true, icon: <CadToolIcon command="PLINE" size={12} />, action: () => onOpenCivilStudio?.('objects') },
       { label: 'Create Parcel Boundary', shortcut: 'PL', isCadIcon: true, icon: <CadToolIcon command="PLINE" size={12} />, action: () => onExecuteCommand('PLINE') },
       { label: 'Hatch Parcel Area', shortcut: 'H', isCadIcon: true, icon: <CadToolIcon command="HATCH" size={12} />, action: () => onExecuteCommand('HATCH') },
       { label: 'Measure Area', shortcut: 'AREA', isCadIcon: true, icon: <CadToolIcon command="AREA" size={12} />, action: () => onExecuteCommand('AREA') },
     ],
     Grading: [
-      { label: 'Create / Toggle TIN Surface', shortcut: 'TIN_SURFACE', isCadIcon: true, icon: <CadToolIcon command="TIN_SURFACE" size={12} />, action: () => onExecuteCommand('TIN_SURFACE') },
+      { label: 'Delaunay TIN, Bands, Slope & Watershed...', isCadIcon: true, icon: <CadToolIcon command="TIN_SURFACE" size={12} />, action: () => onOpenCivilStudio?.('surfaces') },
+      { label: 'Feature Lines & Daylight Grading...', isCadIcon: true, icon: <CadToolIcon command="SPLINE" size={12} />, action: () => onOpenCivilStudio?.('objects') },
+      { label: 'Create / Toggle TIN Surface', divider: true, shortcut: 'TIN_SURFACE', isCadIcon: true, icon: <CadToolIcon command="TIN_SURFACE" size={12} />, action: () => onExecuteCommand('TIN_SURFACE') },
       { label: 'Load Sample Terrain Surface', shortcut: 'SAMPLE_WORLD3D', isCadIcon: true, icon: <CadToolIcon command="SAMPLE_WORLD3D" size={12} />, action: () => onExecuteCommand('SAMPLE_WORLD3D') },
       { label: 'Flatten Objects to Z=0', divider: true, shortcut: 'FLATTEN', isCadIcon: true, icon: <CadToolIcon command="FLATTEN" size={12} />, action: () => onExecuteCommand('FLATTEN') },
       { label: 'Export 3D Terrain Mesh (.OBJ)', isCadIcon: true, icon: <CadToolIcon command="OBJOUT" size={12} />, action: () => onFileAction('export_obj') },
       { label: 'Export 3D Terrain (.STL)', isCadIcon: true, icon: <CadToolIcon command="STLOUT" size={12} />, action: () => onFileAction('export_stl') },
     ],
     Alignments: [
-      { label: 'Create Alignment', shortcut: 'CIVILALIGNMENT', isCadIcon: true, icon: <CadToolIcon command="CIVILALIGNMENT" size={12} />, action: () => onExecuteCommand('CIVILALIGNMENT') },
+      { label: 'Create Alignment by Layout...', shortcut: 'CIVILALIGNMENT', isCadIcon: true, icon: <CadToolIcon command="CIVILALIGNMENT" size={12} />, action: () => onExecuteCommand('CIVILALIGNMENT') },
+      { label: 'Edit Alignment & Curve Data (R, L, T, E)...', disabled: !hasAlignments, isCadIcon: true, icon: <CadToolIcon command="LIST" size={12} />, action: () => onOpenCivilStudio?.('data') },
+      { label: 'Superelevation & Rail Cant Table...', disabled: !hasAlignments, isCadIcon: true, icon: <CadToolIcon command="CIVILALIGNMENT" size={12} />, action: () => onOpenCivilStudio?.('data') },
+      { label: 'Plan & Profile Sheet Generator...', divider: true, disabled: !hasAlignments, isCadIcon: true, icon: <CadToolIcon command="NEWLAYOUT" size={12} />, action: () => onOpenCivilStudio?.('data') },
       { label: 'Show Alignment in Toolspace', isCadIcon: true, icon: <CadToolIcon command="PROPERTIES" size={12} />, action: () => (onToggleCivilToolspace ? onToggleCivilToolspace() : onTogglePanelTab('civil3d')) },
     ],
     Profiles: [
       { label: 'Create Profile & Earthwork...', shortcut: 'CIVILPROFILE', isCadIcon: true, icon: <CadToolIcon command="CIVILPROFILE" size={12} />, action: () => onExecuteCommand('CIVILPROFILE') },
-      { label: 'Section Plane Analysis', shortcut: 'SECTIONPLANE', isCadIcon: true, icon: <CadToolIcon command="SECTIONPLANE" size={12} />, action: () => onExecuteCommand('SECTIONPLANE') },
+      { label: 'Plan-Profile Split Viewport...', isCadIcon: true, icon: <CadToolIcon command="VIEW" size={12} />, action: () => onOpenPlanProfileSplit?.() },
+      { label: 'Interactive Profile View (EG/FG & PVIs)...', disabled: !hasAlignments, isCadIcon: true, icon: <CadToolIcon command="CIVILPROFILE" size={12} />, action: () => onOpenCivilStudio?.('profiles') },
+      { label: 'Section Plane Analysis', divider: true, shortcut: 'SECTIONPLANE', isCadIcon: true, icon: <CadToolIcon command="SECTIONPLANE" size={12} />, action: () => onExecuteCommand('SECTIONPLANE') },
     ],
     Corridors: [
-      { label: 'Toggle 3D Corridor Mesh', shortcut: 'CORRIDOR_3D', isCadIcon: true, icon: <CadToolIcon command="CORRIDOR_3D" size={12} />, action: () => onExecuteCommand('CORRIDOR_3D') },
+      { label: 'Assembly & Subassembly Builder...', isCadIcon: true, icon: <CadToolIcon command="CORRIDOR_3D" size={12} />, action: () => onOpenCivilStudio?.('assemblies') },
+      { label: 'Road Intersections & Curb Returns...', isCadIcon: true, icon: <CadToolIcon command="INTERSECT" size={12} />, action: () => onOpenCivilStudio?.('objects') },
+      { label: 'Toggle 3D Corridor Mesh', divider: true, shortcut: 'CORRIDOR_3D', isCadIcon: true, icon: <CadToolIcon command="CORRIDOR_3D" size={12} />, action: () => onExecuteCommand('CORRIDOR_3D') },
       { label: 'Create Pier / Structure Box', shortcut: 'BOX', isCadIcon: true, icon: <CadToolIcon command="BOX" size={12} />, action: () => onExecuteCommand('BOX') },
       { label: 'Extrude Assembly Profile', shortcut: 'EXTRUDE', isCadIcon: true, icon: <CadToolIcon command="EXTRUDE" size={12} />, action: () => onExecuteCommand('EXTRUDE') },
       { label: 'Open 3D Corridor Orbit', divider: true, isCadIcon: true, icon: <CadToolIcon command="3DORBIT" size={12} />, action: () => { onChangeModuleMode?.('3d'); onRequestView3dPreset?.('sw_iso'); } },
     ],
     Sections: [
+      { label: 'Sample Lines & Cross-Section Views...', disabled: !hasAlignments, isCadIcon: true, icon: <CadToolIcon command="SECTIONPLANE" size={12} />, action: () => onOpenCivilStudio?.('profiles') },
       { label: 'Section Plane', shortcut: 'SECTIONPLANE', isCadIcon: true, icon: <CadToolIcon command="SECTIONPLANE" size={12} />, action: () => onExecuteCommand('SECTIONPLANE') },
-      { label: 'Sample Lines', shortcut: 'L', isCadIcon: true, icon: <CadToolIcon command="LINE" size={12} />, action: () => onExecuteCommand('LINE') },
+      { label: 'Draw Sample Line', shortcut: 'L', isCadIcon: true, icon: <CadToolIcon command="LINE" size={12} />, action: () => onExecuteCommand('LINE') },
     ],
     Pipes: [
-      { label: 'Insert Pipe Cylinder', shortcut: 'CYLINDER', isCadIcon: true, icon: <CadToolIcon command="CYLINDER" size={12} />, action: () => onExecuteCommand('CYLINDER') },
+      { label: 'Connected Pipe & Pressure Networks Studio...', isCadIcon: true, icon: <CadToolIcon command="CYLINDER" size={12} />, action: () => onOpenCivilStudio?.('pipes') },
+      { label: 'Insert Pipe Cylinder', divider: true, shortcut: 'CYLINDER', isCadIcon: true, icon: <CadToolIcon command="CYLINDER" size={12} />, action: () => onExecuteCommand('CYLINDER') },
       { label: 'Insert Underground Chamber', shortcut: 'REC', isCadIcon: true, icon: <CadToolIcon command="RECTANG" size={12} />, action: () => onExecuteCommand('RECTANG') },
     ],
     Annotation: [
@@ -1791,7 +1816,9 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       { label: 'Leader', shortcut: 'LE', isCadIcon: true, icon: <CadToolIcon command="LEADER" size={12} />, action: () => onExecuteCommand('LEADER') },
     ],
     Inquiry: [
-      { label: 'Distance', shortcut: 'DIST', isCadIcon: true, icon: <CadToolIcon command="DIST" size={12} />, action: () => onExecuteCommand('DIST') },
+      { label: 'Station / Offset & Terrain Elevation...', isCadIcon: true, icon: <CadToolIcon command="DIST" size={12} />, action: () => onOpenCivilStudio?.('data') },
+      { label: 'Curve Data & Superelevation Table...', disabled: !hasAlignments, isCadIcon: true, icon: <CadToolIcon command="LIST" size={12} />, action: () => onOpenCivilStudio?.('data') },
+      { label: 'Distance', divider: true, shortcut: 'DIST', isCadIcon: true, icon: <CadToolIcon command="DIST" size={12} />, action: () => onExecuteCommand('DIST') },
       { label: 'Area', shortcut: 'AREA', isCadIcon: true, icon: <CadToolIcon command="AREA" size={12} />, action: () => onExecuteCommand('AREA') },
       { label: 'List Object Info', shortcut: 'LIST', isCadIcon: true, icon: <CadToolIcon command="LIST" size={12} />, action: () => onExecuteCommand('LIST') },
       { label: 'List Xref/Block Properties', shortcut: 'XLIST', isCadIcon: true, icon: <CadToolIcon command="XLIST" size={12} />, action: () => onExecuteCommand('XLIST') },
@@ -2646,6 +2673,9 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           onChangeModuleMode={onChangeModuleMode}
           onRequestView3dPreset={onRequestView3dPreset}
           onLayoutAction={onLayoutAction}
+          onOpenCivilStudio={onOpenCivilStudio}
+          onUpdateDocument={onUpdateDocument}
+          selectedPolylineId={selectedPolylineId}
         />
       ) : !cleanScreen ? (
         <div className="flex flex-wrap items-center gap-1 px-2 py-1 bg-[#262b34] border-b border-[#1c2026]">

@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { getCommandSuggestions, resolveCommandInput } from '../engine/commands';
+import { COMMAND_DISPATCHER_CONFIG } from '../engine/commandDispatcher';
 import { formatLinearValue, getUnitDefinition } from '../engine/units';
 import { DEFAULT_ANNO_SCALES } from '../engine/templates';
 import {
@@ -1068,6 +1069,46 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               })}
             </div>
           )}
+
+          {/* Contextual Quick Chip Aliases (Touch / Android / Fast Dispatch) */}
+          <div
+            data-testid="command-quick-chips"
+            className="flex items-center gap-1 px-2 py-0.5 bg-[#141820] border-b border-[#252b36] overflow-x-auto no-scrollbar"
+          >
+            {COMMAND_DISPATCHER_CONFIG.quickChips.map((chip) => {
+              const isCivilChip = chip.context === 'civil3d_rail_highway';
+              const inCivil = activeWorkspaceId === 'world3d';
+              const isEsc = chip.alias === 'ESC';
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  title={`${chip.label} (${chip.commandId})`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (isEsc) {
+                      onCancelCommand();
+                    } else {
+                      onSubmitInput(chip.alias);
+                    }
+                    inputRef.current?.focus();
+                  }}
+                  className={`px-1.5 py-0.5 rounded-xs font-mono-cad text-[10px] font-semibold border whitespace-nowrap shrink-0 transition-colors ${
+                    isEsc
+                      ? 'bg-[#2a1f24] border-[#5c2c35] text-[#fca5a5] hover:bg-[#ef4444] hover:text-white'
+                      : isCivilChip && inCivil
+                        ? 'bg-[#172836] border-[#0284c7] text-[#7dd3fc] hover:bg-[#0284c7] hover:text-white'
+                        : isCivilChip
+                          ? 'bg-[#1c222e] border-[#334155] text-[#93c5fd] hover:bg-[#2a3444] hover:text-white'
+                          : 'bg-[#1e2430] border-[#333c4d] text-[#e2e8f0] hover:bg-[#38bdf8] hover:text-[#0f172a]'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
 
           {/* Active Command Input Bar */}
           <div
