@@ -898,7 +898,7 @@ export function createBuildingPlanDocument(): DrawingDocument {
   return {
     version: '1.0.0',
     metadata: {
-      filename: 'Building_Plan.cadmaster',
+      filename: 'Building_Plan.dwg',
       author: 'CAD MASTER Architect',
       description: 'Ground Floor Structural & Architectural Plan (Metric mm)',
       createdAt: now,
@@ -927,7 +927,7 @@ export function createBuildingPlanDocument(): DrawingDocument {
   };
 }
 
-export function createBlankMetricDocument(filename = 'Drawing1.cadmaster'): DrawingDocument {
+export function createBlankMetricDocument(filename = 'Drawing1.dwg'): DrawingDocument {
   const now = new Date().toISOString();
   return {
     version: '1.0.0',
@@ -979,7 +979,7 @@ export function createBlankDwgDocument(filename = 'Drawing1.dwg'): DrawingDocume
 }
 
 export function createMechanicalFlangeDocument(): DrawingDocument {
-  const doc = createBlankMetricDocument('Mechanical_Flange.cadmaster');
+  const doc = createBlankMetricDocument('Mechanical_Flange.dwg');
   doc.metadata.templateName = 'Mechanical Flange Detail';
   doc.activeDimStyleId = 'dim_mech';
   doc.settings.gridSpacing = 10;
@@ -1013,7 +1013,7 @@ export function createMechanicalFlangeDocument(): DrawingDocument {
 }
 
 export function createRailwayLayoutDocument(): DrawingDocument {
-  const doc = createBlankMetricDocument('Railway_Turnout_BG.cadmaster');
+  const doc = createBlankMetricDocument('Railway_Turnout_BG.dwg');
   doc.metadata.templateName = 'Railway Track Turnout';
   doc.settings.units = 'm';
   doc.settings.gridSpacing = 5;
@@ -1029,7 +1029,7 @@ export function createRailwayLayoutDocument(): DrawingDocument {
 }
 
 export function createBlankImperialDocument(
-  filename = 'Drawing_FPS.cadmaster',
+  filename = 'Drawing_FPS.dwg',
   unit: 'in' | 'ft' = 'in'
 ): DrawingDocument {
   const isInches = unit === 'in';

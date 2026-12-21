@@ -40,7 +40,7 @@ export interface PersistedTabState {
   isDirty: boolean;
   camera: ViewportCamera;
   diskFilePath?: string;
-  diskFileFormat?: 'dwg' | 'dxf' | 'cadmaster' | 'dwt' | 'dws' | 'json';
+  diskFileFormat?: 'dwg' | 'cmd' | 'dxf' | 'cadmaster' | 'dwt' | 'dws' | 'json';
   hasSavedOnce?: boolean;
   lastSaveFormat?: string;
 }

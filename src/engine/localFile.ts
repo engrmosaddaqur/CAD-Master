@@ -1,4 +1,4 @@
-export type EditableDiskFormat = 'dwg' | 'dxf' | 'cadmaster' | 'dwt' | 'dws' | 'json';
+export type EditableDiskFormat = 'dwg' | 'cmd' | 'dxf' | 'cadmaster' | 'dwt' | 'dws' | 'json';
 export type ExportDiskFormat = EditableDiskFormat | 'svg' | 'png' | 'pdf' | 'stl' | 'obj';
 
 export interface FileSavePayload {
@@ -196,6 +196,7 @@ export function isFileSystemAccessSupported(): boolean {
 export function inferEditableDiskFormat(filename: string): EditableDiskFormat | null {
   const lower = filename.trim().toLowerCase();
   if (lower.endsWith('.dwg')) return 'dwg';
+  if (lower.endsWith('.cmd')) return 'cmd';
   if (lower.endsWith('.dxf')) return 'dxf';
   if (lower.endsWith('.dwt')) return 'dwt';
   if (lower.endsWith('.dws')) return 'dws';
@@ -218,9 +219,9 @@ export function normalizeSaveFilename(baseName: string, format: ExportDiskFormat
   const clean = baseName
     .trim()
     .replace(/[\\/:*?"<>|]+/g, '_')
-    .replace(/\.(dwg|dxf|dwt|dws|cadmaster|json|svg|png|pdf|stl|obj)$/i, '')
+    .replace(/\.(dwg|cmd|dxf|dwt|dws|cadmaster|json|svg|png|pdf|stl|obj)$/i, '')
     .trim();
-  const stem = clean || 'Drawing';
+  const stem = clean || 'Drawing1';
   return `${stem}.${format}`;
 }
 
@@ -258,7 +259,7 @@ function payloadToWriteData(payload: FileSavePayload): string | Uint8Array {
 }
 
 function isEditableDiskFormat(fmt: ExportDiskFormat): fmt is EditableDiskFormat {
-  return fmt === 'dwg' || fmt === 'dxf' || fmt === 'cadmaster' || fmt === 'dwt' || fmt === 'dws' || fmt === 'json';
+  return fmt === 'dwg' || fmt === 'cmd' || fmt === 'dxf' || fmt === 'cadmaster' || fmt === 'dwt' || fmt === 'dws' || fmt === 'json';
 }
 
 function getFormatFilters(format: ExportDiskFormat): {
@@ -268,28 +269,33 @@ function getFormatFilters(format: ExportDiskFormat): {
   switch (format) {
     case 'dwg':
       return {
-        electronFilters: [{ name: 'AutoCAD Drawing (*.dwg)', extensions: ['dwg'] }],
-        webTypes: [{ description: 'AutoCAD Drawing (*.dwg)', accept: { 'application/octet-stream': ['.dwg'] } }],
+        electronFilters: [{ name: 'CAD Drawing (*.dwg)', extensions: ['dwg'] }],
+        webTypes: [{ description: 'CAD Drawing (*.dwg)', accept: { 'application/octet-stream': ['.dwg'] } }],
+      };
+    case 'cmd':
+      return {
+        electronFilters: [{ name: 'CAD MASTER Native Drawing (*.cmd)', extensions: ['cmd'] }],
+        webTypes: [{ description: 'CAD MASTER Native Drawing (*.cmd)', accept: { 'application/vnd.cadmaster.cmd+json': ['.cmd'], 'application/json': ['.cmd'] } }],
       };
     case 'dxf':
       return {
-        electronFilters: [{ name: 'AutoCAD DXF (*.dxf)', extensions: ['dxf'] }],
-        webTypes: [{ description: 'AutoCAD Drawing Exchange (*.dxf)', accept: { 'text/plain': ['.dxf'] } }],
+        electronFilters: [{ name: 'Vector Exchange DXF (*.dxf)', extensions: ['dxf'] }],
+        webTypes: [{ description: 'Vector Exchange DXF (*.dxf)', accept: { 'text/plain': ['.dxf'] } }],
       };
     case 'dwt':
       return {
-        electronFilters: [{ name: 'AutoCAD Drawing Template (*.dwt)', extensions: ['dwt'] }],
-        webTypes: [{ description: 'AutoCAD Drawing Template (*.dwt)', accept: { 'text/plain': ['.dwt'] } }],
+        electronFilters: [{ name: 'Drawing Template (*.dwt)', extensions: ['dwt'] }],
+        webTypes: [{ description: 'Drawing Template (*.dwt)', accept: { 'text/plain': ['.dwt'] } }],
       };
     case 'dws':
       return {
-        electronFilters: [{ name: 'AutoCAD Drawing Standards (*.dws)', extensions: ['dws'] }],
-        webTypes: [{ description: 'AutoCAD Drawing Standards (*.dws)', accept: { 'text/plain': ['.dws'] } }],
+        electronFilters: [{ name: 'Drawing Standards (*.dws)', extensions: ['dws'] }],
+        webTypes: [{ description: 'Drawing Standards (*.dws)', accept: { 'text/plain': ['.dws'] } }],
       };
     case 'cadmaster':
       return {
-        electronFilters: [{ name: 'CAD MASTER Project (*.cadmaster)', extensions: ['cadmaster'] }],
-        webTypes: [{ description: 'CAD MASTER Project (*.cadmaster)', accept: { 'application/json': ['.cadmaster'] } }],
+        electronFilters: [{ name: 'CAD MASTER Legacy Project (*.cadmaster)', extensions: ['cadmaster'] }],
+        webTypes: [{ description: 'CAD MASTER Legacy Project (*.cadmaster)', accept: { 'application/json': ['.cadmaster'] } }],
       };
     case 'json':
       return {
@@ -354,11 +360,11 @@ export async function openLocalFileWithPicker(): Promise<OpenLocalFileResult> {
         multiple: false,
         types: [
           {
-            description: 'CAD Drawings & Vector PDF (.dwg, .dxf, .dwt, .dws, .cadmaster, .json, .svg, .pdf)',
+            description: 'CAD MASTER Drawings (.dwg, .cmd, .dxf, .dwt, .dws, .cadmaster, .json, .svg, .pdf)',
             accept: {
               'application/octet-stream': ['.dwg'],
               'text/plain': ['.dxf', '.dwt', '.dws'],
-              'application/json': ['.cadmaster', '.json'],
+              'application/json': ['.cmd', '.cadmaster', '.json'],
               'image/svg+xml': ['.svg'],
               'application/pdf': ['.pdf'],
             },
@@ -555,7 +561,7 @@ export async function saveLocalFileWithNativeMultiDialog(
 ): Promise<SaveLocalFileResult> {
   const orderedFormats: ExportDiskFormat[] = [
     defaultFormat,
-    ...(['dwg', 'dxf', 'dwt', 'dws', 'cadmaster', 'json', 'pdf', 'svg', 'png'] as ExportDiskFormat[]).filter(
+    ...(['dwg', 'cmd', 'dxf', 'dwt', 'dws', 'cadmaster', 'json', 'pdf', 'svg', 'png'] as ExportDiskFormat[]).filter(
       (f) => f !== defaultFormat
     ),
   ];

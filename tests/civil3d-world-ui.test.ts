@@ -58,25 +58,25 @@ test('CadRibbon defines Civil 3D 2027 tab bar and Home ribbon panels', () => {
     "'Insert'",
     "'Annotate'",
     "'Modify'",
-    "'Analyze'",
     "'View'",
     "'Manage'",
     "'Output'",
     "'Survey'",
     "'Rail'",
-    "'Transparent'",
     "'InfraWorks'",
-    "'Collaborate'",
     "'Help'",
-    "'Add-ins'",
     "'Express Tools'",
-    "'Featured Apps'",
   ];
   let prev = -1;
   for (const tab of expectedTabs) {
     const idx = tabSlice.indexOf(tab);
     assert.ok(idx > prev, `Expected ${tab} in CIVIL3D_RIBBON_TABS in screenshot order`);
     prev = idx;
+  }
+  const removedTabs = ["'Analyze'", "'Transparent'", "'Collaborate'", "'Add-ins'", "'Featured Apps'"];
+  const civilTabsBlock = src.slice(tabStart, src.indexOf('];', tabStart));
+  for (const removed of removedTabs) {
+    assert.ok(!civilTabsBlock.includes(removed), `Expected ${removed} to be removed from CIVIL3D_RIBBON_TABS`);
   }
 
   for (const panelTitle of [

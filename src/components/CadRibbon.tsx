@@ -327,19 +327,14 @@ const CIVIL3D_RIBBON_TABS: RibbonTabId[] = [
   'Insert',
   'Annotate',
   'Modify',
-  'Analyze',
   'View',
   'Manage',
   'Output',
   'Survey',
   'Rail',
-  'Transparent',
   'InfraWorks',
-  'Collaborate',
   'Help',
-  'Add-ins',
   'Express Tools',
-  'Featured Apps',
 ];
 
 const CONTEXTUAL_LAYOUT_TABS: RibbonTabId[] = ['Layout', 'Layout Tools'];
@@ -438,6 +433,12 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
     }
     return isModelSpace ? BASE_RIBBON_TABS : [...BASE_RIBBON_TABS, ...CONTEXTUAL_LAYOUT_TABS];
   }, [isModelSpace, isWorld3dWorkspace]);
+
+  useEffect(() => {
+    if (!visibleRibbonTabs.includes(activeTab)) {
+      onChangeTab('Home');
+    }
+  }, [activeTab, onChangeTab, visibleRibbonTabs]);
   const blockNames = useMemo(() => Object.keys(doc.blocks || {}).sort(), [doc.blocks]);
   const annoScales = useMemo(
     () => (doc.annoScaleList && doc.annoScaleList.length > 0 ? doc.annoScaleList : DEFAULT_ANNO_SCALES),

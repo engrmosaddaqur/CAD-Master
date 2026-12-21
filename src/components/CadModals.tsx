@@ -3801,6 +3801,7 @@ export type SaveAsFormat =
   | 'dxf_r12'
   | 'dwt'
   | 'dws'
+  | 'cmd'
   | 'cadmaster'
   | 'json'
   | 'pdf'
@@ -3938,10 +3939,17 @@ export const SAVE_AS_FORMAT_LIST: Array<{
     group: 'dxf',
   },
   {
+    id: 'cmd',
+    ext: '.cmd',
+    label: 'CAD MASTER Native Drawing (*.cmd)',
+    desc: 'Own lossless format with checksum verification, all layers, layouts, Civil/Rail data & styles.',
+    group: 'cad',
+  },
+  {
     id: 'cadmaster',
     ext: '.cadmaster',
-    label: 'CAD MASTER Native Project (*.cadmaster)',
-    desc: 'Lossless project file preserving all entities, paper viewports, associative dims & styles.',
+    label: 'CAD MASTER Legacy Project (*.cadmaster)',
+    desc: 'Legacy project file preserving entities, paper viewports, associative dims & styles.',
     group: 'cad',
   },
   {
@@ -4024,13 +4032,15 @@ export const SaveAsModal: React.FC<{
       ? initialFormat
       : filename.toLowerCase().endsWith('.dxf')
         ? 'dxf_2018'
-        : filename.toLowerCase().endsWith('.dwt')
-          ? 'dwt'
-          : filename.toLowerCase().endsWith('.dws')
-            ? 'dws'
-            : filename.toLowerCase().endsWith('.json')
-              ? 'json'
-              : 'dwg_2018';
+        : filename.toLowerCase().endsWith('.cmd')
+          ? 'cmd'
+          : filename.toLowerCase().endsWith('.dwt')
+            ? 'dwt'
+            : filename.toLowerCase().endsWith('.dws')
+              ? 'dws'
+              : filename.toLowerCase().endsWith('.json')
+                ? 'json'
+                : 'dwg_2018';
 
   const [place, setPlace] = useState<'disk' | 'workspace' | 'history' | 'templates'>('disk');
   const [baseName, setBaseName] = useState(initialBase);

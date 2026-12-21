@@ -433,6 +433,41 @@ import { ExpressModalRouter, type ExpressModalId } from './components/ExpressMod
 import { Civil3DRightEdgeStrip, Civil3DToolspace } from './components/Civil3DToolspace';
 import { Civil3DStudioModal, type Civil3DStudioTab } from './components/Civil3DStudioModal';
 import { PlanProfileSplitView } from './components/PlanProfileSplitView';
+import { RailToolsModal, type RailToolModalId } from './components/RailToolsModal';
+import {
+  StudioHeader,
+  type StudioWorkspaceId,
+} from './components/studio/StudioHeader';
+import { StudioToolRail } from './components/studio/StudioToolRail';
+import { StudioContextBar } from './components/studio/StudioContextBar';
+import { StudioCommandBar } from './components/studio/StudioCommandBar';
+import {
+  StudioInspectorDrawer,
+  type StudioInspectorTab,
+} from './components/studio/StudioInspectorDrawer';
+import { StudioPaletteModal } from './components/studio/StudioPaletteModal';
+import {
+  StudioPlatformHub,
+  type PlatformHubTab,
+} from './components/studio/StudioPlatformHub';
+import {
+  STUDIO_CANVAS_BG,
+  STUDIO_PAPER_BACKDROP,
+  applyThemeToDocument,
+  loadThemePreference,
+  resolveUiTheme,
+  saveThemePreference,
+  type ResolvedUiTheme,
+  type UiThemePreference,
+} from './engine/uiTheme';
+import {
+  CMD_MIME_TYPE,
+  isCmdBinaryBuffer,
+  isCmdFormatPayload,
+  parseCmdAnyAsync,
+  parseCmdDocument,
+  serializeCmdDocument,
+} from './engine/cmdFormat';
 import {
   changeTextCaseInDocument,
   convertTextsToMText,
@@ -1987,6 +2022,27 @@ function CadMasterApp() {
     grabOffsetY: number;
   } | null>(null);
   const [workspaceMode, setWorkspaceMode] = useState<'edit' | 'fastview'>('edit');
+  const [uiShell, setUiShell] = useState<'studio' | 'classic'>(() => {
+    try {
+      const saved = window.localStorage.getItem('cadmaster_ui_shell_v1');
+      return saved === 'classic' ? 'classic' : 'studio';
+    } catch {
+      return 'studio';
+    }
+  });
+  const [themePref, setThemePref] = useState<UiThemePreference>(() => loadThemePreference());
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedUiTheme>(() =>
+    resolveUiTheme(loadThemePreference())
+  );
+  const [studioPaletteOpen, setStudioPaletteOpen] = useState(false);
+  const [studioInspectorOpen, setStudioInspectorOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1180 : true
+  );
+  const [studioInspectorTab, setStudioInspectorTab] = useState<StudioInspectorTab>('properties');
+  const [studioRailToolModal, setStudioRailToolModal] = useState<RailToolModalId | null>(null);
+  const [studioPlatformHubTab, setStudioPlatformHubTab] = useState<PlatformHubTab | null>(null);
+  const [studioRailWorkspaceActive, setStudioRailWorkspaceActive] = useState(false);
+  const studioCommandInputRef = useRef<HTMLInputElement | null>(null);
   const [workspacePreset, setWorkspacePreset] = useState<WorkspacePreset>(
     bootWorkspaceProfile.basePreset
   );
@@ -2009,6 +2065,57 @@ function CadMasterApp() {
   const [showLayoutTabs, setShowLayoutTabs] = useState(bootWorkspaceProfile.showLayoutTabs);
   const [showCommandLine, setShowCommandLine] = useState(bootWorkspaceProfile.showCommandLine);
   const [cleanScreen, setCleanScreen] = useState(false);
+
+  const handleChangeUiShell = useCallback((next: 'studio' | 'classic') => {
+    setUiShell(next);
+    try {
+      window.localStorage.setItem('cadmaster_ui_shell_v1', next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleChangeThemePref = useCallback((next: UiThemePreference) => {
+    setThemePref(next);
+    saveThemePreference(next);
+    setResolvedTheme(resolveUiTheme(next));
+  }, []);
+
+  useEffect(() => {
+    const sync = () => setResolvedTheme(resolveUiTheme(themePref));
+    sync();
+    if (themePref !== 'system' || typeof window === 'undefined' || !window.matchMedia) {
+      return;
+    }
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, [themePref]);
+
+  useEffect(() => {
+    applyThemeToDocument(resolvedTheme);
+    if (uiShell !== 'studio') return;
+    const nextBg = STUDIO_CANVAS_BG[resolvedTheme];
+    const nextPaperBg = STUDIO_PAPER_BACKDROP[resolvedTheme];
+    setTabs((prev) =>
+      prev.map((tab) =>
+        tab.doc.settings.backgroundColor === nextBg &&
+        tab.doc.settings.paperBackgroundColor === nextPaperBg
+          ? tab
+          : {
+              ...tab,
+              doc: {
+                ...tab.doc,
+                settings: {
+                  ...tab.doc.settings,
+                  backgroundColor: nextBg,
+                  paperBackgroundColor: nextPaperBg,
+                },
+              },
+            }
+      )
+    );
+  }, [resolvedTheme, uiShell]);
   const [findBarOpen, setFindBarOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findMatchIndex, setFindMatchIndex] = useState(0);
@@ -2139,7 +2246,7 @@ function CadMasterApp() {
   const [recentRefresh, setRecentRefresh] = useState(0);
   const [isDragOverFile, setIsDragOverFile] = useState(false);
   const [logs, setLogs] = useState<CommandLogEntry[]>([
-    { id: 'init1', text: 'CAD MASTER 2D Precision Engine ready. Loaded Building_Plan.cadmaster.', kind: 'info' },
+    { id: 'init1', text: 'CAD MASTER Studio ready. Loaded Building_Plan.dwg (default .dwg · native .cmd supported).', kind: 'info' },
     { id: 'init2', text: 'Click New .DWG (Ctrl+N) to start drafting a .DWG file directly in Model Space, or open any .DWG/.DXF in FastView.', kind: 'info' },
   ]);
 
@@ -5289,6 +5396,12 @@ function CadMasterApp() {
           count: report.importedEntities,
         };
       }
+      if (format === 'cmd') {
+        return {
+          payload: { text: serializeCmdDocument(targetDoc), mimeType: CMD_MIME_TYPE },
+          count: targetDoc.entities.length,
+        };
+      }
       return {
         payload: { text: serializeNativeDocument(targetDoc), mimeType: 'application/json' },
         count: targetDoc.entities.length,
@@ -5352,9 +5465,11 @@ function CadMasterApp() {
             ? ''
             : currentDoc.metadata.filename.toLowerCase().endsWith('.dxf')
               ? '.dxf'
-              : '.cadmaster'
+              : currentDoc.metadata.filename.toLowerCase().endsWith('.cmd')
+                ? '.cmd'
+                : '.dwg'
           : `.${mapSaveAsToDiskExt(format)}`;
-        const nextFilename = requestedExt ? `${cleanBase.replace(/\.(dwg|dxf|dwt|dws|cadmaster|json|svg|png|pdf)$/i, '') || 'Drawing'}${requestedExt}` : cleanBase;
+        const nextFilename = requestedExt ? `${cleanBase.replace(/\.(dwg|cmd|dxf|dwt|dws|cadmaster|json|svg|png|pdf)$/i, '') || 'Drawing1'}${requestedExt}` : cleanBase;
         const nextDoc: DrawingDocument = {
           ...currentDoc,
           metadata: { ...currentDoc.metadata, filename: nextFilename, modifiedAt: new Date().toISOString() },
@@ -5394,6 +5509,7 @@ function CadMasterApp() {
       const diskExt = mapSaveAsToDiskExt(format);
       if (
         diskExt === 'dwg' ||
+        diskExt === 'cmd' ||
         diskExt === 'dxf' ||
         diskExt === 'dwt' ||
         diskExt === 'dws' ||
@@ -12497,7 +12613,11 @@ function CadMasterApp() {
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        startCommand('HYPERLINK');
+        if (uiShell === 'studio') {
+          setStudioPaletteOpen((v) => !v);
+        } else {
+          startCommand('HYPERLINK');
+        }
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key === '0') {
@@ -14190,7 +14310,37 @@ function CadMasterApp() {
           return;
         }
 
+        if (lower.endsWith('.cmd') || isCmdBinaryBuffer(buf)) {
+          const parsedCmd = await parseCmdAnyAsync(buf, file.name);
+          applyImportedDocument(parsedCmd.document, initialTarget);
+          appendLog(
+            `Opened CAD MASTER drawing "${file.name}" (${parsedCmd.document.entities.length} entities, v${parsedCmd.envelope.version}${parsedCmd.wasCompressed ? ', compressed CMDZ' : ''}).`,
+            'info'
+          );
+          if (!parsedCmd.checksumValid) {
+            appendLog(
+              `Warning: "${file.name}" checksum mismatch — file may have been modified outside CAD MASTER.`,
+              'error'
+            );
+          }
+          return;
+        }
         const text = await file.text();
+        if (isCmdFormatPayload(text)) {
+          const parsedCmd = parseCmdDocument(text, file.name);
+          applyImportedDocument(parsedCmd.document, initialTarget);
+          appendLog(
+            `Opened CAD MASTER drawing "${file.name}" (${parsedCmd.document.entities.length} entities, v${parsedCmd.envelope.version}).`,
+            'info'
+          );
+          if (!parsedCmd.checksumValid) {
+            appendLog(
+              `Warning: "${file.name}" checksum mismatch — file may have been modified outside CAD MASTER.`,
+              'error'
+            );
+          }
+          return;
+        }
         const loaded = parseNativeDocument(text);
         applyImportedDocument(loaded, initialTarget);
         appendLog(`Opened "${file.name}" (${loaded.entities.length} entities).`, 'info');
@@ -14594,7 +14744,7 @@ function CadMasterApp() {
     ) => {
       insertAssetModeRef.current = kind;
       const acceptMap: Record<typeof kind, string> = {
-        dwgattach: '.dwg,.dxf,.dwt,.dws,.svg,.cadmaster,.json',
+        dwgattach: '.dwg,.cmd,.dxf,.dwt,.dws,.svg,.cadmaster,.json',
         dwfattach: '.dwf,.dwfx,.dxf,.dwg',
         dgnattach: '.dgn,.dxf,.dwg',
         pdfattach: '.pdf',
@@ -14831,13 +14981,64 @@ function CadMasterApp() {
     />
   );
 
+  const activeStudioWorkspace: StudioWorkspaceId = !isModelSpace
+    ? 'sheets'
+    : studioRailWorkspaceActive
+      ? 'rail'
+      : workspacePreset === 'world3d' || workspaceSystem.activeWorkspaceId === 'world3d'
+        ? 'corridor'
+        : moduleMode === '3d'
+          ? 'modeling'
+          : 'drafting';
+
+  const handleChangeStudioWorkspace = useCallback(
+    (ws: StudioWorkspaceId) => {
+      if (ws === 'sheets') {
+        setStudioRailWorkspaceActive(false);
+        const firstPaper = doc.layouts.find((l) => !l.isModel);
+        if (firstPaper) {
+          switchLayout(firstPaper.id);
+        } else {
+          createNewPaperLayout();
+        }
+        return;
+      }
+      if (!isModelSpace) {
+        const modelLay = doc.layouts.find((l) => l.isModel);
+        if (modelLay) switchLayout(modelLay.id);
+      }
+      if (ws === 'drafting') {
+        setStudioRailWorkspaceActive(false);
+        applyWorkspaceProfileById('drafting');
+        changeModuleMode('2d');
+      } else if (ws === 'modeling') {
+        setStudioRailWorkspaceActive(false);
+        applyWorkspaceProfileById('3d_modeling');
+        changeModuleMode('3d');
+      } else if (ws === 'corridor') {
+        setStudioRailWorkspaceActive(false);
+        applyWorkspaceProfileById('world3d');
+        changeModuleMode('2d');
+        setView3dPresetRequest((prev) => ({ preset: 'top', seq: (prev?.seq || 0) + 1 }));
+      } else if (ws === 'rail') {
+        setStudioRailWorkspaceActive(true);
+        applyWorkspaceProfileById('world3d');
+        changeModuleMode('2d');
+        setStudioInspectorOpen(true);
+        setStudioInspectorTab('tools');
+        setView3dPresetRequest((prev) => ({ preset: 'top', seq: (prev?.seq || 0) + 1 }));
+      }
+    },
+    [applyWorkspaceProfileById, changeModuleMode, createNewPaperLayout, doc.layouts, isModelSpace, switchLayout]
+  );
+
   return (
-    <div className="flex flex-col w-full h-full bg-[#1b1e24] text-[#e2e6ee] overflow-hidden">
+    <div className="flex flex-col w-full h-full bg-[var(--cm-bg)] text-[var(--cm-text)] overflow-hidden">
       {/* Hidden File Inputs for Open/Import & DWG->DXF Converter */}
       <input
         ref={fileInputRef}
         type="file"
-        accept=".cadmaster,.json,.dxf,.dwt,.dws,.dwg,.svg,.pdf,*/*"
+        accept=".dwg,.cmd,.cadmaster,.json,.dxf,.dwt,.dws,.svg,.pdf,*/*"
         onChange={handleFileSelected}
         className="hidden"
       />
@@ -14887,7 +15088,51 @@ function CadMasterApp() {
         </div>
       )}
 
+      {/* CAD MASTER STUDIO HEADER (Original Default UI) */}
+      {uiShell === 'studio' && (
+        <StudioHeader
+          activeWorkspace={activeStudioWorkspace}
+          onChangeWorkspace={handleChangeStudioWorkspace}
+          tabs={tabs.map((t) => ({
+            id: t.id,
+            filename: t.doc.metadata.filename,
+            entityCount: t.doc.entities.length,
+            isDirty: t.id === activeTabId ? isDirty : t.isDirty,
+          }))}
+          activeTabId={activeTabId}
+          isDirty={isDirty}
+          canUndo={undoStack.length > 0}
+          canRedo={redoStack.length > 0}
+          themePref={themePref}
+          onChangeTheme={handleChangeThemePref}
+          inspectorOpen={studioInspectorOpen}
+          onToggleInspector={() => setStudioInspectorOpen((v) => !v)}
+          onOpenPalette={() => setStudioPaletteOpen(true)}
+          onOpenPlatformHub={(t) => setStudioPlatformHubTab(t || 'performance')}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onSwitchTab={switchToTab}
+          onCloseTab={closeTab}
+          onNewFile={() => createNewDwgTab()}
+          onOpenFile={() => startCommand('OPEN')}
+          onSaveFile={() => startCommand('SAVE')}
+          onSaveCmdFile={() => void saveDocumentAs('cmd', doc.metadata.filename)}
+          onSaveAsFile={() => setActiveModal('save_as')}
+          onExportDxf={handleExportDxf}
+          onExportSvg={handleExportSvg}
+          onExportPdf={() => setActiveModal('print')}
+          onOpenLandXml={() => setCivilStudioTab('data')}
+          onOpenPlot={() => setActiveModal('print')}
+          onOpenSettings={() => setActiveModal('settings')}
+          onOpenUnits={() => setActiveModal('units')}
+          onOpenTemplates={() => setActiveModal('templates')}
+          onOpenCloudSync={() => openSystemModal('cloud_sync')}
+        />
+      )}
+
       {/* Top Classic Menu Bar & Standard Toolbar */}
+      {uiShell === 'classic' && (
+      <>
       <TopChrome
         doc={doc}
         isDirty={isDirty}
@@ -15693,11 +15938,14 @@ function CadMasterApp() {
           </div>
         );
       })()}
+      </>
+      )}
 
       {/* Main CAD Workspace Area */}
       <div ref={workspaceRef} className="flex-1 flex min-h-0 overflow-hidden relative">
-        {/* AUTHENTIC CIVIL 3D 2027 LEFT-DOCKED TOOLSPACE (3D World Workspace) */}
-        {resolvedPlatform !== 'phone' &&
+        {/* AUTHENTIC CIVIL 3D 2027 LEFT-DOCKED TOOLSPACE (Classic 3D World Workspace) */}
+        {uiShell === 'classic' &&
+          resolvedPlatform !== 'phone' &&
           !cleanScreen &&
           (workspacePreset === 'world3d' || workspaceSystem.activeWorkspaceId === 'world3d') &&
           civilToolspaceOpen && (
@@ -15747,7 +15995,7 @@ function CadMasterApp() {
           )}
 
         {/* LEFT-SIDE DOCKABLE PALETTE (Layers, Properties, Blocks, Design, Explorer) + LIVE RESIZE SPLITTER */}
-        {resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'left' && (
+        {uiShell === 'classic' && resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'left' && (
           <>
             <div
               style={{
@@ -15773,7 +16021,7 @@ function CadMasterApp() {
         )}
 
         {/* LEFT-SIDE CUSTOMIZABLE VERTICAL TOOLBARS (Desktop & Tablet in CAD Edit Mode) */}
-        {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' && (
+        {uiShell === 'classic' && resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' && (
           <div className="flex shrink-0">
             {getOrderedToolbarIds(toolbarConfig, 'left', true).map((id) => (
               <VerticalToolbarColumn
@@ -15814,7 +16062,7 @@ function CadMasterApp() {
             }
           }}
         >
-          {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
+          {uiShell === 'classic' && resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
             getOrderedToolbarIds(toolbarConfig, 'top', true).map((id) => (
               <HorizontalToolbarStrip
                 key={`top_${id}`}
@@ -18284,7 +18532,7 @@ function CadMasterApp() {
           </div>
 
           {/* Model / Layout1 / Layout2 Tabs */}
-          {showLayoutTabs && !cleanScreen && (
+          {((uiShell === 'classic' && showLayoutTabs) || (uiShell === 'studio' && !isModelSpace)) && !cleanScreen && (
           <div className="flex items-center justify-between px-2 h-6 bg-[#171a21] border-t border-[#2e3440] text-[11px] shrink-0">
             <div
               ref={layoutTabsScrollRef}
@@ -18440,7 +18688,7 @@ function CadMasterApp() {
             </div>
           </div>
           )}
-          {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
+          {uiShell === 'classic' && resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
             getOrderedToolbarIds(toolbarConfig, 'bottom', true).map((id) => (
               <HorizontalToolbarStrip
                 key={`bottom_${id}`}
@@ -18459,7 +18707,7 @@ function CadMasterApp() {
         </div>
 
         {/* RIGHT-SIDE CUSTOMIZABLE VERTICAL TOOLBARS (Desktop & Tablet in CAD Edit Mode) */}
-        {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' && (
+        {uiShell === 'classic' && resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' && (
           <div className="flex shrink-0">
             {getOrderedToolbarIds(toolbarConfig, 'right', true).map((id) => (
               <VerticalToolbarColumn
@@ -18482,7 +18730,8 @@ function CadMasterApp() {
         )}
 
         {/* RIGHT-SIDE DOCKABLE PALETTE (Layers, Properties, Blocks, Design, Explorer) + LIVE RESIZE SPLITTER */}
-        {resolvedPlatform !== 'phone' &&
+        {uiShell === 'classic' &&
+          resolvedPlatform !== 'phone' &&
           !cleanScreen &&
           showRightPanels &&
           panelDockConfig.dock === 'right' &&
@@ -18516,7 +18765,8 @@ function CadMasterApp() {
           )}
 
         {/* FAR-RIGHT VERTICAL STRIP (QuickCalc / External References) — hidden by default, user can enable via General menu */}
-        {resolvedPlatform !== 'phone' &&
+        {uiShell === 'classic' &&
+          resolvedPlatform !== 'phone' &&
           !cleanScreen &&
           showCivilEdgeStrips &&
           (workspacePreset === 'world3d' || workspaceSystem.activeWorkspaceId === 'world3d') && (
@@ -18529,7 +18779,7 @@ function CadMasterApp() {
           )}
 
         {/* FLOATING TOOLBAR WINDOWS */}
-        {resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
+        {uiShell === 'classic' && resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
           ALL_TOOLBAR_IDS
             .filter((id) => toolbarConfig[id].visible && toolbarConfig[id].dock === 'floating')
             .map((id) => (
@@ -18548,7 +18798,7 @@ function CadMasterApp() {
             ))}
 
         {/* FLOATING PALETTE WINDOW (Draggable + Resizable + Collapsible) */}
-        {resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'floating' && (
+        {uiShell === 'classic' && resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'floating' && (
           <div
             style={{
               left: panelDockConfig.floatX,
@@ -18662,7 +18912,146 @@ function CadMasterApp() {
         )}
       </div>
 
+      {/* CAD MASTER STUDIO FLOATING DESIGN CHROME */}
+      {uiShell === 'studio' && (
+        <>
+          <StudioToolRail
+            activeWorkspace={activeStudioWorkspace}
+            activeCommand={activeCommand?.id || null}
+            onExecuteCommand={startCommand}
+            onOpenCivilStudio={(tab) => setCivilStudioTab(tab)}
+            onOpenPlanProfileSplit={() => setPlanProfileSplitOpen(true)}
+            onOpenRailTool={(tab) => setStudioRailToolModal(tab)}
+            onOpenPlot={() => setActiveModal('print')}
+            onOpenMultiViewport={() => setActiveModal('multi_viewport')}
+            onToggleLayersPanel={() => {
+              setStudioInspectorOpen(true);
+              setStudioInspectorTab('layers');
+            }}
+            onOpenBlocksPanel={() => {
+              setRightTab('blocks');
+              setShowRightPanels(true);
+              handleChangeUiShell('classic');
+            }}
+            onClearSelection={() => {
+              setActiveCommand(null);
+              setSelectedIds(new Set());
+              scheduleCanvasRender();
+            }}
+          />
+
+          <StudioContextBar
+            selectedCount={selectedIds.size}
+            activePrompt={activePromptInfo.prompt}
+            activeCommandId={activeCommand?.id || null}
+            isMovingVertex={Boolean(gripDragRef.current?.active)}
+            onExecuteCommand={startCommand}
+            onCancel={() => {
+              if (gripDragRef.current?.active) {
+                const snapDoc = gripDragRef.current.snapshotDoc;
+                gripDragRef.current = null;
+                setDoc(snapDoc);
+                scheduleCanvasRender();
+                return;
+              }
+              setActiveCommand(null);
+              scheduleCanvasRender();
+            }}
+            onDeleteSelected={() => startCommand('ERASE')}
+          />
+
+          <StudioInspectorDrawer
+            open={studioInspectorOpen}
+            activeTab={studioInspectorTab}
+            onChangeTab={setStudioInspectorTab}
+            onClose={() => setStudioInspectorOpen(false)}
+            doc={doc}
+            selectedIds={selectedIds}
+            activeWorkspace={activeStudioWorkspace}
+            onUpdateDocument={updateDocument}
+            onExecuteCommand={startCommand}
+            onDeleteSelected={() => startCommand('ERASE')}
+            onOpenCivilStudio={(tab) => setCivilStudioTab(tab)}
+            onOpenPlanProfileSplit={() => setPlanProfileSplitOpen(true)}
+            onOpenRailTool={(tab) => setStudioRailToolModal(tab)}
+            onOpenPlot={() => setActiveModal('print')}
+            onOpenBlocksPanel={() => {
+              setRightTab('blocks');
+              setShowRightPanels(true);
+              handleChangeUiShell('classic');
+            }}
+          />
+
+          <StudioCommandBar
+            logs={logs}
+            settings={doc.settings}
+            coordRef={coordReadoutRef}
+            commandInputRef={studioCommandInputRef}
+            onSubmitCommand={handleCommandLineSubmit}
+            onToggleSetting={(key) => {
+              updateDocument(
+                (prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, [key]: !prev.settings[key] },
+                }),
+                false
+              );
+            }}
+            onZoomExtents={() => startCommand('ZOOM_EXTENTS')}
+            onOpenPalette={() => setStudioPaletteOpen(true)}
+          />
+
+          <StudioPaletteModal
+            open={studioPaletteOpen}
+            onClose={() => setStudioPaletteOpen(false)}
+            onExecuteCommand={startCommand}
+            onChangeWorkspace={handleChangeStudioWorkspace}
+            onChangeTheme={handleChangeThemePref}
+            onOpenCivilStudio={(tab) => setCivilStudioTab(tab)}
+            onOpenPlanProfileSplit={() => setPlanProfileSplitOpen(true)}
+            onOpenRailTool={(tab) => setStudioRailToolModal(tab)}
+            onOpenPlatformHub={(t) => setStudioPlatformHubTab(t)}
+            onFileAction={(action) => {
+              if (action === 'new') createNewDwgTab();
+              else if (action === 'open') startCommand('OPEN');
+              else if (action === 'save') startCommand('SAVE');
+              else if (action === 'save_cmd') void saveDocumentAs('cmd', doc.metadata.filename);
+              else if (action === 'save_as') setActiveModal('save_as');
+              else if (action === 'export_dxf') handleExportDxf();
+              else if (action === 'export_svg') handleExportSvg();
+              else if (action === 'export_pdf' || action === 'plot') setActiveModal('print');
+            }}
+            onToggleClassicShell={() => handleChangeUiShell('classic')}
+          />
+
+          <StudioPlatformHub
+            open={studioPlatformHubTab !== null}
+            initialTab={studioPlatformHubTab || 'performance'}
+            onClose={() => setStudioPlatformHubTab(null)}
+            doc={doc}
+            onUpdateDocument={updateDocument}
+            onExecuteCommand={startCommand}
+            onStatusToast={(msg) => showSaveToast(msg, 'success')}
+            deltaStats={{
+              undoDepth: undoStack.length,
+              redoDepth: redoStack.length,
+              storedEntityPatches: undoStack.length + redoStack.length,
+            }}
+          />
+
+          {studioRailToolModal && (
+            <RailToolsModal
+              mode={studioRailToolModal}
+              doc={doc}
+              onUpdateDocument={updateDocument}
+              onClose={() => setStudioRailToolModal(null)}
+            />
+          )}
+        </>
+      )}
+
       {/* BOTTOM COMMAND LINE & STATUS BAR */}
+      {uiShell === 'classic' && (
       <CommandAndStatus
         logs={logs}
         activePrompt={activePromptInfo.prompt}
@@ -18928,6 +19317,7 @@ function CadMasterApp() {
         showStatusBar={uiArch.showStatusBar && !cleanScreen}
         onOpenUiManager={() => setUiManagerOpen(true)}
       />
+      )}
 
       {/* ANDROID PHONE TOUCH BOTTOM DOCK & DRAWERS */}
       {resolvedPlatform === 'phone' && (
