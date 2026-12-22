@@ -1,7 +1,18 @@
-name: "Android Phone & Tablet Build (APK & AAB)"
+name: "Android Build (APK & AAB)"
 
 on:
   workflow_call:
+    inputs:
+      version_name:
+        description: "Optional versionName override (defaults to tag or package.json)"
+        required: false
+        type: string
+        default: ""
+      version_code:
+        description: "Optional integer versionCode override (defaults to run number)"
+        required: false
+        type: string
+        default: ""
     secrets:
       ANDROID_KEYSTORE_BASE64:
         required: false
@@ -12,10 +23,27 @@ on:
       ANDROID_KEY_PASSWORD:
         required: false
   workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Version name (leave blank to use tag / package.json)"
+        required: false
+        type: string
+        default: ""
+      version_code:
+        description: "Version code integer (leave blank to use workflow run number)"
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-android:
+    name: "Build Signed Android APK & AAB"
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -29,7 +57,36 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Configure Preinstalled Android SDK 35 & Licenses
+      - name: Resolve Android Version Metadata
+        id: version
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -e
+          PKG_VER="$(node -p "require('./package.json').version || '1.0.0'")"
+          if [ -n "$INPUT_VERSION_NAME" ]; then
+            VER_NAME="${INPUT_VERSION_NAME#v}"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            VER_NAME="${REF_NAME#v}"
+          else
+            VER_NAME="$PKG_VER"
+          fi
+
+          if [ -n "$INPUT_VERSION_CODE" ] && echo "$INPUT_VERSION_CODE" | grep -Eq '^[0-9]+$'; then
+            VER_CODE="$INPUT_VERSION_CODE"
+          else
+            VER_CODE="$RUN_NUMBER"
+          fi
+
+          echo "name=$VER_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$VER_CODE" >> "$GITHUB_OUTPUT"
+          echo "Android versionName=$VER_NAME, versionCode=$VER_CODE"
+
+      - name: Configure Android SDK 35 & Accept Licenses
         run: |
           set -e
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -50,6 +107,9 @@ jobs:
           SDKMANAGER="$(find "$SDK_DIR" -path "*cmdline-tools*" -name sdkmanager \( -type f -o -type l \) 2>/dev/null | head -n 1 || true)"
           if [ -z "$SDKMANAGER" ]; then
             SDKMANAGER="$(command -v sdkmanager 2>/dev/null || true)"
+          fi
+          if [ -n "$SDKMANAGER" ] && ! "$SDKMANAGER" --version >/dev/null 2>&1; then
+            SDKMANAGER=""
           fi
           if [ -z "$SDKMANAGER" ]; then
             curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
@@ -73,13 +133,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Install Dependencies
-        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund --legacy-peer-deps
+      - name: Install Dependencies & Build Web Bundle
+        run: |
+          set -e
+          npm ci --no-audit --no-fund --legacy-peer-deps || npm install --no-audit --no-fund --legacy-peer-deps
+          npm run build
+          test -s dist/index.html
+          test -s dist/wasm/libredwg-web.wasm
 
-      - name: Build Web Bundle
-        run: npm run build
-
-      - name: Initialize Capacitor Android Project
+      - name: Sync Capacitor Android Project
         env:
           CI: "true"
         run: |
@@ -91,26 +153,40 @@ jobs:
           printf 'sdk.dir=%s\n' "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > android/local.properties
           npx cap sync android
           test -f android/capacitor-cordova-android-plugins/cordova.variables.gradle
+          test -s android/app/src/main/assets/public/index.html
+          test -s android/app/src/main/assets/public/wasm/libredwg-web.wasm
           if [ -f android/gradle.properties ]; then
             grep -q "org.gradle.jvmargs" android/gradle.properties || echo "org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" >> android/gradle.properties
           fi
 
-      - name: Build Release & Debug APK + AAB
+      - name: Build Release & Debug APK + Release AAB
         working-directory: android
+        env:
+          VER_NAME: ${{ steps.version.outputs.name }}
+          VER_CODE: ${{ steps.version.outputs.code }}
         run: |
+          set -e
           chmod +x gradlew
-          test -s app/src/main/assets/public/index.html
-          test -s app/src/main/assets/public/wasm/libredwg-web.wasm
-          ./gradlew assembleRelease assembleDebug bundleRelease --no-daemon --stacktrace --max-workers=2
+          ./gradlew assembleRelease assembleDebug bundleRelease \
+            -PappVersionName="$VER_NAME" \
+            -PappVersionCode="$VER_CODE" \
+            --no-daemon --stacktrace --max-workers=2
 
-      - name: Sign & Package Installable Release APK & AAB
+      - name: Align, Sign & Verify Android Packages
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VER_NAME: ${{ steps.version.outputs.name }}
+          VER_CODE: ${{ steps.version.outputs.code }}
         run: |
           set -e
+          cleanup() {
+            rm -f release.keystore release-adhoc.keystore app-release-aligned.apk
+          }
+          trap cleanup EXIT
+
           APK_SRC=""
           if [ -f android/app/build/outputs/apk/release/app-release-unsigned.apk ]; then
             APK_SRC="android/app/build/outputs/apk/release/app-release-unsigned.apk"
@@ -142,13 +218,9 @@ jobs:
 
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           ZIPALIGN_BIN="$(find "$SDK_DIR/build-tools" -name zipalign \( -type f -o -type l \) 2>/dev/null | grep -v -- "-rc" | sort -V | tail -n 1 || true)"
-          if [ -z "$ZIPALIGN_BIN" ]; then
-            ZIPALIGN_BIN="$(find "$SDK_DIR/build-tools" -name zipalign \( -type f -o -type l \) 2>/dev/null | sort -V | tail -n 1 || true)"
-          fi
+          [ -z "$ZIPALIGN_BIN" ] && ZIPALIGN_BIN="$(find "$SDK_DIR/build-tools" -name zipalign \( -type f -o -type l \) 2>/dev/null | sort -V | tail -n 1 || true)"
           APKSIGNER_BIN="$(find "$SDK_DIR/build-tools" -name apksigner \( -type f -o -type l \) 2>/dev/null | grep -v -- "-rc" | sort -V | tail -n 1 || true)"
-          if [ -z "$APKSIGNER_BIN" ]; then
-            APKSIGNER_BIN="$(find "$SDK_DIR/build-tools" -name apksigner \( -type f -o -type l \) 2>/dev/null | sort -V | tail -n 1 || true)"
-          fi
+          [ -z "$APKSIGNER_BIN" ] && APKSIGNER_BIN="$(find "$SDK_DIR/build-tools" -name apksigner \( -type f -o -type l \) 2>/dev/null | sort -V | tail -n 1 || true)"
 
           ALIGNED_APK="app-release-aligned.apk"
           if [ -n "$ZIPALIGN_BIN" ]; then
@@ -157,10 +229,12 @@ jobs:
             cp "$APK_SRC" "$ALIGNED_APK"
           fi
 
-          rm -f release.keystore release-adhoc.keystore CAD-Master-Android.apk CAD-Master-Android.aab
+          rm -f CAD-Master-Android.apk CAD-Master-Android.aab
 
+          SIGNING_MODE="ad-hoc test keystore (set ANDROID_KEYSTORE_* secrets for Play Store signing)"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_PASS" ]; then
             printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > release.keystore
+            SIGNING_MODE="production release keystore"
             if [ -n "$APKSIGNER_BIN" ]; then
               "$APKSIGNER_BIN" sign --ks release.keystore --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS --ks-key-alias "$KEY_ALIAS" --out CAD-Master-Android.apk "$ALIGNED_APK"
             else
@@ -168,10 +242,9 @@ jobs:
               cp "$ALIGNED_APK" CAD-Master-Android.apk
             fi
             cp "$AAB_SRC" CAD-Master-Android.aab
-            jarsigner -keystore release.keystore -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" CAD-Master-Android.aab "$KEY_ALIAS" || true
+            jarsigner -keystore release.keystore -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" CAD-Master-Android.aab "$KEY_ALIAS"
           else
-            # Generate ad-hoc Android signing key so CAD-Master-Android.apk installs directly on Android devices
-            keytool -genkeypair -v -keystore release-adhoc.keystore -alias cadmaster \
+            keytool -genkeypair -keystore release-adhoc.keystore -alias cadmaster \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass android -keypass android \
               -dname "CN=CAD MASTER, OU=Engineering, O=CAD MASTER, L=Dhaka, S=Dhaka, C=BD"
@@ -182,18 +255,32 @@ jobs:
               cp "$ALIGNED_APK" CAD-Master-Android.apk
             fi
             cp "$AAB_SRC" CAD-Master-Android.aab
-            jarsigner -keystore release-adhoc.keystore -storepass android -keypass android CAD-Master-Android.aab cadmaster || true
+            jarsigner -keystore release-adhoc.keystore -storepass android -keypass android CAD-Master-Android.aab cadmaster
+          fi
+
+          if [ -n "$APKSIGNER_BIN" ]; then
+            "$APKSIGNER_BIN" verify --print-certs CAD-Master-Android.apk
           fi
 
           test -s CAD-Master-Android.apk
           test -s CAD-Master-Android.aab
-          ls -lh CAD-Master-Android*.apk CAD-Master-Android.aab
 
-      - name: Upload Android Artifacts
+          {
+            echo "### Android Build Complete"
+            echo "- Version: \`$VER_NAME\` (code \`$VER_CODE\`)"
+            echo "- Signing: $SIGNING_MODE"
+            echo '```'
+            ls -lh CAD-Master-Android*.apk CAD-Master-Android.aab
+            sha256sum CAD-Master-Android*.apk CAD-Master-Android.aab
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Android Artifacts (APK & AAB)
         uses: actions/upload-artifact@v4
         with:
           name: CAD-Master-Android
           if-no-files-found: error
+          retention-days: 30
           path: |
             CAD-Master-Android.apk
             CAD-Master-Android-Debug.apk

@@ -6,3 +6,12 @@ coverage/
 *.log
 .env*
 !.env.example
+release/
+CAD-Master-*.apk
+CAD-Master-*.aab
+*.keystore
+*.jks
+android/local.properties
+android/app/build/
+android/.gradle/
+

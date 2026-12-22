@@ -24,6 +24,22 @@ win:
     - target: portable
       arch:
         - x64
+fileAssociations:
+  - ext: cmd
+    name: CAD MASTER Drawing
+    description: CAD MASTER Native Drawing File (.cmd)
+    role: Editor
+    icon: assets/icons/icon.ico
+  - ext: dwg
+    name: DWG Drawing
+    description: CAD Drawing File (.dwg)
+    role: Editor
+    icon: assets/icons/icon.ico
+  - ext: dxf
+    name: DXF Drawing
+    description: Drawing Exchange Format (.dxf)
+    role: Editor
+    icon: assets/icons/icon.ico
 nsis:
   oneClick: false
   perMachine: false

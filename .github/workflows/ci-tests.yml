@@ -6,25 +6,41 @@ on:
   pull_request:
     branches: [main, master]
 
+concurrency:
+  group: ci-tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
+    name: "Typecheck, Test & Build Web Bundle"
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
       - name: Install Dependencies
         run: npm ci --no-audit --no-fund --legacy-peer-deps || npm install --no-audit --no-fund --legacy-peer-deps
+
       - name: TypeScript Type Check
         run: npm run lint
-      - name: Run CAD Engine & Format Tests
+
+      - name: Run Automated CAD MASTER Test Suite
         run: npm test
-      - name: Production Vite Build
+
+      - name: Build Production Web Bundle
         run: npm run build
-      - name: Verify Production Web Bundle & Assets
+
+      - name: Verify Production Web Bundle & Required Assets
         run: |
           test -s dist/index.html
           test -s dist/wasm/libredwg-web.wasm
           test -s dist/app-icon.png
+          test -s assets/icons/icon.ico
+          test -s assets/icons/icon.png
+          echo "### Web Verification Passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`dist/index.html\`, \`dist/wasm/libredwg-web.wasm\`, and CAD MASTER icons verified." >> "$GITHUB_STEP_SUMMARY"

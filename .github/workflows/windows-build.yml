@@ -1,43 +1,95 @@
-name: "Windows Desktop Build (.EXE)"
+name: "Windows Build (.EXE)"
 
 on:
   workflow_call:
+    inputs:
+      version_name:
+        description: "Optional version override (defaults to tag or package.json)"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      WIN_CSC_LINK:
+        required: false
+      WIN_CSC_KEY_PASSWORD:
+        required: false
   workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Version string (leave blank to use tag / package.json)"
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-windows:
+    name: "Build Windows x64 Installer & Portable (.EXE)"
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - name: Install Windows Native & Web Dependencies
+
+      - name: Resolve Windows App Version
+        id: version
+        shell: pwsh
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkgVer = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if (-not $pkgVer) { $pkgVer = "1.0.0" }
+          if ($env:INPUT_VERSION_NAME) {
+            $ver = $env:INPUT_VERSION_NAME -replace '^v', ''
+          } elseif ($env:REF_TYPE -eq 'tag') {
+            $ver = $env:REF_NAME -replace '^v', ''
+          } else {
+            $ver = $pkgVer
+          }
+          "name=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Windows build version: $ver"
+
+      - name: Install Dependencies
         shell: pwsh
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --legacy-peer-deps
           if ($LASTEXITCODE -ne 0) {
             npm install --no-audit --no-fund --legacy-peer-deps
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+
       - name: Build Production Web Bundle
         shell: pwsh
         run: |
           npm run build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify Web Bundle & DWG WASM Asset
+
+      - name: Verify Web Bundle, DWG WASM & Windows Icon
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not (Test-Path "dist/index.html")) { throw "Missing dist/index.html" }
           if (-not (Test-Path "dist/wasm/libredwg-web.wasm")) { throw "Missing dist/wasm/libredwg-web.wasm" }
-          if (-not (Test-Path "assets/icons/icon.ico") -or ((Get-Item "assets/icons/icon.ico").Length -le 0)) { throw "Missing or empty assets/icons/icon.ico" }
-      - name: Install Electron & Builder
+          if (-not (Test-Path "assets/icons/icon.ico") -or ((Get-Item "assets/icons/icon.ico").Length -le 0)) {
+            throw "Missing or empty assets/icons/icon.ico"
+          }
+
+      - name: Install Electron & electron-builder
         shell: pwsh
         run: |
           npm install --no-save --no-audit --no-fund --legacy-peer-deps electron@35.7.5 electron-builder@25.1.8
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Prepare Windows Build Cache (Skip macOS Symlinks)
         shell: pwsh
         run: |
@@ -66,26 +118,59 @@ jobs:
               throw "winCodeSign cache extraction failed: missing rcedit-x64.exe"
             }
           }
-      - name: Package Windows x64 Installer & Portable
+
+      - name: Package Windows x64 Installer & Portable EXE
         shell: pwsh
         env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: "true"
+          VER_NAME: ${{ steps.version.outputs.name }}
         run: |
-          npx electron-builder --win --x64 --config electron-builder.yml --publish never
+          if ($env:WIN_CSC_LINK -and $env:WIN_CSC_KEY_PASSWORD) {
+            $env:CSC_LINK = $env:WIN_CSC_LINK
+            $env:CSC_KEY_PASSWORD = $env:WIN_CSC_KEY_PASSWORD
+            Write-Host "Using Authenticode code-signing certificate."
+          } else {
+            Write-Host "No WIN_CSC_* secrets found; building unsigned Windows executables."
+          }
+          npx electron-builder --win --x64 --config electron-builder.yml --publish never "-c.extraMetadata.version=$env:VER_NAME"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify Windows .EXE Outputs
+
+      - name: Verify Windows .EXE Outputs & Write Summary
         shell: pwsh
+        env:
+          VER_NAME: ${{ steps.version.outputs.name }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: |
           $ErrorActionPreference = 'Stop'
-          Get-ChildItem -Recurse release/windows
-          if (-not (Test-Path "release/windows/CAD-Master-Setup.exe") -or ((Get-Item "release/windows/CAD-Master-Setup.exe").Length -le 0)) { throw "Missing or empty release/windows/CAD-Master-Setup.exe" }
-          if (-not (Test-Path "release/windows/CAD-Master-Portable.exe") -or ((Get-Item "release/windows/CAD-Master-Portable.exe").Length -le 0)) { throw "Missing or empty release/windows/CAD-Master-Portable.exe" }
-      - name: Upload Windows Artifacts
+          $setup = "release/windows/CAD-Master-Setup.exe"
+          $portable = "release/windows/CAD-Master-Portable.exe"
+          if (-not (Test-Path $setup) -or ((Get-Item $setup).Length -le 0)) { throw "Missing or empty $setup" }
+          if (-not (Test-Path $portable) -or ((Get-Item $portable).Length -le 0)) { throw "Missing or empty $portable" }
+
+          $sSize = [math]::Round((Get-Item $setup).Length / 1MB, 2)
+          $pSize = [math]::Round((Get-Item $portable).Length / 1MB, 2)
+          $sHash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLower()
+          $pHash = (Get-FileHash -Algorithm SHA256 $portable).Hash.ToLower()
+          $signMode = if ($env:WIN_CSC_LINK -and $env:WIN_CSC_KEY_PASSWORD) { "Authenticode signed" } else { "unsigned (add WIN_CSC_* secrets to code-sign)" }
+
+          @(
+            "### Windows Build Complete"
+            "- Version: ``$env:VER_NAME`` (x64)"
+            "- Signing: $signMode"
+            "- ``CAD-Master-Setup.exe`` ($sSize MB) — SHA256: ``$sHash``"
+            "- ``CAD-Master-Portable.exe`` ($pSize MB) — SHA256: ``$pHash``"
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+      - name: Upload Windows Artifacts (.EXE)
         uses: actions/upload-artifact@v4
         with:
           name: CAD-Master-Windows-x64
           if-no-files-found: error
+          retention-days: 30
           path: |
             release/windows/CAD-Master-Setup.exe
             release/windows/CAD-Master-Portable.exe
