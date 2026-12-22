@@ -420,8 +420,11 @@ test('CI/CD GitHub Actions APK/AAB/EXE workflows and Firebase rules exist', () =
   assert.match(winYml, /electron-builder --win/);
 
   const relYml = fs.readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8');
-  assert.match(relYml, /CAD-Master-Setup\.exe/);
-  assert.match(relYml, /assembleDebug|assembleRelease/);
+  assert.match(relYml, /\.github\/workflows\/android-build\.yml/);
+  assert.match(relYml, /\.github\/workflows\/windows-build\.yml/);
+  const combined = `${relYml}\n${androidYml}\n${winYml}`;
+  assert.match(combined, /CAD-Master-Setup\.exe/);
+  assert.match(combined, /assembleDebug|assembleRelease/);
 });
 
 test('3D World (Civil 3D) TIN Terrain, Railway Corridor, COGO Stakes & Commands', () => {

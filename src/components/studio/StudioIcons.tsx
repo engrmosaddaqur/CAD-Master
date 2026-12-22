@@ -395,3 +395,296 @@ export const CmUnlockIcon: React.FC<IconProps> = (p) => (
     <circle cx="12" cy="15.5" r="1.15" fill="currentColor" stroke="none" />
   </Base>
 );
+
+/* ── Docking, Window & Toolbar Icons (100% original CAD MASTER) ── */
+
+export const CmGripDotsIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <circle cx="9" cy="7" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="7" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="9" cy="12" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="12" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="9" cy="17" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="17" r="1.1" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+export const CmDockLeftIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+    <rect x="5.5" y="6.5" width="5" height="11" rx="0.9" fill="currentColor" fillOpacity="0.28" />
+  </Base>
+);
+
+export const CmDockRightIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+    <rect x="13.5" y="6.5" width="5" height="11" rx="0.9" fill="currentColor" fillOpacity="0.28" />
+  </Base>
+);
+
+export const CmDockTopIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+    <rect x="5.5" y="6.5" width="13" height="4.5" rx="0.9" fill="currentColor" fillOpacity="0.28" />
+  </Base>
+);
+
+export const CmDockBottomIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+    <rect x="5.5" y="13" width="13" height="4.5" rx="0.9" fill="currentColor" fillOpacity="0.28" />
+  </Base>
+);
+
+export const CmFloatWindowIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="4" y="8" width="12" height="11" rx="1.8" />
+    <path d="M8.5 8V5.8C8.5 4.9 9.2 4.2 10.1 4.2H18.4C19.3 4.2 20 4.9 20 5.8V13.4C20 14.3 19.3 15 18.4 15H16" />
+  </Base>
+);
+
+export const CmWinMinIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M5 12H19" />
+  </Base>
+);
+
+export const CmWinMaxIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="5.5" y="5.5" width="13" height="13" rx="1.4" />
+  </Base>
+);
+
+export const CmLayoutResetIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M4.5 12A7.5 7.5 0 1 1 7.2 17.8" />
+    <path d="M4.5 7V12H9.5" />
+    <rect x="10.2" y="10.2" width="3.6" height="3.6" rx="0.7" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+export const CmCheckIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M5.5 12.5L10 17L18.5 7.5" />
+  </Base>
+);
+
+export const CmLineIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M5 19L19 5" />
+    <circle cx="5" cy="19" r="1.8" fill="var(--cm-surface-solid)" />
+    <circle cx="19" cy="5" r="1.8" fill="var(--cm-surface-solid)" />
+  </Base>
+);
+
+export const CmPolylineIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M4 17.5L9.5 8.5L14.5 14.5L20 6.5" />
+    <circle cx="4" cy="17.5" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="9.5" cy="8.5" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="14.5" cy="14.5" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="20" cy="6.5" r="1.4" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+export const CmRectIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="4.5" y="6" width="15" height="12" rx="1.2" />
+    <circle cx="4.5" cy="6" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="19.5" cy="18" r="1.1" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+export const CmCircleIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <circle cx="12" cy="12" r="7.5" />
+    <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+export const CmArcIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M5 17.5A9.5 9.5 0 0 1 19 6.5" />
+    <circle cx="5" cy="17.5" r="1.5" fill="var(--cm-surface-solid)" />
+    <circle cx="19" cy="6.5" r="1.5" fill="var(--cm-surface-solid)" />
+  </Base>
+);
+
+export const CmPolygonIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <polygon points="12,4 19.2,8.2 19.2,15.8 12,20 4.8,15.8 4.8,8.2" />
+  </Base>
+);
+
+export const CmEllipseIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <ellipse cx="12" cy="12" rx="8.5" ry="5.2" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+export const CmSplineIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M4 17.5C6.5 6 11.5 6 12 12C12.5 18 17.5 18 20 6.5" />
+    <circle cx="4" cy="17.5" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="20" cy="6.5" r="1.2" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+export const CmPointIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M12 6V18M6 12H18" strokeOpacity="0.5" />
+    <circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+export const CmTrimIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M5 19L19 5" />
+    <path d="M5 5L11.5 11.5" />
+    <path d="M14.5 14.5L19 19" strokeDasharray="2 2.4" strokeOpacity="0.55" />
+  </Base>
+);
+
+export const CmExtendIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M18.5 5V19" />
+    <path d="M4 12H17" />
+    <path d="M13 8.5L17 12L13 15.5" />
+  </Base>
+);
+
+export const CmOffsetIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M4.5 16.5C8 9 13 6.5 19.5 6.5" />
+    <path d="M7.5 19C10.5 13 14.2 11 19.5 11" strokeDasharray="2.2 2.2" />
+  </Base>
+);
+
+export const CmScaleIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="4" y="12" width="8" height="8" rx="1" />
+    <rect x="4" y="4" width="16" height="16" rx="1.6" strokeDasharray="2.2 2.2" strokeOpacity="0.6" />
+    <path d="M12.5 11.5L17.5 6.5M14 6.5H17.5V10" />
+  </Base>
+);
+
+export const CmFilletIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M5 19V11A6 6 0 0 1 11 5H19" />
+    <path d="M5 11V5H11" strokeDasharray="2 2" strokeOpacity="0.45" />
+  </Base>
+);
+
+export const CmChamferIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M5 19V11L11 5H19" />
+    <path d="M5 11V5H11" strokeDasharray="2 2" strokeOpacity="0.45" />
+  </Base>
+);
+
+export const CmJoinIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M4 12H9.5M14.5 12H20" />
+    <circle cx="12" cy="12" r="2.6" />
+  </Base>
+);
+
+export const CmExplodeIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M12 4.5V8M12 16V19.5M4.5 12H8M16 12H19.5" />
+    <path d="M6.8 6.8L9.2 9.2M14.8 14.8L17.2 17.2M17.2 6.8L14.8 9.2M9.2 14.8L6.8 17.2" />
+  </Base>
+);
+
+export const CmArrayIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="4" y="4" width="6.5" height="6.5" rx="1" />
+    <rect x="13.5" y="4" width="6.5" height="6.5" rx="1" />
+    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1" />
+    <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1" />
+  </Base>
+);
+
+export const CmTextIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M5 6.5H19M12 6.5V18.5M9 18.5H15" />
+  </Base>
+);
+
+export const CmLeaderIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M5 17.5L11.5 8H19" />
+    <path d="M4.5 13.5L5 17.5L9 16.5" />
+  </Base>
+);
+
+export const CmTableIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="3.5" y="5" width="17" height="14" rx="1.4" />
+    <path d="M3.5 9.5H20.5M3.5 14H20.5M10 9.5V19" />
+  </Base>
+);
+
+export const CmHatchIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="4" y="4.5" width="16" height="15" rx="1.4" />
+    <path d="M4 11L10.5 4.5M4 17.5L17 4.5M9 19.5L20 8.5M15.5 19.5L20 15" strokeOpacity="0.7" />
+  </Base>
+);
+
+export const CmMeasureIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M4 15L15 4L20 9L9 20L4 15Z" />
+    <path d="M8.5 10.5L10.5 12.5M11.5 7.5L13.5 9.5" />
+  </Base>
+);
+
+export const CmPanelsIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+    <path d="M9 4.5V19.5M15 4.5V19.5M9 12H15" />
+  </Base>
+);
+
+export const CmAreaIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <polygon points="5,6 19,5 17,19 7,17" fill="currentColor" fillOpacity="0.14" />
+    <circle cx="5" cy="6" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="19" cy="5" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="17" cy="19" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="7" cy="17" r="1.2" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+export const CmPinIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M9 4.5H15L14 10L17.5 13H6.5L10 10L9 4.5Z" />
+    <path d="M12 13V20" />
+  </Base>
+);
+
+export const CmPlatformIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <circle cx="12" cy="12" r="8" />
+    <path d="M4.5 12H19.5M12 4C14.6 6.4 15.8 9.2 15.8 12C15.8 14.8 14.6 17.6 12 20C9.4 17.6 8.2 14.8 8.2 12C8.2 9.2 9.4 6.4 12 4Z" strokeOpacity="0.7" />
+  </Base>
+);
+
+export const CmDiffIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="4" y="5" width="7" height="14" rx="1.2" />
+    <rect x="13" y="5" width="7" height="14" rx="1.2" strokeDasharray="2 2" />
+    <path d="M9.5 12H14.5" />
+  </Base>
+);
+
+export const CmBlocksIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M12 3.5L19.5 7.8L12 12.1L4.5 7.8L12 3.5Z" />
+    <path d="M4.5 7.8V16.2L12 20.5V12.1M19.5 7.8V16.2L12 20.5" />
+  </Base>
+);
+

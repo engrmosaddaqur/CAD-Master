@@ -193,16 +193,21 @@ test('renderCadViewport applies Layer.color and Layer.transparency opacity when 
 });
 
 test('GitHub Actions release.yml builds Android APK (capacitor) and Windows EXE (electron-builder) on main push', () => {
-  const workflowPath = path.resolve(process.cwd(), '.github/workflows/release.yml');
-  const yml = fs.readFileSync(workflowPath, 'utf8');
+  const workflowDir = path.resolve(process.cwd(), '.github/workflows');
+  const yml = fs.readFileSync(path.join(workflowDir, 'release.yml'), 'utf8');
+  const androidYml = fs.readFileSync(path.join(workflowDir, 'android-build.yml'), 'utf8');
+  const windowsYml = fs.readFileSync(path.join(workflowDir, 'windows-build.yml'), 'utf8');
+  const combined = `${yml}\n${androidYml}\n${windowsYml}`;
   assert.match(yml, /branches:\s*\[.*main/);
-  assert.match(yml, /@capacitor\/android/);
-  assert.match(yml, /npx cap sync android/);
-  assert.match(yml, /assembleRelease/);
-  assert.match(yml, /electron-builder/);
-  assert.match(yml, /CAD-Master-Android\.apk/);
-  assert.match(yml, /CAD-Master-Setup\.exe/);
-  assert.match(yml, /CAD-Master-Portable\.exe/);
-  assert.match(yml, /actions\/upload-artifact@v4/);
+  assert.match(yml, /android-build\.yml/);
+  assert.match(yml, /windows-build\.yml/);
+  assert.match(combined, /@capacitor\/android/);
+  assert.match(combined, /npx cap sync android/);
+  assert.match(combined, /assembleRelease/);
+  assert.match(combined, /electron-builder/);
+  assert.match(combined, /CAD-Master-Android\.apk/);
+  assert.match(combined, /CAD-Master-Setup\.exe/);
+  assert.match(combined, /CAD-Master-Portable\.exe/);
+  assert.match(combined, /actions\/upload-artifact@v4/);
   assert.match(yml, /softprops\/action-gh-release@v2/);
 });

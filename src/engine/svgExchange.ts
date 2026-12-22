@@ -1243,18 +1243,34 @@ async function decodePdfStreamWithFilters(rawData: string, dict: string): Promis
 }
 
 async function inflatePdfBytes(compressed: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof process !== 'undefined' && process.versions?.node) {
+    try {
+      const nodeZlibId = ['node', 'zlib'].join(':');
+      const zlib = (await import(/* @vite-ignore */ nodeZlibId)) as typeof import('node:zlib');
+      try {
+        return new Uint8Array(zlib.inflateSync(compressed));
+      } catch {
+        return new Uint8Array(zlib.inflateRawSync(compressed));
+      }
+    } catch {
+      // Fall through to Web DecompressionStream
+    }
+  }
+
   if (typeof DecompressionStream !== 'undefined') {
     for (const fmt of ['deflate', 'deflate-raw'] as const) {
       try {
         const ds = new DecompressionStream(fmt);
+        const resPromise = new Response(ds.readable).arrayBuffer();
         const writer = ds.writable.getWriter();
         const copy = new Uint8Array(compressed.byteLength);
         copy.set(compressed);
-        void writer.write(copy).then(() => writer.close()).catch(() => {});
-        const res = await new Response(ds.readable).arrayBuffer();
+        await writer.write(copy);
+        await writer.close();
+        const res = await resPromise;
         if (res.byteLength > 0) return new Uint8Array(res);
       } catch {
-        // Try next compression format or Node fallback
+        // Try next compression format
       }
     }
   }
@@ -1923,8 +1939,12 @@ export async function importFromPdf(
   const latin1 = typeof pdfInput === 'string' ? pdfInput : pdfBytesToLatin1(rawBytes);
   const trimmed = latin1.trim();
   const isPdfHeader = latin1.includes('%PDF-');
-  const looksLikeRawContentStream =
-    !isPdfHeader && /\b(?:m|l|c|re)\b[\s\S]*\b(?:S|s|f|F|B|b)\b/.test(trimmed);
+  const isStructuredText =
+    trimmed.startsWith('{') || trimmed.startsWith('[') || trimmed.startsWith('<');
+  const firstMoveIdx = isPdfHeader || isStructuredText ? -1 : trimmed.search(/\b(?:m|l|c|re)\b/);
+  const hasStrokeOp =
+    firstMoveIdx >= 0 && /\b(?:S|s|f|F|B|b)\b/.test(trimmed.slice(firstMoveIdx));
+  const looksLikeRawContentStream = !isPdfHeader && !isStructuredText && hasStrokeOp;
 
   if (!isPdfHeader && !looksLikeRawContentStream) {
     throw new Error('Invalid PDF file: %PDF- header not found.');

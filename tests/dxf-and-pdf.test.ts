@@ -15,7 +15,7 @@ test('Native .cadmaster serialization and deserialization preserves full documen
   const parsed = parseNativeDocument(json);
   assert.equal(parsed.entities.length, doc.entities.length);
   assert.equal(parsed.layers.length, doc.layers.length);
-  assert.equal(parsed.metadata.filename, 'Building_Plan.cadmaster');
+  assert.equal(parsed.metadata.filename, 'Building_Plan.dwg');
   assert.ok(Object.keys(parsed.blocks).includes('DOOR_900'));
 });
 

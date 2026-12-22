@@ -17,6 +17,11 @@ import type { CadCommandId } from '../../engine/commands';
 import type { StudioWorkspaceId } from './StudioHeader';
 import type { UiThemePreference } from '../../engine/uiTheme';
 import type { RailToolModalId } from '../RailToolsModal';
+import {
+  STUDIO_DOCK_CATALOG,
+  type StudioDockItemId,
+  type StudioLayoutPresetId,
+} from '../../engine/studioDocking';
 
 interface PaletteAction {
   id: string;
@@ -40,6 +45,9 @@ interface StudioPaletteModalProps {
   onOpenPlatformHub: (tab: 'performance' | 'storage' | 'crs' | 'spiral' | 'exchange' | 'diff' | 'macros') => void;
   onFileAction: (action: 'new' | 'open' | 'save' | 'save_cmd' | 'save_as' | 'export_dxf' | 'export_svg' | 'export_pdf' | 'plot') => void;
   onToggleClassicShell: () => void;
+  onToggleDockItem?: (id: StudioDockItemId) => void;
+  onApplyLayoutPreset?: (preset: StudioLayoutPresetId) => void;
+  onResetDockLayout?: () => void;
 }
 
 export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
@@ -54,6 +62,9 @@ export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
   onOpenPlatformHub,
   onFileAction,
   onToggleClassicShell,
+  onToggleDockItem,
+  onApplyLayoutPreset,
+  onResetDockLayout,
 }) => {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -125,8 +136,32 @@ export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
     { id: 'hub-diff', title: 'Revisions & Drawing Diff Compare', group: 'Platform Hub', keywords: 'diff compare revision snapshot history', run: () => onOpenPlatformHub('diff') },
     { id: 'hub-macro', title: 'Custom Shortcuts & Command Macros', group: 'Platform Hub', keywords: 'shortcut hotkey macro automate', run: () => onOpenPlatformHub('macros') },
 
+    ...(onToggleDockItem
+      ? STUDIO_DOCK_CATALOG.map((m) => ({
+          id: `dock-${m.id}`,
+          title: `Toggle ${m.title}`,
+          group: 'Window & Dock',
+          keywords: `dock float panel toolbar palette ${m.title.toLowerCase()} ${m.shortTitle.toLowerCase()}`,
+          run: () => onToggleDockItem(m.id),
+        }))
+      : []),
+    ...(onApplyLayoutPreset
+      ? [
+          { id: 'lay-def', title: 'Layout Preset: Studio Balanced', group: 'Window & Dock', keywords: 'layout preset balanced default', run: () => onApplyLayoutPreset('default') },
+          { id: 'lay-min', title: 'Layout Preset: Focus Canvas', group: 'Window & Dock', keywords: 'layout preset minimal clean focus', run: () => onApplyLayoutPreset('minimal') },
+          { id: 'lay-eng', title: 'Layout Preset: Engineering Suite', group: 'Window & Dock', keywords: 'layout preset engineering civil rail', run: () => onApplyLayoutPreset('engineering') },
+          { id: 'lay-flt', title: 'Layout Preset: Floating Palettes', group: 'Window & Dock', keywords: 'layout preset float windows', run: () => onApplyLayoutPreset('floating') },
+        ]
+      : []),
+    ...(onResetDockLayout
+      ? [
+          { id: 'lay-reset', title: 'Reset Docking Layout to Default', group: 'Window & Dock', keywords: 'reset restore dock layout default', run: onResetDockLayout },
+        ]
+      : []),
+
     { id: 'ui-toggle', title: 'Switch to Classic Menu/Ribbon Layout', group: 'Appearance', keywords: 'classic legacy ribbon menu', run: onToggleClassicShell },
   ], [
+    onApplyLayoutPreset,
     onChangeTheme,
     onChangeWorkspace,
     onExecuteCommand,
@@ -135,7 +170,9 @@ export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
     onOpenPlanProfileSplit,
     onOpenPlatformHub,
     onOpenRailTool,
+    onResetDockLayout,
     onToggleClassicShell,
+    onToggleDockItem,
   ]);
 
   const filtered = useMemo(() => {

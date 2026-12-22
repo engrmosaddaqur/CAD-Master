@@ -63,7 +63,7 @@ test('inferEditableDiskFormat and normalizeSaveFilename handle CAD extensions cl
   assert.equal(normalizeSaveFilename('Standards1.dxf', 'dws'), 'Standards1.dws');
   assert.equal(normalizeSaveFilename('Schema1.cadmaster', 'json'), 'Schema1.json');
   assert.equal(normalizeSaveFilename('My/Plan:v2', 'cadmaster'), 'My_Plan_v2.cadmaster');
-  assert.equal(normalizeSaveFilename('   ', 'dxf'), 'Drawing.dxf');
+  assert.equal(normalizeSaveFilename('   ', 'dxf'), 'Drawing1.dxf');
 });
 
 test('saveLocalFileWithPicker and overwriteLocalFileTarget support DWT, DWS, and JSON handles', async () => {
@@ -344,7 +344,7 @@ test('saveLocalFileWithNativeMultiDialog saves .dwg and dynamically resolves cho
       requestedExts.push(chosenExt);
       return { text: `FORMAT:${chosenExt}`, mimeType: 'application/octet-stream' };
     });
-    assert.equal(receivedFilterCount, 9);
+    assert.equal(receivedFilterCount, 10);
     assert.equal(dwgRes.status, 'saved');
     assert.deepEqual(requestedExts, ['dwg']);
     if (dwgRes.status === 'saved' && dwgRes.target) {

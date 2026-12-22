@@ -457,6 +457,8 @@ test('Capacitor Android native save & overwrite bridge + clean command aliases &
   assert.equal(/\n\s*push\s*:/m.test(ciWf), false);
 
   const releaseWf = fs.readFileSync(path.resolve('.github/workflows/release.yml'), 'utf8');
-  assert.ok(releaseWf.includes('@capacitor/filesystem'));
-  assert.ok(releaseWf.includes('@capacitor/share'));
+  const androidWf = fs.readFileSync(path.resolve('.github/workflows/android-build.yml'), 'utf8');
+  assert.ok(releaseWf.includes('android-build.yml'));
+  assert.ok(androidWf.includes('@capacitor/filesystem'));
+  assert.ok(androidWf.includes('@capacitor/share'));
 });

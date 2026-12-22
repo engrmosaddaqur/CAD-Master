@@ -16,11 +16,17 @@ export const CadBrandLogo: React.FC<{ size?: number; className?: string }> = ({
         aria-hidden="true"
         className={`shrink-0 ${className}`}
       >
-        <rect width="64" height="64" rx="12" fill="#091833" stroke="#38bdf8" strokeWidth="2.5" />
-        <path d="M14 48L32 14L50 48H14Z" stroke="#38bdf8" strokeWidth="3.5" strokeLinejoin="round" />
-        <path d="M32 14V48" stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="4 3" />
-        <circle cx="32" cy="34" r="7" stroke="#f8fafc" strokeWidth="2.5" />
-        <circle cx="32" cy="34" r="2.2" fill="#f59e0b" />
+        <defs>
+          <linearGradient id="cmBrandGrad" x1="12" y1="10" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#2DD4BF" />
+            <stop offset="100%" stopColor="#38BDF8" />
+          </linearGradient>
+        </defs>
+        <rect width="64" height="64" rx="14" fill="#0B111A" />
+        <polygon points="32,11 51,22 51,42 32,53 13,42 13,22" stroke="url(#cmBrandGrad)" strokeWidth="3.2" strokeLinejoin="round" />
+        <path d="M32 11V53M13 22L51 42M51 22L13 42" stroke="#5EEAD4" strokeOpacity="0.4" strokeWidth="1.8" />
+        <path d="M21 28L32 21.5L43 28M13 32L32 42.8L51 32" stroke="url(#cmBrandGrad)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="32" cy="32" r="2.6" fill="#FFFFFF" />
       </svg>
     );
   }
@@ -33,7 +39,7 @@ export const CadBrandLogo: React.FC<{ size?: number; className?: string }> = ({
       draggable={false}
       referrerPolicy="no-referrer"
       onError={() => setImgFailed(true)}
-      className={`rounded-[4px] object-cover shrink-0 shadow-sm ${className}`}
+      className={`rounded-[22%] object-contain shrink-0 ${className}`}
       style={{ width: size, height: size }}
     />
   );

@@ -6,132 +6,136 @@ interface FileIconProps {
 }
 
 /**
- * Original CAD MASTER geometric file badge frame with chamfered corner and colored band.
+ * Shared modern digital CAD MASTER file emblem.
+ * Uses the exact same hexagonal isometric prism identity as the CAD MASTER app icon
+ * so every file format (.cmd, .dwg, .dxf, .dwt, .xml, .svg, .pdf, .csv) feels unified.
  */
 const FileShell: React.FC<{
   size: number;
   className?: string;
   accent: string;
-  bandBg: string;
+  accentAlt: string;
   badgeText: string;
-  children: React.ReactNode;
-}> = ({ size, className = '', accent, bandBg, badgeText, children }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    aria-hidden="true"
-    className={`shrink-0 ${className}`}
-  >
-    {/* Chamfered CAD Sheet Body */}
-    <path
-      d="M5 2.5H14.5L19.5 7.5V20C19.5 20.8284 18.8284 21.5 18 21.5H5C4.17157 21.5 3.5 20.8284 3.5 20V4C3.5 3.17157 4.17157 2.5 5 2.5Z"
-      fill="var(--cm-surface-solid)"
-      stroke={accent}
-      strokeWidth="1.4"
-      strokeLinejoin="round"
-    />
-    {/* Folded Corner */}
-    <path
-      d="M14.2 2.5V7.8H19.5"
-      fill={accent}
-      fillOpacity="0.16"
-      stroke={accent}
-      strokeWidth="1.2"
-      strokeLinejoin="round"
-    />
-    {/* Inner Precision Emblem */}
-    <g>{children}</g>
-    {/* Extension Strip */}
-    <rect x="4.6" y="15.3" width="13.8" height="4.8" rx="1.2" fill={bandBg} />
-    <text
-      x="11.5"
-      y="18.95"
-      textAnchor="middle"
-      fill="#ffffff"
-      fontSize="4.6"
-      fontWeight="700"
-      fontFamily="Plus Jakarta Sans, ui-sans-serif, system-ui, sans-serif"
-      letterSpacing="0.35"
+}> = ({ size, className = '', accent, accentAlt, badgeText }) => {
+  const gradId = `cm_fg_${badgeText}`;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className={`shrink-0 ${className}`}
     >
-      {badgeText}
-    </text>
-  </svg>
-);
+      <defs>
+        <linearGradient id={gradId} x1="6" y1="4" x2="17" y2="15" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={accent} />
+          <stop offset="100%" stopColor={accentAlt} />
+        </linearGradient>
+      </defs>
 
-/** CAD MASTER Native Drawing (.cmd) — Faceted prism emblem */
+      {/* Modern digital obsidian sheet with chamfered top-right fold */}
+      <path
+        d="M5 2H14.2L19.5 7.3V20.2C19.5 21.19 18.69 22 17.7 22H5.3C4.31 22 3.5 21.19 3.5 20.2V3.8C3.5 2.81 4.17 2 5 2Z"
+        fill="#0B111A"
+        stroke={`url(#${gradId})`}
+        strokeWidth="1.25"
+        strokeLinejoin="round"
+      />
+      {/* Corner digital fold */}
+      <path
+        d="M14 2V7.5H19.5"
+        fill={accent}
+        fillOpacity="0.22"
+        stroke={accent}
+        strokeWidth="1.05"
+        strokeLinejoin="round"
+      />
+
+      {/* Unified CAD MASTER digital hexagonal prism emblem */}
+      <polygon
+        points="11.5,5.4 15.8,7.85 15.8,12.75 11.5,15.2 7.2,12.75 7.2,7.85"
+        fill={accent}
+        fillOpacity="0.14"
+        stroke={`url(#${gradId})`}
+        strokeWidth="1.15"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M11.5 5.4V15.2M7.2 7.85L15.8 12.75M15.8 7.85L7.2 12.75"
+        stroke={accentAlt}
+        strokeOpacity="0.45"
+        strokeWidth="0.65"
+      />
+      <path
+        d="M9.1 9.15L11.5 7.75L13.9 9.15M7.2 10.3L11.5 12.75L15.8 10.3"
+        stroke={`url(#${gradId})`}
+        strokeWidth="1.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="11.5" cy="10.3" r="0.95" fill="#FFFFFF" />
+
+      {/* Color-coded digital extension strip */}
+      <rect x="4.8" y="15.8" width="13.4" height="4.8" rx="1.25" fill={`url(#${gradId})`} />
+      <text
+        x="11.5"
+        y="19.35"
+        textAnchor="middle"
+        fill="#FFFFFF"
+        fontSize="4.45"
+        fontWeight="800"
+        fontFamily="Plus Jakarta Sans, ui-sans-serif, system-ui, sans-serif"
+        letterSpacing="0.35"
+      >
+        {badgeText}
+      </text>
+    </svg>
+  );
+};
+
+/** CAD MASTER Native Drawing (.cmd) — Unified digital teal/cyan emblem */
 export const CmdFileIcon: React.FC<FileIconProps> = ({ size = 20, className }) => (
-  <FileShell size={size} className={className} accent="#0d9488" bandBg="#0d9488" badgeText="CMD">
-    <path d="M9.5 6.4L13.1 8.4L11.5 12.6L7.9 10.6L9.5 6.4Z" fill="#0d9488" fillOpacity="0.22" stroke="#0d9488" strokeWidth="1.15" strokeLinejoin="round" />
-    <circle cx="9.5" cy="6.4" r="0.95" fill="#0d9488" />
-    <circle cx="11.5" cy="12.6" r="0.95" fill="#0d9488" />
-  </FileShell>
+  <FileShell size={size} className={className} accent="#14B8A6" accentAlt="#38BDF8" badgeText="CMD" />
 );
 
-/** Default CAD Drawing (.dwg) — Orthogonal precision grid emblem */
+/** Default CAD Drawing (.dwg) — Unified digital indigo/cyan emblem */
 export const DwgFileIcon: React.FC<FileIconProps> = ({ size = 20, className }) => (
-  <FileShell size={size} className={className} accent="#4f46e5" bandBg="#4f46e5" badgeText="DWG">
-    <path d="M7.2 7.2H12.8V12.8H7.2V7.2Z" stroke="#4f46e5" strokeWidth="1.15" strokeLinejoin="round" />
-    <path d="M7.2 10H12.8M10 7.2V12.8" stroke="#4f46e5" strokeWidth="0.9" strokeOpacity="0.7" />
-    <circle cx="12.8" cy="7.2" r="0.95" fill="#4f46e5" />
-  </FileShell>
+  <FileShell size={size} className={className} accent="#38BDF8" accentAlt="#6366F1" badgeText="DWG" />
 );
 
-/** Vector Exchange File (.dxf) — Axis vector emblem */
+/** Vector Exchange File (.dxf) — Unified digital amber/orange emblem */
 export const DxfFileIcon: React.FC<FileIconProps> = ({ size = 20, className }) => (
-  <FileShell size={size} className={className} accent="#d97706" bandBg="#d97706" badgeText="DXF">
-    <path d="M7.4 12.3L10.3 6.8L13.4 11.4" stroke="#d97706" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-    <circle cx="7.4" cy="12.3" r="0.9" fill="#d97706" />
-    <circle cx="10.3" cy="6.8" r="0.9" fill="#d97706" />
-    <circle cx="13.4" cy="11.4" r="0.9" fill="#d97706" />
-  </FileShell>
+  <FileShell size={size} className={className} accent="#F59E0B" accentAlt="#EA580C" badgeText="DXF" />
 );
 
-/** Terrain & Alignment LandXML (.xml) — Contour wave emblem */
+/** Terrain & Alignment LandXML (.xml) — Unified digital emerald/teal emblem */
 export const LandXmlFileIcon: React.FC<FileIconProps> = ({ size = 20, className }) => (
-  <FileShell size={size} className={className} accent="#059669" bandBg="#059669" badgeText="XML">
-    <path d="M6.8 11.4C8.4 7.8 11.1 7.8 12.9 10.6" stroke="#059669" strokeWidth="1.2" strokeLinecap="round" />
-    <path d="M6.8 13C8.6 10.5 11.2 10.5 13.6 12.6" stroke="#059669" strokeWidth="1.05" strokeOpacity="0.65" strokeLinecap="round" />
-  </FileShell>
+  <FileShell size={size} className={className} accent="#10B981" accentAlt="#0D9488" badgeText="XML" />
 );
 
-/** Scalable Vector Sheet (.svg) — Bezier curve emblem */
+/** Scalable Vector Sheet (.svg) — Unified digital violet/fuchsia emblem */
 export const SvgFileIcon: React.FC<FileIconProps> = ({ size = 20, className }) => (
-  <FileShell size={size} className={className} accent="#7c3aed" bandBg="#7c3aed" badgeText="SVG">
-    <path d="M6.8 12.4C8.2 7.2 12.2 13 13.6 7.8" stroke="#7c3aed" strokeWidth="1.2" strokeLinecap="round" />
-    <circle cx="6.8" cy="12.4" r="0.9" fill="#7c3aed" />
-    <circle cx="13.6" cy="7.8" r="0.9" fill="#7c3aed" />
-  </FileShell>
+  <FileShell size={size} className={className} accent="#8B5CF6" accentAlt="#EC4899" badgeText="SVG" />
 );
 
-/** Plotted Engineering Sheet (.pdf) — Crosshair sheet emblem */
+/** Plotted Engineering Sheet (.pdf) — Unified digital rose/red emblem */
 export const PdfFileIcon: React.FC<FileIconProps> = ({ size = 20, className }) => (
-  <FileShell size={size} className={className} accent="#e11d48" bandBg="#e11d48" badgeText="PDF">
-    <rect x="7" y="7" width="6.5" height="5.4" rx="0.8" stroke="#e11d48" strokeWidth="1.15" />
-    <path d="M8.4 9.7H12.1M8.4 11H10.9" stroke="#e11d48" strokeWidth="1" strokeLinecap="round" />
-  </FileShell>
+  <FileShell size={size} className={className} accent="#F43F5E" accentAlt="#DC2626" badgeText="PDF" />
 );
 
-/** Drawing Template (.dwt) — Blueprint frame emblem */
+/** Drawing Template (.dwt) — Unified digital sky/blue emblem */
 export const DwtFileIcon: React.FC<FileIconProps> = ({ size = 20, className }) => (
-  <FileShell size={size} className={className} accent="#0284c7" bandBg="#0284c7" badgeText="DWT">
-    <rect x="7" y="6.8" width="6.4" height="5.8" rx="0.7" fill="#0284c7" fillOpacity="0.18" stroke="#0284c7" strokeWidth="1.1" strokeDasharray="1.8 1.2" />
-  </FileShell>
+  <FileShell size={size} className={className} accent="#38BDF8" accentAlt="#0284C7" badgeText="DWT" />
 );
 
-/** Survey Points / Schedule (.csv) — Point matrix emblem */
+/** Survey Points / Schedule (.csv) — Unified digital cyan/teal emblem */
 export const CsvFileIcon: React.FC<FileIconProps> = ({ size = 20, className }) => (
-  <FileShell size={size} className={className} accent="#0891b2" bandBg="#0891b2" badgeText="CSV">
-    <circle cx="8" cy="8" r="0.95" fill="#0891b2" />
-    <circle cx="11.2" cy="8" r="0.95" fill="#0891b2" />
-    <circle cx="8" cy="11.2" r="0.95" fill="#0891b2" />
-    <circle cx="11.2" cy="11.2" r="0.95" fill="#0891b2" />
-  </FileShell>
+  <FileShell size={size} className={className} accent="#22D3EE" accentAlt="#0D9488" badgeText="CSV" />
 );
 
 /**
- * Automatically returns the matching original CAD MASTER file icon for a filename.
+ * Automatically returns the matching unified modern digital CAD MASTER file icon for a filename.
  */
 export function resolveFileIcon(filename: string, size = 18): React.ReactNode {
   const lower = filename.trim().toLowerCase();
