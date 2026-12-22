@@ -76,6 +76,7 @@ interface StudioMenuBarProps {
   onOpenRailTool: (tab: RailToolModalId) => void;
   onOpenMultiViewport: () => void;
   onOpenPlatformHub: (tab: PlatformHubTab) => void;
+  onOpenPhase1Viewer?: () => void;
   onSwitchClassicShell: () => void;
 }
 
@@ -109,6 +110,7 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
   onOpenRailTool,
   onOpenMultiViewport,
   onOpenPlatformHub,
+  onOpenPhase1Viewer,
   onSwitchClassicShell,
 }) => {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -187,6 +189,12 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
         { id: 'sep-v2', separator: true },
         { id: 'v-perf', label: 'Performance & WebGL2 Hub', onClick: () => onOpenPlatformHub('performance') },
         { id: 'v-store', label: 'IndexedDB & .cmd v2 Storage', onClick: () => onOpenPlatformHub('storage') },
+        ...(onOpenPhase1Viewer
+          ? [
+              { id: 'sep-v3', separator: true },
+              { id: 'v-phase1', label: 'Phase 1 Read-Only Viewer', onClick: onOpenPhase1Viewer },
+            ]
+          : []),
       ],
     },
     {

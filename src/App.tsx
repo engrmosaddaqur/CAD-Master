@@ -466,6 +466,7 @@ import {
   type StudioLayoutPresetId,
 } from './engine/studioDocking';
 import { StudioPaletteModal } from './components/studio/StudioPaletteModal';
+import { CadMasterViewer } from './viewer/ui/CadMasterViewer';
 import {
   StudioPlatformHub,
   type PlatformHubTab,
@@ -2048,6 +2049,13 @@ function CadMasterApp() {
       return saved === 'classic' ? 'classic' : 'studio';
     } catch {
       return 'studio';
+    }
+  });
+  const [viewerOnlyMode, setViewerOnlyMode] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('viewer') === '1';
+    } catch {
+      return false;
     }
   });
   const [themePref, setThemePref] = useState<UiThemePreference>(() => loadThemePreference());
@@ -15298,6 +15306,10 @@ function CadMasterApp() {
     onSubmitCommand: handleCommandLineSubmit,
   };
 
+  if (viewerOnlyMode) {
+    return <CadMasterViewer onExitToStudio={() => setViewerOnlyMode(false)} />;
+  }
+
   return (
     <div className="flex flex-col w-full h-full bg-[var(--cm-bg)] text-[var(--cm-text)] overflow-hidden">
       {/* Hidden File Inputs for Open/Import & DWG->DXF Converter */}
@@ -15401,6 +15413,7 @@ function CadMasterApp() {
             onOpenRailTool={(tab) => setStudioRailToolModal(tab)}
             onOpenMultiViewport={() => setActiveModal('multi_viewport')}
             onOpenPlatformHub={(t) => setStudioPlatformHubTab(t)}
+            onOpenPhase1Viewer={() => setViewerOnlyMode(true)}
             onSwitchClassicShell={() => handleChangeUiShell('classic')}
           />
           <StudioTopDockLane
@@ -19306,6 +19319,7 @@ function CadMasterApp() {
             onToggleDockItem={handleToggleStudioDockItem}
             onApplyLayoutPreset={handleApplyStudioPreset}
             onResetDockLayout={handleResetStudioDockLayout}
+            onOpenPhase1Viewer={() => setViewerOnlyMode(true)}
           />
 
           <StudioPlatformHub

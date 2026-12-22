@@ -48,6 +48,7 @@ interface StudioPaletteModalProps {
   onToggleDockItem?: (id: StudioDockItemId) => void;
   onApplyLayoutPreset?: (preset: StudioLayoutPresetId) => void;
   onResetDockLayout?: () => void;
+  onOpenPhase1Viewer?: () => void;
 }
 
 export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
@@ -65,6 +66,7 @@ export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
   onToggleDockItem,
   onApplyLayoutPreset,
   onResetDockLayout,
+  onOpenPhase1Viewer,
 }) => {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -159,6 +161,18 @@ export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
         ]
       : []),
 
+    ...(onOpenPhase1Viewer
+      ? [
+          {
+            id: 'viewer-phase1',
+            title: 'Open CAD Master Phase 1 Viewer (Read-Only)',
+            group: 'View',
+            keywords: 'viewer phase1 read only dwg dxf snap measure web worker',
+            run: onOpenPhase1Viewer,
+          },
+        ]
+      : []),
+
     { id: 'ui-toggle', title: 'Switch to Classic Menu/Ribbon Layout', group: 'Appearance', keywords: 'classic legacy ribbon menu', run: onToggleClassicShell },
   ], [
     onApplyLayoutPreset,
@@ -167,6 +181,7 @@ export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
     onExecuteCommand,
     onFileAction,
     onOpenCivilStudio,
+    onOpenPhase1Viewer,
     onOpenPlanProfileSplit,
     onOpenPlatformHub,
     onOpenRailTool,
