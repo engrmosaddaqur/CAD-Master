@@ -1,0 +1,216 @@
+name: "Build CAD Master (Android Debug APK & Windows Portable EXE)"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-debug-apk:
+    name: "Android Debug APK (ubuntu-latest)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 (Capacitor 7 requires Node >= 20)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java 21 (Capacitor 7 / AGP 8.7 requires JDK 21)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK 35
+        run: |
+          set -e
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_DIR" ]; then
+            SDK_DIR="$HOME/android-sdk"
+            mkdir -p "$SDK_DIR"
+          fi
+          if [ ! -w "$SDK_DIR" ]; then
+            sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR" || true
+          fi
+
+          mkdir -p "$SDK_DIR/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$SDK_DIR/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_DIR/licenses/android-sdk-preview-license"
+
+          SDKMANAGER="$(find "$SDK_DIR" -path "*cmdline-tools*" -name sdkmanager \( -type f -o -type l \) 2>/dev/null | head -n 1 || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager 2>/dev/null || true)"
+          fi
+          if [ -n "$SDKMANAGER" ] && ! "$SDKMANAGER" --version >/dev/null 2>&1; then
+            SDKMANAGER=""
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            mkdir -p "$SDK_DIR/cmdline-tools"
+            rm -rf "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/cmdline-tools/cmdline-tools"
+            unzip -qo /tmp/cmdline-tools.zip -d "$SDK_DIR/cmdline-tools"
+            mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
+            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+
+          (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+          if [ ! -d "$SDK_DIR/platforms/android-35" ] || [ ! -d "$SDK_DIR/build-tools/35.0.0" ] || [ ! -d "$SDK_DIR/platform-tools" ]; then
+            (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          fi
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies from lockfile
+        run: npm ci --no-audit --no-fund
+
+      - name: Build web app
+        run: |
+          set -e
+          npm run build
+          test -s dist/index.html
+          test -s dist/wasm/libredwg-web.wasm
+
+      - name: Sync Capacitor Android project
+        env:
+          CI: "true"
+        run: |
+          set -e
+          printf 'sdk.dir=%s\n' "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > android/local.properties
+          npx cap sync android
+          test -s android/app/src/main/assets/public/index.html
+          test -s android/app/src/main/assets/public/wasm/libredwg-web.wasm
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          set -e
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Verify debug APK
+        run: |
+          set -e
+          APK_PATH="$(find android/app/build/outputs/apk/debug -name "*.apk" -type f | head -n 1 || true)"
+          if [ -z "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
+            echo "Debug APK not found!" >&2
+            find android/app/build/outputs -maxdepth 4 2>/dev/null || true
+            exit 1
+          fi
+          cp "$APK_PATH" CAD-Master-Debug.apk
+          ls -lh CAD-Master-Debug.apk
+          sha256sum CAD-Master-Debug.apk
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CAD-Master-Android-Debug-APK
+          if-no-files-found: error
+          retention-days: 30
+          path: CAD-Master-Debug.apk
+
+  windows-portable-exe:
+    name: "Windows Portable EXE (windows-latest)"
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies from lockfile
+        shell: pwsh
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build web app & verify offline WASM + icon
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "dist/index.html")) { throw "Missing dist/index.html" }
+          if (-not (Test-Path "dist/wasm/libredwg-web.wasm")) { throw "Missing dist/wasm/libredwg-web.wasm" }
+          if (-not (Test-Path "assets/icons/icon.ico") -or ((Get-Item "assets/icons/icon.ico").Length -le 0)) {
+            throw "Missing or empty assets/icons/icon.ico"
+          }
+
+      - name: Prepare winCodeSign cache (skip macOS symlinks)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ebCache = Join-Path $env:RUNNER_TEMP "electron-builder-cache"
+          New-Item -ItemType Directory -Force -Path $ebCache | Out-Null
+          "ELECTRON_BUILDER_CACHE=$ebCache" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          $targetDir = Join-Path $ebCache "winCodeSign\winCodeSign-2.6.0"
+          if (-not (Test-Path (Join-Path $targetDir "rcedit-x64.exe"))) {
+            New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+            $archive = Join-Path $env:RUNNER_TEMP "winCodeSign-2.6.0.7z"
+            Invoke-WebRequest -Uri "https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z" -OutFile $archive
+            $sevenZip = Join-Path $PWD "node_modules\7zip-bin\win\x64\7za.exe"
+            if (-not (Test-Path $sevenZip)) { $sevenZip = "C:\Program Files\7-Zip\7z.exe" }
+            if (-not (Test-Path $sevenZip)) { $sevenZip = "7z" }
+            & $sevenZip x $archive "-o$targetDir" "-xr!darwin" -y
+            if ($LASTEXITCODE -ne 0) { throw "7z extraction failed with exit code $LASTEXITCODE" }
+            if (-not (Test-Path (Join-Path $targetDir "rcedit-x64.exe"))) {
+              throw "winCodeSign cache extraction failed: missing rcedit-x64.exe"
+            }
+          }
+
+      - name: Build Windows portable EXE
+        shell: pwsh
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: "true"
+        run: |
+          if ($env:WIN_CSC_LINK -and $env:WIN_CSC_KEY_PASSWORD) {
+            $env:CSC_LINK = $env:WIN_CSC_LINK
+            $env:CSC_KEY_PASSWORD = $env:WIN_CSC_KEY_PASSWORD
+            Write-Host "Using Authenticode code-signing certificate."
+          } else {
+            Write-Host "No WIN_CSC_* secrets configured; building unsigned portable EXE."
+          }
+          npx electron-builder --win portable --x64 --config electron-builder.yml --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify portable EXE
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $portable = "release/windows/CAD-Master-Portable.exe"
+          if (-not (Test-Path $portable) -or ((Get-Item $portable).Length -le 0)) {
+            throw "Missing or empty $portable"
+          }
+          Get-Item $portable | Select-Object Name, Length
+          Get-FileHash -Algorithm SHA256 $portable
+
+      - name: Upload Windows portable EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CAD-Master-Windows-Portable-EXE
+          if-no-files-found: error
+          retention-days: 30
+          path: release/windows/CAD-Master-Portable.exe

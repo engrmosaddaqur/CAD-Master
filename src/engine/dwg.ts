@@ -64,8 +64,14 @@ function getCandidateWasmDirs(): string[] {
   } catch {
     // Ignore malformed base URL
   }
+  try {
+    const parentResolved = new URL('../wasm', loc.href).href.replace(/\/$/, '');
+    candidates.push(parentResolved);
+  } catch {
+    // Ignore malformed parent URL
+  }
   if (loc.protocol === 'file:') {
-    candidates.push('./wasm', 'wasm');
+    candidates.push('./wasm', '../wasm', 'wasm');
   } else {
     candidates.push('/wasm', './wasm');
   }
@@ -82,7 +88,7 @@ export async function getLibreDwg(): Promise<LibreDwgEx> {
         try {
           if (loc && loc.protocol !== 'file:') {
             const probe = await fetch(`${dir}/libredwg-web.wasm`, { method: 'HEAD' }).catch(() => null);
-            if (probe && !probe.ok) continue;
+            if (probe && probe.status === 404) continue;
           }
           return await LibreDwg.create(dir);
         } catch (err) {

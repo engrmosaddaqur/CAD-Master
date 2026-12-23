@@ -192,7 +192,7 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
         ...(onOpenPhase1Viewer
           ? [
               { id: 'sep-v3', separator: true },
-              { id: 'v-phase1', label: 'Phase 1 Read-Only Viewer', onClick: onOpenPhase1Viewer },
+              { id: 'v-phase1', label: 'CAD Master 2D Viewer (Read-Only)', onClick: onOpenPhase1Viewer },
             ]
           : []),
       ],

@@ -1,6 +1,95 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol } = require('electron');
 const fs = require('fs');
 const path = require('path');
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'app',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true,
+    },
+  },
+]);
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.cjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+};
+
+function registerAppProtocol() {
+  const distRoot = path.resolve(__dirname, '..', 'dist');
+  protocol.handle('app', async (request) => {
+    try {
+      const reqUrl = new URL(request.url);
+      let reqPath = decodeURIComponent(reqUrl.pathname || '/');
+      if (reqPath === '/' || reqPath === '') reqPath = '/index.html';
+
+      let filePath = path.resolve(distRoot, '.' + reqPath);
+      if (filePath !== distRoot && !filePath.startsWith(distRoot + path.sep)) {
+        return new Response('Forbidden', { status: 403 });
+      }
+
+      let stat = null;
+      try {
+        stat = await fs.promises.stat(filePath);
+      } catch {
+        stat = null;
+      }
+
+      if (!stat || stat.isDirectory()) {
+        if (!path.extname(reqPath)) {
+          filePath = path.join(distRoot, 'index.html');
+          try {
+            stat = await fs.promises.stat(filePath);
+          } catch {
+            return new Response('Not Found', { status: 404 });
+          }
+        } else {
+          return new Response('Not Found', { status: 404 });
+        }
+      }
+
+      const ext = path.extname(filePath).toLowerCase();
+      const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+      const headers = {
+        'Content-Type': contentType,
+        'Content-Length': String(stat.size),
+        'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
+      };
+
+      if (request.method === 'HEAD') {
+        return new Response(null, { status: 200, headers });
+      }
+
+      const data = await fs.promises.readFile(filePath);
+      return new Response(data, { status: 200, headers });
+    } catch (err) {
+      return new Response(err && err.message ? err.message : 'Internal Error', { status: 500 });
+    }
+  });
+}
 
 let mainWindow = null;
 
@@ -25,7 +114,7 @@ function createWindow() {
   if (process.env.NODE_ENV === 'development') {
     mainWindow.loadURL('http://localhost:3000');
   } else {
-    mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+    mainWindow.loadURL('app://cadmaster/index.html');
   }
 }
 
@@ -105,6 +194,9 @@ ipcMain.handle('fs:write-file', async (_event, payload) => {
 });
 
 app.whenReady().then(() => {
+  if (process.env.NODE_ENV !== 'development') {
+    registerAppProtocol();
+  }
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

@@ -165,7 +165,7 @@ export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
       ? [
           {
             id: 'viewer-phase1',
-            title: 'Open CAD Master Phase 1 Viewer (Read-Only)',
+            title: 'Open CAD Master 2D Viewer (Read-Only)',
             group: 'View',
             keywords: 'viewer phase1 read only dwg dxf snap measure web worker',
             run: onOpenPhase1Viewer,
