@@ -47,7 +47,22 @@ export interface StudioDockItemState {
   width: number;
   height: number;
   sizeWeight?: number;
+  lastDock?: Exclude<StudioDockZone, 'float'>;
+  autoHide?: boolean;
+  tabGroupId?: string;
+  tabOrder?: number;
+  isActiveTab?: boolean;
   zIndex: number;
+}
+
+export interface StudioDockSlot {
+  key: string;
+  groupId?: string;
+  itemIds: StudioDockItemId[];
+  activeId: StudioDockItemId;
+  isGroup: boolean;
+  order: number;
+  sizeWeight: number;
 }
 
 export interface StudioDockLayoutState {
@@ -126,18 +141,18 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
     minHeight: 36,
   },
 
-  // Individual Panels & Palettes
+  // Individual Panels & Palettes (all support 4-side docking + float)
   {
     id: 'panel_properties',
     title: 'Properties Inspector',
     shortTitle: 'Properties',
     kind: 'panel',
     description: 'Selected object layer, stroke color, lineweight, and transforms',
-    allowedDocks: ['left', 'right', 'float'],
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
     defaultWidth: 276,
     defaultHeight: 360,
     minWidth: 220,
-    minHeight: 160,
+    minHeight: 140,
   },
   {
     id: 'panel_layers',
@@ -145,11 +160,11 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
     shortTitle: 'Layers',
     kind: 'palette',
     description: 'Manage drawing layers, active layer, visibility, and lock state',
-    allowedDocks: ['left', 'right', 'float'],
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
     defaultWidth: 276,
     defaultHeight: 320,
     minWidth: 220,
-    minHeight: 160,
+    minHeight: 140,
   },
   {
     id: 'panel_blocks',
@@ -157,11 +172,11 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
     shortTitle: 'Blocks',
     kind: 'palette',
     description: 'Browse, insert, create, and import reusable drawing blocks',
-    allowedDocks: ['left', 'right', 'float'],
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
     defaultWidth: 268,
     defaultHeight: 300,
     minWidth: 210,
-    minHeight: 150,
+    minHeight: 140,
   },
   {
     id: 'panel_actions',
@@ -169,11 +184,11 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
     shortTitle: 'Tools',
     kind: 'panel',
     description: 'Searchable Draw, Modify, Dimension, Annotation, Hatch, Measure, and Engineering tools',
-    allowedDocks: ['left', 'right', 'float'],
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
     defaultWidth: 248,
     defaultHeight: 340,
     minWidth: 200,
-    minHeight: 160,
+    minHeight: 140,
   },
   {
     id: 'panel_drawings',
@@ -181,11 +196,11 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
     shortTitle: 'Projects',
     kind: 'panel',
     description: 'New/open/save drawings, templates, open tabs, and model/paper sheets',
-    allowedDocks: ['left', 'right', 'bottom', 'float'],
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
     defaultWidth: 248,
     defaultHeight: 220,
     minWidth: 200,
-    minHeight: 130,
+    minHeight: 120,
   },
   {
     id: 'panel_command',
@@ -193,11 +208,11 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
     shortTitle: 'Console',
     kind: 'panel',
     description: 'Direct command input, aliases, prompt history, and feedback log',
-    allowedDocks: ['bottom', 'top', 'left', 'right', 'float'],
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
     defaultWidth: 520,
-    defaultHeight: 96,
+    defaultHeight: 112,
     minWidth: 260,
-    minHeight: 48,
+    minHeight: 58,
   },
   {
     id: 'panel_platform',
@@ -205,11 +220,11 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
     shortTitle: 'Platform',
     kind: 'palette',
     description: 'Performance, IndexedDB/.cmd v2, CRS/GIS, Spirals, Diff, and Macros',
-    allowedDocks: ['left', 'right', 'float'],
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
     defaultWidth: 260,
     defaultHeight: 280,
     minWidth: 210,
-    minHeight: 150,
+    minHeight: 140,
   },
 ];
 
@@ -287,6 +302,9 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
       floatY: 120,
       width: 268,
       height: 360,
+      tabGroupId: 'grp_right_inspector',
+      tabOrder: 0,
+      isActiveTab: true,
       zIndex: 30,
     },
     panel_layers: {
@@ -294,10 +312,13 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
       dock: 'right',
       order: 1,
       collapsed: false,
-      floatX: 850,
-      floatY: 160,
+      floatX: 820,
+      floatY: 120,
       width: 268,
-      height: 300,
+      height: 360,
+      tabGroupId: 'grp_right_inspector',
+      tabOrder: 1,
+      isActiveTab: false,
       zIndex: 31,
     },
     panel_blocks: {
@@ -403,10 +424,16 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
     baseItems.panel_properties.visible = true;
     baseItems.panel_properties.floatX = 760;
     baseItems.panel_properties.floatY = 18;
+    baseItems.panel_properties.tabGroupId = undefined;
+    baseItems.panel_properties.tabOrder = undefined;
+    baseItems.panel_properties.isActiveTab = undefined;
     baseItems.panel_layers.dock = 'float';
     baseItems.panel_layers.visible = true;
     baseItems.panel_layers.floatX = 760;
     baseItems.panel_layers.floatY = 394;
+    baseItems.panel_layers.tabGroupId = undefined;
+    baseItems.panel_layers.tabOrder = undefined;
+    baseItems.panel_layers.isActiveTab = undefined;
     baseItems.panel_command.dock = 'bottom';
     baseItems.panel_command.visible = true;
   }
@@ -468,6 +495,53 @@ export function bringItemToFront(
   };
 }
 
+function cleanupSingletonTabGroups(
+  items: Record<StudioDockItemId, StudioDockItemState>
+): Record<StudioDockItemId, StudioDockItemState> {
+  const counts = new Map<string, StudioDockItemId[]>();
+  for (const id of ALL_STUDIO_DOCK_IDS) {
+    const item = items[id];
+    if (!item || !item.visible || item.autoHide || !item.tabGroupId) continue;
+    const key = `${item.dock}::${item.tabGroupId}`;
+    const list = counts.get(key) || [];
+    list.push(id);
+    counts.set(key, list);
+  }
+  const next = { ...items };
+  for (const [, memberIds] of counts.entries()) {
+    if (memberIds.length === 1) {
+      const only = memberIds[0];
+      next[only] = {
+        ...next[only],
+        tabGroupId: undefined,
+        tabOrder: undefined,
+        isActiveTab: undefined,
+      };
+    } else if (memberIds.length > 1) {
+      const sorted = [...memberIds].sort(
+        (a, b) => (next[a].tabOrder ?? next[a].order ?? 0) - (next[b].tabOrder ?? next[b].order ?? 0)
+      );
+      const hasActive = sorted.some((id) => next[id].isActiveTab);
+      sorted.forEach((id, idx) => {
+        next[id] = {
+          ...next[id],
+          tabOrder: idx,
+          isActiveTab: hasActive ? Boolean(next[id].isActiveTab) : idx === 0,
+        };
+      });
+    }
+  }
+  return next;
+}
+
+export function getActiveTabId(
+  layout: StudioDockLayoutState,
+  itemIds: StudioDockItemId[]
+): StudioDockItemId {
+  const active = itemIds.find((id) => layout.items[id]?.isActiveTab);
+  return active || itemIds[0];
+}
+
 export function toggleDockItemVisibility(
   layout: StudioDockLayoutState,
   id: StudioDockItemId
@@ -475,17 +549,28 @@ export function toggleDockItemVisibility(
   const item = layout.items[id];
   const nextVisible = !item.visible;
   const max = getMaxZIndex(layout);
+  let nextItems: Record<StudioDockItemId, StudioDockItemState> = {
+    ...layout.items,
+    [id]: {
+      ...item,
+      visible: nextVisible,
+      collapsed: nextVisible ? false : item.collapsed,
+      ...(nextVisible && item.tabGroupId ? { isActiveTab: true } : {}),
+      ...(!nextVisible ? { tabGroupId: undefined, tabOrder: undefined, isActiveTab: undefined } : {}),
+      zIndex: nextVisible ? max + 1 : item.zIndex,
+    },
+  };
+  if (nextVisible && item.tabGroupId) {
+    for (const otherId of ALL_STUDIO_DOCK_IDS) {
+      if (otherId !== id && nextItems[otherId].tabGroupId === item.tabGroupId) {
+        nextItems[otherId] = { ...nextItems[otherId], isActiveTab: false };
+      }
+    }
+  }
+  nextItems = cleanupSingletonTabGroups(nextItems);
   return {
     ...layout,
-    items: {
-      ...layout.items,
-      [id]: {
-        ...item,
-        visible: nextVisible,
-        collapsed: nextVisible ? false : item.collapsed,
-        zIndex: nextVisible ? max + 1 : item.zIndex,
-      },
-    },
+    items: nextItems,
   };
 }
 
@@ -493,36 +578,366 @@ export function moveDockItem(
   layout: StudioDockLayoutState,
   id: StudioDockItemId,
   targetDock: StudioDockZone,
-  floatPos?: { x: number; y: number }
+  floatPos?: { x: number; y: number },
+  insertIndex?: number
 ): StudioDockLayoutState {
   const meta = STUDIO_DOCK_META_MAP[id];
   if (!meta.allowedDocks.includes(targetDock)) {
     return layout;
   }
   const current = layout.items[id];
-  const siblingsInTarget = ALL_STUDIO_DOCK_IDS.filter(
-    (otherId) => otherId !== id && layout.items[otherId].dock === targetDock
-  );
-  const nextOrder =
-    targetDock === current.dock
-      ? current.order
-      : siblingsInTarget.reduce((max, sid) => Math.max(max, layout.items[sid].order + 1), 0);
   const maxZ = getMaxZIndex(layout);
+  const nextLastDock: Exclude<StudioDockZone, 'float'> | undefined =
+    targetDock !== 'float'
+      ? targetDock
+      : current.dock !== 'float'
+        ? current.dock
+        : current.lastDock;
+
+  let nextItems: Record<StudioDockItemId, StudioDockItemState> = {
+    ...layout.items,
+    [id]: {
+      ...current,
+      visible: true,
+      dock: targetDock,
+      collapsed: false,
+      autoHide: targetDock === 'float' ? false : current.autoHide,
+      tabGroupId: undefined,
+      tabOrder: undefined,
+      isActiveTab: undefined,
+      lastDock: nextLastDock,
+      floatX: floatPos ? Math.round(floatPos.x) : current.floatX,
+      floatY: floatPos ? Math.round(floatPos.y) : current.floatY,
+      zIndex: maxZ + 1,
+    },
+  };
+
+  if (targetDock !== 'float') {
+    const siblings = ALL_STUDIO_DOCK_IDS.filter(
+      (otherId) => otherId !== id && nextItems[otherId].dock === targetDock && nextItems[otherId].visible
+    ).sort((a, b) => (nextItems[a].order ?? 0) - (nextItems[b].order ?? 0));
+
+    const safeIdx =
+      insertIndex !== undefined && Number.isFinite(insertIndex)
+        ? Math.max(0, Math.min(siblings.length, Math.round(insertIndex)))
+        : siblings.length;
+    const ordered = [...siblings.slice(0, safeIdx), id, ...siblings.slice(safeIdx)];
+    ordered.forEach((sid, idx) => {
+      nextItems[sid] = { ...nextItems[sid], order: idx };
+    });
+  }
+
+  nextItems = cleanupSingletonTabGroups(nextItems);
+
   return {
     ...layout,
-    items: {
-      ...layout.items,
-      [id]: {
-        ...current,
-        visible: true,
-        dock: targetDock,
-        order: nextOrder,
-        collapsed: false,
-        floatX: floatPos ? Math.round(floatPos.x) : current.floatX,
-        floatY: floatPos ? Math.round(floatPos.y) : current.floatY,
-        zIndex: maxZ + 1,
-      },
+    items: nextItems,
+  };
+}
+
+/**
+ * Group a panel/palette as a tab inside another panel/palette's container (docked or floating).
+ */
+export function groupPanelAsTab(
+  layout: StudioDockLayoutState,
+  draggedId: StudioDockItemId,
+  targetId: StudioDockItemId,
+  insertTabIndex?: number
+): StudioDockLayoutState {
+  if (draggedId === targetId) return layout;
+  const draggedMeta = STUDIO_DOCK_META_MAP[draggedId];
+  const targetMeta = STUDIO_DOCK_META_MAP[targetId];
+  if (draggedMeta.kind === 'toolbar' || targetMeta.kind === 'toolbar') return layout;
+
+  const target = layout.items[targetId];
+  const dragged = layout.items[draggedId];
+  const maxZ = getMaxZIndex(layout);
+  const groupId = target.tabGroupId || `tabgrp_${targetId}`;
+  const isTargetFloat = target.dock === 'float';
+
+  const existingMembers = ALL_STUDIO_DOCK_IDS.filter(
+    (id) =>
+      id !== draggedId &&
+      layout.items[id].visible &&
+      !layout.items[id].autoHide &&
+      layout.items[id].dock === target.dock &&
+      (layout.items[id].tabGroupId === groupId || id === targetId)
+  ).sort(
+    (a, b) =>
+      (layout.items[a].tabOrder ?? layout.items[a].order ?? 0) -
+      (layout.items[b].tabOrder ?? layout.items[b].order ?? 0)
+  );
+
+  const safeIdx =
+    insertTabIndex !== undefined && Number.isFinite(insertTabIndex)
+      ? Math.max(0, Math.min(existingMembers.length, Math.round(insertTabIndex)))
+      : existingMembers.length;
+
+  const newOrder = [...existingMembers.slice(0, safeIdx), draggedId, ...existingMembers.slice(safeIdx)];
+  const baseOrder = Math.min(...existingMembers.map((id) => layout.items[id].order ?? 0));
+
+  let nextItems: Record<StudioDockItemId, StudioDockItemState> = { ...layout.items };
+  newOrder.forEach((id, idx) => {
+    const prev = nextItems[id];
+    const isDragged = id === draggedId;
+    nextItems[id] = {
+      ...prev,
+      visible: true,
+      dock: target.dock,
+      autoHide: false,
+      collapsed: target.collapsed,
+      lastDock: target.dock !== 'float' ? target.dock : prev.lastDock || (dragged.dock !== 'float' ? dragged.dock : undefined),
+      tabGroupId: groupId,
+      tabOrder: idx,
+      isActiveTab: isDragged,
+      order: baseOrder,
+      sizeWeight: target.sizeWeight ?? prev.sizeWeight ?? 1,
+      ...(isTargetFloat
+        ? {
+            floatX: target.floatX,
+            floatY: target.floatY,
+            width: Math.max(target.width, draggedMeta.minWidth),
+            height: Math.max(target.height, draggedMeta.minHeight),
+            zIndex: maxZ + 1,
+          }
+        : {}),
+    };
+  });
+
+  nextItems = cleanupSingletonTabGroups(nextItems);
+  return {
+    ...layout,
+    items: nextItems,
+  };
+}
+
+/**
+ * Reorder tabs within an existing tab group.
+ */
+export function reorderTabInGroup(
+  layout: StudioDockLayoutState,
+  draggedId: StudioDockItemId,
+  groupId: string,
+  targetIndex: number
+): StudioDockLayoutState {
+  const members = ALL_STUDIO_DOCK_IDS.filter(
+    (id) =>
+      layout.items[id].visible &&
+      !layout.items[id].autoHide &&
+      layout.items[id].tabGroupId === groupId &&
+      layout.items[id].dock === layout.items[draggedId].dock
+  ).sort(
+    (a, b) =>
+      (layout.items[a].tabOrder ?? layout.items[a].order ?? 0) -
+      (layout.items[b].tabOrder ?? layout.items[b].order ?? 0)
+  );
+  if (!members.includes(draggedId) || members.length < 2) return layout;
+
+  const without = members.filter((id) => id !== draggedId);
+  const safeIdx = Math.max(0, Math.min(without.length, Math.round(targetIndex)));
+  const reordered = [...without.slice(0, safeIdx), draggedId, ...without.slice(safeIdx)];
+
+  const nextItems = { ...layout.items };
+  reordered.forEach((id, idx) => {
+    nextItems[id] = {
+      ...nextItems[id],
+      tabOrder: idx,
+      isActiveTab: id === draggedId,
+    };
+  });
+  return { ...layout, items: nextItems };
+}
+
+/**
+ * Detach a single tab from its group and dock or float it independently.
+ */
+export function detachTabFromGroup(
+  layout: StudioDockLayoutState,
+  tabId: StudioDockItemId,
+  targetDock: StudioDockZone,
+  floatPos?: { x: number; y: number },
+  insertIndex?: number
+): StudioDockLayoutState {
+  return moveDockItem(layout, tabId, targetDock, floatPos, insertIndex);
+}
+
+/**
+ * Switch the active visible tab inside a tabbed panel group (and bring floating groups forward).
+ */
+export function setActiveTabInGroup(
+  layout: StudioDockLayoutState,
+  groupId: string,
+  tabId: StudioDockItemId
+): StudioDockLayoutState {
+  const target = layout.items[tabId];
+  if (!target || target.tabGroupId !== groupId) return layout;
+  const maxZ = getMaxZIndex(layout);
+  const nextItems = { ...layout.items };
+  for (const id of ALL_STUDIO_DOCK_IDS) {
+    const it = nextItems[id];
+    if (it.tabGroupId === groupId && it.dock === target.dock) {
+      nextItems[id] = {
+        ...it,
+        isActiveTab: id === tabId,
+        ...(target.dock === 'float' ? { zIndex: maxZ + 1 } : {}),
+      };
+    }
+  }
+  return { ...layout, items: nextItems };
+}
+
+/**
+ * Move an entire tab group together to a new dock zone or floating coordinates.
+ */
+export function moveDockGroup(
+  layout: StudioDockLayoutState,
+  itemIds: StudioDockItemId[],
+  targetDock: StudioDockZone,
+  floatPos?: { x: number; y: number },
+  insertIndex?: number
+): StudioDockLayoutState {
+  const validIds = itemIds.filter((id) => STUDIO_DOCK_META_MAP[id].allowedDocks.includes(targetDock));
+  if (validIds.length === 0) return layout;
+  if (validIds.length === 1) {
+    return moveDockItem(layout, validIds[0], targetDock, floatPos, insertIndex);
+  }
+  const activeId = getActiveTabId(layout, validIds);
+  const first = layout.items[activeId];
+  const groupId = first.tabGroupId || `tabgrp_${activeId}`;
+  const maxZ = getMaxZIndex(layout);
+  const nextLastDock: Exclude<StudioDockZone, 'float'> | undefined =
+    targetDock !== 'float'
+      ? targetDock
+      : first.dock !== 'float'
+        ? first.dock
+        : first.lastDock;
+
+  const nextItems = { ...layout.items };
+  validIds.forEach((id, idx) => {
+    const prev = nextItems[id];
+    nextItems[id] = {
+      ...prev,
+      visible: true,
+      dock: targetDock,
+      collapsed: false,
+      autoHide: false,
+      lastDock: nextLastDock,
+      tabGroupId: groupId,
+      tabOrder: prev.tabOrder ?? idx,
+      isActiveTab: id === activeId,
+      floatX: floatPos ? Math.round(floatPos.x) : prev.floatX,
+      floatY: floatPos ? Math.round(floatPos.y) : prev.floatY,
+      zIndex: maxZ + 1,
+    };
+  });
+
+  if (targetDock !== 'float') {
+    const idSet = new Set(validIds);
+    const otherSlots = getPinnedSlotsInDockZone({ ...layout, items: nextItems }, targetDock).filter(
+      (s) => !s.itemIds.some((id) => idSet.has(id))
+    );
+    const safeIdx =
+      insertIndex !== undefined && Number.isFinite(insertIndex)
+        ? Math.max(0, Math.min(otherSlots.length, Math.round(insertIndex)))
+        : otherSlots.length;
+    const mergedOrder: StudioDockItemId[][] = [
+      ...otherSlots.slice(0, safeIdx).map((s) => s.itemIds),
+      validIds,
+      ...otherSlots.slice(safeIdx).map((s) => s.itemIds),
+    ];
+    let ord = 0;
+    mergedOrder.forEach((slotIds) => {
+      slotIds.forEach((sid) => {
+        nextItems[sid] = { ...nextItems[sid], order: ord };
+      });
+      ord += 1;
+    });
+  }
+
+  return { ...layout, items: nextItems };
+}
+
+/**
+ * Hide all panels inside a tab group.
+ */
+export function closeDockGroup(
+  layout: StudioDockLayoutState,
+  itemIds: StudioDockItemId[]
+): StudioDockLayoutState {
+  const nextItems = { ...layout.items };
+  for (const id of itemIds) {
+    nextItems[id] = {
+      ...nextItems[id],
+      visible: false,
+      tabGroupId: undefined,
+      tabOrder: undefined,
+      isActiveTab: undefined,
+    };
+  }
+  return { ...layout, items: cleanupSingletonTabGroups(nextItems) };
+}
+
+/**
+ * Apply shared bounds/collapse/zIndex updates across all panels in a tab group.
+ */
+export function updateGroupBounds(
+  layout: StudioDockLayoutState,
+  itemIds: StudioDockItemId[],
+  patch: Partial<Pick<StudioDockItemState, 'floatX' | 'floatY' | 'width' | 'height' | 'collapsed' | 'zIndex'>>
+): StudioDockLayoutState {
+  const nextItems = { ...layout.items };
+  for (const id of itemIds) {
+    nextItems[id] = {
+      ...nextItems[id],
+      ...patch,
+    };
+  }
+  return { ...layout, items: nextItems };
+}
+
+/**
+ * Toggle a panel/toolbar between floating and its last docked edge.
+ */
+export function toggleDockFloat(
+  layout: StudioDockLayoutState,
+  id: StudioDockItemId,
+  floatPos?: { x: number; y: number }
+): StudioDockLayoutState {
+  const item = layout.items[id];
+  if (item.dock === 'float') {
+    const fallbackEdge: Exclude<StudioDockZone, 'float'> =
+      item.lastDock || createDefaultDockLayout('default').items[id].dock === 'float'
+        ? item.lastDock || 'right'
+        : (createDefaultDockLayout('default').items[id].dock as Exclude<StudioDockZone, 'float'>);
+    return moveDockItem(layout, id, fallbackEdge);
+  }
+  return moveDockItem(layout, id, 'float', floatPos);
+}
+
+/**
+ * Toggle a docked panel/palette between pinned and auto-hide edge tab mode.
+ */
+export function toggleDockAutoHide(
+  layout: StudioDockLayoutState,
+  id: StudioDockItemId
+): StudioDockLayoutState {
+  const meta = STUDIO_DOCK_META_MAP[id];
+  const item = layout.items[id];
+  if (meta.kind === 'toolbar' || item.dock === 'float') return layout;
+  const nextAutoHide = !item.autoHide;
+  let nextItems: Record<StudioDockItemId, StudioDockItemState> = {
+    ...layout.items,
+    [id]: {
+      ...item,
+      autoHide: nextAutoHide,
+      collapsed: nextAutoHide ? false : item.collapsed,
+      ...(nextAutoHide ? { tabGroupId: undefined, tabOrder: undefined, isActiveTab: undefined } : {}),
     },
+  };
+  nextItems = cleanupSingletonTabGroups(nextItems);
+  return {
+    ...layout,
+    items: nextItems,
   };
 }
 
@@ -540,6 +955,108 @@ export function updateDockItem(
         ...patch,
       },
     },
+  };
+}
+
+export const STUDIO_RAIL_LIMITS: Record<
+  Exclude<StudioDockZone, 'float'>,
+  { min: number; max: number; label: string }
+> = {
+  left: { min: 190, max: 520, label: 'Left Dock Width' },
+  right: { min: 200, max: 540, label: 'Right Dock Width' },
+  top: { min: 72, max: 340, label: 'Top Dock Height' },
+  bottom: { min: 58, max: 420, label: 'Bottom Dock Height' },
+};
+
+/**
+ * Clamp and update an outer dock rail dimension (px).
+ */
+export function setDockRailSize(
+  layout: StudioDockLayoutState,
+  rail: Exclude<StudioDockZone, 'float'>,
+  px: number
+): StudioDockLayoutState {
+  if (!Number.isFinite(px)) return layout;
+  const { min, max } = STUDIO_RAIL_LIMITS[rail];
+  const next = Math.round(Math.max(min, Math.min(max, px)));
+  if (rail === 'left') return { ...layout, leftRailWidth: next };
+  if (rail === 'right') return { ...layout, rightRailWidth: next };
+  if (rail === 'top') return { ...layout, topRailHeight: next };
+  return { ...layout, bottomRailHeight: next };
+}
+
+/**
+ * Set exact dimensions (and optional floating position) for a panel or its tab group.
+ */
+export function setDockItemDimensions(
+  layout: StudioDockLayoutState,
+  id: StudioDockItemId,
+  patch: { width?: number; height?: number; floatX?: number; floatY?: number; sizeWeight?: number },
+  groupItemIds?: StudioDockItemId[]
+): StudioDockLayoutState {
+  const meta = STUDIO_DOCK_META_MAP[id];
+  const nextW =
+    patch.width !== undefined && Number.isFinite(patch.width)
+      ? Math.round(Math.max(meta.minWidth, Math.min(960, patch.width)))
+      : undefined;
+  const nextH =
+    patch.height !== undefined && Number.isFinite(patch.height)
+      ? Math.round(Math.max(meta.minHeight, Math.min(860, patch.height)))
+      : undefined;
+  const nextFX =
+    patch.floatX !== undefined && Number.isFinite(patch.floatX)
+      ? Math.round(Math.max(8, patch.floatX))
+      : undefined;
+  const nextFY =
+    patch.floatY !== undefined && Number.isFinite(patch.floatY)
+      ? Math.round(Math.max(8, patch.floatY))
+      : undefined;
+  const nextWeight =
+    patch.sizeWeight !== undefined && Number.isFinite(patch.sizeWeight)
+      ? Math.max(0.25, Math.min(4.5, Number(patch.sizeWeight.toFixed(2))))
+      : undefined;
+
+  const targetIds =
+    groupItemIds && groupItemIds.length > 0 ? groupItemIds : [id];
+  const nextItems = { ...layout.items };
+  for (const tid of targetIds) {
+    const prev = nextItems[tid];
+    nextItems[tid] = {
+      ...prev,
+      ...(nextW !== undefined ? { width: nextW } : {}),
+      ...(nextH !== undefined ? { height: nextH } : {}),
+      ...(nextFX !== undefined ? { floatX: nextFX } : {}),
+      ...(nextFY !== undefined ? { floatY: nextFY } : {}),
+      ...(nextWeight !== undefined ? { sizeWeight: nextWeight } : {}),
+    };
+  }
+  return { ...layout, items: nextItems };
+}
+
+/**
+ * Reset all rail sizes, split weights, and panel widths/heights to defaults
+ * while preserving current dock positions, tab groups, and visibility.
+ */
+export function resetAllDockDimensions(
+  layout: StudioDockLayoutState
+): StudioDockLayoutState {
+  const def = createDefaultDockLayout('default');
+  const nextItems = { ...layout.items };
+  for (const id of ALL_STUDIO_DOCK_IDS) {
+    nextItems[id] = {
+      ...nextItems[id],
+      width: def.items[id].width,
+      height: def.items[id].height,
+      sizeWeight: 1,
+    };
+  }
+  return {
+    ...layout,
+    leftRailWidth: def.leftRailWidth,
+    rightRailWidth: def.rightRailWidth,
+    topRailHeight: def.topRailHeight,
+    bottomRailHeight: def.bottomRailHeight,
+    items: nextItems,
   };
 }
 
@@ -578,24 +1095,123 @@ export function getItemsInDockZone(
   }).sort((a, b) => (layout.items[a].order ?? 0) - (layout.items[b].order ?? 0));
 }
 
+export function getPinnedItemsInDockZone(
+  layout: StudioDockLayoutState,
+  dock: StudioDockZone,
+  kindFilter?: StudioDockItemKind | StudioDockItemKind[]
+): StudioDockItemId[] {
+  return getItemsInDockZone(layout, dock, kindFilter).filter(
+    (id) => !layout.items[id].autoHide || STUDIO_DOCK_META_MAP[id].kind === 'toolbar'
+  );
+}
+
+export function getAutoHideItemsInDockZone(
+  layout: StudioDockLayoutState,
+  dock: Exclude<StudioDockZone, 'float'>
+): StudioDockItemId[] {
+  return getItemsInDockZone(layout, dock, ['panel', 'palette']).filter(
+    (id) => Boolean(layout.items[id].autoHide)
+  );
+}
+
+function buildSlotsFromIds(
+  layout: StudioDockLayoutState,
+  ids: StudioDockItemId[]
+): StudioDockSlot[] {
+  const groupBuckets = new Map<string, StudioDockItemId[]>();
+  const slots: StudioDockSlot[] = [];
+
+  for (const id of ids) {
+    const item = layout.items[id];
+    const meta = STUDIO_DOCK_META_MAP[id];
+    const gid = meta.kind !== 'toolbar' ? item.tabGroupId : undefined;
+    if (gid) {
+      const list = groupBuckets.get(gid) || [];
+      list.push(id);
+      groupBuckets.set(gid, list);
+    } else {
+      slots.push({
+        key: `item_${id}`,
+        itemIds: [id],
+        activeId: id,
+        isGroup: false,
+        order: item.order ?? 0,
+        sizeWeight: item.sizeWeight ?? 1,
+      });
+    }
+  }
+
+  for (const [gid, memberIds] of groupBuckets.entries()) {
+    const sorted = [...memberIds].sort(
+      (a, b) =>
+        (layout.items[a].tabOrder ?? layout.items[a].order ?? 0) -
+        (layout.items[b].tabOrder ?? layout.items[b].order ?? 0)
+    );
+    const activeId = getActiveTabId(layout, sorted);
+    slots.push({
+      key: `grp_${gid}`,
+      groupId: memberIds.length > 1 ? gid : undefined,
+      itemIds: sorted,
+      activeId,
+      isGroup: memberIds.length > 1,
+      order: Math.min(...sorted.map((id) => layout.items[id].order ?? 0)),
+      sizeWeight: layout.items[activeId]?.sizeWeight ?? layout.items[sorted[0]]?.sizeWeight ?? 1,
+    });
+  }
+
+  return slots.sort((a, b) => a.order - b.order);
+}
+
+export function getPinnedSlotsInDockZone(
+  layout: StudioDockLayoutState,
+  dock: Exclude<StudioDockZone, 'float'>,
+  kindFilter?: StudioDockItemKind | StudioDockItemKind[]
+): StudioDockSlot[] {
+  return buildSlotsFromIds(layout, getPinnedItemsInDockZone(layout, dock, kindFilter));
+}
+
+export function getFloatingSlots(layout: StudioDockLayoutState): StudioDockSlot[] {
+  return buildSlotsFromIds(layout, getItemsInDockZone(layout, 'float'));
+}
+
 export function detectDockZoneFromPointer(
   clientX: number,
   clientY: number,
   containerRect: { left: number; top: number; right: number; bottom: number; width: number; height: number },
   allowedDocks: StudioDockZone[]
 ): StudioDockZone {
-  const edgeX = Math.min(72, Math.max(40, containerRect.width * 0.08));
-  const edgeY = Math.min(56, Math.max(36, containerRect.height * 0.09));
+  // 1. Center 4-way Docking Compass hit zones (exact match with rendered compass overlay)
+  const cx = containerRect.left + containerRect.width / 2;
+  const cy = containerRect.top + containerRect.height / 2;
+  const armOffset = 46;
+  const armHalf = 22;
+  const inBox = (bx: number, by: number, half: number) =>
+    Math.abs(clientX - bx) <= half && Math.abs(clientY - by) <= half;
+
+  if (inBox(cx, cy - armOffset, armHalf) && allowedDocks.includes('top')) return 'top';
+  if (inBox(cx, cy + armOffset, armHalf) && allowedDocks.includes('bottom')) return 'bottom';
+  if (inBox(cx - armOffset, cy, armHalf) && allowedDocks.includes('left')) return 'left';
+  if (inBox(cx + armOffset, cy, armHalf) && allowedDocks.includes('right')) return 'right';
+  if (inBox(cx, cy, 20) && allowedDocks.includes('float')) return 'float';
+
+  // 2. Outer edge snap strips on all 4 sides of the workspace
+  const edgeX = Math.min(84, Math.max(44, containerRect.width * 0.085));
+  const edgeY = Math.min(68, Math.max(40, containerRect.height * 0.1));
 
   const distLeft = clientX - containerRect.left;
   const distRight = containerRect.right - clientX;
   const distTop = clientY - containerRect.top;
   const distBottom = containerRect.bottom - clientY;
 
-  if (distLeft >= -16 && distLeft <= edgeX && allowedDocks.includes('left')) return 'left';
-  if (distRight >= -16 && distRight <= edgeX && allowedDocks.includes('right')) return 'right';
-  if (distTop >= -16 && distTop <= edgeY && allowedDocks.includes('top')) return 'top';
-  if (distBottom >= -16 && distBottom <= edgeY && allowedDocks.includes('bottom')) return 'bottom';
+  const candidates: Array<{ zone: StudioDockZone; dist: number; ok: boolean }> = [
+    { zone: 'left', dist: distLeft, ok: distLeft >= -24 && distLeft <= edgeX && allowedDocks.includes('left') },
+    { zone: 'right', dist: distRight, ok: distRight >= -24 && distRight <= edgeX && allowedDocks.includes('right') },
+    { zone: 'top', dist: distTop, ok: distTop >= -24 && distTop <= edgeY && allowedDocks.includes('top') },
+    { zone: 'bottom', dist: distBottom, ok: distBottom >= -24 && distBottom <= edgeY && allowedDocks.includes('bottom') },
+  ];
+  const valid = candidates.filter((c) => c.ok).sort((a, b) => a.dist - b.dist);
+  if (valid.length > 0) return valid[0].zone;
+
   return 'float';
 }
 
@@ -635,12 +1251,38 @@ export function loadStudioDockLayout(): StudioDockLayoutState {
           typeof saved.sizeWeight === 'number' && Number.isFinite(saved.sizeWeight)
             ? Math.max(0.25, Math.min(4.5, saved.sizeWeight))
             : 1,
+        lastDock:
+          saved.lastDock && ['top', 'bottom', 'left', 'right'].includes(saved.lastDock)
+            ? saved.lastDock
+            : def.dock !== 'float'
+              ? def.dock
+              : undefined,
+        autoHide:
+          typeof saved.autoHide === 'boolean' &&
+          dock !== 'float' &&
+          meta.kind !== 'toolbar'
+            ? saved.autoHide
+            : false,
+        tabGroupId:
+          typeof saved.tabGroupId === 'string' &&
+          saved.tabGroupId.trim().length > 0 &&
+          meta.kind !== 'toolbar' &&
+          !saved.autoHide
+            ? saved.tabGroupId
+            : undefined,
+        tabOrder:
+          typeof saved.tabOrder === 'number' && Number.isFinite(saved.tabOrder)
+            ? saved.tabOrder
+            : undefined,
+        isActiveTab: typeof saved.isActiveTab === 'boolean' ? saved.isActiveTab : undefined,
         zIndex:
           typeof saved.zIndex === 'number' && Number.isFinite(saved.zIndex)
             ? Math.max(10, Math.min(200, saved.zIndex))
             : def.zIndex,
       };
     }
+
+    const cleanedItems = cleanupSingletonTabGroups(mergedItems);
 
     return {
       version: 1,
@@ -651,21 +1293,21 @@ export function loadStudioDockLayout(): StudioDockLayoutState {
           : 'default',
       leftRailWidth:
         typeof parsed.leftRailWidth === 'number'
-          ? Math.max(190, Math.min(520, parsed.leftRailWidth))
+          ? Math.max(STUDIO_RAIL_LIMITS.left.min, Math.min(STUDIO_RAIL_LIMITS.left.max, parsed.leftRailWidth))
           : fallback.leftRailWidth,
       rightRailWidth:
         typeof parsed.rightRailWidth === 'number'
-          ? Math.max(200, Math.min(540, parsed.rightRailWidth))
+          ? Math.max(STUDIO_RAIL_LIMITS.right.min, Math.min(STUDIO_RAIL_LIMITS.right.max, parsed.rightRailWidth))
           : fallback.rightRailWidth,
       topRailHeight:
         typeof parsed.topRailHeight === 'number'
-          ? Math.max(72, Math.min(340, parsed.topRailHeight))
+          ? Math.max(STUDIO_RAIL_LIMITS.top.min, Math.min(STUDIO_RAIL_LIMITS.top.max, parsed.topRailHeight))
           : fallback.topRailHeight,
       bottomRailHeight:
         typeof parsed.bottomRailHeight === 'number'
-          ? Math.max(58, Math.min(420, parsed.bottomRailHeight))
+          ? Math.max(STUDIO_RAIL_LIMITS.bottom.min, Math.min(STUDIO_RAIL_LIMITS.bottom.max, parsed.bottomRailHeight))
           : fallback.bottomRailHeight,
-      items: mergedItems,
+      items: cleanedItems,
     };
   } catch {
     return fallback;

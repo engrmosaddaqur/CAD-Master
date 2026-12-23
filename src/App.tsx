@@ -446,6 +446,7 @@ import {
   StudioLeftDockLane,
   StudioRightDockLane,
   StudioTopDockLane,
+  type ActiveAutoHideState,
   type StudioDockHandlers,
 } from './components/studio/StudioDockLanes';
 import type { ActiveDockDragState } from './components/studio/StudioDockSurface';
@@ -453,22 +454,37 @@ import type { StudioToolbarActions } from './components/studio/StudioDockToolbar
 import type { StudioPanelContextProps } from './components/studio/StudioDockPanels';
 import {
   STUDIO_DOCK_META_MAP,
+  STUDIO_RAIL_LIMITS,
   bringItemToFront,
   clampFloatingBounds,
+  closeDockGroup,
   createDefaultDockLayout,
+  detachTabFromGroup,
   detectDockZoneFromPointer,
+  getMaxZIndex,
+  groupPanelAsTab,
   loadStudioDockLayout,
+  moveDockGroup,
   moveDockItem,
+  reorderTabInGroup,
+  resetAllDockDimensions,
   resizeDockPairWeights,
   saveStudioDockLayout,
+  setActiveTabInGroup,
+  setDockItemDimensions,
+  setDockRailSize,
+  toggleDockAutoHide,
+  toggleDockFloat,
   toggleDockItemVisibility,
   updateDockItem,
+  updateGroupBounds,
   type StudioDockItemId,
   type StudioDockLayoutState,
   type StudioDockZone,
   type StudioLayoutPresetId,
 } from './engine/studioDocking';
 import { StudioPaletteModal } from './components/studio/StudioPaletteModal';
+import { StudioDimensionsModal } from './components/studio/StudioDimensionsModal';
 import { CadMasterViewer } from './viewer/ui/CadMasterViewer';
 import {
   StudioPlatformHub,
@@ -2066,6 +2082,12 @@ function CadMasterApp() {
     resolveUiTheme(loadThemePreference())
   );
   const [studioPaletteOpen, setStudioPaletteOpen] = useState(false);
+  const [studioDimensionsOpen, setStudioDimensionsOpen] = useState(false);
+  const [splitterReadout, setSplitterReadout] = useState<{
+    x: number;
+    y: number;
+    label: string;
+  } | null>(null);
   const [studioDockLayout, setStudioDockLayout] = useState<StudioDockLayoutState>(() =>
     loadStudioDockLayout()
   );
@@ -2074,7 +2096,48 @@ function CadMasterApp() {
     studioDockLayoutRef.current = studioDockLayout;
     saveStudioDockLayout(studioDockLayout);
   }, [studioDockLayout]);
+  useEffect(() => {
+    const onWinResize = () => {
+      const rect = workspaceRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setStudioDockLayout((prev) => {
+        let changed = false;
+        const nextItems = { ...prev.items };
+        for (const id of Object.keys(nextItems) as StudioDockItemId[]) {
+          const item = nextItems[id];
+          if (item.dock !== 'float' || !item.visible) continue;
+          const meta = STUDIO_DOCK_META_MAP[id];
+          const w = Math.min(item.width, Math.max(180, rect.width - 16));
+          const h = item.collapsed ? 36 : meta.kind === 'toolbar' ? 56 : item.height;
+          const clamped = clampFloatingBounds(item.floatX, item.floatY, w, h, rect.width, rect.height);
+          if (clamped.x !== item.floatX || clamped.y !== item.floatY) {
+            changed = true;
+            nextItems[id] = { ...item, floatX: clamped.x, floatY: clamped.y };
+          }
+        }
+        return changed ? { ...prev, items: nextItems } : prev;
+      });
+    };
+    window.addEventListener('resize', onWinResize);
+    return () => window.removeEventListener('resize', onWinResize);
+  }, []);
   const [studioDockDrag, setStudioDockDrag] = useState<ActiveDockDragState | null>(null);
+  const [activeAutoHide, setActiveAutoHide] = useState<ActiveAutoHideState | null>(null);
+  const autoHideTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (autoHideTimerRef.current !== null) {
+        window.clearTimeout(autoHideTimerRef.current);
+      }
+    };
+  }, []);
+  useEffect(() => {
+    if (!activeAutoHide) return;
+    const item = studioDockLayout.items[activeAutoHide.id];
+    if (!item || !item.visible || !item.autoHide || item.dock === 'float') {
+      setActiveAutoHide(null);
+    }
+  }, [activeAutoHide, studioDockLayout]);
   const [studioRailToolModal, setStudioRailToolModal] = useState<RailToolModalId | null>(null);
   const [studioPlatformHubTab, setStudioPlatformHubTab] = useState<PlatformHubTab | null>(null);
   const [studioRailWorkspaceActive, setStudioRailWorkspaceActive] = useState(false);
@@ -15081,53 +15144,236 @@ function CadMasterApp() {
     setStudioDockLayout(createDefaultDockLayout('default'));
   }, []);
 
-  const handleStartStudioDockDrag = useCallback((itemId: StudioDockItemId, e: React.PointerEvent) => {
-    const currentLayout = studioDockLayoutRef.current;
-    if (currentLayout.locked) return;
-    e.preventDefault();
-    e.stopPropagation();
+  const handleStartStudioDockDrag = useCallback(
+    (
+      itemId: StudioDockItemId,
+      e: React.PointerEvent,
+      options?: { dragMode?: 'item' | 'tab' | 'group'; groupItemIds?: StudioDockItemId[] }
+    ) => {
+      const currentLayout = studioDockLayoutRef.current;
+      if (currentLayout.locked) return;
+      e.preventDefault();
+      e.stopPropagation();
 
-    const meta = STUDIO_DOCK_META_MAP[itemId];
-    const startItem = currentLayout.items[itemId];
-    const wsRect = workspaceRef.current?.getBoundingClientRect() || {
-      left: 0,
-      top: 0,
-      right: window.innerWidth,
-      bottom: window.innerHeight,
-      width: window.innerWidth,
-      height: window.innerHeight,
-    };
+      const meta = STUDIO_DOCK_META_MAP[itemId];
+      const startItem = currentLayout.items[itemId];
+      const dragMode = options?.dragMode || 'item';
+      const groupItemIds =
+        options?.groupItemIds && options.groupItemIds.length > 1
+          ? options.groupItemIds
+          : undefined;
+      const wsRect = workspaceRef.current?.getBoundingClientRect() || {
+        left: 0,
+        top: 0,
+        right: window.innerWidth,
+        bottom: window.innerHeight,
+        width: window.innerWidth,
+        height: window.innerHeight,
+      };
 
-    const startClientX = e.clientX;
-    const startClientY = e.clientY;
-    const isAlreadyFloat = startItem.dock === 'float';
-    const grabOffsetX = isAlreadyFloat ? e.clientX - wsRect.left - startItem.floatX : 48;
-    const grabOffsetY = isAlreadyFloat ? e.clientY - wsRect.top - startItem.floatY : 14;
-    let moved = false;
-    let lastTarget: StudioDockZone = startItem.dock;
+      const startClientX = e.clientX;
+      const startClientY = e.clientY;
+      const isAlreadyFloat = startItem.dock === 'float';
+      const isMovingWholeFloat = isAlreadyFloat && dragMode !== 'tab';
+      const grabOffsetX = isMovingWholeFloat ? e.clientX - wsRect.left - startItem.floatX : 48;
+      const grabOffsetY = isMovingWholeFloat ? e.clientY - wsRect.top - startItem.floatY : 14;
+      let moved = false;
+      let cancelled = false;
+      let lastTarget: StudioDockZone = startItem.dock;
+      let lastInsertIndex: number | undefined = undefined;
+      let lastTabDrop: ActiveDockDragState['targetTabDrop'] = null;
+      const prevSelect = document.body.style.userSelect;
+      const prevCursor = document.body.style.cursor;
 
-    const onMove = (ev: PointerEvent) => {
-      const dist = Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY);
-      if (!moved && dist < 6) return;
-      moved = true;
+      const computeInsertIndex = (
+        zone: StudioDockZone,
+        clientX: number,
+        clientY: number
+      ): number | undefined => {
+        if (zone === 'float') return undefined;
+        const excludeSet = new Set(
+          dragMode === 'tab' ? [itemId] : groupItemIds || [itemId]
+        );
+        const nodes = Array.from(
+          document.querySelectorAll<HTMLElement>(`[data-dock-zone="${zone}"][data-dock-item-id]`)
+        ).filter((el) => {
+          const id = el.getAttribute('data-dock-item-id') as StudioDockItemId | null;
+          return id ? !excludeSet.has(id) : false;
+        });
+        if (nodes.length === 0) return 0;
 
-      const rect = workspaceRef.current?.getBoundingClientRect() || wsRect;
-      const targetDock = detectDockZoneFromPointer(
-        ev.clientX,
-        ev.clientY,
-        rect,
-        meta.allowedDocks
-      );
-      lastTarget = targetDock;
-      setStudioDockDrag({
-        itemId,
-        title: meta.title,
-        targetDock,
-        pointerX: ev.clientX,
-        pointerY: ev.clientY,
-      });
+        const isVertical = zone === 'left' || zone === 'right';
+        const sorted = nodes
+          .map((el) => ({ el, r: el.getBoundingClientRect() }))
+          .sort((a, b) => (isVertical ? a.r.top - b.r.top : a.r.left - b.r.left));
 
-      if (isAlreadyFloat && targetDock === 'float') {
+        for (let i = 0; i < sorted.length; i++) {
+          const r = sorted[i].r;
+          const mid = isVertical ? r.top + r.height / 2 : r.left + r.width / 2;
+          const pos = isVertical ? clientY : clientX;
+          if (pos < mid) return i;
+        }
+        return sorted.length;
+      };
+
+      const computeTabDropTarget = (
+        clientX: number,
+        clientY: number,
+        rect: { left: number; top: number; width: number; height: number }
+      ): ActiveDockDragState['targetTabDrop'] => {
+        if (meta.kind === 'toolbar') return null;
+        // Let center Docking Compass take priority over panels behind it
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        if (Math.abs(clientX - cx) <= 68 && Math.abs(clientY - cy) <= 68) {
+          return null;
+        }
+        const stack = document.elementsFromPoint(clientX, clientY) as HTMLElement[];
+        const dropHeader = stack.find((el) => el.hasAttribute?.('data-tab-drop-target'));
+        if (!dropHeader) return null;
+
+        const targetItemId = dropHeader.getAttribute('data-tab-drop-target') as StudioDockItemId | null;
+        if (!targetItemId) return null;
+        const targetGroupId = dropHeader.getAttribute('data-tab-group-id') || undefined;
+        const sameGroup = Boolean(
+          dragMode === 'tab' &&
+            startItem.tabGroupId &&
+            targetGroupId &&
+            targetGroupId === startItem.tabGroupId
+        );
+
+        // Do not drop a whole group or standalone panel onto itself
+        if (!sameGroup) {
+          if (targetItemId === itemId) return null;
+          if (groupItemIds && groupItemIds.includes(targetItemId)) return null;
+          if (targetGroupId && startItem.tabGroupId === targetGroupId && dragMode === 'group') {
+            return null;
+          }
+        }
+
+        const tabNodes = Array.from(
+          dropHeader.querySelectorAll<HTMLElement>('[data-panel-tab-id]')
+        ).filter((el) => {
+          const tid = el.getAttribute('data-panel-tab-id');
+          return !(sameGroup && tid === itemId);
+        });
+        let insertTabIndex = tabNodes.length;
+        for (let i = 0; i < tabNodes.length; i++) {
+          const r = tabNodes[i].getBoundingClientRect();
+          if (clientX < r.left + r.width / 2) {
+            insertTabIndex = i;
+            break;
+          }
+        }
+
+        return {
+          targetItemId,
+          groupId: targetGroupId,
+          insertTabIndex,
+          isReorder: sameGroup,
+        };
+      };
+
+      const cleanup = () => {
+        document.body.style.userSelect = prevSelect;
+        document.body.style.cursor = prevCursor;
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('keydown', onKeyDown);
+        setStudioDockDrag(null);
+      };
+
+      const onKeyDown = (ev: KeyboardEvent) => {
+        if (ev.key === 'Escape') {
+          cancelled = true;
+          if (isMovingWholeFloat) {
+            setStudioDockLayout((prev) =>
+              dragMode === 'group' && groupItemIds
+                ? updateGroupBounds(prev, groupItemIds, {
+                    floatX: startItem.floatX,
+                    floatY: startItem.floatY,
+                  })
+                : updateDockItem(prev, itemId, {
+                    floatX: startItem.floatX,
+                    floatY: startItem.floatY,
+                  })
+            );
+          }
+          cleanup();
+        }
+      };
+
+      const onMove = (ev: PointerEvent) => {
+        if (cancelled) return;
+        const dist = Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY);
+        if (!moved && dist < 6) return;
+        if (!moved) {
+          moved = true;
+          document.body.style.userSelect = 'none';
+          document.body.style.cursor = 'grabbing';
+        }
+
+        const rect = workspaceRef.current?.getBoundingClientRect() || wsRect;
+        const tabDrop = computeTabDropTarget(ev.clientX, ev.clientY, rect);
+        const targetDock = tabDrop
+          ? studioDockLayoutRef.current.items[tabDrop.targetItemId].dock
+          : detectDockZoneFromPointer(ev.clientX, ev.clientY, rect, meta.allowedDocks);
+        const insertIndex = tabDrop
+          ? undefined
+          : computeInsertIndex(targetDock, ev.clientX, ev.clientY);
+        lastTarget = targetDock;
+        lastInsertIndex = insertIndex;
+        lastTabDrop = tabDrop;
+
+        setStudioDockDrag({
+          itemId,
+          title:
+            dragMode === 'group' && groupItemIds
+              ? `${meta.shortTitle} Group`
+              : meta.title,
+          targetDock,
+          pointerX: ev.clientX,
+          pointerY: ev.clientY,
+          insertIndex,
+          isFromDocked: !isAlreadyFloat,
+          dragMode,
+          groupItemIds,
+          targetTabDrop: tabDrop,
+        });
+
+        if (isMovingWholeFloat && !tabDrop && targetDock === 'float') {
+          const clamped = clampFloatingBounds(
+            ev.clientX - rect.left - grabOffsetX,
+            ev.clientY - rect.top - grabOffsetY,
+            startItem.width,
+            startItem.collapsed ? 36 : meta.kind === 'toolbar' ? 56 : startItem.height,
+            rect.width,
+            rect.height
+          );
+          setStudioDockLayout((prev) => {
+            const nextZ = getMaxZIndex(prev) + 1;
+            if (dragMode === 'group' && groupItemIds) {
+              return updateGroupBounds(prev, groupItemIds, {
+                floatX: clamped.x,
+                floatY: clamped.y,
+                zIndex: nextZ,
+              });
+            }
+            return updateDockItem(bringItemToFront(prev, itemId), itemId, {
+              floatX: clamped.x,
+              floatY: clamped.y,
+            });
+          });
+        }
+      };
+
+      const onUp = (ev: PointerEvent) => {
+        const wasMoved = moved;
+        const wasCancelled = cancelled;
+        cleanup();
+        if (!wasMoved || wasCancelled) return;
+
+        const rect = workspaceRef.current?.getBoundingClientRect() || wsRect;
         const clamped = clampFloatingBounds(
           ev.clientX - rect.left - grabOffsetX,
           ev.clientY - rect.top - grabOffsetY,
@@ -15136,44 +15382,68 @@ function CadMasterApp() {
           rect.width,
           rect.height
         );
+
+        if (lastTabDrop) {
+          const drop = lastTabDrop;
+          setStudioDockLayout((prev) => {
+            if (drop.isReorder && drop.groupId) {
+              return reorderTabInGroup(prev, itemId, drop.groupId, drop.insertTabIndex);
+            }
+            if (dragMode === 'group' && groupItemIds) {
+              let next = prev;
+              groupItemIds.forEach((gid, idx) => {
+                next = groupPanelAsTab(next, gid, drop.targetItemId, drop.insertTabIndex + idx);
+              });
+              return next;
+            }
+            return groupPanelAsTab(prev, itemId, drop.targetItemId, drop.insertTabIndex);
+          });
+          return;
+        }
+
+        if (dragMode === 'group' && groupItemIds) {
+          setStudioDockLayout((prev) =>
+            moveDockGroup(
+              prev,
+              groupItemIds,
+              lastTarget,
+              lastTarget === 'float' ? clamped : undefined,
+              lastInsertIndex
+            )
+          );
+          return;
+        }
+
+        if (dragMode === 'tab') {
+          setStudioDockLayout((prev) =>
+            detachTabFromGroup(
+              prev,
+              itemId,
+              lastTarget,
+              lastTarget === 'float' ? clamped : undefined,
+              lastInsertIndex
+            )
+          );
+          return;
+        }
+
         setStudioDockLayout((prev) =>
-          updateDockItem(bringItemToFront(prev, itemId), itemId, {
-            floatX: clamped.x,
-            floatY: clamped.y,
-          })
+          moveDockItem(
+            prev,
+            itemId,
+            lastTarget,
+            lastTarget === 'float' ? clamped : undefined,
+            lastInsertIndex
+          )
         );
-      }
-    };
+      };
 
-    const onUp = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      setStudioDockDrag(null);
-      if (!moved) return;
-
-      const rect = workspaceRef.current?.getBoundingClientRect() || wsRect;
-      const clamped = clampFloatingBounds(
-        ev.clientX - rect.left - grabOffsetX,
-        ev.clientY - rect.top - grabOffsetY,
-        meta.kind === 'toolbar' ? 280 : startItem.width,
-        meta.kind === 'toolbar' ? 48 : startItem.height,
-        rect.width,
-        rect.height
-      );
-
-      setStudioDockLayout((prev) =>
-        moveDockItem(
-          prev,
-          itemId,
-          lastTarget,
-          lastTarget === 'float' ? clamped : undefined
-        )
-      );
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  }, []);
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('keydown', onKeyDown);
+    },
+    []
+  );
 
   const handleResizeStudioRail = useCallback((rail: 'left' | 'right' | 'top' | 'bottom', e: React.PointerEvent) => {
     e.preventDefault();
@@ -15186,22 +15456,24 @@ function CadMasterApp() {
     const prevSelect = document.body.style.userSelect;
     document.body.style.userSelect = 'none';
     const onMove = (ev: PointerEvent) => {
+      let rawPx = 0;
       if (rail === 'left') {
-        const nextW = Math.max(190, Math.min(520, startLayout.leftRailWidth + (ev.clientX - startX)));
-        setStudioDockLayout((prev) => ({ ...prev, leftRailWidth: Math.round(nextW) }));
+        rawPx = startLayout.leftRailWidth + (ev.clientX - startX);
       } else if (rail === 'right') {
-        const nextW = Math.max(200, Math.min(540, startLayout.rightRailWidth - (ev.clientX - startX)));
-        setStudioDockLayout((prev) => ({ ...prev, rightRailWidth: Math.round(nextW) }));
+        rawPx = startLayout.rightRailWidth - (ev.clientX - startX);
       } else if (rail === 'top') {
-        const nextH = Math.max(72, Math.min(340, startLayout.topRailHeight + (ev.clientY - startY)));
-        setStudioDockLayout((prev) => ({ ...prev, topRailHeight: Math.round(nextH) }));
+        rawPx = startLayout.topRailHeight + (ev.clientY - startY);
       } else {
-        const nextH = Math.max(58, Math.min(420, startLayout.bottomRailHeight - (ev.clientY - startY)));
-        setStudioDockLayout((prev) => ({ ...prev, bottomRailHeight: Math.round(nextH) }));
+        rawPx = startLayout.bottomRailHeight - (ev.clientY - startY);
       }
+      const { min, max } = STUDIO_RAIL_LIMITS[rail];
+      const clamped = Math.round(Math.max(min, Math.min(max, rawPx)));
+      setStudioDockLayout((prev) => setDockRailSize(prev, rail, clamped));
+      setSplitterReadout({ x: ev.clientX + 14, y: ev.clientY - 26, label: `${clamped} px` });
     };
     const onUp = () => {
       document.body.style.userSelect = prevSelect;
+      setSplitterReadout(null);
       el.releasePointerCapture?.(e.pointerId);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
@@ -15254,6 +15526,8 @@ function CadMasterApp() {
         const delta = (orientation === 'vertical' ? ev.clientY : ev.clientX) - startPos;
         const clampedFirstPx = Math.max(minPx, Math.min(pairTotalPx - minPx, firstPx + delta));
         const ratio = clampedFirstPx / pairTotalPx;
+        const pctA = Math.round(ratio * 100);
+        const pctB = 100 - pctA;
         setStudioDockLayout((prev) =>
           resizeDockPairWeights(
             prev,
@@ -15263,9 +15537,15 @@ function CadMasterApp() {
             pairTotalW * (1 - ratio)
           )
         );
+        setSplitterReadout({
+          x: ev.clientX + 14,
+          y: ev.clientY - 26,
+          label: `${pctA}% / ${pctB}%`,
+        });
       };
       const onUp = () => {
         document.body.style.userSelect = prevSelect;
+        setSplitterReadout(null);
         splitter.releasePointerCapture?.(e.pointerId);
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
@@ -15277,8 +15557,15 @@ function CadMasterApp() {
   );
 
   const studioDockHandlers: StudioDockHandlers = {
-    onStartDrag: handleStartStudioDockDrag,
-    onDockChange: (itemId, dock) => {
+    onStartDrag: (itemId, e, options) => {
+      if (autoHideTimerRef.current !== null) {
+        window.clearTimeout(autoHideTimerRef.current);
+        autoHideTimerRef.current = null;
+      }
+      setActiveAutoHide(null);
+      handleStartStudioDockDrag(itemId, e, options);
+    },
+    onDockChange: (itemId, dock, groupItemIds) => {
       const rect = workspaceRef.current?.getBoundingClientRect();
       const meta = STUDIO_DOCK_META_MAP[itemId];
       const floatPos =
@@ -15292,25 +15579,150 @@ function CadMasterApp() {
               rect.height
             )
           : undefined;
-      setStudioDockLayout((prev) => moveDockItem(prev, itemId, dock, floatPos));
+      setStudioDockLayout((prev) =>
+        groupItemIds && groupItemIds.length > 1
+          ? moveDockGroup(prev, groupItemIds, dock, floatPos)
+          : moveDockItem(prev, itemId, dock, floatPos)
+      );
+      setActiveAutoHide((prev) => (prev?.id === itemId ? null : prev));
     },
-    onToggleCollapse: (itemId) =>
+    onToggleCollapse: (itemId, groupItemIds) =>
+      setStudioDockLayout((prev) => {
+        const nextCollapsed = !prev.items[itemId].collapsed;
+        if (groupItemIds && groupItemIds.length > 1) {
+          return updateGroupBounds(prev, groupItemIds, { collapsed: nextCollapsed });
+        }
+        return updateDockItem(prev, itemId, { collapsed: nextCollapsed });
+      }),
+    onToggleFloat: (itemId, groupItemIds) => {
+      const rect = workspaceRef.current?.getBoundingClientRect();
+      const meta = STUDIO_DOCK_META_MAP[itemId];
+      const floatPos = rect
+        ? clampFloatingBounds(
+            rect.width / 2 - meta.defaultWidth / 2,
+            Math.max(24, rect.height / 3 - 40),
+            meta.defaultWidth,
+            meta.defaultHeight,
+            rect.width,
+            rect.height
+          )
+        : undefined;
+      setStudioDockLayout((prev) => {
+        if (groupItemIds && groupItemIds.length > 1) {
+          const item = prev.items[itemId];
+          if (item.dock === 'float') {
+            return moveDockGroup(prev, groupItemIds, item.lastDock || 'right');
+          }
+          return moveDockGroup(prev, groupItemIds, 'float', floatPos);
+        }
+        return toggleDockFloat(prev, itemId, floatPos);
+      });
+      setActiveAutoHide((prev) => (prev?.id === itemId ? null : prev));
+    },
+    onSelectTab: (groupId, tabId) =>
+      setStudioDockLayout((prev) => setActiveTabInGroup(prev, groupId, tabId)),
+    onDetachTab: (tabId) => {
+      const rect = workspaceRef.current?.getBoundingClientRect();
+      const meta = STUDIO_DOCK_META_MAP[tabId];
+      const floatPos = rect
+        ? clampFloatingBounds(
+            rect.width / 2 - meta.defaultWidth / 2 + 24,
+            Math.max(28, rect.height / 3 - 24),
+            meta.defaultWidth,
+            meta.defaultHeight,
+            rect.width,
+            rect.height
+          )
+        : { x: 180, y: 120 };
+      setStudioDockLayout((prev) => detachTabFromGroup(prev, tabId, 'float', floatPos));
+    },
+    onGroupWith: (draggedId, targetId) => {
+      setStudioDockLayout((prev) => groupPanelAsTab(prev, draggedId, targetId));
+      setActiveAutoHide((prev) => (prev?.id === draggedId ? null : prev));
+    },
+    onToggleAutoHide: (itemId) => {
+      if (autoHideTimerRef.current !== null) {
+        window.clearTimeout(autoHideTimerRef.current);
+        autoHideTimerRef.current = null;
+      }
+      setStudioDockLayout((prev) => toggleDockAutoHide(prev, itemId));
+      setActiveAutoHide((prev) => (prev?.id === itemId ? null : prev));
+    },
+    onAutoHideHoverEnter: (id) => {
+      if (autoHideTimerRef.current !== null) {
+        window.clearTimeout(autoHideTimerRef.current);
+        autoHideTimerRef.current = null;
+      }
+      setActiveAutoHide((prev) => {
+        if (prev?.id === id) return prev;
+        if (prev?.pinnedOpen) return prev;
+        return { id, pinnedOpen: false };
+      });
+    },
+    onAutoHideHoverLeave: (id) => {
+      if (autoHideTimerRef.current !== null) {
+        window.clearTimeout(autoHideTimerRef.current);
+      }
+      autoHideTimerRef.current = window.setTimeout(() => {
+        autoHideTimerRef.current = null;
+        setActiveAutoHide((prev) => {
+          if (!prev || prev.id !== id || prev.pinnedOpen) return prev;
+          const activeEl = document.activeElement;
+          const drawerEl = document.querySelector(`[data-autohide-drawer="${id}"]`);
+          if (activeEl && drawerEl && drawerEl.contains(activeEl)) {
+            return prev;
+          }
+          return null;
+        });
+      }, 260);
+    },
+    onAutoHideClick: (id) => {
+      if (autoHideTimerRef.current !== null) {
+        window.clearTimeout(autoHideTimerRef.current);
+        autoHideTimerRef.current = null;
+      }
+      setActiveAutoHide((prev) => {
+        if (prev?.id === id && prev.pinnedOpen) return null;
+        return { id, pinnedOpen: true };
+      });
+    },
+    onAutoHideDismiss: () => {
+      if (autoHideTimerRef.current !== null) {
+        window.clearTimeout(autoHideTimerRef.current);
+        autoHideTimerRef.current = null;
+      }
+      setActiveAutoHide(null);
+    },
+    onClose: (itemId, groupItemIds) => {
       setStudioDockLayout((prev) =>
-        updateDockItem(prev, itemId, { collapsed: !prev.items[itemId].collapsed })
-      ),
-    onClose: (itemId) =>
-      setStudioDockLayout((prev) => updateDockItem(prev, itemId, { visible: false })),
-    onFocus: (itemId) =>
-      setStudioDockLayout((prev) => bringItemToFront(prev, itemId)),
-    onResizeFloating: (itemId, width, height, floatX, floatY) =>
-      setStudioDockLayout((prev) =>
-        updateDockItem(prev, itemId, {
+        closeDockGroup(
+          prev,
+          groupItemIds && groupItemIds.length > 1 ? groupItemIds : [itemId]
+        )
+      );
+      setActiveAutoHide((prev) => (prev?.id === itemId ? null : prev));
+    },
+    onFocus: (itemId, groupItemIds) =>
+      setStudioDockLayout((prev) => {
+        if (groupItemIds && groupItemIds.length > 1) {
+          const maxZ = getMaxZIndex(prev);
+          return updateGroupBounds(prev, groupItemIds, { zIndex: maxZ + 1 });
+        }
+        return bringItemToFront(prev, itemId);
+      }),
+    onResizeFloating: (itemId, width, height, floatX, floatY, groupItemIds) =>
+      setStudioDockLayout((prev) => {
+        const patch = {
           width,
           height,
           ...(floatX !== undefined ? { floatX } : {}),
           ...(floatY !== undefined ? { floatY } : {}),
-        })
-      ),
+        };
+        if (groupItemIds && groupItemIds.length > 1) {
+          return updateGroupBounds(prev, groupItemIds, patch);
+        }
+        return updateDockItem(prev, itemId, patch);
+      }),
     onResizeRail: handleResizeStudioRail,
     onResetRail: (rail) => {
       const def = createDefaultDockLayout('default');
@@ -15322,9 +15734,30 @@ function CadMasterApp() {
         ...(rail === 'bottom' ? { bottomRailHeight: def.bottomRailHeight } : {}),
       }));
     },
+    onNudgeRail: (rail, deltaPx) =>
+      setStudioDockLayout((prev) => {
+        const current =
+          rail === 'left'
+            ? prev.leftRailWidth
+            : rail === 'right'
+              ? prev.rightRailWidth
+              : rail === 'top'
+                ? prev.topRailHeight
+                : prev.bottomRailHeight;
+        return setDockRailSize(prev, rail, current + deltaPx);
+      }),
     onResizePair: handleResizeStudioPair,
     onResetPair: (firstId, secondId) =>
       setStudioDockLayout((prev) => resizeDockPairWeights(prev, firstId, secondId, 1, 1)),
+    onNudgePair: (firstId, secondId, deltaRatio) =>
+      setStudioDockLayout((prev) => {
+        const w1 = prev.items[firstId].sizeWeight ?? 1;
+        const w2 = prev.items[secondId].sizeWeight ?? 1;
+        const total = w1 + w2;
+        const nextR = Math.max(0.12, Math.min(0.88, w1 / total + deltaRatio));
+        return resizeDockPairWeights(prev, firstId, secondId, total * nextR, total * (1 - nextR));
+      }),
+    onOpenDimensions: () => setStudioDimensionsOpen(true),
   };
 
   const studioTabsSummary = tabs.map((t) => ({
@@ -15515,6 +15948,7 @@ function CadMasterApp() {
               setStudioDockLayout((prev) => ({ ...prev, locked: !prev.locked }))
             }
             onResetLayout={handleResetStudioDockLayout}
+            onOpenDimensions={() => setStudioDimensionsOpen(true)}
             onExecuteCommand={startCommand}
             onUndo={handleUndo}
             onRedo={handleRedo}
@@ -15588,6 +16022,8 @@ function CadMasterApp() {
             toolbarActions={studioToolbarActions}
             panelCtx={studioPanelCtx}
             handlers={studioDockHandlers}
+            activeDrag={studioDockDrag}
+            activeAutoHide={activeAutoHide}
           />
         </>
       )}
@@ -16512,6 +16948,8 @@ function CadMasterApp() {
             toolbarActions={studioToolbarActions}
             panelCtx={studioPanelCtx}
             handlers={studioDockHandlers}
+            activeDrag={studioDockDrag}
+            activeAutoHide={activeAutoHide}
           />
         )}
 
@@ -19408,6 +19846,8 @@ function CadMasterApp() {
               toolbarActions={studioToolbarActions}
               panelCtx={studioPanelCtx}
               handlers={studioDockHandlers}
+              activeDrag={studioDockDrag}
+              activeAutoHide={activeAutoHide}
             />
             <StudioFloatingLayer
               layout={studioDockLayout}
@@ -19415,6 +19855,7 @@ function CadMasterApp() {
               panelCtx={studioPanelCtx}
               handlers={studioDockHandlers}
               activeDrag={studioDockDrag}
+              activeAutoHide={activeAutoHide}
             />
           </>
         )}
@@ -19428,6 +19869,8 @@ function CadMasterApp() {
             toolbarActions={studioToolbarActions}
             panelCtx={studioPanelCtx}
             handlers={studioDockHandlers}
+            activeDrag={studioDockDrag}
+            activeAutoHide={activeAutoHide}
           />
 
           <StudioStatusBar
@@ -19505,6 +19948,46 @@ function CadMasterApp() {
             onResetDockLayout={handleResetStudioDockLayout}
             onOpenPhase1Viewer={() => setViewerOnlyMode(true)}
           />
+
+          <StudioDimensionsModal
+            open={studioDimensionsOpen}
+            layout={studioDockLayout}
+            onClose={() => setStudioDimensionsOpen(false)}
+            onSetRailSize={(rail, px) =>
+              setStudioDockLayout((prev) => setDockRailSize(prev, rail, px))
+            }
+            onSetItemDimensions={(id, patch) =>
+              setStudioDockLayout((prev) => {
+                const target = prev.items[id];
+                const groupIds =
+                  target?.tabGroupId
+                    ? (Object.keys(prev.items) as StudioDockItemId[]).filter(
+                        (k) =>
+                          prev.items[k].tabGroupId === target.tabGroupId &&
+                          prev.items[k].dock === target.dock
+                      )
+                    : undefined;
+                return setDockItemDimensions(prev, id, patch, groupIds);
+              })
+            }
+            onResetAllDimensions={() =>
+              setStudioDockLayout((prev) => resetAllDockDimensions(prev))
+            }
+          />
+
+          {splitterReadout && (
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                left: Math.min(window.innerWidth - 96, Math.max(8, splitterReadout.x)),
+                top: Math.min(window.innerHeight - 32, Math.max(8, splitterReadout.y)),
+              }}
+              className="fixed z-[240] pointer-events-none px-2 py-0.5 rounded-md border border-[var(--cm-cyan)] bg-[var(--cm-surface-solid)]/95 shadow-lg font-mono-cad text-[10.5px] font-semibold tabular-nums text-[var(--cm-cyan)] whitespace-nowrap"
+            >
+              {splitterReadout.label}
+            </div>
+          )}
 
           <StudioPlatformHub
             open={studioPlatformHubTab !== null}

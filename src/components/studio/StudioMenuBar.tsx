@@ -95,6 +95,7 @@ interface StudioMenuBarProps {
   onApplyPreset: (preset: StudioLayoutPresetId) => void;
   onToggleLockLayout: () => void;
   onResetLayout: () => void;
+  onOpenDimensions?: () => void;
   onExecuteCommand: (cmd: CadCommandId) => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -152,6 +153,7 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
   onApplyPreset,
   onToggleLockLayout,
   onResetLayout,
+  onOpenDimensions,
   onExecuteCommand,
   onUndo,
   onRedo,
@@ -238,6 +240,16 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
     { id: 'pre-eng', label: 'Engineering Suite', checked: dockLayout.activePreset === 'engineering', onClick: () => onApplyPreset('engineering') },
     { id: 'pre-flt', label: 'Floating Palettes', checked: dockLayout.activePreset === 'floating', onClick: () => onApplyPreset('floating') },
     { id: 'sep-pan-1', separator: true },
+    ...(onOpenDimensions
+      ? [
+          {
+            id: 'pan-dims',
+            label: 'Panel Dimensions…',
+            icon: <CmPanelsIcon size={13} />,
+            onClick: onOpenDimensions,
+          },
+        ]
+      : []),
     {
       id: 'pan-lock',
       label: dockLayout.locked ? 'Unlock Docking Layout' : 'Lock Docking Layout',

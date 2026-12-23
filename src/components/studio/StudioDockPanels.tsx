@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { CmdFileIcon, DwgFileIcon, DwtFileIcon, resolveFileIcon } from './StudioFileIcons';
 import {
   CmAnnotateIcon,
@@ -6,7 +6,6 @@ import {
   CmAreaIcon,
   CmBlocksIcon,
   CmChevronDownIcon,
-  CmChevronUpIcon,
   CmCircleIcon,
   CmCloseIcon,
   CmCopyIcon,
@@ -51,6 +50,133 @@ import type { DrawingDocument } from '../../engine/types';
 import type { StudioDrawingTab, StudioWorkspaceId } from './StudioHeader';
 import type { RailToolModalId } from '../RailToolsModal';
 import type { PlatformHubTab } from './StudioPlatformHub';
+import {
+  getActiveAccordionItem,
+  isSectionExpanded,
+  loadStudioAccordionState,
+  saveStudioAccordionState,
+  setAccordionSections,
+  toggleAccordionSection,
+  toggleActiveAccordionItem,
+  type StudioAccordionState,
+} from '../../engine/studioAccordions';
+
+let cachedAccordionState: StudioAccordionState | null = null;
+const accordionListeners = new Set<(next: StudioAccordionState) => void>();
+
+function getSharedAccordionState(): StudioAccordionState {
+  if (!cachedAccordionState) {
+    cachedAccordionState = loadStudioAccordionState();
+  }
+  return cachedAccordionState;
+}
+
+function updateSharedAccordionState(
+  updater: (prev: StudioAccordionState) => StudioAccordionState
+): void {
+  const next = updater(getSharedAccordionState());
+  cachedAccordionState = next;
+  saveStudioAccordionState(next);
+  accordionListeners.forEach((fn) => fn(next));
+}
+
+function useStudioAccordions() {
+  const [state, setState] = useState<StudioAccordionState>(() => getSharedAccordionState());
+
+  useEffect(() => {
+    const onChange = (next: StudioAccordionState) => setState(next);
+    accordionListeners.add(onChange);
+    return () => {
+      accordionListeners.delete(onChange);
+    };
+  }, []);
+
+  const isOpen = useCallback(
+    (key: string, fallback = true) => isSectionExpanded(state, key, fallback),
+    [state]
+  );
+
+  const toggleSection = useCallback((key: string, fallback = true) => {
+    updateSharedAccordionState((prev) => toggleAccordionSection(prev, key, fallback));
+  }, []);
+
+  const setMany = useCallback((keys: string[], expanded: boolean) => {
+    updateSharedAccordionState((prev) => setAccordionSections(prev, keys, expanded));
+  }, []);
+
+  const getActive = useCallback(
+    (groupKey: string, fallback = '') => getActiveAccordionItem(state, groupKey, fallback),
+    [state]
+  );
+
+  const toggleActive = useCallback((groupKey: string, itemKey: string) => {
+    updateSharedAccordionState((prev) => toggleActiveAccordionItem(prev, groupKey, itemKey));
+  }, []);
+
+  return { isOpen, toggleSection, setMany, getActive, toggleActive };
+}
+
+const AccordionSection: React.FC<{
+  title: string;
+  expanded: boolean;
+  onToggle: () => void;
+  icon?: React.ReactNode;
+  badge?: number | string;
+  accent?: boolean;
+  children: React.ReactNode;
+}> = ({ title, expanded, onToggle, icon, badge, accent = false, children }) => {
+  const regionId = useId();
+  return (
+    <div className="rounded-md border border-[var(--cm-border)]/80 overflow-hidden bg-[var(--cm-surface-muted)]/35">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        aria-controls={regionId}
+        className="w-full h-7 px-2 flex items-center justify-between gap-2 text-left text-[11px] font-semibold tracking-tight hover:bg-[var(--cm-surface-hover)] transition-colors select-none"
+      >
+        <span className="flex items-center gap-1.5 min-w-0">
+          {icon && <span className="text-[var(--cm-cyan)] shrink-0">{icon}</span>}
+          <span
+            className={`truncate ${
+              accent ? 'text-[var(--cm-cyan)]' : 'text-[var(--cm-text)]'
+            }`}
+          >
+            {title}
+          </span>
+        </span>
+        <span className="flex items-center gap-1.5 shrink-0">
+          {badge !== undefined && (
+            <span className="font-mono-cad text-[10px] font-medium tabular-nums text-[var(--cm-text-subtle)]">
+              {badge}
+            </span>
+          )}
+          <span
+            className="cad-chevron-rot inline-flex text-[var(--cm-text-subtle)]"
+            data-open={expanded ? 'true' : 'false'}
+          >
+            <CmChevronDownIcon size={11} />
+          </span>
+        </span>
+      </button>
+
+      <div
+        id={regionId}
+        role="region"
+        aria-label={title}
+        data-open={expanded ? 'true' : 'false'}
+        aria-hidden={!expanded}
+        className={`cad-collapse-grid ${expanded ? '' : 'pointer-events-none'}`}
+      >
+        <div className="cad-collapse-inner">
+          <div className="p-2 border-t border-[var(--cm-border)]/60 bg-[var(--cm-surface-solid)]/55">
+            {children}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export type StudioPanelItemId =
   | 'panel_properties'
@@ -142,6 +268,7 @@ export const StudioPropertiesBody: React.FC<StudioPanelContextProps> = ({
   onExecuteCommand,
   onDeleteSelected,
 }) => {
+  const { isOpen, toggleSection, setMany } = useStudioAccordions();
   const selectedEntities = useMemo(() => {
     if (selectedIds.size === 0) return [];
     return doc.entities.filter((e) => selectedIds.has(e.id));
@@ -197,36 +324,54 @@ export const StudioPropertiesBody: React.FC<StudioPanelContextProps> = ({
 
   if (selectedEntities.length === 0) {
     const units = doc.settings?.units || 'm';
+    const emptyKeys = ['prop.general', 'prop.drawing_info'];
+    const allOpen = emptyKeys.every((k) => isOpen(k, true));
     return (
-      <div className="p-2.5 space-y-2.5 text-[11.5px]">
-        <div className="px-2 py-1 rounded bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] text-[var(--cm-text-muted)]">
-          No Selection
+      <div className="p-2 space-y-1.5 text-[11.5px]">
+        <div className="px-2 py-1 rounded bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] text-[var(--cm-text-muted)] flex items-center justify-between gap-2">
+          <span>No Selection</span>
+          <button
+            type="button"
+            onClick={() => setMany(emptyKeys, !allOpen)}
+            className="text-[10px] font-medium text-[var(--cm-cyan)] hover:underline whitespace-nowrap"
+          >
+            {allOpen ? 'Collapse all' : 'Expand all'}
+          </button>
         </div>
 
-        <div className="space-y-1">
-          <div className="text-[10.5px] font-semibold text-[var(--cm-cyan)]">General</div>
-          <div className="divide-y divide-[var(--cm-border)]/70 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/50 px-2">
-            <div className="py-1.5 flex items-center justify-between gap-2">
+        <AccordionSection
+          title="General"
+          accent
+          expanded={isOpen('prop.general', true)}
+          onToggle={() => toggleSection('prop.general', true)}
+        >
+          <div className="divide-y divide-[var(--cm-border)]/70">
+            <div className="py-1 flex items-center justify-between gap-2">
               <span className="text-[var(--cm-text-subtle)]">Active Layer</span>
               <span className="text-[var(--cm-text)] truncate max-w-[130px]">
                 {doc.layers.find((l) => l.id === doc.activeLayerId)?.name || '0'}
               </span>
             </div>
-            <div className="py-1.5 flex items-center justify-between gap-2">
+            <div className="py-1 flex items-center justify-between gap-2">
               <span className="text-[var(--cm-text-subtle)]">Units</span>
               <span className="font-mono-cad text-[var(--cm-text)]">{units}</span>
             </div>
-            <div className="py-1.5 flex items-center justify-between gap-2">
+            <div className="py-1 flex items-center justify-between gap-2">
               <span className="text-[var(--cm-text-subtle)]">File</span>
               <span className="text-[var(--cm-text)] truncate max-w-[130px]">
                 {doc.metadata.filename}
               </span>
             </div>
           </div>
-        </div>
+        </AccordionSection>
 
-        <div className="space-y-1">
-          <div className="text-[10.5px] font-semibold text-[var(--cm-cyan)]">Drawing Info</div>
+        <AccordionSection
+          title="Drawing Info"
+          accent
+          badge={doc.entities.length}
+          expanded={isOpen('prop.drawing_info', true)}
+          onToggle={() => toggleSection('prop.drawing_info', true)}
+        >
           <div className="grid grid-cols-2 gap-1.5">
             <div className="p-2 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/60">
               <div className="text-[10px] text-[var(--cm-text-subtle)]">Entities</div>
@@ -253,14 +398,17 @@ export const StudioPropertiesBody: React.FC<StudioPanelContextProps> = ({
               </div>
             </div>
           </div>
-        </div>
+        </AccordionSection>
       </div>
     );
   }
 
+  const selKeys = ['prop.selection_layer', 'prop.appearance', 'prop.transform'];
+  const allSelOpen = selKeys.every((k) => isOpen(k, k !== 'prop.transform'));
+
   return (
-    <div className="p-3 space-y-2.5 text-[11.5px]">
-      <div className="flex items-center justify-between pb-2 border-b border-[var(--cm-border)]">
+    <div className="p-2 space-y-1.5 text-[11.5px]">
+      <div className="flex items-center justify-between px-2 py-1.5 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/70">
         <div className="min-w-0">
           <div className="font-semibold text-[var(--cm-text)] tabular-nums">
             {selectedEntities.length} {selectedEntities.length === 1 ? 'Object' : 'Objects'}
@@ -269,18 +417,31 @@ export const StudioPropertiesBody: React.FC<StudioPanelContextProps> = ({
             {summary.map(([t, n]) => `${n} ${t}`).join(', ')}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onDeleteSelected}
-          title="Delete selected objects"
-          className="w-6 h-6 flex items-center justify-center rounded-md text-[var(--cm-danger)] hover:bg-[var(--cm-surface-hover)]"
-        >
-          <CmTrashIcon size={13} />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMany(selKeys, !allSelOpen)}
+            className="text-[10px] font-medium text-[var(--cm-cyan)] hover:underline whitespace-nowrap"
+          >
+            {allSelOpen ? 'Collapse' : 'Expand'}
+          </button>
+          <button
+            type="button"
+            onClick={onDeleteSelected}
+            title="Delete selected objects"
+            className="w-6 h-6 flex items-center justify-center rounded-md text-[var(--cm-danger)] hover:bg-[var(--cm-surface-hover)]"
+          >
+            <CmTrashIcon size={13} />
+          </button>
+        </div>
       </div>
 
-      <div className="space-y-1">
-        <label className="text-[10.5px] font-medium text-[var(--cm-text-muted)]">Layer</label>
+      <AccordionSection
+        title="Layer"
+        accent
+        expanded={isOpen('prop.selection_layer', true)}
+        onToggle={() => toggleSection('prop.selection_layer', true)}
+      >
         <select
           value={commonLayerId}
           onChange={(e) => {
@@ -293,85 +454,101 @@ export const StudioPropertiesBody: React.FC<StudioPanelContextProps> = ({
             <option key={l.id} value={l.id}>{l.name}</option>
           ))}
         </select>
-      </div>
+      </AccordionSection>
 
-      <div className="space-y-1">
-        <div className="flex items-center justify-between">
-          <span className="text-[10.5px] font-medium text-[var(--cm-text-muted)]">Color</span>
-          <span className="font-mono-cad text-[10px] text-[var(--cm-text-subtle)]">
-            {commonColor === '__mixed__' ? 'Mixed' : commonColor}
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-1">
-          {COLOR_SWATCHES.map((swatch) => {
-            const active = commonColor === swatch;
-            if (swatch === 'ByLayer') {
-              return (
-                <button
-                  key={swatch}
-                  type="button"
-                  onClick={() => updateSelected({ color: 'ByLayer' })}
-                  className={`h-5 px-1.5 rounded text-[10px] font-medium border ${
-                    active
-                      ? 'border-[var(--cm-accent)] bg-[var(--cm-accent-soft)] text-[var(--cm-accent)]'
-                      : 'border-[var(--cm-border)] bg-[var(--cm-surface-muted)] text-[var(--cm-text-muted)]'
-                  }`}
-                >
-                  ByLayer
-                </button>
-              );
-            }
-            return (
-              <button
-                key={swatch}
-                type="button"
-                onClick={() => updateSelected({ color: swatch })}
-                title={swatch}
-                style={{ backgroundColor: swatch }}
-                className={`w-5 h-5 rounded border ${
-                  active ? 'border-[var(--cm-accent)] ring-1 ring-[var(--cm-accent)]' : 'border-black/25'
-                }`}
-              />
-            );
-          })}
-        </div>
-      </div>
+      <AccordionSection
+        title="Appearance"
+        accent
+        expanded={isOpen('prop.appearance', true)}
+        onToggle={() => toggleSection('prop.appearance', true)}
+      >
+        <div className="space-y-2">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-medium text-[var(--cm-text-muted)]">Color</span>
+              <span className="font-mono-cad text-[10px] text-[var(--cm-text-subtle)]">
+                {commonColor === '__mixed__' ? 'Mixed' : commonColor}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {COLOR_SWATCHES.map((swatch) => {
+                const active = commonColor === swatch;
+                if (swatch === 'ByLayer') {
+                  return (
+                    <button
+                      key={swatch}
+                      type="button"
+                      onClick={() => updateSelected({ color: 'ByLayer' })}
+                      className={`h-5 px-1.5 rounded text-[10px] font-medium border ${
+                        active
+                          ? 'border-[var(--cm-accent)] bg-[var(--cm-accent-soft)] text-[var(--cm-accent)]'
+                          : 'border-[var(--cm-border)] bg-[var(--cm-surface-muted)] text-[var(--cm-text-muted)]'
+                      }`}
+                    >
+                      ByLayer
+                    </button>
+                  );
+                }
+                return (
+                  <button
+                    key={swatch}
+                    type="button"
+                    onClick={() => updateSelected({ color: swatch })}
+                    title={swatch}
+                    style={{ backgroundColor: swatch }}
+                    className={`w-5 h-5 rounded border ${
+                      active ? 'border-[var(--cm-accent)] ring-1 ring-[var(--cm-accent)]' : 'border-black/25'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          </div>
 
-      <div className="space-y-1">
-        <span className="text-[10.5px] font-medium text-[var(--cm-text-muted)]">Lineweight (mm)</span>
-        <div className="grid grid-cols-4 gap-1">
-          {LINEWEIGHTS.map((lw) => {
-            const active = commonLineweight === lw;
-            return (
-              <button
-                key={lw}
-                type="button"
-                onClick={() => updateSelected({ lineweight: lw })}
-                className={`h-6 rounded font-mono-cad text-[10.5px] tabular-nums border ${
-                  active
-                    ? 'border-[var(--cm-accent)] bg-[var(--cm-accent-soft)] text-[var(--cm-accent)] font-semibold'
-                    : 'border-[var(--cm-border)] bg-[var(--cm-surface-muted)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)]'
-                }`}
-              >
-                {lw.toFixed(2)}
-              </button>
-            );
-          })}
+          <div className="space-y-1">
+            <span className="text-[10.5px] font-medium text-[var(--cm-text-muted)]">Lineweight (mm)</span>
+            <div className="grid grid-cols-4 gap-1">
+              {LINEWEIGHTS.map((lw) => {
+                const active = commonLineweight === lw;
+                return (
+                  <button
+                    key={lw}
+                    type="button"
+                    onClick={() => updateSelected({ lineweight: lw })}
+                    className={`h-6 rounded font-mono-cad text-[10.5px] tabular-nums border ${
+                      active
+                        ? 'border-[var(--cm-accent)] bg-[var(--cm-accent-soft)] text-[var(--cm-accent)] font-semibold'
+                        : 'border-[var(--cm-border)] bg-[var(--cm-surface-muted)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)]'
+                    }`}
+                  >
+                    {lw.toFixed(2)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
-      </div>
+      </AccordionSection>
 
-      <div className="pt-2 border-t border-[var(--cm-border)] grid grid-cols-3 gap-1">
-        {(['MOVE', 'COPY', 'ROTATE', 'MIRROR', 'SCALE', 'OFFSET'] as CadCommandId[]).map((cmd) => (
-          <button
-            key={cmd}
-            type="button"
-            onClick={() => onExecuteCommand(cmd)}
-            className="h-6 rounded bg-[var(--cm-surface-muted)] hover:bg-[var(--cm-surface-hover)] border border-[var(--cm-border)] text-[10.5px] font-medium text-[var(--cm-text)]"
-          >
-            {cmd[0] + cmd.slice(1).toLowerCase()}
-          </button>
-        ))}
-      </div>
+      <AccordionSection
+        title="Quick Transform"
+        accent
+        expanded={isOpen('prop.transform', false)}
+        onToggle={() => toggleSection('prop.transform', false)}
+      >
+        <div className="grid grid-cols-3 gap-1">
+          {(['MOVE', 'COPY', 'ROTATE', 'MIRROR', 'SCALE', 'OFFSET'] as CadCommandId[]).map((cmd) => (
+            <button
+              key={cmd}
+              type="button"
+              onClick={() => onExecuteCommand(cmd)}
+              className="h-6 rounded bg-[var(--cm-surface-muted)] hover:bg-[var(--cm-surface-hover)] border border-[var(--cm-border)] text-[10.5px] font-medium text-[var(--cm-text)]"
+            >
+              {cmd[0] + cmd.slice(1).toLowerCase()}
+            </button>
+          ))}
+        </div>
+      </AccordionSection>
     </div>
   );
 };
@@ -381,6 +558,7 @@ export const StudioLayersBody: React.FC<StudioPanelContextProps> = ({
   onUpdateDocument,
 }) => {
   const [newLayerName, setNewLayerName] = useState('');
+  const { isOpen, toggleSection } = useStudioAccordions();
 
   const entityCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -420,24 +598,37 @@ export const StudioLayersBody: React.FC<StudioPanelContextProps> = ({
   };
 
   return (
-    <div className="p-2.5 space-y-2 text-[11.5px]">
-      <form onSubmit={handleAdd} className="flex gap-1">
-        <input
-          type="text"
-          value={newLayerName}
-          onChange={(e) => setNewLayerName(e.target.value)}
-          placeholder="New layer..."
-          className="flex-1 min-w-0 h-7 px-2 rounded-md bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] text-[11.5px] text-[var(--cm-text)] placeholder:text-[var(--cm-text-subtle)] focus:outline-none focus:border-[var(--cm-accent)]"
-        />
-        <button
-          type="submit"
-          title="Add Layer"
-          className="w-7 h-7 rounded-md bg-[var(--cm-accent)] hover:bg-[var(--cm-accent-hover)] text-[var(--cm-accent-fg)] flex items-center justify-center shrink-0"
-        >
-          <CmPlusIcon size={14} />
-        </button>
-      </form>
+    <div className="p-2 space-y-1.5 text-[11.5px]">
+      <AccordionSection
+        title="Create Layer"
+        expanded={isOpen('layers.create', true)}
+        onToggle={() => toggleSection('layers.create', true)}
+      >
+        <form onSubmit={handleAdd} className="flex gap-1">
+          <input
+            type="text"
+            value={newLayerName}
+            onChange={(e) => setNewLayerName(e.target.value)}
+            placeholder="New layer..."
+            className="flex-1 min-w-0 h-7 px-2 rounded-md bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] text-[11.5px] text-[var(--cm-text)] placeholder:text-[var(--cm-text-subtle)] focus:outline-none focus:border-[var(--cm-accent)]"
+          />
+          <button
+            type="submit"
+            title="Add Layer"
+            className="w-7 h-7 rounded-md bg-[var(--cm-accent)] hover:bg-[var(--cm-accent-hover)] text-[var(--cm-accent-fg)] flex items-center justify-center shrink-0"
+          >
+            <CmPlusIcon size={14} />
+          </button>
+        </form>
+      </AccordionSection>
 
+      <AccordionSection
+        title="Drawing Layers"
+        accent
+        badge={doc.layers.length}
+        expanded={isOpen('layers.list', true)}
+        onToggle={() => toggleSection('layers.list', true)}
+      >
       <div className="space-y-0.5">
         {doc.layers.map((layer) => {
           const isActive = layer.id === doc.activeLayerId;
@@ -514,6 +705,7 @@ export const StudioLayersBody: React.FC<StudioPanelContextProps> = ({
           );
         })}
       </div>
+      </AccordionSection>
     </div>
   );
 };
@@ -525,54 +717,69 @@ export const StudioBlocksBody: React.FC<StudioPanelContextProps> = ({
   onImportBlockFile,
 }) => {
   const blockNames = useMemo(() => Object.keys(doc.blocks || {}).sort(), [doc.blocks]);
+  const { isOpen, toggleSection } = useStudioAccordions();
 
   return (
-    <div className="p-2.5 space-y-2 text-[11.5px]">
-      <div className="grid grid-cols-2 gap-1.5">
-        <button
-          type="button"
-          onClick={() => onExecuteCommand('BLOCK')}
-          className="h-7 rounded-md bg-[var(--cm-accent)] hover:bg-[var(--cm-accent-hover)] text-[var(--cm-accent-fg)] font-medium text-[11px] flex items-center justify-center gap-1"
-        >
-          <CmPlusIcon size={12} />
-          <span>New Block</span>
-        </button>
-        <button
-          type="button"
-          onClick={onImportBlockFile}
-          className="h-7 rounded-md bg-[var(--cm-surface-muted)] hover:bg-[var(--cm-surface-hover)] border border-[var(--cm-border)] text-[var(--cm-text)] font-medium text-[11px]"
-        >
-          Import File
-        </button>
-      </div>
+    <div className="p-2 space-y-1.5 text-[11.5px]">
+      <AccordionSection
+        title="Block Actions"
+        expanded={isOpen('blocks.actions', true)}
+        onToggle={() => toggleSection('blocks.actions', true)}
+      >
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => onExecuteCommand('BLOCK')}
+            className="h-7 rounded-md bg-[var(--cm-accent)] hover:bg-[var(--cm-accent-hover)] text-[var(--cm-accent-fg)] font-medium text-[11px] flex items-center justify-center gap-1"
+          >
+            <CmPlusIcon size={12} />
+            <span>New Block</span>
+          </button>
+          <button
+            type="button"
+            onClick={onImportBlockFile}
+            className="h-7 rounded-md bg-[var(--cm-surface-muted)] hover:bg-[var(--cm-surface-hover)] border border-[var(--cm-border)] text-[var(--cm-text)] font-medium text-[11px]"
+          >
+            Import File
+          </button>
+        </div>
+      </AccordionSection>
 
-      {blockNames.length === 0 ? (
-        <div className="py-5 text-center text-[var(--cm-text-subtle)] text-[11px] leading-relaxed">
-          No blocks defined in this drawing yet. Select geometry and click New Block or import a DXF/DWG file.
-        </div>
-      ) : (
-        <div className="space-y-1">
-          {blockNames.map((name) => {
-            const blk = doc.blocks[name];
-            return (
-              <button
-                key={name}
-                type="button"
-                onClick={() => onInsertBlock(name)}
-                className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border border-[var(--cm-border)] hover:border-[var(--cm-accent)]/50 hover:bg-[var(--cm-surface-hover)] text-left transition-colors"
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <CmBlocksIcon size={14} className="text-[var(--cm-accent)] shrink-0" />
-                  <span className="truncate font-medium text-[var(--cm-text)]">{name}</span>
-                </span>
-                <span className="font-mono-cad text-[10px] text-[var(--cm-text-subtle)] tabular-nums shrink-0">
-                  {blk?.entities?.length || 0}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <AccordionSection
+        title="Drawing Blocks"
+        accent
+        badge={blockNames.length}
+        expanded={isOpen('blocks.list', true)}
+        onToggle={() => toggleSection('blocks.list', true)}
+      >
+        {blockNames.length === 0 ? (
+          <div className="py-4 text-center text-[var(--cm-text-subtle)] text-[11px] leading-relaxed">
+            No blocks defined in this drawing yet. Select geometry and click New Block or import a DXF/DWG file.
+          </div>
+        ) : (
+          <div className="space-y-1">
+            {blockNames.map((name) => {
+              const blk = doc.blocks[name];
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => onInsertBlock(name)}
+                  className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border border-[var(--cm-border)] hover:border-[var(--cm-accent)]/50 hover:bg-[var(--cm-surface-hover)] text-left transition-colors"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <CmBlocksIcon size={14} className="text-[var(--cm-accent)] shrink-0" />
+                    <span className="truncate font-medium text-[var(--cm-text)]">{name}</span>
+                  </span>
+                  <span className="font-mono-cad text-[10px] text-[var(--cm-text-subtle)] tabular-nums shrink-0">
+                    {blk?.entities?.length || 0}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </AccordionSection>
     </div>
   );
 };
@@ -586,7 +793,8 @@ export const StudioActionsBody: React.FC<StudioPanelContextProps> = ({
   onOpenMultiViewport,
 }) => {
   const [query, setQuery] = useState('');
-  const [openCat, setOpenCat] = useState<string>('draw');
+  const { getActive, toggleActive } = useStudioAccordions();
+  const openCat = getActive('tool_palette', 'draw');
 
   const categories: Array<{
     id: string;
@@ -699,7 +907,7 @@ export const StudioActionsBody: React.FC<StudioPanelContextProps> = ({
         />
       </div>
 
-      <div className="space-y-0.5">
+      <div className="space-y-1">
         {categories.map((cat) => {
           const items = q
             ? cat.items.filter(
@@ -713,39 +921,28 @@ export const StudioActionsBody: React.FC<StudioPanelContextProps> = ({
           const expanded = Boolean(q) || openCat === cat.id;
 
           return (
-            <div key={cat.id} className="rounded-md border border-[var(--cm-border)]/70 overflow-hidden bg-[var(--cm-surface-muted)]/35">
-              <button
-                type="button"
-                onClick={() => setOpenCat((prev) => (prev === cat.id ? '' : cat.id))}
-                className="w-full h-7 px-2 flex items-center justify-between gap-2 text-[11.5px] font-medium text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <span className="text-[var(--cm-cyan)] shrink-0">{cat.icon}</span>
-                  <span className="truncate">{cat.label}</span>
-                </span>
-                {expanded ? (
-                  <CmChevronUpIcon size={11} className="text-[var(--cm-text-subtle)] shrink-0" />
-                ) : (
-                  <CmChevronDownIcon size={11} className="text-[var(--cm-text-subtle)] shrink-0" />
-                )}
-              </button>
-
-              {expanded && (
-                <div className="p-1 grid grid-cols-2 gap-1 border-t border-[var(--cm-border)]/60 bg-[var(--cm-surface-solid)]/60">
-                  {items.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={item.onClick}
-                      title={item.hint ? `${item.label} (${item.hint})` : item.label}
-                      className="h-6 px-1.5 rounded text-left text-[10.5px] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-accent-soft)] border border-transparent hover:border-[var(--cm-accent)]/40 transition-colors truncate"
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <AccordionSection
+              key={cat.id}
+              title={cat.label}
+              icon={cat.icon}
+              badge={items.length}
+              expanded={expanded}
+              onToggle={() => toggleActive('tool_palette', cat.id)}
+            >
+              <div className="grid grid-cols-2 gap-1">
+                {items.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={item.onClick}
+                    title={item.hint ? `${item.label} (${item.hint})` : item.label}
+                    className="h-6 px-1.5 rounded text-left text-[10.5px] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-accent-soft)] border border-transparent hover:border-[var(--cm-accent)]/40 transition-colors truncate"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </AccordionSection>
           );
         })}
       </div>
@@ -766,113 +963,133 @@ export const StudioDrawingsBody: React.FC<StudioPanelContextProps> = ({
   onSaveCmdFile,
   onOpenTemplates,
   onExecuteCommand,
-}) => (
-  <div className="p-2 space-y-2 text-[11.5px]">
-    <div className="space-y-0.5">
-      <button
-        type="button"
-        onClick={onNewFile}
-        className="w-full h-7 px-2 rounded-md flex items-center gap-2 text-left text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
-      >
-        <CmNewFileIcon size={14} className="text-[var(--cm-cyan)] shrink-0" />
-        <span className="truncate">New Project (.dwg)</span>
-      </button>
-      <button
-        type="button"
-        onClick={() => onExecuteCommand('OPEN')}
-        className="w-full h-7 px-2 rounded-md flex items-center gap-2 text-left text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
-      >
-        <CmOpenFileIcon size={14} className="text-[var(--cm-cyan)] shrink-0" />
-        <span className="truncate">Open Project</span>
-      </button>
-      <button
-        type="button"
-        onClick={onOpenTemplates}
-        className="w-full h-7 px-2 rounded-md flex items-center gap-2 text-left text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
-      >
-        <DwtFileIcon size={14} className="shrink-0" />
-        <span className="truncate">Templates</span>
-      </button>
-      <div className="grid grid-cols-2 gap-1 pt-1">
-        <button
-          type="button"
-          onClick={onSaveFile}
-          className="h-6 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] hover:bg-[var(--cm-surface-hover)] flex items-center justify-center gap-1 text-[10.5px]"
-        >
-          <DwgFileIcon size={12} /> Save .dwg
-        </button>
-        <button
-          type="button"
-          onClick={onSaveCmdFile}
-          className="h-6 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] hover:bg-[var(--cm-surface-hover)] flex items-center justify-center gap-1 text-[10.5px]"
-        >
-          <CmdFileIcon size={12} /> Save .cmd
-        </button>
-      </div>
-    </div>
+}) => {
+  const { isOpen, toggleSection } = useStudioAccordions();
 
-    <div className="space-y-0.5 pt-1.5 border-t border-[var(--cm-border)]">
-      <div className="text-[10.5px] font-medium text-[var(--cm-text-subtle)] px-1">
-        Open Drawings
-      </div>
-      {tabs.map((tab) => {
-        const active = tab.id === activeTabId;
-        return (
-          <div
-            key={tab.id}
-            className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded-md ${
-              active
-                ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-text)] font-semibold'
-                : 'text-[var(--cm-text-muted)] hover:bg-[var(--cm-surface-hover)]'
-            }`}
+  return (
+    <div className="p-2 space-y-1.5 text-[11.5px]">
+      <AccordionSection
+        title="Quick Actions"
+        expanded={isOpen('drawings.actions', true)}
+        onToggle={() => toggleSection('drawings.actions', true)}
+      >
+        <div className="space-y-0.5">
+          <button
+            type="button"
+            onClick={onNewFile}
+            className="w-full h-7 px-2 rounded-md flex items-center gap-2 text-left text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
           >
+            <CmNewFileIcon size={14} className="text-[var(--cm-cyan)] shrink-0" />
+            <span className="truncate">New Project (.dwg)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onExecuteCommand('OPEN')}
+            className="w-full h-7 px-2 rounded-md flex items-center gap-2 text-left text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
+          >
+            <CmOpenFileIcon size={14} className="text-[var(--cm-cyan)] shrink-0" />
+            <span className="truncate">Open Project</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenTemplates}
+            className="w-full h-7 px-2 rounded-md flex items-center gap-2 text-left text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
+          >
+            <DwtFileIcon size={14} className="shrink-0" />
+            <span className="truncate">Templates</span>
+          </button>
+          <div className="grid grid-cols-2 gap-1 pt-1">
             <button
               type="button"
-              onClick={() => onSwitchTab(tab.id)}
-              className="flex items-center gap-1.5 flex-1 min-w-0 text-left"
+              onClick={onSaveFile}
+              className="h-6 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] hover:bg-[var(--cm-surface-hover)] flex items-center justify-center gap-1 text-[10.5px]"
             >
-              {resolveFileIcon(tab.filename, 13)}
-              <span className="truncate">{tab.filename}{tab.isDirty ? ' *' : ''}</span>
+              <DwgFileIcon size={12} /> Save .dwg
             </button>
-            {tabs.length > 1 && (
-              <button
-                type="button"
-                onClick={() => onCloseTab(tab.id)}
-                className="w-4 h-4 rounded flex items-center justify-center hover:bg-[var(--cm-border)]"
-              >
-                <CmCloseIcon size={9} />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={onSaveCmdFile}
+              className="h-6 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] hover:bg-[var(--cm-surface-hover)] flex items-center justify-center gap-1 text-[10.5px]"
+            >
+              <CmdFileIcon size={12} /> Save .cmd
+            </button>
           </div>
-        );
-      })}
-    </div>
+        </div>
+      </AccordionSection>
 
-    <div className="space-y-0.5 pt-1.5 border-t border-[var(--cm-border)]">
-      <div className="text-[10.5px] font-medium text-[var(--cm-text-subtle)] px-1">
-        Spaces & Sheets
-      </div>
-      {doc.layouts.map((lay) => {
-        const active = lay.id === activeLayoutId;
-        return (
-          <button
-            key={lay.id}
-            type="button"
-            onClick={() => onSwitchLayout(lay.id)}
-            className={`w-full flex items-center gap-1.5 px-1.5 py-1 rounded-md text-left ${
-              active
-                ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)] font-semibold'
-                : 'text-[var(--cm-text-muted)] hover:bg-[var(--cm-surface-hover)]'
-            }`}
-          >
-            <CmSheetIcon size={12} />
-            <span className="truncate">{lay.name}</span>
-          </button>
-        );
-      })}
+      <AccordionSection
+        title="Open Drawings"
+        accent
+        badge={tabs.length}
+        expanded={isOpen('drawings.tabs', true)}
+        onToggle={() => toggleSection('drawings.tabs', true)}
+      >
+        <div className="space-y-0.5">
+          {tabs.map((tab) => {
+            const active = tab.id === activeTabId;
+            return (
+              <div
+                key={tab.id}
+                className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded-md ${
+                  active
+                    ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-text)] font-semibold'
+                    : 'text-[var(--cm-text-muted)] hover:bg-[var(--cm-surface-hover)]'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onSwitchTab(tab.id)}
+                  className="flex items-center gap-1.5 flex-1 min-w-0 text-left"
+                >
+                  {resolveFileIcon(tab.filename, 13)}
+                  <span className="truncate">{tab.filename}{tab.isDirty ? ' *' : ''}</span>
+                </button>
+                {tabs.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => onCloseTab(tab.id)}
+                    className="w-4 h-4 rounded flex items-center justify-center hover:bg-[var(--cm-border)]"
+                  >
+                    <CmCloseIcon size={9} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </AccordionSection>
+
+      <AccordionSection
+        title="Spaces & Sheets"
+        accent
+        badge={doc.layouts.length}
+        expanded={isOpen('drawings.layouts', true)}
+        onToggle={() => toggleSection('drawings.layouts', true)}
+      >
+        <div className="space-y-0.5">
+          {doc.layouts.map((lay) => {
+            const active = lay.id === activeLayoutId;
+            return (
+              <button
+                key={lay.id}
+                type="button"
+                onClick={() => onSwitchLayout(lay.id)}
+                className={`w-full flex items-center gap-1.5 px-1.5 py-1 rounded-md text-left ${
+                  active
+                    ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)] font-semibold'
+                    : 'text-[var(--cm-text-muted)] hover:bg-[var(--cm-surface-hover)]'
+                }`}
+              >
+                <CmSheetIcon size={12} />
+                <span className="truncate">{lay.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      </AccordionSection>
     </div>
-  </div>
-);
+  );
+};
 
 const FAVORITE_COMMANDS: Array<{ label: string; cmd: string }> = [
   { label: 'Line (L)', cmd: 'L' },
@@ -1045,17 +1262,54 @@ export const StudioCommandConsoleBody: React.FC<StudioPanelContextProps> = ({
 
 export const StudioPlatformPaletteBody: React.FC<StudioPanelContextProps> = ({
   onOpenPlatformHub,
-}) => (
-  <div className="p-2.5 space-y-1.5">
-    <ActionRow icon={<CmPlatformIcon size={15} />} title="Performance & WebGL2" subtitle="50k benchmark & worker engine" onClick={() => onOpenPlatformHub('performance')} />
-    <ActionRow icon={<CmdFileIcon size={15} />} title="IndexedDB & .cmd v2" subtitle="Compressed storage & thumbnails" onClick={() => onOpenPlatformHub('storage')} />
-    <ActionRow icon={<CmLayersIcon size={15} />} title="CRS / UTM / BTM & GIS" subtitle="Coordinate systems & GeoJSON" onClick={() => onOpenPlatformHub('crs')} />
-    <ActionRow icon={<CmSplineIcon size={15} />} title="Clothoid Spiral & Cant" subtitle="Euler spiral & superelevation ramp" onClick={() => onOpenPlatformHub('spiral')} />
-    <ActionRow icon={<CmSheetIcon size={15} />} title="LandXML & Batch Plot" subtitle="Multi-sheet plot book export" onClick={() => onOpenPlatformHub('exchange')} />
-    <ActionRow icon={<CmDiffIcon size={15} />} title="Revisions & Diff" subtitle="Compare drawing snapshots" onClick={() => onOpenPlatformHub('diff')} />
-    <ActionRow icon={<CmTerminalIcon size={15} />} title="Shortcuts & Macros" subtitle="Custom hotkeys & automation" onClick={() => onOpenPlatformHub('macros')} />
-  </div>
-);
+}) => {
+  const { getActive, toggleActive } = useStudioAccordions();
+  const activeGroup = getActive('platform_hub', 'core');
+
+  return (
+    <div className="p-2 space-y-1.5">
+      <AccordionSection
+        title="Core Engine & Storage"
+        icon={<CmPlatformIcon size={13} />}
+        badge={2}
+        expanded={activeGroup === 'core'}
+        onToggle={() => toggleActive('platform_hub', 'core')}
+      >
+        <div className="space-y-1.5">
+          <ActionRow icon={<CmPlatformIcon size={15} />} title="Performance & WebGL2" subtitle="50k benchmark & worker engine" onClick={() => onOpenPlatformHub('performance')} />
+          <ActionRow icon={<CmdFileIcon size={15} />} title="IndexedDB & .cmd v2" subtitle="Compressed storage & thumbnails" onClick={() => onOpenPlatformHub('storage')} />
+        </div>
+      </AccordionSection>
+
+      <AccordionSection
+        title="Civil, GIS & Rail"
+        icon={<CmLayersIcon size={13} />}
+        badge={3}
+        expanded={activeGroup === 'civil'}
+        onToggle={() => toggleActive('platform_hub', 'civil')}
+      >
+        <div className="space-y-1.5">
+          <ActionRow icon={<CmLayersIcon size={15} />} title="CRS / UTM / BTM & GIS" subtitle="Coordinate systems & GeoJSON" onClick={() => onOpenPlatformHub('crs')} />
+          <ActionRow icon={<CmSplineIcon size={15} />} title="Clothoid Spiral & Cant" subtitle="Euler spiral & superelevation ramp" onClick={() => onOpenPlatformHub('spiral')} />
+          <ActionRow icon={<CmSheetIcon size={15} />} title="LandXML & Batch Plot" subtitle="Multi-sheet plot book export" onClick={() => onOpenPlatformHub('exchange')} />
+        </div>
+      </AccordionSection>
+
+      <AccordionSection
+        title="Review & Automation"
+        icon={<CmTerminalIcon size={13} />}
+        badge={2}
+        expanded={activeGroup === 'automation'}
+        onToggle={() => toggleActive('platform_hub', 'automation')}
+      >
+        <div className="space-y-1.5">
+          <ActionRow icon={<CmDiffIcon size={15} />} title="Revisions & Diff" subtitle="Compare drawing snapshots" onClick={() => onOpenPlatformHub('diff')} />
+          <ActionRow icon={<CmTerminalIcon size={15} />} title="Shortcuts & Macros" subtitle="Custom hotkeys & automation" onClick={() => onOpenPlatformHub('macros')} />
+        </div>
+      </AccordionSection>
+    </div>
+  );
+};
 
 export const StudioPanelContent: React.FC<{
   panelId: StudioPanelItemId;

@@ -1,8 +1,23 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
+  CmDockBottomIcon,
+  CmDockLeftIcon,
+  CmDockRightIcon,
+  CmDockTopIcon,
+  CmFloatWindowIcon,
+  CmGripDotsIcon,
+  CmPinIcon,
+} from './StudioIcons';
+import {
+  STUDIO_DOCK_CATALOG,
   STUDIO_DOCK_META_MAP,
-  getItemsInDockZone,
+  STUDIO_RAIL_LIMITS,
+  getAutoHideItemsInDockZone,
+  getFloatingSlots,
+  getPinnedItemsInDockZone,
+  getPinnedSlotsInDockZone,
   type StudioDockItemId,
+  type StudioDockItemMeta,
   type StudioDockLayoutState,
   type StudioDockZone,
 } from '../../engine/studioDocking';
@@ -18,21 +33,37 @@ import {
   type StudioPanelItemId,
 } from './StudioDockPanels';
 
+export interface ActiveAutoHideState {
+  id: StudioDockItemId;
+  pinnedOpen: boolean; // true when opened by click (stays until blur/outside/Esc); false when hover-peek
+}
+
 export interface StudioDockHandlers {
-  onStartDrag: (itemId: StudioDockItemId, e: React.PointerEvent) => void;
-  onDockChange: (itemId: StudioDockItemId, dock: StudioDockZone) => void;
-  onToggleCollapse: (itemId: StudioDockItemId) => void;
-  onClose: (itemId: StudioDockItemId) => void;
-  onFocus: (itemId: StudioDockItemId) => void;
+  onStartDrag: (
+    itemId: StudioDockItemId,
+    e: React.PointerEvent,
+    options?: { dragMode?: 'item' | 'tab' | 'group'; groupItemIds?: StudioDockItemId[] }
+  ) => void;
+  onDockChange: (itemId: StudioDockItemId, dock: StudioDockZone, groupItemIds?: StudioDockItemId[]) => void;
+  onToggleCollapse: (itemId: StudioDockItemId, groupItemIds?: StudioDockItemId[]) => void;
+  onToggleFloat?: (itemId: StudioDockItemId, groupItemIds?: StudioDockItemId[]) => void;
+  onToggleAutoHide?: (itemId: StudioDockItemId) => void;
+  onSelectTab?: (groupId: string, tabId: StudioDockItemId) => void;
+  onDetachTab?: (tabId: StudioDockItemId) => void;
+  onGroupWith?: (draggedId: StudioDockItemId, targetId: StudioDockItemId) => void;
+  onClose: (itemId: StudioDockItemId, groupItemIds?: StudioDockItemId[]) => void;
+  onFocus: (itemId: StudioDockItemId, groupItemIds?: StudioDockItemId[]) => void;
   onResizeFloating: (
     itemId: StudioDockItemId,
     width: number,
     height: number,
     floatX?: number,
-    floatY?: number
+    floatY?: number,
+    groupItemIds?: StudioDockItemId[]
   ) => void;
   onResizeRail: (rail: 'left' | 'right' | 'top' | 'bottom', e: React.PointerEvent) => void;
   onResetRail?: (rail: 'left' | 'right' | 'top' | 'bottom') => void;
+  onNudgeRail?: (rail: 'left' | 'right' | 'top' | 'bottom', deltaPx: number) => void;
   onResizePair?: (
     firstId: StudioDockItemId,
     secondId: StudioDockItemId,
@@ -40,6 +71,18 @@ export interface StudioDockHandlers {
     e: React.PointerEvent
   ) => void;
   onResetPair?: (firstId: StudioDockItemId, secondId: StudioDockItemId) => void;
+  onNudgePair?: (firstId: StudioDockItemId, secondId: StudioDockItemId, deltaRatio: number) => void;
+  onOpenDimensions?: () => void;
+  onAutoHideHoverEnter?: (id: StudioDockItemId) => void;
+  onAutoHideHoverLeave?: (id: StudioDockItemId) => void;
+  onAutoHideClick?: (id: StudioDockItemId) => void;
+  onAutoHideDismiss?: () => void;
+}
+
+function getGroupTargetCandidates(layout: StudioDockLayoutState): StudioDockItemMeta[] {
+  return STUDIO_DOCK_CATALOG.filter(
+    (meta) => meta.kind !== 'toolbar' && layout.items[meta.id]?.visible && !layout.items[meta.id]?.autoHide
+  );
 }
 
 interface LaneSharedProps {
@@ -47,6 +90,8 @@ interface LaneSharedProps {
   toolbarActions: StudioToolbarActions;
   panelCtx: StudioPanelContextProps;
   handlers: StudioDockHandlers;
+  activeDrag?: ActiveDockDragState | null;
+  activeAutoHide?: ActiveAutoHideState | null;
 }
 
 function renderDockItemBody(
@@ -72,104 +117,349 @@ const DockSplitter: React.FC<{
   title: string;
   onPointerDown: (e: React.PointerEvent) => void;
   onDoubleClick?: () => void;
+  onKeyNudge?: (deltaPx: number) => void;
+  value?: number;
+  min?: number;
+  max?: number;
   className?: string;
-}> = ({ direction, title, onPointerDown, onDoubleClick, className = '' }) => {
+}> = ({
+  direction,
+  title,
+  onPointerDown,
+  onDoubleClick,
+  onKeyNudge,
+  value,
+  min,
+  max,
+  className = '',
+}) => {
   const isCol = direction === 'col';
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 25 : 10;
+    if (isCol) {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        onKeyNudge?.(step);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        onKeyNudge?.(-step);
+      }
+    } else {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        onKeyNudge?.(step);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        onKeyNudge?.(-step);
+      }
+    }
+    if (e.key === 'Home' || e.key === 'Enter') {
+      e.preventDefault();
+      onDoubleClick?.();
+    }
+  };
+
   return (
     <div
       role="separator"
+      tabIndex={0}
       aria-orientation={isCol ? 'vertical' : 'horizontal'}
+      aria-label={title}
+      aria-valuenow={value !== undefined ? Math.round(value) : undefined}
+      aria-valuemin={min}
+      aria-valuemax={max}
       onPointerDown={onPointerDown}
       onDoubleClick={onDoubleClick}
+      onKeyDown={handleKeyDown}
       title={title}
-      className={`group relative shrink-0 z-30 flex items-center justify-center touch-none select-none ${
-        isCol ? 'w-[5px] -mx-[2px] cursor-col-resize' : 'h-[5px] -my-[2px] cursor-row-resize'
+      className={`group relative shrink-0 z-30 flex items-center justify-center touch-none select-none focus:outline-none ${
+        isCol ? 'w-[6px] -mx-[2.5px] cursor-col-resize' : 'h-[6px] -my-[2.5px] cursor-row-resize'
       } ${className}`}
     >
       <div
         className={`rounded-full transition-colors ${
           isCol ? 'w-[2px] h-full' : 'h-[2px] w-full'
-        } bg-transparent group-hover:bg-[var(--cm-accent)] group-active:bg-[var(--cm-cyan)]`}
+        } bg-transparent group-hover:bg-[var(--cm-accent)] group-focus-visible:bg-[var(--cm-cyan)] group-active:bg-[var(--cm-cyan)]`}
       />
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute flex items-center justify-center gap-[2px] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 group-active:opacity-100 transition-opacity ${
+          isCol ? 'flex-col py-1 px-[1px]' : 'flex-row px-1 py-[1px]'
+        }`}
+      >
+        <span className="w-[3px] h-[3px] rounded-full bg-[var(--cm-cyan)]" />
+        <span className="w-[3px] h-[3px] rounded-full bg-[var(--cm-cyan)]" />
+        <span className="w-[3px] h-[3px] rounded-full bg-[var(--cm-cyan)]" />
+      </div>
     </div>
   );
 };
 
-/* ── Top Horizontal Dock Lane (Standard Tools Bar + docked top toolbars/panels) ── */
+const DropSlotIndicator: React.FC<{ orientation: 'row' | 'col' }> = ({ orientation }) => (
+  <div
+    aria-hidden="true"
+    className={`pointer-events-none shrink-0 z-40 rounded-full bg-[var(--cm-cyan)] shadow-[0_0_8px_var(--cm-cyan)] ${
+      orientation === 'row' ? 'h-[3px] w-full my-0.5' : 'w-[3px] h-full mx-0.5'
+    }`}
+  />
+);
+
+const AutoHideEdgeStrip: React.FC<{
+  side: Exclude<StudioDockZone, 'float'>;
+  ids: StudioDockItemId[];
+  activeId?: StudioDockItemId | null;
+  onHoverEnter?: (id: StudioDockItemId) => void;
+  onHoverLeave?: (id: StudioDockItemId) => void;
+  onClick?: (id: StudioDockItemId) => void;
+}> = ({ side, ids, activeId, onHoverEnter, onHoverLeave, onClick }) => {
+  if (ids.length === 0) return null;
+  const isVertical = side === 'left' || side === 'right';
+  const borderCls =
+    side === 'left'
+      ? 'border-r'
+      : side === 'right'
+        ? 'border-l'
+        : side === 'top'
+          ? 'border-b'
+          : 'border-t';
+
+  return (
+    <div
+      data-autohide-strip={side}
+      aria-label={`${side} auto-hide panel tabs`}
+      className={`shrink-0 flex ${
+        isVertical
+          ? 'flex-col w-7 h-full py-1.5 gap-1 items-center overflow-y-auto no-scrollbar'
+          : 'flex-row h-7 w-full px-2 gap-1 items-center overflow-x-auto no-scrollbar'
+      } ${borderCls} border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/95 z-30 select-none`}
+    >
+      {ids.map((id) => {
+        const meta = STUDIO_DOCK_META_MAP[id];
+        const isOpen = activeId === id;
+        return (
+          <button
+            key={`ah_${id}`}
+            type="button"
+            data-autohide-tab={id}
+            onMouseEnter={() => onHoverEnter?.(id)}
+            onMouseLeave={() => onHoverLeave?.(id)}
+            onClick={() => onClick?.(id)}
+            title={`${meta.title} (hover or click to slide out)`}
+            aria-expanded={isOpen}
+            className={`group rounded-md border flex items-center justify-center gap-1 transition-colors text-[10.5px] font-medium whitespace-nowrap ${
+              isVertical ? 'w-5 py-2.5 px-0.5' : 'h-5 px-2.5'
+            } ${
+              isOpen
+                ? 'bg-[var(--cm-accent)] text-[var(--cm-accent-fg)] border-[var(--cm-cyan)] shadow-sm'
+                : 'bg-[var(--cm-surface-solid)] text-[var(--cm-text-muted)] border-[var(--cm-border)] hover:text-[var(--cm-text)] hover:border-[var(--cm-accent)] hover:bg-[var(--cm-surface-hover)]'
+            }`}
+          >
+            <CmPinIcon
+              size={10}
+              className={`shrink-0 -rotate-45 ${
+                isOpen ? 'text-[var(--cm-accent-fg)]' : 'text-[var(--cm-cyan)]/80'
+              }`}
+            />
+            <span
+              style={
+                isVertical
+                  ? {
+                      writingMode: 'vertical-rl',
+                      transform: side === 'left' ? 'rotate(180deg)' : undefined,
+                    }
+                  : undefined
+              }
+              className="leading-none tracking-wide"
+            >
+              {meta.shortTitle}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
+function getSiblingInsertMatch(
+  activeDrag: ActiveDockDragState | null | undefined,
+  zone: StudioDockZone,
+  siblingsWithoutDraggedCount: number
+): number | null {
+  if (
+    !activeDrag ||
+    activeDrag.targetTabDrop ||
+    activeDrag.targetDock !== zone ||
+    activeDrag.insertIndex === undefined
+  ) {
+    return null;
+  }
+  return Math.max(0, Math.min(siblingsWithoutDraggedCount, activeDrag.insertIndex));
+}
+
+/* ── Top Horizontal Dock Lane (Standard Tools Bar + docked top toolbars/panels + top auto-hide tabs) ── */
 export const StudioTopDockLane: React.FC<LaneSharedProps> = ({
   layout,
   toolbarActions,
   panelCtx,
   handlers,
+  activeDrag,
+  activeAutoHide,
 }) => {
-  const topIds = getItemsInDockZone(layout, 'top');
-  if (topIds.length === 0) return null;
-  const hasExpandedTopPanel = topIds.some(
-    (id) => !isStudioToolbarId(id) && !layout.items[id].collapsed
+  const topSlots = getPinnedSlotsInDockZone(layout, 'top');
+  const topAutoHideIds = getAutoHideItemsInDockZone(layout, 'top');
+  if (topSlots.length === 0 && topAutoHideIds.length === 0) return null;
+
+  const groupCandidates = getGroupTargetCandidates(layout);
+  const hasExpandedTopPanel = topSlots.some(
+    (s) => !isStudioToolbarId(s.activeId) && !layout.items[s.activeId].collapsed
   );
+  const siblingsExclDrag = activeDrag
+    ? topSlots.filter((s) => !(activeDrag.dragMode !== 'tab' && s.itemIds.includes(activeDrag.itemId)))
+    : topSlots;
+  const insertAt = getSiblingInsertMatch(activeDrag, 'top', siblingsExclDrag.length);
 
   return (
-    <div aria-label="Top Toolbar Dock" className="relative z-30 shrink-0 flex flex-col">
-      <div
-        style={hasExpandedTopPanel ? { height: layout.topRailHeight } : undefined}
-        className={`flex flex-wrap items-stretch gap-1.5 px-2 py-1 bg-[var(--cm-surface-muted)]/60 border-b border-[var(--cm-border)] ${
-          hasExpandedTopPanel ? 'overflow-hidden' : 'items-center'
-        }`}
-      >
-        {topIds.map((id) => {
-          const meta = STUDIO_DOCK_META_MAP[id];
-          const state = layout.items[id];
-          const isTb = isStudioToolbarId(id);
-          return (
-            <StudioDockSurface
-              key={id}
-              meta={meta}
-              state={state}
-              locked={layout.locked}
-              isToolbarHorizontal={isTb}
-              onStartDrag={handlers.onStartDrag}
-              onDockChange={handlers.onDockChange}
-              onToggleCollapse={handlers.onToggleCollapse}
-              onClose={handlers.onClose}
-              onFocus={handlers.onFocus}
-              className={
-                isTb
-                  ? ''
-                  : 'flex-1 min-w-[260px] h-full rounded-lg border border-[var(--cm-border)]'
-              }
-            >
-              {renderDockItemBody(id, 'horizontal', toolbarActions, panelCtx)}
-            </StudioDockSurface>
-          );
-        })}
-      </div>
+    <div
+      aria-label="Top Toolbar Dock"
+      data-dock-lane="top"
+      className="relative z-30 shrink-0 flex flex-col"
+    >
+      {topSlots.length > 0 && (
+        <div
+          style={hasExpandedTopPanel ? { height: layout.topRailHeight } : undefined}
+          className={`flex flex-wrap items-stretch gap-1.5 px-2 py-1 bg-[var(--cm-surface-muted)]/60 border-b border-[var(--cm-border)] ${
+            hasExpandedTopPanel ? 'overflow-hidden' : 'items-center'
+          }`}
+        >
+          {topSlots.map((slot, idx) => {
+            const id = slot.activeId;
+            const meta = STUDIO_DOCK_META_MAP[id];
+            const state = layout.items[id];
+            const isTb = isStudioToolbarId(id);
+            const nextSlot = topSlots[idx + 1];
+            const canResizeRight =
+              !layout.locked &&
+              !isTb &&
+              Boolean(nextSlot) &&
+              !isStudioToolbarId(nextSlot.activeId) &&
+              !state.collapsed &&
+              !layout.items[nextSlot.activeId].collapsed;
+            const pairPct = nextSlot
+              ? ((slot.sizeWeight ?? 1) / ((slot.sizeWeight ?? 1) + (nextSlot.sizeWeight ?? 1))) * 100
+              : 50;
+            const sibIdx = siblingsExclDrag.findIndex((s) => s.key === slot.key);
+            const showBefore = insertAt !== null && sibIdx === insertAt;
+            return (
+              <React.Fragment key={slot.key}>
+                {showBefore && <DropSlotIndicator orientation="col" />}
+                <StudioDockSurface
+                  meta={meta}
+                  state={state}
+                  locked={layout.locked}
+                  isToolbarHorizontal={isTb}
+                  isBeingDragged={Boolean(activeDrag && slot.itemIds.includes(activeDrag.itemId))}
+                  tabGroupId={slot.groupId}
+                  tabGroupItems={slot.isGroup ? slot.itemIds.map((tid) => STUDIO_DOCK_META_MAP[tid]) : undefined}
+                  activeDrag={activeDrag}
+                  groupTargetCandidates={groupCandidates}
+                  onStartDrag={handlers.onStartDrag}
+                  onDockChange={handlers.onDockChange}
+                  onToggleCollapse={handlers.onToggleCollapse}
+                  onToggleFloat={handlers.onToggleFloat}
+                  onToggleAutoHide={handlers.onToggleAutoHide}
+                  onSelectTab={handlers.onSelectTab}
+                  onDetachTab={handlers.onDetachTab}
+                  onGroupWith={handlers.onGroupWith}
+                  onClose={handlers.onClose}
+                  onFocus={handlers.onFocus}
+                  onOpenDimensions={handlers.onOpenDimensions}
+                  style={
+                    isTb
+                      ? undefined
+                      : { flex: state.collapsed ? '0 0 auto' : `${slot.sizeWeight ?? 1} 1 0%` }
+                  }
+                  className={
+                    isTb
+                      ? ''
+                      : 'min-w-[200px] h-full rounded-lg border border-[var(--cm-border)]'
+                  }
+                >
+                  {renderDockItemBody(id, 'horizontal', toolbarActions, panelCtx)}
+                </StudioDockSurface>
+                {canResizeRight && nextSlot && (
+                  <DockSplitter
+                    direction="col"
+                    title="Drag to resize top panels (arrow keys nudge, double-click to balance)"
+                    value={pairPct}
+                    min={10}
+                    max={90}
+                    onPointerDown={(e) => handlers.onResizePair?.(id, nextSlot.activeId, 'horizontal', e)}
+                    onDoubleClick={() => handlers.onResetPair?.(id, nextSlot.activeId)}
+                    onKeyNudge={(delta) => handlers.onNudgePair?.(id, nextSlot.activeId, delta / 200)}
+                  />
+                )}
+              </React.Fragment>
+            );
+          })}
+          {insertAt !== null && insertAt >= siblingsExclDrag.length && (
+            <DropSlotIndicator orientation="col" />
+          )}
+        </div>
+      )}
 
       {hasExpandedTopPanel && !layout.locked && (
         <DockSplitter
           direction="row"
-          title="Drag to resize top dock height (double-click to reset)"
+          title="Drag to resize top dock height (arrow keys nudge, double-click to reset)"
+          value={layout.topRailHeight}
+          min={STUDIO_RAIL_LIMITS.top.min}
+          max={STUDIO_RAIL_LIMITS.top.max}
           onPointerDown={(e) => handlers.onResizeRail('top', e)}
           onDoubleClick={() => handlers.onResetRail?.('top')}
+          onKeyNudge={(delta) => handlers.onNudgeRail?.('top', delta)}
         />
       )}
+
+      <AutoHideEdgeStrip
+        side="top"
+        ids={topAutoHideIds}
+        activeId={activeAutoHide?.id}
+        onHoverEnter={handlers.onAutoHideHoverEnter}
+        onHoverLeave={handlers.onAutoHideHoverLeave}
+        onClick={handlers.onAutoHideClick}
+      />
     </div>
   );
 };
 
-/* ── Left Edge Dock Lane (Vertical Toolbars + Left Stacked Panels) ── */
+/* ── Left Edge Dock Lane (Vertical Toolbars + Left Stacked Panels + Left Auto-Hide Tab Strip) ── */
 export const StudioLeftDockLane: React.FC<LaneSharedProps> = ({
   layout,
   toolbarActions,
   panelCtx,
   handlers,
+  activeDrag,
+  activeAutoHide,
 }) => {
-  const leftToolbars = getItemsInDockZone(layout, 'left', 'toolbar');
-  const leftPanels = getItemsInDockZone(layout, 'left', ['panel', 'palette']);
+  const leftToolbars = getPinnedItemsInDockZone(layout, 'left', 'toolbar');
+  const leftSlots = getPinnedSlotsInDockZone(layout, 'left', ['panel', 'palette']);
+  const leftAutoHideIds = getAutoHideItemsInDockZone(layout, 'left');
 
-  if (leftToolbars.length === 0 && leftPanels.length === 0) return null;
+  if (leftToolbars.length === 0 && leftSlots.length === 0 && leftAutoHideIds.length === 0) {
+    return null;
+  }
+
+  const groupCandidates = getGroupTargetCandidates(layout);
+  const siblingsExclDrag = activeDrag
+    ? leftSlots.filter((s) => !(activeDrag.dragMode !== 'tab' && s.itemIds.includes(activeDrag.itemId)))
+    : leftSlots;
+  const insertAt = getSiblingInsertMatch(activeDrag, 'left', siblingsExclDrag.length);
 
   return (
-    <div className="hidden sm:flex shrink-0 h-full overflow-hidden z-20">
+    <div
+      data-dock-lane="left"
+      className="hidden sm:flex shrink-0 h-full overflow-hidden z-20"
+    >
       {leftToolbars.map((id) => (
         <StudioDockSurface
           key={id}
@@ -177,9 +467,11 @@ export const StudioLeftDockLane: React.FC<LaneSharedProps> = ({
           state={layout.items[id]}
           locked={layout.locked}
           isToolbarVertical
+          isBeingDragged={activeDrag?.itemId === id}
           onStartDrag={handlers.onStartDrag}
           onDockChange={handlers.onDockChange}
           onToggleCollapse={handlers.onToggleCollapse}
+          onToggleFloat={handlers.onToggleFloat}
           onClose={handlers.onClose}
           onFocus={handlers.onFocus}
         >
@@ -187,90 +479,150 @@ export const StudioLeftDockLane: React.FC<LaneSharedProps> = ({
         </StudioDockSurface>
       ))}
 
-      {leftPanels.length > 0 && (
+      {leftSlots.length > 0 && (
         <>
           <aside
             aria-label="Left Panel Dock"
             style={{ width: layout.leftRailWidth }}
             className="h-full shrink-0 flex flex-col overflow-hidden border-r border-[var(--cm-border)] bg-[var(--cm-surface-solid)]"
           >
-            {leftPanels.map((id, idx) => {
+            {leftSlots.map((slot, idx) => {
+              const id = slot.activeId;
               const st = layout.items[id];
-              const nextId = leftPanels[idx + 1];
+              const nextSlot = leftSlots[idx + 1];
               const canResizeBelow =
                 !layout.locked &&
-                Boolean(nextId) &&
+                Boolean(nextSlot) &&
                 !st.collapsed &&
-                !layout.items[nextId].collapsed;
+                !layout.items[nextSlot.activeId].collapsed;
+              const sibIdx = siblingsExclDrag.findIndex((s) => s.key === slot.key);
+              const showBefore = insertAt !== null && sibIdx === insertAt;
               return (
-                <React.Fragment key={id}>
+                <React.Fragment key={slot.key}>
+                  {showBefore && <DropSlotIndicator orientation="row" />}
                   <StudioDockSurface
                     meta={STUDIO_DOCK_META_MAP[id]}
                     state={st}
                     locked={layout.locked}
+                    isBeingDragged={Boolean(activeDrag && slot.itemIds.includes(activeDrag.itemId))}
+                    tabGroupId={slot.groupId}
+                    tabGroupItems={slot.isGroup ? slot.itemIds.map((tid) => STUDIO_DOCK_META_MAP[tid]) : undefined}
+                    activeDrag={activeDrag}
+                    groupTargetCandidates={groupCandidates}
                     onStartDrag={handlers.onStartDrag}
                     onDockChange={handlers.onDockChange}
                     onToggleCollapse={handlers.onToggleCollapse}
+                    onToggleFloat={handlers.onToggleFloat}
+                    onToggleAutoHide={handlers.onToggleAutoHide}
+                    onSelectTab={handlers.onSelectTab}
+                    onDetachTab={handlers.onDetachTab}
+                    onGroupWith={handlers.onGroupWith}
                     onClose={handlers.onClose}
                     onFocus={handlers.onFocus}
-                    style={
-                      st.collapsed
-                        ? undefined
-                        : { flex: `${st.sizeWeight ?? 1} 1 0%` }
-                    }
-                    className={st.collapsed ? 'shrink-0' : 'min-h-[84px]'}
+                    onOpenDimensions={handlers.onOpenDimensions}
+                    style={{
+                      flex: st.collapsed ? '0 0 auto' : `${slot.sizeWeight ?? 1} 1 0%`,
+                    }}
+                    className={`cad-collapse-flex ${st.collapsed ? 'shrink-0' : 'min-h-[84px]'}`}
                   >
                     {renderDockItemBody(id, 'vertical', toolbarActions, panelCtx)}
                   </StudioDockSurface>
-                  {canResizeBelow && nextId && (
+                  {canResizeBelow && nextSlot && (
                     <DockSplitter
                       direction="row"
-                      title="Drag to resize panels (double-click to balance)"
-                      onPointerDown={(e) => handlers.onResizePair?.(id, nextId, 'vertical', e)}
-                      onDoubleClick={() => handlers.onResetPair?.(id, nextId)}
+                      title="Drag to resize panels (arrow keys nudge, double-click to balance)"
+                      value={((slot.sizeWeight ?? 1) / ((slot.sizeWeight ?? 1) + (nextSlot.sizeWeight ?? 1))) * 100}
+                      min={10}
+                      max={90}
+                      onPointerDown={(e) => handlers.onResizePair?.(id, nextSlot.activeId, 'vertical', e)}
+                      onDoubleClick={() => handlers.onResetPair?.(id, nextSlot.activeId)}
+                      onKeyNudge={(delta) => handlers.onNudgePair?.(id, nextSlot.activeId, delta / 200)}
                     />
                   )}
                 </React.Fragment>
               );
             })}
+            {insertAt !== null && insertAt >= siblingsExclDrag.length && (
+              <DropSlotIndicator orientation="row" />
+            )}
           </aside>
 
           {!layout.locked && (
             <DockSplitter
               direction="col"
-              title="Drag to resize left dock width (double-click to reset)"
+              title="Drag to resize left dock width (arrow keys nudge, double-click to reset)"
+              value={layout.leftRailWidth}
+              min={STUDIO_RAIL_LIMITS.left.min}
+              max={STUDIO_RAIL_LIMITS.left.max}
               onPointerDown={(e) => handlers.onResizeRail('left', e)}
               onDoubleClick={() => handlers.onResetRail?.('left')}
+              onKeyNudge={(delta) => handlers.onNudgeRail?.('left', delta)}
             />
           )}
         </>
       )}
+
+      <AutoHideEdgeStrip
+        side="left"
+        ids={leftAutoHideIds}
+        activeId={activeAutoHide?.id}
+        onHoverEnter={handlers.onAutoHideHoverEnter}
+        onHoverLeave={handlers.onAutoHideHoverLeave}
+        onClick={handlers.onAutoHideClick}
+      />
     </div>
   );
 };
 
-/* ── Right Edge Dock Lane (Right Stacked Panels + Vertical Toolbars) ── */
+/* ── Right Edge Dock Lane (Right Auto-Hide Tab Strip + Stacked Panels + Vertical Toolbars) ── */
 export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
   layout,
   toolbarActions,
   panelCtx,
   handlers,
+  activeDrag,
+  activeAutoHide,
 }) => {
-  const rightPanels = getItemsInDockZone(layout, 'right', ['panel', 'palette']);
-  const rightToolbars = getItemsInDockZone(layout, 'right', 'toolbar');
+  const rightSlots = getPinnedSlotsInDockZone(layout, 'right', ['panel', 'palette']);
+  const rightToolbars = getPinnedItemsInDockZone(layout, 'right', 'toolbar');
+  const rightAutoHideIds = getAutoHideItemsInDockZone(layout, 'right');
 
-  if (rightPanels.length === 0 && rightToolbars.length === 0) return null;
+  if (rightSlots.length === 0 && rightToolbars.length === 0 && rightAutoHideIds.length === 0) {
+    return null;
+  }
+
+  const groupCandidates = getGroupTargetCandidates(layout);
+  const siblingsExclDrag = activeDrag
+    ? rightSlots.filter((s) => !(activeDrag.dragMode !== 'tab' && s.itemIds.includes(activeDrag.itemId)))
+    : rightSlots;
+  const insertAt = getSiblingInsertMatch(activeDrag, 'right', siblingsExclDrag.length);
 
   return (
-    <div className="hidden sm:flex shrink-0 h-full overflow-hidden z-20">
-      {rightPanels.length > 0 && (
+    <div
+      data-dock-lane="right"
+      className="hidden sm:flex shrink-0 h-full overflow-hidden z-20"
+    >
+      <AutoHideEdgeStrip
+        side="right"
+        ids={rightAutoHideIds}
+        activeId={activeAutoHide?.id}
+        onHoverEnter={handlers.onAutoHideHoverEnter}
+        onHoverLeave={handlers.onAutoHideHoverLeave}
+        onClick={handlers.onAutoHideClick}
+      />
+
+      {rightSlots.length > 0 && (
         <>
           {!layout.locked && (
             <DockSplitter
               direction="col"
-              title="Drag to resize right dock width (double-click to reset)"
+              title="Drag to resize right dock width (arrow keys nudge, double-click to reset)"
+              value={layout.rightRailWidth}
+              min={STUDIO_RAIL_LIMITS.right.min}
+              max={STUDIO_RAIL_LIMITS.right.max}
               onPointerDown={(e) => handlers.onResizeRail('right', e)}
               onDoubleClick={() => handlers.onResetRail?.('right')}
+              onKeyNudge={(delta) => handlers.onNudgeRail?.('right', -delta)}
             />
           )}
 
@@ -279,45 +631,65 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
             style={{ width: layout.rightRailWidth }}
             className="h-full shrink-0 flex flex-col overflow-hidden border-l border-[var(--cm-border)] bg-[var(--cm-surface-solid)]"
           >
-            {rightPanels.map((id, idx) => {
+            {rightSlots.map((slot, idx) => {
+              const id = slot.activeId;
               const st = layout.items[id];
-              const nextId = rightPanels[idx + 1];
+              const nextSlot = rightSlots[idx + 1];
               const canResizeBelow =
                 !layout.locked &&
-                Boolean(nextId) &&
+                Boolean(nextSlot) &&
                 !st.collapsed &&
-                !layout.items[nextId].collapsed;
+                !layout.items[nextSlot.activeId].collapsed;
+              const sibIdx = siblingsExclDrag.findIndex((s) => s.key === slot.key);
+              const showBefore = insertAt !== null && sibIdx === insertAt;
               return (
-                <React.Fragment key={id}>
+                <React.Fragment key={slot.key}>
+                  {showBefore && <DropSlotIndicator orientation="row" />}
                   <StudioDockSurface
                     meta={STUDIO_DOCK_META_MAP[id]}
                     state={st}
                     locked={layout.locked}
+                    isBeingDragged={Boolean(activeDrag && slot.itemIds.includes(activeDrag.itemId))}
+                    tabGroupId={slot.groupId}
+                    tabGroupItems={slot.isGroup ? slot.itemIds.map((tid) => STUDIO_DOCK_META_MAP[tid]) : undefined}
+                    activeDrag={activeDrag}
+                    groupTargetCandidates={groupCandidates}
                     onStartDrag={handlers.onStartDrag}
                     onDockChange={handlers.onDockChange}
                     onToggleCollapse={handlers.onToggleCollapse}
+                    onToggleFloat={handlers.onToggleFloat}
+                    onToggleAutoHide={handlers.onToggleAutoHide}
+                    onSelectTab={handlers.onSelectTab}
+                    onDetachTab={handlers.onDetachTab}
+                    onGroupWith={handlers.onGroupWith}
                     onClose={handlers.onClose}
                     onFocus={handlers.onFocus}
-                    style={
-                      st.collapsed
-                        ? undefined
-                        : { flex: `${st.sizeWeight ?? 1} 1 0%` }
-                    }
-                    className={st.collapsed ? 'shrink-0' : 'min-h-[84px]'}
+                    onOpenDimensions={handlers.onOpenDimensions}
+                    style={{
+                      flex: st.collapsed ? '0 0 auto' : `${slot.sizeWeight ?? 1} 1 0%`,
+                    }}
+                    className={`cad-collapse-flex ${st.collapsed ? 'shrink-0' : 'min-h-[84px]'}`}
                   >
                     {renderDockItemBody(id, 'vertical', toolbarActions, panelCtx)}
                   </StudioDockSurface>
-                  {canResizeBelow && nextId && (
+                  {canResizeBelow && nextSlot && (
                     <DockSplitter
                       direction="row"
-                      title="Drag to resize panels (double-click to balance)"
-                      onPointerDown={(e) => handlers.onResizePair?.(id, nextId, 'vertical', e)}
-                      onDoubleClick={() => handlers.onResetPair?.(id, nextId)}
+                      title="Drag to resize panels (arrow keys nudge, double-click to balance)"
+                      value={((slot.sizeWeight ?? 1) / ((slot.sizeWeight ?? 1) + (nextSlot.sizeWeight ?? 1))) * 100}
+                      min={10}
+                      max={90}
+                      onPointerDown={(e) => handlers.onResizePair?.(id, nextSlot.activeId, 'vertical', e)}
+                      onDoubleClick={() => handlers.onResetPair?.(id, nextSlot.activeId)}
+                      onKeyNudge={(delta) => handlers.onNudgePair?.(id, nextSlot.activeId, delta / 200)}
                     />
                   )}
                 </React.Fragment>
               );
             })}
+            {insertAt !== null && insertAt >= siblingsExclDrag.length && (
+              <DropSlotIndicator orientation="row" />
+            )}
           </aside>
         </>
       )}
@@ -329,9 +701,11 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
           state={layout.items[id]}
           locked={layout.locked}
           isToolbarVertical
+          isBeingDragged={activeDrag?.itemId === id}
           onStartDrag={handlers.onStartDrag}
           onDockChange={handlers.onDockChange}
           onToggleCollapse={handlers.onToggleCollapse}
+          onToggleFloat={handlers.onToggleFloat}
           onClose={handlers.onClose}
           onFocus={handlers.onFocus}
           className="border-r-0 border-l border-[var(--cm-border)]"
@@ -343,31 +717,55 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
   );
 };
 
-/* ── Bottom Dock Lane (Command Console, bottom-docked toolbars & panels) ── */
+/* ── Bottom Dock Lane (Bottom Auto-Hide Tab Strip + Toolbars + Panels) ── */
 export const StudioBottomDockLane: React.FC<LaneSharedProps> = ({
   layout,
   toolbarActions,
   panelCtx,
   handlers,
+  activeDrag,
+  activeAutoHide,
 }) => {
-  const bottomToolbars = getItemsInDockZone(layout, 'bottom', 'toolbar');
-  const bottomPanels = getItemsInDockZone(layout, 'bottom', ['panel', 'palette']);
+  const bottomToolbars = getPinnedItemsInDockZone(layout, 'bottom', 'toolbar');
+  const bottomSlots = getPinnedSlotsInDockZone(layout, 'bottom', ['panel', 'palette']);
+  const bottomAutoHideIds = getAutoHideItemsInDockZone(layout, 'bottom');
 
-  if (bottomToolbars.length === 0 && bottomPanels.length === 0) return null;
+  if (bottomToolbars.length === 0 && bottomSlots.length === 0 && bottomAutoHideIds.length === 0) {
+    return null;
+  }
 
-  const hasExpandedPanel = bottomPanels.some((id) => !layout.items[id].collapsed);
+  const groupCandidates = getGroupTargetCandidates(layout);
+  const hasExpandedPanel = bottomSlots.some((s) => !layout.items[s.activeId].collapsed);
+  const siblingsExclDrag = activeDrag
+    ? bottomSlots.filter((s) => !(activeDrag.dragMode !== 'tab' && s.itemIds.includes(activeDrag.itemId)))
+    : bottomSlots;
+  const insertAt = getSiblingInsertMatch(activeDrag, 'bottom', siblingsExclDrag.length);
 
   return (
     <div
       aria-label="Bottom Dock"
+      data-dock-lane="bottom"
       className="relative z-20 shrink-0 flex flex-col border-t border-[var(--cm-border)] bg-[var(--cm-surface-solid)]"
     >
+      <AutoHideEdgeStrip
+        side="bottom"
+        ids={bottomAutoHideIds}
+        activeId={activeAutoHide?.id}
+        onHoverEnter={handlers.onAutoHideHoverEnter}
+        onHoverLeave={handlers.onAutoHideHoverLeave}
+        onClick={handlers.onAutoHideClick}
+      />
+
       {hasExpandedPanel && !layout.locked && (
         <DockSplitter
           direction="row"
-          title="Drag to resize bottom dock height (double-click to reset)"
+          title="Drag to resize bottom dock height (arrow keys nudge, double-click to reset)"
+          value={layout.bottomRailHeight}
+          min={STUDIO_RAIL_LIMITS.bottom.min}
+          max={STUDIO_RAIL_LIMITS.bottom.max}
           onPointerDown={(e) => handlers.onResizeRail('bottom', e)}
           onDoubleClick={() => handlers.onResetRail?.('bottom')}
+          onKeyNudge={(delta) => handlers.onNudgeRail?.('bottom', -delta)}
         />
       )}
 
@@ -380,9 +778,11 @@ export const StudioBottomDockLane: React.FC<LaneSharedProps> = ({
               state={layout.items[id]}
               locked={layout.locked}
               isToolbarHorizontal
+              isBeingDragged={activeDrag?.itemId === id}
               onStartDrag={handlers.onStartDrag}
               onDockChange={handlers.onDockChange}
               onToggleCollapse={handlers.onToggleCollapse}
+              onToggleFloat={handlers.onToggleFloat}
               onClose={handlers.onClose}
               onFocus={handlers.onFocus}
             >
@@ -392,113 +792,314 @@ export const StudioBottomDockLane: React.FC<LaneSharedProps> = ({
         </div>
       )}
 
-      {bottomPanels.length > 0 && (
+      {bottomSlots.length > 0 && (
         <div
           style={{ height: hasExpandedPanel ? layout.bottomRailHeight : 'auto' }}
           className="flex items-stretch overflow-hidden"
         >
-          {bottomPanels.map((id, idx) => {
+          {bottomSlots.map((slot, idx) => {
+            const id = slot.activeId;
             const st = layout.items[id];
-            const nextId = bottomPanels[idx + 1];
-            const canResizeRight = !layout.locked && Boolean(nextId);
+            const nextSlot = bottomSlots[idx + 1];
+            const canResizeRight = !layout.locked && Boolean(nextSlot);
+            const sibIdx = siblingsExclDrag.findIndex((s) => s.key === slot.key);
+            const showBefore = insertAt !== null && sibIdx === insertAt;
             return (
-              <React.Fragment key={id}>
+              <React.Fragment key={slot.key}>
+                {showBefore && <DropSlotIndicator orientation="col" />}
                 <StudioDockSurface
                   meta={STUDIO_DOCK_META_MAP[id]}
                   state={st}
                   locked={layout.locked}
+                  isBeingDragged={Boolean(activeDrag && slot.itemIds.includes(activeDrag.itemId))}
+                  tabGroupId={slot.groupId}
+                  tabGroupItems={slot.isGroup ? slot.itemIds.map((tid) => STUDIO_DOCK_META_MAP[tid]) : undefined}
+                  activeDrag={activeDrag}
+                  groupTargetCandidates={groupCandidates}
                   onStartDrag={handlers.onStartDrag}
                   onDockChange={handlers.onDockChange}
                   onToggleCollapse={handlers.onToggleCollapse}
+                  onToggleFloat={handlers.onToggleFloat}
+                  onToggleAutoHide={handlers.onToggleAutoHide}
+                  onSelectTab={handlers.onSelectTab}
+                  onDetachTab={handlers.onDetachTab}
+                  onGroupWith={handlers.onGroupWith}
                   onClose={handlers.onClose}
                   onFocus={handlers.onFocus}
-                  style={{ flex: `${st.sizeWeight ?? 1} 1 0%` }}
+                  onOpenDimensions={handlers.onOpenDimensions}
+                  style={{ flex: `${slot.sizeWeight ?? 1} 1 0%` }}
                   className="min-w-[160px] border-b-0 border-r border-[var(--cm-border)] last:border-r-0"
                 >
                   {renderDockItemBody(id, 'horizontal', toolbarActions, panelCtx)}
                 </StudioDockSurface>
-                {canResizeRight && nextId && (
+                {canResizeRight && nextSlot && (
                   <DockSplitter
                     direction="col"
-                    title="Drag to resize bottom panels (double-click to balance)"
-                    onPointerDown={(e) => handlers.onResizePair?.(id, nextId, 'horizontal', e)}
-                    onDoubleClick={() => handlers.onResetPair?.(id, nextId)}
+                    title="Drag to resize bottom panels (arrow keys nudge, double-click to balance)"
+                    value={((slot.sizeWeight ?? 1) / ((slot.sizeWeight ?? 1) + (nextSlot.sizeWeight ?? 1))) * 100}
+                    min={10}
+                    max={90}
+                    onPointerDown={(e) => handlers.onResizePair?.(id, nextSlot.activeId, 'horizontal', e)}
+                    onDoubleClick={() => handlers.onResetPair?.(id, nextSlot.activeId)}
+                    onKeyNudge={(delta) => handlers.onNudgePair?.(id, nextSlot.activeId, delta / 200)}
                   />
                 )}
               </React.Fragment>
             );
           })}
+          {insertAt !== null && insertAt >= siblingsExclDrag.length && (
+            <DropSlotIndicator orientation="col" />
+          )}
         </div>
       )}
     </div>
   );
 };
 
-/* ── Floating Windows & Active Edge Drop Indicator Layer ── */
-export const StudioFloatingLayer: React.FC<
-  LaneSharedProps & { activeDrag: ActiveDockDragState | null }
-> = ({ layout, toolbarActions, panelCtx, handlers, activeDrag }) => {
-  const floatIds = getItemsInDockZone(layout, 'float');
+/* ── Slide-Out Overlay Drawer for Active Auto-Hide Panel ── */
+const AutoHideSlideDrawer: React.FC<{
+  layout: StudioDockLayoutState;
+  toolbarActions: StudioToolbarActions;
+  panelCtx: StudioPanelContextProps;
+  handlers: StudioDockHandlers;
+  activeAutoHide: ActiveAutoHideState;
+}> = ({ layout, toolbarActions, panelCtx, handlers, activeAutoHide }) => {
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const state = layout.items[activeAutoHide.id];
+  const meta = STUDIO_DOCK_META_MAP[activeAutoHide.id];
 
-  const dropZoneClass = (zone: StudioDockZone): string => {
-    const isHit = activeDrag?.targetDock === zone;
-    const base =
-      'absolute pointer-events-none rounded-lg border-2 border-dashed transition-all z-[110] ';
-    if (zone === 'left') {
-      return (
-        base +
-        'left-1.5 top-1.5 bottom-1.5 w-14 ' +
-        (isHit
-          ? 'border-[var(--cm-accent)] bg-[var(--cm-accent)]/20'
-          : 'border-[var(--cm-border-strong)] bg-[var(--cm-surface-muted)]/30')
-      );
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (drawerRef.current?.contains(target)) return;
+      if (target.closest(`[data-autohide-tab="${activeAutoHide.id}"]`)) return;
+      handlers.onAutoHideDismiss?.();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handlers.onAutoHideDismiss?.();
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [activeAutoHide.id, handlers]);
+
+  if (!state || !state.visible || !state.autoHide || state.dock === 'float') return null;
+
+  const side = state.dock;
+  const hasPinnedLeft =
+    getPinnedItemsInDockZone(layout, 'left', ['panel', 'palette']).length > 0 ||
+    getPinnedItemsInDockZone(layout, 'left', 'toolbar').length > 0;
+  const hasPinnedRight =
+    getPinnedItemsInDockZone(layout, 'right', ['panel', 'palette']).length > 0 ||
+    getPinnedItemsInDockZone(layout, 'right', 'toolbar').length > 0;
+
+  let leftOffset =
+    side === 'left' ? (hasPinnedLeft ? layout.leftRailWidth + 28 : 28) : 0;
+  let rightOffset =
+    side === 'right' ? (hasPinnedRight ? layout.rightRailWidth + 28 : 28) : 0;
+
+  if (typeof document !== 'undefined' && (side === 'left' || side === 'right')) {
+    const laneEl = document.querySelector(`[data-dock-lane="${side}"]`) as HTMLElement | null;
+    const parentEl = laneEl?.parentElement;
+    if (laneEl && parentEl) {
+      const parentRect = parentEl.getBoundingClientRect();
+      const laneRect = laneEl.getBoundingClientRect();
+      if (side === 'left') {
+        leftOffset = Math.max(0, Math.round(laneRect.right - parentRect.left));
+      } else {
+        rightOffset = Math.max(0, Math.round(parentRect.right - laneRect.left));
+      }
     }
-    if (zone === 'right') {
-      return (
-        base +
-        'right-1.5 top-1.5 bottom-1.5 w-14 ' +
-        (isHit
-          ? 'border-[var(--cm-accent)] bg-[var(--cm-accent)]/20'
-          : 'border-[var(--cm-border-strong)] bg-[var(--cm-surface-muted)]/30')
-      );
-    }
-    if (zone === 'top') {
-      return (
-        base +
-        'left-16 right-16 top-1.5 h-10 ' +
-        (isHit
-          ? 'border-[var(--cm-accent)] bg-[var(--cm-accent)]/20'
-          : 'border-[var(--cm-border-strong)] bg-[var(--cm-surface-muted)]/30')
-      );
-    }
-    return (
-      base +
-      'left-16 right-16 bottom-1.5 h-12 ' +
-      (isHit
-        ? 'border-[var(--cm-accent)] bg-[var(--cm-accent)]/20'
-        : 'border-[var(--cm-border-strong)] bg-[var(--cm-surface-muted)]/30')
-    );
+  }
+
+  const drawerStyle: React.CSSProperties =
+    side === 'left'
+      ? { top: 0, bottom: 0, left: leftOffset, width: Math.min(layout.leftRailWidth, 440) }
+      : side === 'right'
+        ? { top: 0, bottom: 0, right: rightOffset, width: Math.min(layout.rightRailWidth, 440) }
+        : side === 'top'
+          ? { left: 0, right: 0, top: 0, height: Math.min(layout.topRailHeight + 44, 300) }
+          : { left: 0, right: 0, bottom: 0, height: Math.min(layout.bottomRailHeight + 36, 300) };
+
+  const borderCls =
+    side === 'left'
+      ? 'border-r'
+      : side === 'right'
+        ? 'border-l'
+        : side === 'top'
+          ? 'border-b'
+          : 'border-t';
+
+  const handleDrawerResize = (e: React.PointerEvent) => {
+    handlers.onResizeRail(side, e);
   };
 
+  return (
+    <div
+      ref={drawerRef}
+      data-autohide-drawer={activeAutoHide.id}
+      onMouseEnter={() => handlers.onAutoHideHoverEnter?.(activeAutoHide.id)}
+      onMouseLeave={() => handlers.onAutoHideHoverLeave?.(activeAutoHide.id)}
+      onBlur={(e) => {
+        const next = e.relatedTarget as HTMLElement | null;
+        if (!next) return;
+        if (drawerRef.current?.contains(next)) return;
+        if (next.closest(`[data-autohide-tab="${activeAutoHide.id}"]`)) return;
+        handlers.onAutoHideDismiss?.();
+      }}
+      style={drawerStyle}
+      className={`cad-anim-panel absolute z-[95] flex flex-col ${borderCls} border-[var(--cm-border-strong)] bg-[var(--cm-surface-solid)] shadow-[var(--cm-shadow)] overflow-hidden`}
+    >
+      <StudioDockSurface
+        meta={meta}
+        state={{ ...state, collapsed: false }}
+        locked={layout.locked}
+        isAutoHideDrawer
+        onStartDrag={handlers.onStartDrag}
+        onDockChange={handlers.onDockChange}
+        onToggleCollapse={handlers.onToggleCollapse}
+        onToggleFloat={handlers.onToggleFloat}
+        onToggleAutoHide={handlers.onToggleAutoHide}
+        onClose={handlers.onClose}
+        onFocus={handlers.onFocus}
+        onOpenDimensions={handlers.onOpenDimensions}
+        className="flex-1 min-h-0 h-full border-0"
+      >
+        {renderDockItemBody(
+          activeAutoHide.id,
+          side === 'top' || side === 'bottom' ? 'horizontal' : 'vertical',
+          toolbarActions,
+          panelCtx
+        )}
+      </StudioDockSurface>
+
+      {!layout.locked && (
+        <div
+          onPointerDown={handleDrawerResize}
+          title="Drag to resize slide-out panel"
+          className={`absolute z-40 transition-colors hover:bg-[var(--cm-accent)]/60 touch-none ${
+            side === 'left'
+              ? 'right-0 top-0 bottom-0 w-1.5 cursor-col-resize'
+              : side === 'right'
+                ? 'left-0 top-0 bottom-0 w-1.5 cursor-col-resize'
+                : side === 'top'
+                  ? 'bottom-0 left-0 right-0 h-1.5 cursor-row-resize'
+                  : 'top-0 left-0 right-0 h-1.5 cursor-row-resize'
+          }`}
+        />
+      )}
+    </div>
+  );
+};
+
+/* ── Floating Windows & Tab Groups, Auto-Hide Slide-Out Drawer, 4-Way Docking Compass, Preview & Ghost Card ── */
+export const StudioFloatingLayer: React.FC<
+  LaneSharedProps & { activeDrag: ActiveDockDragState | null }
+> = ({ layout, toolbarActions, panelCtx, handlers, activeDrag, activeAutoHide }) => {
+  const floatSlots = getFloatingSlots(layout);
+  const groupCandidates = getGroupTargetCandidates(layout);
   const dragMeta = activeDrag ? STUDIO_DOCK_META_MAP[activeDrag.itemId] : null;
+
+  const isTarget = (zone: StudioDockZone) =>
+    !activeDrag?.targetTabDrop && activeDrag?.targetDock === zone;
+
+  const compassBtnClass = (zone: StudioDockZone) =>
+    `w-9 h-9 rounded-md flex items-center justify-center border transition-all ${
+      isTarget(zone)
+        ? 'bg-[var(--cm-accent)] border-[var(--cm-cyan)] text-[var(--cm-accent-fg)] scale-110 shadow-[0_0_16px_rgba(56,189,248,0.55)]'
+        : 'bg-[var(--cm-surface-solid)]/92 border-[var(--cm-border-strong)] text-[var(--cm-text-muted)] shadow-md'
+    }`;
+
+  const edgeTabClass = (zone: StudioDockZone, posClass: string) =>
+    `absolute ${posClass} w-8 h-8 rounded-md flex items-center justify-center border transition-all ${
+      isTarget(zone)
+        ? 'bg-[var(--cm-accent)] border-[var(--cm-cyan)] text-[var(--cm-accent-fg)] scale-110 shadow-[0_0_14px_rgba(56,189,248,0.55)]'
+        : 'bg-[var(--cm-surface-solid)]/88 border-[var(--cm-border-strong)] text-[var(--cm-text-subtle)]'
+    }`;
+
+  const previewStyle = (): React.CSSProperties | null => {
+    if (!activeDrag || !dragMeta || activeDrag.targetTabDrop) return null;
+    const isTb = dragMeta.kind === 'toolbar';
+    if (activeDrag.targetDock === 'left') {
+      return { left: 4, top: 4, bottom: 4, width: isTb ? 44 : Math.min(layout.leftRailWidth, 320) };
+    }
+    if (activeDrag.targetDock === 'right') {
+      return { right: 4, top: 4, bottom: 4, width: isTb ? 44 : Math.min(layout.rightRailWidth, 320) };
+    }
+    if (activeDrag.targetDock === 'top') {
+      return { left: 4, right: 4, top: 4, height: isTb ? 44 : Math.min(layout.topRailHeight, 180) };
+    }
+    if (activeDrag.targetDock === 'bottom') {
+      return { left: 4, right: 4, bottom: 4, height: isTb ? 44 : Math.min(layout.bottomRailHeight, 180) };
+    }
+    return null;
+  };
+
+  const livePreview = previewStyle();
+  const dragBannerLabel = (() => {
+    if (!activeDrag) return '';
+    if (activeDrag.targetTabDrop) {
+      if (activeDrag.targetTabDrop.isReorder) return 'Reorder tab in group';
+      const targetMeta = STUDIO_DOCK_META_MAP[activeDrag.targetTabDrop.targetItemId];
+      return `Group as tab in ${targetMeta.shortTitle}`;
+    }
+    if (activeDrag.targetDock === 'float') {
+      if (activeDrag.dragMode === 'tab') return 'Detach as floating window (Esc cancels)';
+      if (activeDrag.dragMode === 'group') return 'Float tab group (Esc cancels)';
+      return 'Float window (Esc cancels)';
+    }
+    return `Dock ${activeDrag.targetDock.toUpperCase()}`;
+  })();
+
+  const showGhostCard = Boolean(
+    activeDrag && (activeDrag.isFromDocked || activeDrag.dragMode === 'tab')
+  );
 
   return (
     <>
-      {floatIds.map((id) => {
+      {/* Active slide-out drawer for auto-hidden panels */}
+      {activeAutoHide && !activeDrag && (
+        <AutoHideSlideDrawer
+          layout={layout}
+          toolbarActions={toolbarActions}
+          panelCtx={panelCtx}
+          handlers={handlers}
+          activeAutoHide={activeAutoHide}
+        />
+      )}
+
+      {floatSlots.map((slot) => {
+        const id = slot.activeId;
         const meta = STUDIO_DOCK_META_MAP[id];
         const state = layout.items[id];
         const isTb = isStudioToolbarId(id);
         return (
           <StudioDockSurface
-            key={`float_${id}`}
+            key={`float_${slot.key}`}
             meta={meta}
             state={state}
             locked={layout.locked}
+            isBeingDragged={Boolean(activeDrag && slot.itemIds.includes(activeDrag.itemId))}
+            tabGroupId={slot.groupId}
+            tabGroupItems={slot.isGroup ? slot.itemIds.map((tid) => STUDIO_DOCK_META_MAP[tid]) : undefined}
+            activeDrag={activeDrag}
+            groupTargetCandidates={groupCandidates}
             onStartDrag={handlers.onStartDrag}
             onDockChange={handlers.onDockChange}
             onToggleCollapse={handlers.onToggleCollapse}
+            onToggleFloat={handlers.onToggleFloat}
+            onSelectTab={handlers.onSelectTab}
+            onDetachTab={handlers.onDetachTab}
+            onGroupWith={handlers.onGroupWith}
             onClose={handlers.onClose}
             onFocus={handlers.onFocus}
+            onOpenDimensions={handlers.onOpenDimensions}
             onResizeFloating={handlers.onResizeFloating}
           >
             {renderDockItemBody(id, isTb ? 'grid' : 'vertical', toolbarActions, panelCtx)}
@@ -506,21 +1107,110 @@ export const StudioFloatingLayer: React.FC<
         );
       })}
 
-      {/* Dock Drop Guides when dragging a toolbar/panel/palette */}
+      {/* 4-Side Drag-and-Drop Docking Overlay */}
       {activeDrag && dragMeta && (
-        <div className="pointer-events-none absolute inset-0 z-[110]">
-          {dragMeta.allowedDocks.includes('left') && <div className={dropZoneClass('left')} />}
-          {dragMeta.allowedDocks.includes('right') && <div className={dropZoneClass('right')} />}
-          {dragMeta.allowedDocks.includes('top') && <div className={dropZoneClass('top')} />}
-          {dragMeta.allowedDocks.includes('bottom') && <div className={dropZoneClass('bottom')} />}
-          <div className="absolute left-1/2 top-4 -translate-x-1/2 px-3 py-1 rounded-full bg-[var(--cm-surface-solid)] border border-[var(--cm-border-strong)] shadow-md text-[11px] font-medium text-[var(--cm-text)] whitespace-nowrap">
+        <div className="pointer-events-none absolute inset-0 z-[115]">
+          {livePreview && (
+            <div
+              style={livePreview}
+              className="absolute rounded-lg border-2 border-[var(--cm-cyan)] bg-[var(--cm-accent)]/20 shadow-[inset_0_0_24px_rgba(56,189,248,0.22)] transition-all duration-100"
+            />
+          )}
+
+          {dragMeta.allowedDocks.includes('top') && (
+            <div className={edgeTabClass('top', 'top-2 left-1/2 -translate-x-1/2')}>
+              <CmDockTopIcon size={15} />
+            </div>
+          )}
+          {dragMeta.allowedDocks.includes('bottom') && (
+            <div className={edgeTabClass('bottom', 'bottom-2 left-1/2 -translate-x-1/2')}>
+              <CmDockBottomIcon size={15} />
+            </div>
+          )}
+          {dragMeta.allowedDocks.includes('left') && (
+            <div className={edgeTabClass('left', 'left-2 top-1/2 -translate-y-1/2')}>
+              <CmDockLeftIcon size={15} />
+            </div>
+          )}
+          {dragMeta.allowedDocks.includes('right') && (
+            <div className={edgeTabClass('right', 'right-2 top-1/2 -translate-y-1/2')}>
+              <CmDockRightIcon size={15} />
+            </div>
+          )}
+
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[140px] h-[140px]">
+            <div className="absolute inset-0 flex items-center justify-center">
+              <div className={compassBtnClass('float')}>
+                <CmFloatWindowIcon size={15} />
+              </div>
+            </div>
+            {dragMeta.allowedDocks.includes('top') && (
+              <div
+                style={{ transform: 'translate(-50%, calc(-50% - 46px))' }}
+                className="absolute left-1/2 top-1/2"
+              >
+                <div className={compassBtnClass('top')}>
+                  <CmDockTopIcon size={15} />
+                </div>
+              </div>
+            )}
+            {dragMeta.allowedDocks.includes('bottom') && (
+              <div
+                style={{ transform: 'translate(-50%, calc(-50% + 46px))' }}
+                className="absolute left-1/2 top-1/2"
+              >
+                <div className={compassBtnClass('bottom')}>
+                  <CmDockBottomIcon size={15} />
+                </div>
+              </div>
+            )}
+            {dragMeta.allowedDocks.includes('left') && (
+              <div
+                style={{ transform: 'translate(calc(-50% - 46px), -50%)' }}
+                className="absolute left-1/2 top-1/2"
+              >
+                <div className={compassBtnClass('left')}>
+                  <CmDockLeftIcon size={15} />
+                </div>
+              </div>
+            )}
+            {dragMeta.allowedDocks.includes('right') && (
+              <div
+                style={{ transform: 'translate(calc(-50% + 46px), -50%)' }}
+                className="absolute left-1/2 top-1/2"
+              >
+                <div className={compassBtnClass('right')}>
+                  <CmDockRightIcon size={15} />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="absolute left-1/2 top-14 -translate-x-1/2 px-3 py-1 rounded-md bg-[var(--cm-surface-solid)]/95 border border-[var(--cm-border-strong)] shadow-lg text-[11px] font-medium text-[var(--cm-text)] whitespace-nowrap">
             {activeDrag.title} —{' '}
-            <span className="text-[var(--cm-accent)] font-semibold">
-              {activeDrag.targetDock === 'float'
-                ? 'Release to float'
-                : `Release to dock ${activeDrag.targetDock.toUpperCase()}`}
+            <span className="text-[var(--cm-cyan)] font-semibold">
+              {dragBannerLabel}
             </span>
           </div>
+        </div>
+      )}
+
+      {/* Cursor-following drag ghost card when pulling a docked panel or detaching a tab */}
+      {showGhostCard && activeDrag && (
+        <div
+          style={{
+            left: activeDrag.pointerX + 12,
+            top: activeDrag.pointerY + 12,
+          }}
+          className="pointer-events-none fixed z-[200] h-8 px-2.5 rounded-md border border-[var(--cm-cyan)] bg-[var(--cm-surface-solid)]/92 shadow-xl flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--cm-text)] whitespace-nowrap"
+        >
+          <CmGripDotsIcon size={12} className="text-[var(--cm-cyan)]" />
+          <span>{activeDrag.title}</span>
+          {activeDrag.dragMode === 'group' && activeDrag.groupItemIds && (
+            <span className="px-1.5 py-0.5 rounded text-[9.5px] bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)]">
+              {activeDrag.groupItemIds.length} tabs
+            </span>
+          )}
         </div>
       )}
     </>

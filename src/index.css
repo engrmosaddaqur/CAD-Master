@@ -288,6 +288,41 @@
   animation: cadPanelReveal 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Smooth expandable / collapsible panel & accordion transitions */
+.cad-collapse-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 210ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+}
+
+.cad-collapse-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.cad-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.cad-collapse-flex {
+  transition:
+    flex-grow 210ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+}
+
+.cad-chevron-rot {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform: rotate(0deg);
+}
+
+.cad-chevron-rot[data-open="true"] {
+  transform: rotate(180deg);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cad-layout-slide-in-right,
   .cad-layout-slide-in-left,
@@ -301,5 +336,11 @@
   .cad-anim-toast,
   .cad-anim-panel {
     animation: none !important;
+  }
+
+  .cad-collapse-grid,
+  .cad-collapse-flex,
+  .cad-chevron-rot {
+    transition: none !important;
   }
 }
