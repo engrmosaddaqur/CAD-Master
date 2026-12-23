@@ -98,10 +98,10 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       title={`Toggle ${label}`}
-      className={`h-5 px-1.5 rounded flex items-center gap-1 text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+      className={`h-5 px-2 rounded-sm flex items-center gap-1 text-[10.5px] font-semibold tracking-wide transition-colors whitespace-nowrap shrink-0 border ${
         active
-          ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-accent)]'
-          : 'text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+          ? 'bg-[var(--cm-accent-soft)] border-[var(--cm-accent)]/70 text-[var(--cm-cyan)]'
+          : 'bg-transparent border-transparent text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
       }`}
     >
       {icon}
@@ -112,29 +112,70 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
   return (
     <footer
       aria-label="Status Bar"
-      className="relative z-40 h-7 px-2.5 flex items-center justify-between gap-3 bg-[var(--cm-surface-solid)] border-t border-[var(--cm-border)] text-[11px] text-[var(--cm-text-muted)] shrink-0 select-none"
+      className="relative z-40 h-7 px-2 flex items-center justify-between gap-2 bg-[var(--cm-surface-solid)] border-t border-[var(--cm-border)] text-[11px] text-[var(--cm-text-muted)] shrink-0 select-none"
     >
-      {/* Left: Space, Layer & Units */}
+      {/* Left: Live Coordinates Readout */}
       <div className="flex items-center gap-2 min-w-0 shrink-0">
+        <div
+          ref={coordRef}
+          className="font-mono-cad text-[11px] tabular-nums text-[var(--cm-text)] px-2 h-5 flex items-center rounded-sm bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] min-w-[134px] whitespace-nowrap"
+        >
+          0.00, 0.00
+        </div>
+
+        <span className="hidden xl:inline font-mono-cad text-[10.5px] text-[var(--cm-text-subtle)] tabular-nums whitespace-nowrap">
+          {doc.entities.length} objs · {units}
+        </span>
+      </div>
+
+      {/* Center: Drafting Aid Toggles & Space Switch */}
+      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+        <ToggleBtn
+          active={Boolean(doc.settings.grid)}
+          icon={<CmGridIcon size={12} />}
+          label="GRID"
+          onClick={() => onToggleSetting('grid')}
+        />
+        <ToggleBtn
+          active={Boolean(doc.settings.ortho)}
+          icon={<CmOrthoIcon size={12} />}
+          label="ORTHO"
+          onClick={() => onToggleSetting('ortho')}
+        />
+        <ToggleBtn
+          active={Boolean(doc.settings.osnap)}
+          icon={<CmSnapIcon size={12} />}
+          label="OSNAP"
+          onClick={() => onToggleSetting('osnap')}
+        />
+        <ToggleBtn
+          active={Boolean(doc.settings.polar)}
+          icon={<CmPolarIcon size={12} />}
+          label="POLAR"
+          onClick={() => onToggleSetting('polar')}
+        />
+
+        <span aria-hidden="true" className="hidden sm:block h-3.5 w-px bg-[var(--cm-border)] mx-0.5" />
+
         <button
           type="button"
           onClick={onToggleSpace}
           title="Switch between Model and Sheet space"
-          className="h-5 px-1.5 rounded bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] text-[10.5px] font-semibold text-[var(--cm-text)] hover:border-[var(--cm-border-strong)] transition-colors whitespace-nowrap"
+          className="h-5 px-2.5 rounded-sm bg-[var(--cm-accent)] hover:bg-[var(--cm-accent-hover)] text-[var(--cm-accent-fg)] text-[10.5px] font-semibold tracking-wide transition-colors whitespace-nowrap shrink-0"
         >
-          {isModelSpace ? 'Model' : activeLayoutName || 'Sheet'}
+          {isModelSpace ? 'MODEL' : (activeLayoutName || 'SHEET').toUpperCase()}
         </button>
 
-        <div className="hidden sm:flex items-center gap-1.5">
+        <div className="hidden md:flex items-center gap-1 pl-1">
           <span
             className="w-2 h-2 rounded-full border border-black/25 shrink-0"
-            style={{ backgroundColor: activeLayer?.color || '#0d9488' }}
+            style={{ backgroundColor: activeLayer?.color || '#1a7bf5' }}
           />
           <select
             aria-label="Active Layer"
             value={doc.activeLayerId}
             onChange={(e) => onSelectActiveLayer(e.target.value)}
-            className="h-5 bg-transparent text-[11px] text-[var(--cm-text)] focus:outline-none max-w-[130px] truncate cursor-pointer"
+            className="h-5 bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] rounded-sm px-1 text-[10.5px] text-[var(--cm-text)] focus:outline-none focus:border-[var(--cm-accent)] max-w-[116px] truncate cursor-pointer"
           >
             {doc.layers.map((layer) => (
               <option key={layer.id} value={layer.id} className="bg-[var(--cm-surface-solid)] text-[var(--cm-text)]">
@@ -143,65 +184,19 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
             ))}
           </select>
         </div>
-
-        <span aria-hidden="true" className="hidden md:block h-3.5 w-px bg-[var(--cm-border)]" />
-
-        <span className="hidden md:inline font-mono-cad text-[10.5px] text-[var(--cm-text-subtle)] tabular-nums whitespace-nowrap">
-          {doc.entities.length} objs · {units}
-        </span>
       </div>
 
-      {/* Center: Prompt & Live Coordinates */}
-      <div className="flex items-center justify-center gap-2 min-w-0 flex-1 overflow-hidden">
-        <span className="truncate text-[11px] text-[var(--cm-text-muted)]">
-          {statusText}
-        </span>
+      {/* Right: Fit, Panels Popover & Real Command Status */}
+      <div className="flex items-center gap-1.5 shrink-0 max-w-[260px]">
         {(activeCommandId || isMovingVertex) && (
           <button
             type="button"
             onClick={onCancelCommand}
-            className="h-4 px-1.5 rounded bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] text-[10px] text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] shrink-0"
+            className="h-5 px-1.5 rounded-sm bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] text-[10px] text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] shrink-0"
           >
             Esc
           </button>
         )}
-      </div>
-
-      {/* Right: Coordinates, Drafting Toggles & Quick Panels */}
-      <div className="flex items-center gap-1 shrink-0">
-        <div
-          ref={coordRef}
-          className="hidden sm:block font-mono-cad text-[10.5px] tabular-nums text-[var(--cm-text)] px-1.5 min-w-[126px] text-right whitespace-nowrap"
-        >
-          0.00, 0.00
-        </div>
-
-        <span aria-hidden="true" className="hidden sm:block h-3.5 w-px bg-[var(--cm-border)] mx-0.5" />
-
-        <ToggleBtn
-          active={Boolean(doc.settings.grid)}
-          icon={<CmGridIcon size={12} />}
-          label="Grid"
-          onClick={() => onToggleSetting('grid')}
-        />
-        <ToggleBtn
-          active={Boolean(doc.settings.ortho)}
-          icon={<CmOrthoIcon size={12} />}
-          label="Ortho"
-          onClick={() => onToggleSetting('ortho')}
-        />
-        <ToggleBtn
-          active={Boolean(doc.settings.osnap)}
-          icon={<CmSnapIcon size={12} />}
-          label="Snap"
-          onClick={() => onToggleSetting('osnap')}
-        />
-        <ToggleBtn
-          active={Boolean(doc.settings.polar)}
-          icon={<CmPolarIcon size={12} />}
-          label="Polar"
-          onClick={() => onToggleSetting('polar')}
-        />
 
         <button
           type="button"
@@ -209,22 +204,20 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
           onClick={onZoomExtents}
           title="Fit drawing to view"
           aria-label="Zoom extents"
-          className="w-5 h-5 rounded flex items-center justify-center text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
+          className="w-5 h-5 rounded-sm flex items-center justify-center text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors shrink-0"
         >
           <CmFitViewIcon size={12} />
         </button>
 
-        <span aria-hidden="true" className="h-3.5 w-px bg-[var(--cm-border)] mx-0.5" />
-
         {/* Quick Panels & Layout Popover */}
-        <div ref={popRef} className="relative">
+        <div ref={popRef} className="relative shrink-0">
           <button
             type="button"
             onClick={() => setPanelsOpen((v) => !v)}
             title="Show/hide individual toolbars & panels"
-            className={`h-5 px-1.5 rounded flex items-center gap-1 text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+            className={`h-5 px-1.5 rounded-sm flex items-center gap-1 text-[10.5px] font-medium transition-colors whitespace-nowrap ${
               panelsOpen
-                ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-accent)]'
+                ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)]'
                 : 'text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
             }`}
           >
@@ -323,6 +316,14 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
             </div>
           )}
         </div>
+
+        <span aria-hidden="true" className="hidden lg:block h-3.5 w-px bg-[var(--cm-border)]" />
+        <span
+          title={statusText}
+          className="hidden lg:inline truncate text-[10.5px] font-medium text-[var(--cm-text-muted)] max-w-[140px]"
+        >
+          {statusText}
+        </span>
       </div>
     </footer>
   );

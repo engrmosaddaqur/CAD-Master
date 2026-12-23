@@ -4068,8 +4068,8 @@ export function getCommandStepPrompt(
 ): CommandStepPrompt {
   if (isTwoClickBoxSelecting && (!c || (c.step === 0 && SELECTION_COMMANDS.has(c.id)))) {
     return {
-      prompt: 'Specify opposite corner (Left→Right: Window, Right→Left: Crossing):',
-      hudInstruction: 'Select opposite corner · L→R Window (inside) | R→L Crossing (touch)',
+      prompt: 'Specify opposite corner:',
+      hudInstruction: 'Select opposite corner',
     };
   }
   if (!c) {

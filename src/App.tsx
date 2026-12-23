@@ -438,6 +438,8 @@ import type { StudioWorkspaceId } from './components/studio/StudioHeader';
 import { StudioTitleBar } from './components/studio/StudioTitleBar';
 import { StudioMenuBar } from './components/studio/StudioMenuBar';
 import { StudioStatusBar } from './components/studio/StudioStatusBar';
+import { StudioRibbon } from './components/studio/StudioRibbon';
+import { StudioDrawingTabsBar, StudioModelLayoutBar } from './components/studio/StudioCanvasTabs';
 import {
   StudioBottomDockLane,
   StudioFloatingLayer,
@@ -457,6 +459,7 @@ import {
   detectDockZoneFromPointer,
   loadStudioDockLayout,
   moveDockItem,
+  resizeDockPairWeights,
   saveStudioDockLayout,
   toggleDockItemVisibility,
   updateDockItem,
@@ -15172,31 +15175,106 @@ function CadMasterApp() {
     window.addEventListener('pointerup', onUp);
   }, []);
 
-  const handleResizeStudioRail = useCallback((rail: 'left' | 'right' | 'bottom', e: React.PointerEvent) => {
+  const handleResizeStudioRail = useCallback((rail: 'left' | 'right' | 'top' | 'bottom', e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture?.(e.pointerId);
     const startX = e.clientX;
     const startY = e.clientY;
     const startLayout = studioDockLayoutRef.current;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
     const onMove = (ev: PointerEvent) => {
       if (rail === 'left') {
-        const nextW = Math.max(210, Math.min(440, startLayout.leftRailWidth + (ev.clientX - startX)));
+        const nextW = Math.max(190, Math.min(520, startLayout.leftRailWidth + (ev.clientX - startX)));
         setStudioDockLayout((prev) => ({ ...prev, leftRailWidth: Math.round(nextW) }));
       } else if (rail === 'right') {
-        const nextW = Math.max(220, Math.min(460, startLayout.rightRailWidth - (ev.clientX - startX)));
+        const nextW = Math.max(200, Math.min(540, startLayout.rightRailWidth - (ev.clientX - startX)));
         setStudioDockLayout((prev) => ({ ...prev, rightRailWidth: Math.round(nextW) }));
+      } else if (rail === 'top') {
+        const nextH = Math.max(72, Math.min(340, startLayout.topRailHeight + (ev.clientY - startY)));
+        setStudioDockLayout((prev) => ({ ...prev, topRailHeight: Math.round(nextH) }));
       } else {
-        const nextH = Math.max(58, Math.min(320, startLayout.bottomRailHeight - (ev.clientY - startY)));
+        const nextH = Math.max(58, Math.min(420, startLayout.bottomRailHeight - (ev.clientY - startY)));
         setStudioDockLayout((prev) => ({ ...prev, bottomRailHeight: Math.round(nextH) }));
       }
     };
     const onUp = () => {
+      document.body.style.userSelect = prevSelect;
+      el.releasePointerCapture?.(e.pointerId);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   }, []);
+
+  const handleResizeStudioPair = useCallback(
+    (
+      firstId: StudioDockItemId,
+      secondId: StudioDockItemId,
+      orientation: 'vertical' | 'horizontal',
+      e: React.PointerEvent
+    ) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const splitter = e.currentTarget as HTMLElement;
+      const parent = splitter.parentElement;
+      if (!parent) return;
+      splitter.setPointerCapture?.(e.pointerId);
+
+      const startPos = orientation === 'vertical' ? e.clientY : e.clientX;
+      const startLayout = studioDockLayoutRef.current;
+      const startFirstW = startLayout.items[firstId].sizeWeight ?? 1;
+      const startSecondW = startLayout.items[secondId].sizeWeight ?? 1;
+      const pairTotalW = startFirstW + startSecondW;
+
+      const firstEl = splitter.previousElementSibling as HTMLElement | null;
+      const secondEl = splitter.nextElementSibling as HTMLElement | null;
+      const firstPx =
+        firstEl
+          ? orientation === 'vertical'
+            ? firstEl.getBoundingClientRect().height
+            : firstEl.getBoundingClientRect().width
+          : 200;
+      const secondPx =
+        secondEl
+          ? orientation === 'vertical'
+            ? secondEl.getBoundingClientRect().height
+            : secondEl.getBoundingClientRect().width
+          : 200;
+      const pairTotalPx = Math.max(180, firstPx + secondPx);
+      const minPx = orientation === 'vertical' ? 84 : 160;
+
+      const prevSelect = document.body.style.userSelect;
+      document.body.style.userSelect = 'none';
+
+      const onMove = (ev: PointerEvent) => {
+        const delta = (orientation === 'vertical' ? ev.clientY : ev.clientX) - startPos;
+        const clampedFirstPx = Math.max(minPx, Math.min(pairTotalPx - minPx, firstPx + delta));
+        const ratio = clampedFirstPx / pairTotalPx;
+        setStudioDockLayout((prev) =>
+          resizeDockPairWeights(
+            prev,
+            firstId,
+            secondId,
+            pairTotalW * ratio,
+            pairTotalW * (1 - ratio)
+          )
+        );
+      };
+      const onUp = () => {
+        document.body.style.userSelect = prevSelect;
+        splitter.releasePointerCapture?.(e.pointerId);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    []
+  );
 
   const studioDockHandlers: StudioDockHandlers = {
     onStartDrag: handleStartStudioDockDrag,
@@ -15224,9 +15302,29 @@ function CadMasterApp() {
       setStudioDockLayout((prev) => updateDockItem(prev, itemId, { visible: false })),
     onFocus: (itemId) =>
       setStudioDockLayout((prev) => bringItemToFront(prev, itemId)),
-    onResizeFloating: (itemId, width, height) =>
-      setStudioDockLayout((prev) => updateDockItem(prev, itemId, { width, height })),
+    onResizeFloating: (itemId, width, height, floatX, floatY) =>
+      setStudioDockLayout((prev) =>
+        updateDockItem(prev, itemId, {
+          width,
+          height,
+          ...(floatX !== undefined ? { floatX } : {}),
+          ...(floatY !== undefined ? { floatY } : {}),
+        })
+      ),
     onResizeRail: handleResizeStudioRail,
+    onResetRail: (rail) => {
+      const def = createDefaultDockLayout('default');
+      setStudioDockLayout((prev) => ({
+        ...prev,
+        ...(rail === 'left' ? { leftRailWidth: def.leftRailWidth } : {}),
+        ...(rail === 'right' ? { rightRailWidth: def.rightRailWidth } : {}),
+        ...(rail === 'top' ? { topRailHeight: def.topRailHeight } : {}),
+        ...(rail === 'bottom' ? { bottomRailHeight: def.bottomRailHeight } : {}),
+      }));
+    },
+    onResizePair: handleResizeStudioPair,
+    onResetPair: (firstId, secondId) =>
+      setStudioDockLayout((prev) => resizeDockPairWeights(prev, firstId, secondId, 1, 1)),
   };
 
   const studioTabsSummary = tabs.map((t) => ({
@@ -15374,9 +15472,16 @@ function CadMasterApp() {
             activeTabId={activeTabId}
             activeWorkspace={activeStudioWorkspace}
             themePref={themePref}
+            canUndo={undoStack.length > 0}
+            canRedo={redoStack.length > 0}
             onSwitchTab={switchToTab}
             onCloseTab={closeTab}
             onNewFile={() => createNewDwgTab()}
+            onOpenFile={() => startCommand('OPEN')}
+            onSaveFile={() => startCommand('SAVE')}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onOpenPlot={() => setActiveModal('print')}
             onChangeWorkspace={handleChangeStudioWorkspace}
             onChangeTheme={handleChangeThemePref}
             onOpenPalette={() => setStudioPaletteOpen(true)}
@@ -15385,6 +15490,25 @@ function CadMasterApp() {
             canUndo={undoStack.length > 0}
             canRedo={redoStack.length > 0}
             dockLayout={studioDockLayout}
+            tabs={studioTabsSummary}
+            activeTabId={activeTabId}
+            activeWorkspace={activeStudioWorkspace}
+            gridOn={Boolean(doc.settings.grid)}
+            orthoOn={Boolean(doc.settings.ortho)}
+            osnapOn={Boolean(doc.settings.osnap)}
+            polarOn={Boolean(doc.settings.polar)}
+            onToggleSetting={(key) => {
+              updateDocument(
+                (prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, [key]: !prev.settings[key] },
+                }),
+                false
+              );
+            }}
+            onSwitchTab={switchToTab}
+            onCloseTab={closeTab}
+            onChangeWorkspace={handleChangeStudioWorkspace}
             onToggleDockItem={handleToggleStudioDockItem}
             onApplyPreset={handleApplyStudioPreset}
             onToggleLockLayout={() =>
@@ -15406,6 +15530,7 @@ function CadMasterApp() {
             onOpenSettings={() => setActiveModal('settings')}
             onOpenUnits={() => setActiveModal('units')}
             onOpenTemplates={() => setActiveModal('templates')}
+            onImportBlockFile={triggerInsertFileDialog}
             onOpenCloudSync={() => openSystemModal('cloud_sync')}
             onOpenPalette={() => setStudioPaletteOpen(true)}
             onOpenCivilStudio={(tab) => setCivilStudioTab(tab)}
@@ -15413,9 +15538,51 @@ function CadMasterApp() {
             onOpenRailTool={(tab) => setStudioRailToolModal(tab)}
             onOpenMultiViewport={() => setActiveModal('multi_viewport')}
             onOpenPlatformHub={(t) => setStudioPlatformHubTab(t)}
+            onOpenHelpCenter={() => setActiveModal('tool_guide')}
+            onOpenTutorials={() => setActiveModal('tool_guide')}
+            onOpenAbout={() => setActiveModal('about')}
             onOpenPhase1Viewer={() => setViewerOnlyMode(true)}
             onSwitchClassicShell={() => handleChangeUiShell('classic')}
           />
+          {!cleanScreen && (
+            <StudioRibbon
+              activeCommand={activeCommand?.id || null}
+              gridOn={Boolean(doc.settings.grid)}
+              orthoOn={Boolean(doc.settings.ortho)}
+              osnapOn={Boolean(doc.settings.osnap)}
+              polarOn={Boolean(doc.settings.polar)}
+              onExecuteCommand={startCommand}
+              onClearSelection={() => {
+                setActiveCommand(null);
+                setSelectedIds(new Set());
+              }}
+              onToggleSetting={(key) => {
+                updateDocument(
+                  (prev) => ({
+                    ...prev,
+                    settings: { ...prev.settings, [key]: !prev.settings[key] },
+                  }),
+                  false
+                );
+              }}
+              onOpenFile={() => startCommand('OPEN')}
+              onOpenTemplates={() => setActiveModal('templates')}
+              onImportBlockFile={triggerInsertFileDialog}
+              onExportDxf={handleExportDxf}
+              onExportSvg={handleExportSvg}
+              onExportPdf={() => setActiveModal('print')}
+              onOpenPlot={() => setActiveModal('print')}
+              onOpenUnits={() => setActiveModal('units')}
+              onOpenSettings={() => setActiveModal('settings')}
+              onOpenMultiViewport={() => setActiveModal('multi_viewport')}
+              onOpenPlanProfileSplit={() => setPlanProfileSplitOpen(true)}
+              onOpenCivilStudio={(tab) => setCivilStudioTab(tab)}
+              onOpenRailTool={(tab) => setStudioRailToolModal(tab)}
+              onOpenPlatformHub={(t) => setStudioPlatformHubTab(t)}
+              onToggleDockItem={handleToggleStudioDockItem}
+              onOpenPalette={() => setStudioPaletteOpen(true)}
+            />
+          )}
           <StudioTopDockLane
             layout={studioDockLayout}
             toolbarActions={studioToolbarActions}
@@ -16367,6 +16534,15 @@ function CadMasterApp() {
             }
           }}
         >
+          {uiShell === 'studio' && !cleanScreen && (
+            <StudioDrawingTabsBar
+              tabs={studioTabsSummary}
+              activeTabId={activeTabId}
+              onSwitchTab={switchToTab}
+              onCloseTab={closeTab}
+              onNewFile={() => createNewDwgTab()}
+            />
+          )}
           {uiShell === 'classic' && resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' &&
             getOrderedToolbarIds(toolbarConfig, 'top', true).map((id) => (
               <HorizontalToolbarStrip
@@ -18837,7 +19013,15 @@ function CadMasterApp() {
           </div>
 
           {/* Model / Layout1 / Layout2 Tabs */}
-          {((uiShell === 'classic' && showLayoutTabs) || (uiShell === 'studio' && !isModelSpace)) && !cleanScreen && (
+          {uiShell === 'studio' && !cleanScreen && (
+            <StudioModelLayoutBar
+              layouts={doc.layouts}
+              activeLayoutId={doc.activeLayoutId}
+              onSwitchLayout={(layId) => switchLayout(layId)}
+              onCreateLayout={createNewPaperLayout}
+            />
+          )}
+          {uiShell === 'classic' && showLayoutTabs && !cleanScreen && (
           <div className="flex items-center justify-between px-2 h-6 bg-[#171a21] border-t border-[#2e3440] text-[11px] shrink-0">
             <div
               ref={layoutTabsScrollRef}

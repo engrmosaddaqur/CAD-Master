@@ -36,7 +36,14 @@ interface StudioDockSurfaceProps {
   onToggleCollapse: (itemId: StudioDockItemId) => void;
   onClose: (itemId: StudioDockItemId) => void;
   onFocus?: (itemId: StudioDockItemId) => void;
-  onResizeFloating?: (itemId: StudioDockItemId, width: number, height: number) => void;
+  onResizeFloating?: (
+    itemId: StudioDockItemId,
+    width: number,
+    height: number,
+    floatX?: number,
+    floatY?: number
+  ) => void;
+  style?: React.CSSProperties;
   className?: string;
   bodyClassName?: string;
   children: React.ReactNode;
@@ -66,6 +73,7 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
   onClose,
   onFocus,
   onResizeFloating,
+  style: externalStyle,
   className = '',
   bodyClassName = '',
   children,
@@ -228,21 +236,54 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
   }
 
   /* ── Full Panel / Palette or Floating Window ── */
-  const handleResizePointerDown = (e: React.PointerEvent) => {
+  const handleResizePointerDown = (
+    dir: 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw',
+    e: React.PointerEvent
+  ) => {
     if (!isFloating || !onResizeFloating || locked) return;
     e.preventDefault();
     e.stopPropagation();
     onFocus?.(meta.id);
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture?.(e.pointerId);
     const startX = e.clientX;
     const startY = e.clientY;
     const startW = state.width;
     const startH = state.height;
+    const startFX = state.floatX;
+    const startFY = state.floatY;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
+
     const onMove = (ev: PointerEvent) => {
-      const nextW = Math.max(meta.minWidth, Math.min(820, Math.round(startW + (ev.clientX - startX))));
-      const nextH = Math.max(meta.minHeight, Math.min(780, Math.round(startH + (ev.clientY - startY))));
-      onResizeFloating(meta.id, nextW, nextH);
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      let nextW = startW;
+      let nextH = startH;
+      let nextFX = startFX;
+      let nextFY = startFY;
+
+      if (dir.includes('e')) {
+        nextW = Math.max(meta.minWidth, Math.min(960, Math.round(startW + dx)));
+      }
+      if (dir.includes('w')) {
+        const rawW = startW - dx;
+        nextW = Math.max(meta.minWidth, Math.min(960, Math.round(rawW)));
+        nextFX = Math.round(startFX + (startW - nextW));
+      }
+      if (dir.includes('s')) {
+        nextH = Math.max(meta.minHeight, Math.min(860, Math.round(startH + dy)));
+      }
+      if (dir.includes('n')) {
+        const rawH = startH - dy;
+        nextH = Math.max(meta.minHeight, Math.min(860, Math.round(rawH)));
+        nextFY = Math.round(startFY + (startH - nextH));
+      }
+      onResizeFloating(meta.id, nextW, nextH, nextFX, nextFY);
     };
     const onUp = () => {
+      document.body.style.userSelect = prevSelect;
+      el.releasePointerCapture?.(e.pointerId);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
@@ -254,7 +295,7 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
     ? {
         left: state.floatX,
         top: state.floatY,
-        width: meta.kind === 'toolbar' ? 'auto' : state.width,
+        width: state.width,
         maxWidth: 'calc(100% - 16px)',
         height: state.collapsed
           ? 'auto'
@@ -263,8 +304,9 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
             : state.height,
         maxHeight: 'calc(100% - 16px)',
         zIndex: state.zIndex,
+        ...externalStyle,
       }
-    : undefined;
+    : externalStyle;
 
   return (
     <section
@@ -331,17 +373,58 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
         </div>
       )}
 
-      {/* Corner resize handle for floating panels */}
-      {isFloating && !state.collapsed && meta.kind !== 'toolbar' && !locked && (
-        <div
-          onPointerDown={handleResizePointerDown}
-          title="Drag to resize window"
-          className="absolute right-0 bottom-0 w-3.5 h-3.5 cursor-nwse-resize flex items-end justify-end p-0.5"
-        >
-          <svg width="8" height="8" viewBox="0 0 8 8" className="text-[var(--cm-text-subtle)]">
-            <path d="M7 2L2 7M7 5L5 7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-          </svg>
-        </div>
+      {/* Drag-to-resize edges & corners for floating windows and toolbars */}
+      {isFloating && !locked && (
+        <>
+          <div
+            onPointerDown={(e) => handleResizePointerDown('e', e)}
+            title="Drag to resize width"
+            className="absolute top-2 bottom-2 right-0 w-1.5 cursor-ew-resize hover:bg-[var(--cm-accent)]/45 transition-colors touch-none z-20"
+          />
+          <div
+            onPointerDown={(e) => handleResizePointerDown('w', e)}
+            title="Drag to resize width"
+            className="absolute top-2 bottom-2 left-0 w-1.5 cursor-ew-resize hover:bg-[var(--cm-accent)]/45 transition-colors touch-none z-20"
+          />
+          {!state.collapsed && meta.kind !== 'toolbar' && (
+            <>
+              <div
+                onPointerDown={(e) => handleResizePointerDown('n', e)}
+                title="Drag to resize height"
+                className="absolute left-2 right-2 top-0 h-1.5 cursor-ns-resize hover:bg-[var(--cm-accent)]/45 transition-colors touch-none z-20"
+              />
+              <div
+                onPointerDown={(e) => handleResizePointerDown('s', e)}
+                title="Drag to resize height"
+                className="absolute left-2 right-2 bottom-0 h-1.5 cursor-ns-resize hover:bg-[var(--cm-accent)]/45 transition-colors touch-none z-20"
+              />
+              <div
+                onPointerDown={(e) => handleResizePointerDown('nw', e)}
+                title="Drag to resize corner"
+                className="absolute left-0 top-0 w-3 h-3 cursor-nwse-resize touch-none z-30"
+              />
+              <div
+                onPointerDown={(e) => handleResizePointerDown('ne', e)}
+                title="Drag to resize corner"
+                className="absolute right-0 top-0 w-3 h-3 cursor-nesw-resize touch-none z-30"
+              />
+              <div
+                onPointerDown={(e) => handleResizePointerDown('sw', e)}
+                title="Drag to resize corner"
+                className="absolute left-0 bottom-0 w-3 h-3 cursor-nesw-resize touch-none z-30"
+              />
+              <div
+                onPointerDown={(e) => handleResizePointerDown('se', e)}
+                title="Drag to resize window"
+                className="absolute right-0 bottom-0 w-4 h-4 cursor-nwse-resize flex items-end justify-end p-0.5 touch-none z-30"
+              >
+                <svg width="8" height="8" viewBox="0 0 8 8" className="text-[var(--cm-text-subtle)]">
+                  <path d="M7 2L2 7M7 5L5 7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+                </svg>
+              </div>
+            </>
+          )}
+        </>
       )}
     </section>
   );

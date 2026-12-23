@@ -7,24 +7,24 @@ export type ResolvedUiTheme = 'light' | 'dark';
 export const UI_THEME_STORAGE_KEY = 'cadmaster_ui_theme_v1';
 
 export const STUDIO_CANVAS_BG: Record<ResolvedUiTheme, string> = {
-  dark: '#0d1117',
+  dark: '#02060c',
   light: '#f8fafc',
 };
 
 export const STUDIO_PAPER_BACKDROP: Record<ResolvedUiTheme, string> = {
-  dark: '#090d12',
-  light: '#dce3ec',
+  dark: '#040a12',
+  light: '#dde5ef',
 };
 
 export function loadThemePreference(): UiThemePreference {
-  if (typeof window === 'undefined') return 'system';
+  if (typeof window === 'undefined') return 'dark';
   try {
     const raw = window.localStorage.getItem(UI_THEME_STORAGE_KEY);
     if (raw === 'light' || raw === 'dark' || raw === 'system') return raw;
   } catch {
     // ignore storage errors
   }
-  return 'system';
+  return 'dark';
 }
 
 export function saveThemePreference(pref: UiThemePreference): void {
@@ -59,7 +59,7 @@ export function applyThemeToDocument(resolved: ResolvedUiTheme): void {
   }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', resolved === 'dark' ? '#0d1117' : '#f1f4f8');
+    meta.setAttribute('content', resolved === 'dark' ? '#0a1728' : '#eef2f7');
   }
 }
 

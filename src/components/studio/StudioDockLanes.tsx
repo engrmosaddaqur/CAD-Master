@@ -24,8 +24,22 @@ export interface StudioDockHandlers {
   onToggleCollapse: (itemId: StudioDockItemId) => void;
   onClose: (itemId: StudioDockItemId) => void;
   onFocus: (itemId: StudioDockItemId) => void;
-  onResizeFloating: (itemId: StudioDockItemId, width: number, height: number) => void;
-  onResizeRail: (rail: 'left' | 'right' | 'bottom', e: React.PointerEvent) => void;
+  onResizeFloating: (
+    itemId: StudioDockItemId,
+    width: number,
+    height: number,
+    floatX?: number,
+    floatY?: number
+  ) => void;
+  onResizeRail: (rail: 'left' | 'right' | 'top' | 'bottom', e: React.PointerEvent) => void;
+  onResetRail?: (rail: 'left' | 'right' | 'top' | 'bottom') => void;
+  onResizePair?: (
+    firstId: StudioDockItemId,
+    secondId: StudioDockItemId,
+    orientation: 'vertical' | 'horizontal',
+    e: React.PointerEvent
+  ) => void;
+  onResetPair?: (firstId: StudioDockItemId, secondId: StudioDockItemId) => void;
 }
 
 interface LaneSharedProps {
@@ -53,7 +67,35 @@ function renderDockItemBody(
   return <StudioPanelContent panelId={id as StudioPanelItemId} ctx={panelCtx} />;
 }
 
-/* ── Top Horizontal Dock Lane (Standard Tools Bar + docked top toolbars) ── */
+const DockSplitter: React.FC<{
+  direction: 'col' | 'row';
+  title: string;
+  onPointerDown: (e: React.PointerEvent) => void;
+  onDoubleClick?: () => void;
+  className?: string;
+}> = ({ direction, title, onPointerDown, onDoubleClick, className = '' }) => {
+  const isCol = direction === 'col';
+  return (
+    <div
+      role="separator"
+      aria-orientation={isCol ? 'vertical' : 'horizontal'}
+      onPointerDown={onPointerDown}
+      onDoubleClick={onDoubleClick}
+      title={title}
+      className={`group relative shrink-0 z-30 flex items-center justify-center touch-none select-none ${
+        isCol ? 'w-[5px] -mx-[2px] cursor-col-resize' : 'h-[5px] -my-[2px] cursor-row-resize'
+      } ${className}`}
+    >
+      <div
+        className={`rounded-full transition-colors ${
+          isCol ? 'w-[2px] h-full' : 'h-[2px] w-full'
+        } bg-transparent group-hover:bg-[var(--cm-accent)] group-active:bg-[var(--cm-cyan)]`}
+      />
+    </div>
+  );
+};
+
+/* ── Top Horizontal Dock Lane (Standard Tools Bar + docked top toolbars/panels) ── */
 export const StudioTopDockLane: React.FC<LaneSharedProps> = ({
   layout,
   toolbarActions,
@@ -62,34 +104,54 @@ export const StudioTopDockLane: React.FC<LaneSharedProps> = ({
 }) => {
   const topIds = getItemsInDockZone(layout, 'top');
   if (topIds.length === 0) return null;
+  const hasExpandedTopPanel = topIds.some(
+    (id) => !isStudioToolbarId(id) && !layout.items[id].collapsed
+  );
 
   return (
-    <div
-      aria-label="Top Toolbar Dock"
-      className="relative z-30 flex flex-wrap items-center gap-1.5 px-2 py-1 bg-[var(--cm-surface-muted)]/60 border-b border-[var(--cm-border)] shrink-0"
-    >
-      {topIds.map((id) => {
-        const meta = STUDIO_DOCK_META_MAP[id];
-        const state = layout.items[id];
-        const isTb = isStudioToolbarId(id);
-        return (
-          <StudioDockSurface
-            key={id}
-            meta={meta}
-            state={state}
-            locked={layout.locked}
-            isToolbarHorizontal={isTb}
-            onStartDrag={handlers.onStartDrag}
-            onDockChange={handlers.onDockChange}
-            onToggleCollapse={handlers.onToggleCollapse}
-            onClose={handlers.onClose}
-            onFocus={handlers.onFocus}
-            className={isTb ? '' : 'flex-1 min-w-[260px] max-h-40 rounded-lg border border-[var(--cm-border)]'}
-          >
-            {renderDockItemBody(id, 'horizontal', toolbarActions, panelCtx)}
-          </StudioDockSurface>
-        );
-      })}
+    <div aria-label="Top Toolbar Dock" className="relative z-30 shrink-0 flex flex-col">
+      <div
+        style={hasExpandedTopPanel ? { height: layout.topRailHeight } : undefined}
+        className={`flex flex-wrap items-stretch gap-1.5 px-2 py-1 bg-[var(--cm-surface-muted)]/60 border-b border-[var(--cm-border)] ${
+          hasExpandedTopPanel ? 'overflow-hidden' : 'items-center'
+        }`}
+      >
+        {topIds.map((id) => {
+          const meta = STUDIO_DOCK_META_MAP[id];
+          const state = layout.items[id];
+          const isTb = isStudioToolbarId(id);
+          return (
+            <StudioDockSurface
+              key={id}
+              meta={meta}
+              state={state}
+              locked={layout.locked}
+              isToolbarHorizontal={isTb}
+              onStartDrag={handlers.onStartDrag}
+              onDockChange={handlers.onDockChange}
+              onToggleCollapse={handlers.onToggleCollapse}
+              onClose={handlers.onClose}
+              onFocus={handlers.onFocus}
+              className={
+                isTb
+                  ? ''
+                  : 'flex-1 min-w-[260px] h-full rounded-lg border border-[var(--cm-border)]'
+              }
+            >
+              {renderDockItemBody(id, 'horizontal', toolbarActions, panelCtx)}
+            </StudioDockSurface>
+          );
+        })}
+      </div>
+
+      {hasExpandedTopPanel && !layout.locked && (
+        <DockSplitter
+          direction="row"
+          title="Drag to resize top dock height (double-click to reset)"
+          onPointerDown={(e) => handlers.onResizeRail('top', e)}
+          onDoubleClick={() => handlers.onResetRail?.('top')}
+        />
+      )}
     </div>
   );
 };
@@ -132,32 +194,53 @@ export const StudioLeftDockLane: React.FC<LaneSharedProps> = ({
             style={{ width: layout.leftRailWidth }}
             className="h-full shrink-0 flex flex-col overflow-hidden border-r border-[var(--cm-border)] bg-[var(--cm-surface-solid)]"
           >
-            {leftPanels.map((id) => {
+            {leftPanels.map((id, idx) => {
               const st = layout.items[id];
+              const nextId = leftPanels[idx + 1];
+              const canResizeBelow =
+                !layout.locked &&
+                Boolean(nextId) &&
+                !st.collapsed &&
+                !layout.items[nextId].collapsed;
               return (
-                <StudioDockSurface
-                  key={id}
-                  meta={STUDIO_DOCK_META_MAP[id]}
-                  state={st}
-                  locked={layout.locked}
-                  onStartDrag={handlers.onStartDrag}
-                  onDockChange={handlers.onDockChange}
-                  onToggleCollapse={handlers.onToggleCollapse}
-                  onClose={handlers.onClose}
-                  onFocus={handlers.onFocus}
-                  className={st.collapsed ? 'shrink-0' : 'flex-1 min-h-[120px]'}
-                >
-                  {renderDockItemBody(id, 'vertical', toolbarActions, panelCtx)}
-                </StudioDockSurface>
+                <React.Fragment key={id}>
+                  <StudioDockSurface
+                    meta={STUDIO_DOCK_META_MAP[id]}
+                    state={st}
+                    locked={layout.locked}
+                    onStartDrag={handlers.onStartDrag}
+                    onDockChange={handlers.onDockChange}
+                    onToggleCollapse={handlers.onToggleCollapse}
+                    onClose={handlers.onClose}
+                    onFocus={handlers.onFocus}
+                    style={
+                      st.collapsed
+                        ? undefined
+                        : { flex: `${st.sizeWeight ?? 1} 1 0%` }
+                    }
+                    className={st.collapsed ? 'shrink-0' : 'min-h-[84px]'}
+                  >
+                    {renderDockItemBody(id, 'vertical', toolbarActions, panelCtx)}
+                  </StudioDockSurface>
+                  {canResizeBelow && nextId && (
+                    <DockSplitter
+                      direction="row"
+                      title="Drag to resize panels (double-click to balance)"
+                      onPointerDown={(e) => handlers.onResizePair?.(id, nextId, 'vertical', e)}
+                      onDoubleClick={() => handlers.onResetPair?.(id, nextId)}
+                    />
+                  )}
+                </React.Fragment>
               );
             })}
           </aside>
 
           {!layout.locked && (
-            <div
+            <DockSplitter
+              direction="col"
+              title="Drag to resize left dock width (double-click to reset)"
               onPointerDown={(e) => handlers.onResizeRail('left', e)}
-              title="Drag to resize left dock"
-              className="w-1 shrink-0 cursor-col-resize bg-transparent hover:bg-[var(--cm-accent)]/50 transition-colors"
+              onDoubleClick={() => handlers.onResetRail?.('left')}
             />
           )}
         </>
@@ -183,10 +266,11 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
       {rightPanels.length > 0 && (
         <>
           {!layout.locked && (
-            <div
+            <DockSplitter
+              direction="col"
+              title="Drag to resize right dock width (double-click to reset)"
               onPointerDown={(e) => handlers.onResizeRail('right', e)}
-              title="Drag to resize right dock"
-              className="w-1 shrink-0 cursor-col-resize bg-transparent hover:bg-[var(--cm-accent)]/50 transition-colors"
+              onDoubleClick={() => handlers.onResetRail?.('right')}
             />
           )}
 
@@ -195,23 +279,43 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
             style={{ width: layout.rightRailWidth }}
             className="h-full shrink-0 flex flex-col overflow-hidden border-l border-[var(--cm-border)] bg-[var(--cm-surface-solid)]"
           >
-            {rightPanels.map((id) => {
+            {rightPanels.map((id, idx) => {
               const st = layout.items[id];
+              const nextId = rightPanels[idx + 1];
+              const canResizeBelow =
+                !layout.locked &&
+                Boolean(nextId) &&
+                !st.collapsed &&
+                !layout.items[nextId].collapsed;
               return (
-                <StudioDockSurface
-                  key={id}
-                  meta={STUDIO_DOCK_META_MAP[id]}
-                  state={st}
-                  locked={layout.locked}
-                  onStartDrag={handlers.onStartDrag}
-                  onDockChange={handlers.onDockChange}
-                  onToggleCollapse={handlers.onToggleCollapse}
-                  onClose={handlers.onClose}
-                  onFocus={handlers.onFocus}
-                  className={st.collapsed ? 'shrink-0' : 'flex-1 min-h-[120px]'}
-                >
-                  {renderDockItemBody(id, 'vertical', toolbarActions, panelCtx)}
-                </StudioDockSurface>
+                <React.Fragment key={id}>
+                  <StudioDockSurface
+                    meta={STUDIO_DOCK_META_MAP[id]}
+                    state={st}
+                    locked={layout.locked}
+                    onStartDrag={handlers.onStartDrag}
+                    onDockChange={handlers.onDockChange}
+                    onToggleCollapse={handlers.onToggleCollapse}
+                    onClose={handlers.onClose}
+                    onFocus={handlers.onFocus}
+                    style={
+                      st.collapsed
+                        ? undefined
+                        : { flex: `${st.sizeWeight ?? 1} 1 0%` }
+                    }
+                    className={st.collapsed ? 'shrink-0' : 'min-h-[84px]'}
+                  >
+                    {renderDockItemBody(id, 'vertical', toolbarActions, panelCtx)}
+                  </StudioDockSurface>
+                  {canResizeBelow && nextId && (
+                    <DockSplitter
+                      direction="row"
+                      title="Drag to resize panels (double-click to balance)"
+                      onPointerDown={(e) => handlers.onResizePair?.(id, nextId, 'vertical', e)}
+                      onDoubleClick={() => handlers.onResetPair?.(id, nextId)}
+                    />
+                  )}
+                </React.Fragment>
               );
             })}
           </aside>
@@ -259,10 +363,11 @@ export const StudioBottomDockLane: React.FC<LaneSharedProps> = ({
       className="relative z-20 shrink-0 flex flex-col border-t border-[var(--cm-border)] bg-[var(--cm-surface-solid)]"
     >
       {hasExpandedPanel && !layout.locked && (
-        <div
+        <DockSplitter
+          direction="row"
+          title="Drag to resize bottom dock height (double-click to reset)"
           onPointerDown={(e) => handlers.onResizeRail('bottom', e)}
-          title="Drag to resize bottom dock"
-          className="h-1 w-full cursor-row-resize bg-transparent hover:bg-[var(--cm-accent)]/50 transition-colors"
+          onDoubleClick={() => handlers.onResetRail?.('bottom')}
         />
       )}
 
@@ -292,23 +397,35 @@ export const StudioBottomDockLane: React.FC<LaneSharedProps> = ({
           style={{ height: hasExpandedPanel ? layout.bottomRailHeight : 'auto' }}
           className="flex items-stretch overflow-hidden"
         >
-          {bottomPanels.map((id) => {
+          {bottomPanels.map((id, idx) => {
             const st = layout.items[id];
+            const nextId = bottomPanels[idx + 1];
+            const canResizeRight = !layout.locked && Boolean(nextId);
             return (
-              <StudioDockSurface
-                key={id}
-                meta={STUDIO_DOCK_META_MAP[id]}
-                state={st}
-                locked={layout.locked}
-                onStartDrag={handlers.onStartDrag}
-                onDockChange={handlers.onDockChange}
-                onToggleCollapse={handlers.onToggleCollapse}
-                onClose={handlers.onClose}
-                onFocus={handlers.onFocus}
-                className="flex-1 min-w-[240px] border-b-0 border-r border-[var(--cm-border)] last:border-r-0"
-              >
-                {renderDockItemBody(id, 'horizontal', toolbarActions, panelCtx)}
-              </StudioDockSurface>
+              <React.Fragment key={id}>
+                <StudioDockSurface
+                  meta={STUDIO_DOCK_META_MAP[id]}
+                  state={st}
+                  locked={layout.locked}
+                  onStartDrag={handlers.onStartDrag}
+                  onDockChange={handlers.onDockChange}
+                  onToggleCollapse={handlers.onToggleCollapse}
+                  onClose={handlers.onClose}
+                  onFocus={handlers.onFocus}
+                  style={{ flex: `${st.sizeWeight ?? 1} 1 0%` }}
+                  className="min-w-[160px] border-b-0 border-r border-[var(--cm-border)] last:border-r-0"
+                >
+                  {renderDockItemBody(id, 'horizontal', toolbarActions, panelCtx)}
+                </StudioDockSurface>
+                {canResizeRight && nextId && (
+                  <DockSplitter
+                    direction="col"
+                    title="Drag to resize bottom panels (double-click to balance)"
+                    onPointerDown={(e) => handlers.onResizePair?.(id, nextId, 'horizontal', e)}
+                    onDoubleClick={() => handlers.onResetPair?.(id, nextId)}
+                  />
+                )}
+              </React.Fragment>
             );
           })}
         </div>

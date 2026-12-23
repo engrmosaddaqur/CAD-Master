@@ -6,45 +6,47 @@
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     --font-mono: 'JetBrains Mono', 'Consolas', 'Courier New', monospace;
 
-    /* CAD MASTER Studio — Light Theme (Precision Daylight) */
-    --cm-bg: #f1f4f8;
+    /* CAD MASTER Studio — Light Theme (Precision Daylight Blueprint) */
+    --cm-bg: #eef2f7;
     --cm-canvas-bg: #f8fafc;
-    --cm-surface: rgba(255, 255, 255, 0.92);
+    --cm-surface: rgba(255, 255, 255, 0.94);
     --cm-surface-solid: #ffffff;
-    --cm-surface-muted: #f4f6f9;
-    --cm-surface-hover: #e9eef5;
-    --cm-border: #dce3ec;
-    --cm-border-strong: #c2ccd9;
-    --cm-text: #0f172a;
-    --cm-text-muted: #475569;
-    --cm-text-subtle: #64748b;
-    --cm-accent: #0d9488;
-    --cm-accent-hover: #0f766e;
-    --cm-accent-soft: rgba(13, 148, 136, 0.12);
+    --cm-surface-muted: #f2f6fb;
+    --cm-surface-hover: #e5edf7;
+    --cm-border: #cfdbe9;
+    --cm-border-strong: #a9bfd8;
+    --cm-text: #0c1a2e;
+    --cm-text-muted: #405673;
+    --cm-text-subtle: #647b99;
+    --cm-accent: #1868db;
+    --cm-accent-hover: #1356ba;
+    --cm-accent-soft: rgba(24, 104, 219, 0.12);
     --cm-accent-fg: #ffffff;
+    --cm-cyan: #0284c7;
     --cm-danger: #dc2626;
-    --cm-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.14), 0 1px 2px rgba(15, 23, 42, 0.06);
+    --cm-shadow: 0 8px 24px -10px rgba(12, 26, 46, 0.14), 0 1px 2px rgba(12, 26, 46, 0.06);
   }
 
   .dark {
-    /* CAD MASTER Studio — Dark Theme (Obsidian Precision) */
-    --cm-bg: #0b0f14;
-    --cm-canvas-bg: #0d1117;
-    --cm-surface: rgba(22, 27, 34, 0.92);
-    --cm-surface-solid: #161b22;
-    --cm-surface-muted: #11161d;
-    --cm-surface-hover: #212832;
-    --cm-border: #262f3d;
-    --cm-border-strong: #374355;
-    --cm-text: #f0f4f8;
-    --cm-text-muted: #9aa7b8;
-    --cm-text-subtle: #6f7d90;
-    --cm-accent: #14b8a6;
-    --cm-accent-hover: #2dd4bf;
-    --cm-accent-soft: rgba(20, 184, 166, 0.16);
-    --cm-accent-fg: #042f2e;
+    /* CAD MASTER Studio — Dark Theme (Deep Navy Blueprint) */
+    --cm-bg: #040b15;
+    --cm-canvas-bg: #02060c;
+    --cm-surface: rgba(9, 21, 37, 0.95);
+    --cm-surface-solid: #0a1728;
+    --cm-surface-muted: #071120;
+    --cm-surface-hover: #132844;
+    --cm-border: #1b3456;
+    --cm-border-strong: #2c5286;
+    --cm-text: #edf4ff;
+    --cm-text-muted: #a1b9d8;
+    --cm-text-subtle: #6b89b0;
+    --cm-accent: #1a7bf5;
+    --cm-accent-hover: #3591ff;
+    --cm-accent-soft: rgba(26, 123, 245, 0.2);
+    --cm-accent-fg: #ffffff;
+    --cm-cyan: #38bdf8;
     --cm-danger: #f87171;
-    --cm-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.4);
+    --cm-shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.65), 0 1px 2px rgba(0, 0, 0, 0.45);
   }
 
   html,

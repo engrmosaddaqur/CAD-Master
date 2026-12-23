@@ -46,6 +46,7 @@ export interface StudioDockItemState {
   floatY: number;
   width: number;
   height: number;
+  sizeWeight?: number;
   zIndex: number;
 }
 
@@ -55,6 +56,7 @@ export interface StudioDockLayoutState {
   activePreset: StudioLayoutPresetId;
   leftRailWidth: number;
   rightRailWidth: number;
+  topRailHeight: number;
   bottomRailHeight: number;
   items: Record<StudioDockItemId, StudioDockItemState>;
 }
@@ -163,25 +165,25 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
   },
   {
     id: 'panel_actions',
-    title: 'Workspace Actions',
-    shortTitle: 'Actions',
+    title: 'Tool Palette',
+    shortTitle: 'Tools',
     kind: 'panel',
-    description: 'Quick tools tailored to Drafting, 3D, Corridor, Rail, and Sheets',
+    description: 'Searchable Draw, Modify, Dimension, Annotation, Hatch, Measure, and Engineering tools',
     allowedDocks: ['left', 'right', 'float'],
-    defaultWidth: 268,
-    defaultHeight: 300,
-    minWidth: 210,
-    minHeight: 150,
+    defaultWidth: 248,
+    defaultHeight: 340,
+    minWidth: 200,
+    minHeight: 160,
   },
   {
     id: 'panel_drawings',
-    title: 'Drawings & Sheets',
-    shortTitle: 'Drawings',
+    title: 'Project Manager',
+    shortTitle: 'Projects',
     kind: 'panel',
-    description: 'Open drawing tabs, model/paper sheets, and file format shortcuts',
+    description: 'New/open/save drawings, templates, open tabs, and model/paper sheets',
     allowedDocks: ['left', 'right', 'bottom', 'float'],
-    defaultWidth: 260,
-    defaultHeight: 240,
+    defaultWidth: 248,
+    defaultHeight: 220,
     minWidth: 200,
     minHeight: 130,
   },
@@ -193,7 +195,7 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
     description: 'Direct command input, aliases, prompt history, and feedback log',
     allowedDocks: ['bottom', 'top', 'left', 'right', 'float'],
     defaultWidth: 520,
-    defaultHeight: 92,
+    defaultHeight: 96,
     minWidth: 260,
     minHeight: 48,
   },
@@ -233,7 +235,7 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
       zIndex: 20,
     },
     tb_draw: {
-      visible: true,
+      visible: false,
       dock: 'left',
       order: 0,
       collapsed: false,
@@ -244,7 +246,7 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
       zIndex: 21,
     },
     tb_modify: {
-      visible: true,
+      visible: false,
       dock: 'left',
       order: 1,
       collapsed: false,
@@ -255,7 +257,7 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
       zIndex: 22,
     },
     tb_annotate: {
-      visible: true,
+      visible: false,
       dock: 'top',
       order: 1,
       collapsed: false,
@@ -283,7 +285,7 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
       collapsed: false,
       floatX: 820,
       floatY: 120,
-      width: 276,
+      width: 268,
       height: 360,
       zIndex: 30,
     },
@@ -294,7 +296,7 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
       collapsed: false,
       floatX: 850,
       floatY: 160,
-      width: 276,
+      width: 268,
       height: 300,
       zIndex: 31,
     },
@@ -310,25 +312,25 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
       zIndex: 32,
     },
     panel_actions: {
-      visible: false,
-      dock: 'right',
-      order: 3,
+      visible: true,
+      dock: 'left',
+      order: 1,
       collapsed: false,
       floatX: 750,
       floatY: 220,
-      width: 268,
-      height: 300,
+      width: 244,
+      height: 340,
       zIndex: 33,
     },
     panel_drawings: {
-      visible: false,
+      visible: true,
       dock: 'left',
-      order: 2,
+      order: 0,
       collapsed: false,
       floatX: 84,
       floatY: 120,
-      width: 256,
-      height: 250,
+      width: 244,
+      height: 220,
       zIndex: 34,
     },
     panel_command: {
@@ -415,7 +417,8 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
     activePreset: preset,
     leftRailWidth: 260,
     rightRailWidth: 276,
-    bottomRailHeight: 88,
+    topRailHeight: 132,
+    bottomRailHeight: 112,
     items: baseItems,
   };
 }
@@ -540,6 +543,27 @@ export function updateDockItem(
   };
 }
 
+/**
+ * Rebalance flex size weights between two adjacent docked panels inside a rail.
+ */
+export function resizeDockPairWeights(
+  layout: StudioDockLayoutState,
+  firstId: StudioDockItemId,
+  secondId: StudioDockItemId,
+  firstWeight: number,
+  secondWeight: number
+): StudioDockLayoutState {
+  const clampW = (w: number) => Math.max(0.25, Math.min(4.5, Number(w.toFixed(3))));
+  return {
+    ...layout,
+    items: {
+      ...layout.items,
+      [firstId]: { ...layout.items[firstId], sizeWeight: clampW(firstWeight) },
+      [secondId]: { ...layout.items[secondId], sizeWeight: clampW(secondWeight) },
+    },
+  };
+}
+
 export function getItemsInDockZone(
   layout: StudioDockLayoutState,
   dock: StudioDockZone,
@@ -607,6 +631,10 @@ export function loadStudioDockLayout(): StudioDockLayoutState {
           typeof saved.height === 'number' && Number.isFinite(saved.height)
             ? Math.max(meta.minHeight, Math.min(900, saved.height))
             : def.height,
+        sizeWeight:
+          typeof saved.sizeWeight === 'number' && Number.isFinite(saved.sizeWeight)
+            ? Math.max(0.25, Math.min(4.5, saved.sizeWeight))
+            : 1,
         zIndex:
           typeof saved.zIndex === 'number' && Number.isFinite(saved.zIndex)
             ? Math.max(10, Math.min(200, saved.zIndex))
@@ -623,15 +651,19 @@ export function loadStudioDockLayout(): StudioDockLayoutState {
           : 'default',
       leftRailWidth:
         typeof parsed.leftRailWidth === 'number'
-          ? Math.max(210, Math.min(440, parsed.leftRailWidth))
+          ? Math.max(190, Math.min(520, parsed.leftRailWidth))
           : fallback.leftRailWidth,
       rightRailWidth:
         typeof parsed.rightRailWidth === 'number'
-          ? Math.max(220, Math.min(460, parsed.rightRailWidth))
+          ? Math.max(200, Math.min(540, parsed.rightRailWidth))
           : fallback.rightRailWidth,
+      topRailHeight:
+        typeof parsed.topRailHeight === 'number'
+          ? Math.max(72, Math.min(340, parsed.topRailHeight))
+          : fallback.topRailHeight,
       bottomRailHeight:
         typeof parsed.bottomRailHeight === 'number'
-          ? Math.max(54, Math.min(320, parsed.bottomRailHeight))
+          ? Math.max(58, Math.min(420, parsed.bottomRailHeight))
           : fallback.bottomRailHeight,
       items: mergedItems,
     };

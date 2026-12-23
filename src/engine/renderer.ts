@@ -1208,20 +1208,6 @@ export function renderCadViewport(
     if (isCrossing) ctx.setLineDash([6, 4]);
     ctx.fillRect(x, y, w, h);
     ctx.strokeRect(x, y, w, h);
-    if (w >= 64 && h >= 20) {
-      ctx.setLineDash([]);
-      ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.textBaseline = 'top';
-      ctx.fillStyle = subtract
-        ? 'rgba(251, 146, 60, 0.94)'
-        : isCrossing
-          ? 'rgba(74, 222, 128, 0.92)'
-          : 'rgba(125, 211, 252, 0.92)';
-      const hitCount = transient.highlightIds?.size ?? 0;
-      const baseLabel = isCrossing ? (subtract ? 'Crossing -' : 'Crossing') : subtract ? 'Window -' : 'Window';
-      const label = hitCount > 0 ? `${baseLabel} (${hitCount})` : baseLabel;
-      ctx.fillText(label, x + 5, y + 4);
-    }
     ctx.restore();
   }
 
@@ -1247,17 +1233,6 @@ export function renderCadViewport(
     ctx.lineWidth = 1.35;
     if (isCrossing) ctx.setLineDash([6, 4]);
     ctx.stroke();
-
-    const lastPt = pointsScreen[pointsScreen.length - 1];
-    ctx.setLineDash([]);
-    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textBaseline = 'bottom';
-    ctx.fillStyle = subtract ? '#fb923c' : isCrossing ? '#4ade80' : '#7dd3fc';
-    const hitCount = transient.highlightIds?.size ?? 0;
-    const lassoLabel = `${isCrossing ? 'Crossing Lasso' : 'Window Lasso'}${subtract ? ' -' : ''}${
-      hitCount > 0 ? ` (${hitCount})` : ''
-    }`;
-    ctx.fillText(lassoLabel, lastPt.x + 12, lastPt.y - 10);
     ctx.restore();
   }
 

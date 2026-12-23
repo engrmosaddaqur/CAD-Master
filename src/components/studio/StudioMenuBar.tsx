@@ -7,19 +7,47 @@ import {
   LandXmlFileIcon,
   PdfFileIcon,
   SvgFileIcon,
+  resolveFileIcon,
 } from './StudioFileIcons';
 import {
+  CmAnnotateIcon,
+  CmArcIcon,
+  CmAreaIcon,
+  CmBlocksIcon,
   CmCheckIcon,
-  CmCloudIcon,
+  CmChevronDownIcon,
+  CmCircleIcon,
+  CmCloseIcon,
+  CmCopyIcon,
+  CmExtendIcon,
   CmFitViewIcon,
+  CmGridIcon,
+  CmLayersIcon,
   CmLayoutResetIcon,
+  CmLeaderIcon,
+  CmLineIcon,
   CmLockIcon,
+  CmMeasureIcon,
+  CmMirrorIcon,
+  CmMoveIcon,
   CmNewFileIcon,
   CmOpenFileIcon,
+  CmOrthoIcon,
+  CmPanelsIcon,
   CmPlotIcon,
+  CmPolarIcon,
+  CmPolylineIcon,
   CmPrefsIcon,
+  CmRectIcon,
   CmRedoIcon,
+  CmRotateIcon,
   CmSaveIcon,
+  CmSearchIcon,
+  CmSelectIcon,
+  CmSheetIcon,
+  CmSnapIcon,
+  CmTextIcon,
+  CmTrimIcon,
   CmUndoIcon,
   CmUnitsIcon,
   CmUnlockIcon,
@@ -33,6 +61,7 @@ import type {
 import { STUDIO_DOCK_CATALOG } from '../../engine/studioDocking';
 import type { RailToolModalId } from '../RailToolsModal';
 import type { PlatformHubTab } from './StudioPlatformHub';
+import type { StudioDrawingTab, StudioWorkspaceId } from './StudioHeader';
 
 interface MenuEntry {
   id: string;
@@ -43,6 +72,7 @@ interface MenuEntry {
   disabled?: boolean;
   separator?: boolean;
   section?: string;
+  children?: MenuEntry[];
   onClick?: () => void;
 }
 
@@ -50,6 +80,17 @@ interface StudioMenuBarProps {
   canUndo: boolean;
   canRedo: boolean;
   dockLayout: StudioDockLayoutState;
+  tabs?: StudioDrawingTab[];
+  activeTabId?: string;
+  activeWorkspace?: StudioWorkspaceId;
+  gridOn?: boolean;
+  orthoOn?: boolean;
+  osnapOn?: boolean;
+  polarOn?: boolean;
+  onToggleSetting?: (key: 'grid' | 'ortho' | 'osnap' | 'polar') => void;
+  onSwitchTab?: (tabId: string) => void;
+  onCloseTab?: (tabId: string) => void;
+  onChangeWorkspace?: (ws: StudioWorkspaceId) => void;
   onToggleDockItem: (id: StudioDockItemId) => void;
   onApplyPreset: (preset: StudioLayoutPresetId) => void;
   onToggleLockLayout: () => void;
@@ -69,6 +110,7 @@ interface StudioMenuBarProps {
   onOpenSettings: () => void;
   onOpenUnits: () => void;
   onOpenTemplates: () => void;
+  onImportBlockFile?: () => void;
   onOpenCloudSync: () => void;
   onOpenPalette: () => void;
   onOpenCivilStudio: (tab: 'objects' | 'surfaces' | 'pipes' | 'profiles' | 'assemblies' | 'data' | 'panorama') => void;
@@ -76,14 +118,36 @@ interface StudioMenuBarProps {
   onOpenRailTool: (tab: RailToolModalId) => void;
   onOpenMultiViewport: () => void;
   onOpenPlatformHub: (tab: PlatformHubTab) => void;
+  onOpenHelpCenter?: () => void;
+  onOpenTutorials?: () => void;
+  onOpenAbout?: () => void;
   onOpenPhase1Viewer?: () => void;
   onSwitchClassicShell: () => void;
 }
+
+const WORKSPACE_LIST: Array<{ id: StudioWorkspaceId; label: string }> = [
+  { id: 'drafting', label: 'Drafting Workspace' },
+  { id: 'modeling', label: '3D Modeling' },
+  { id: 'corridor', label: 'Civil & Corridor' },
+  { id: 'rail', label: 'Railway Engineering' },
+  { id: 'sheets', label: 'Sheet Layouts' },
+];
 
 export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
   canUndo,
   canRedo,
   dockLayout,
+  tabs = [],
+  activeTabId,
+  activeWorkspace = 'drafting',
+  gridOn = false,
+  orthoOn = false,
+  osnapOn = true,
+  polarOn = false,
+  onToggleSetting,
+  onSwitchTab,
+  onCloseTab,
+  onChangeWorkspace,
   onToggleDockItem,
   onApplyPreset,
   onToggleLockLayout,
@@ -103,6 +167,7 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
   onOpenSettings,
   onOpenUnits,
   onOpenTemplates,
+  onImportBlockFile,
   onOpenCloudSync,
   onOpenPalette,
   onOpenCivilStudio,
@@ -110,20 +175,29 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
   onOpenRailTool,
   onOpenMultiViewport,
   onOpenPlatformHub,
+  onOpenHelpCenter,
+  onOpenTutorials,
+  onOpenAbout,
   onOpenPhase1Viewer,
   onSwitchClassicShell,
 }) => {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
+  const [flipRightMenu, setFlipRightMenu] = useState(false);
   const barRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const onDocDown = (e: MouseEvent) => {
       if (openMenu && barRef.current && !barRef.current.contains(e.target as Node)) {
         setOpenMenu(null);
+        setOpenSubmenu(null);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenu(null);
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+        setOpenSubmenu(null);
+      }
     };
     window.addEventListener('mousedown', onDocDown);
     window.addEventListener('keydown', onKey);
@@ -133,31 +207,101 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
     };
   }, [openMenu]);
 
+  const closeAll = () => {
+    setOpenMenu(null);
+    setOpenSubmenu(null);
+  };
+
   const toolbarItems = STUDIO_DOCK_CATALOG.filter((m) => m.kind === 'toolbar');
   const panelItems = STUDIO_DOCK_CATALOG.filter((m) => m.kind !== 'toolbar');
+
+  const buildPanelsChildren = (): MenuEntry[] => [
+    { id: 'sec-pan', section: 'Panels & Palettes' },
+    ...panelItems.map((p) => ({
+      id: `pan-${p.id}`,
+      label: p.title,
+      shortcut: dockLayout.items[p.id].dock.toUpperCase(),
+      checked: dockLayout.items[p.id].visible,
+      onClick: () => onToggleDockItem(p.id),
+    })),
+    { id: 'sec-tb', section: 'Toolbars' },
+    ...toolbarItems.map((tb) => ({
+      id: `tb-${tb.id}`,
+      label: tb.title,
+      shortcut: dockLayout.items[tb.id].dock.toUpperCase(),
+      checked: dockLayout.items[tb.id].visible,
+      onClick: () => onToggleDockItem(tb.id),
+    })),
+    { id: 'sec-pre', section: 'Layout Presets' },
+    { id: 'pre-def', label: 'Studio Balanced', checked: dockLayout.activePreset === 'default', onClick: () => onApplyPreset('default') },
+    { id: 'pre-min', label: 'Focus Canvas', checked: dockLayout.activePreset === 'minimal', onClick: () => onApplyPreset('minimal') },
+    { id: 'pre-eng', label: 'Engineering Suite', checked: dockLayout.activePreset === 'engineering', onClick: () => onApplyPreset('engineering') },
+    { id: 'pre-flt', label: 'Floating Palettes', checked: dockLayout.activePreset === 'floating', onClick: () => onApplyPreset('floating') },
+    { id: 'sep-pan-1', separator: true },
+    {
+      id: 'pan-lock',
+      label: dockLayout.locked ? 'Unlock Docking Layout' : 'Lock Docking Layout',
+      icon: dockLayout.locked ? <CmUnlockIcon size={13} /> : <CmLockIcon size={13} />,
+      onClick: onToggleLockLayout,
+    },
+    { id: 'pan-reset', label: 'Reset Layout to Default', icon: <CmLayoutResetIcon size={13} />, onClick: onResetLayout },
+  ];
+
+  const buildWorkspaceChildren = (): MenuEntry[] => [
+    ...WORKSPACE_LIST.map((ws) => ({
+      id: `ws-${ws.id}`,
+      label: ws.label,
+      checked: activeWorkspace === ws.id,
+      onClick: () => onChangeWorkspace?.(ws.id),
+    })),
+    { id: 'sep-ws-1', separator: true },
+    { id: 'ws-classic', label: 'Switch to Classic Shell', onClick: onSwitchClassicShell },
+  ];
+
+  const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
 
   const menus: Array<{ id: string; label: string; items: MenuEntry[] }> = [
     {
       id: 'file',
       label: 'File',
       items: [
-        { id: 'f-new', label: 'New Drawing (.dwg)', shortcut: 'Ctrl+N', icon: <CmNewFileIcon size={14} />, onClick: onNewFile },
-        { id: 'f-tpl', label: 'Templates...', icon: <DwtFileIcon size={15} />, onClick: onOpenTemplates },
-        { id: 'f-open', label: 'Open / Import...', shortcut: 'Ctrl+O', icon: <CmOpenFileIcon size={14} />, onClick: onOpenFile },
-        { id: 'sep-f1', separator: true },
-        { id: 'f-save', label: 'Save (.dwg Default)', shortcut: 'Ctrl+S', icon: <DwgFileIcon size={15} />, onClick: onSaveFile },
-        { id: 'f-cmd', label: 'Save as CAD MASTER (.cmd)', icon: <CmdFileIcon size={15} />, onClick: onSaveCmdFile },
-        { id: 'f-saveas', label: 'Save As...', icon: <CmSaveIcon size={14} />, onClick: onSaveAsFile },
-        { id: 'sep-f2', separator: true },
-        { id: 'f-dxf', label: 'Export DXF', icon: <DxfFileIcon size={15} />, onClick: onExportDxf },
-        { id: 'f-svg', label: 'Export SVG', icon: <SvgFileIcon size={15} />, onClick: onExportSvg },
-        { id: 'f-pdf', label: 'Export PDF', icon: <PdfFileIcon size={15} />, onClick: onExportPdf },
-        { id: 'f-xml', label: 'LandXML / DXF Exchange', icon: <LandXmlFileIcon size={15} />, onClick: () => onOpenCivilStudio('data') },
-        { id: 'f-plot', label: 'Plot & Batch Book...', shortcut: 'Ctrl+P', icon: <CmPlotIcon size={14} />, onClick: onOpenPlot },
-        { id: 'sep-f3', separator: true },
-        { id: 'f-units', label: 'Drawing Units', icon: <CmUnitsIcon size={14} />, onClick: onOpenUnits },
-        { id: 'f-cloud', label: 'Cloud Sync', icon: <CmCloudIcon size={14} />, onClick: onOpenCloudSync },
-        { id: 'f-prefs', label: 'Studio Preferences', icon: <CmPrefsIcon size={14} />, onClick: onOpenSettings },
+        { id: 'f-new', label: 'New', shortcut: 'Ctrl+N', icon: <CmNewFileIcon size={14} />, onClick: onNewFile },
+        { id: 'f-open', label: 'Open', shortcut: 'Ctrl+O', icon: <CmOpenFileIcon size={14} />, onClick: onOpenFile },
+        { id: 'f-save', label: 'Save', shortcut: 'Ctrl+S', icon: <DwgFileIcon size={14} />, onClick: onSaveFile },
+        {
+          id: 'f-saveas',
+          label: 'Save As',
+          icon: <CmSaveIcon size={14} />,
+          children: [
+            { id: 'f-saveas-dlg', label: 'Save As...', icon: <CmSaveIcon size={14} />, onClick: onSaveAsFile },
+            { id: 'f-saveas-cmd', label: 'Save as CAD MASTER (.cmd)', icon: <CmdFileIcon size={14} />, onClick: onSaveCmdFile },
+            { id: 'f-saveas-tpl', label: 'New from Template...', icon: <DwtFileIcon size={14} />, onClick: onOpenTemplates },
+            { id: 'f-saveas-cloud', label: 'Cloud Sync...', onClick: onOpenCloudSync },
+          ],
+        },
+        {
+          id: 'f-export',
+          label: 'Export',
+          icon: <DxfFileIcon size={14} />,
+          children: [
+            { id: 'f-exp-dxf', label: 'Export DXF', icon: <DxfFileIcon size={14} />, onClick: onExportDxf },
+            { id: 'f-exp-svg', label: 'Export SVG', icon: <SvgFileIcon size={14} />, onClick: onExportSvg },
+            { id: 'f-exp-pdf', label: 'Export PDF', icon: <PdfFileIcon size={14} />, onClick: onExportPdf },
+            { id: 'f-exp-xml', label: 'LandXML / DXF Exchange', icon: <LandXmlFileIcon size={14} />, onClick: () => onOpenCivilStudio('data') },
+          ],
+        },
+        { id: 'f-print', label: 'Print', shortcut: 'Ctrl+P', icon: <CmPlotIcon size={14} />, onClick: onOpenPlot },
+        { id: 'sep-f-close', separator: true },
+        {
+          id: 'f-close',
+          label: 'Close',
+          shortcut: 'Ctrl+W',
+          icon: <CmCloseIcon size={13} />,
+          disabled: !onCloseTab || !activeTab || tabs.length <= 1,
+          onClick: () => {
+            if (activeTab && onCloseTab && tabs.length > 1) onCloseTab(activeTab.id);
+          },
+        },
       ],
     },
     {
@@ -167,175 +311,239 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
         { id: 'e-undo', label: 'Undo', shortcut: 'Ctrl+Z', disabled: !canUndo, icon: <CmUndoIcon size={14} />, onClick: onUndo },
         { id: 'e-redo', label: 'Redo', shortcut: 'Ctrl+Y', disabled: !canRedo, icon: <CmRedoIcon size={14} />, onClick: onRedo },
         { id: 'sep-e1', separator: true },
-        { id: 'e-qsel', label: 'Quick Select', onClick: () => onExecuteCommand('QSELECT') },
-        { id: 'e-sim', label: 'Select Similar', onClick: () => onExecuteCommand('SELECTSIMILAR') },
-        { id: 'e-filter', label: 'Selection Filter', onClick: () => onExecuteCommand('FILTER') },
+        { id: 'e-cut', label: 'Cut', shortcut: 'Ctrl+X', onClick: () => onExecuteCommand('CUTCLIP') },
+        { id: 'e-copy', label: 'Copy', shortcut: 'Ctrl+C', icon: <CmCopyIcon size={13} />, onClick: () => onExecuteCommand('COPYCLIP') },
+        { id: 'e-paste', label: 'Paste', shortcut: 'Ctrl+V', onClick: () => onExecuteCommand('PASTECLIP') },
         { id: 'sep-e2', separator: true },
-        { id: 'e-overkill', label: 'Clean Duplicate Geometry', onClick: () => onExecuteCommand('OVERKILL') },
-        { id: 'e-flatten', label: 'Flatten Z Elevation', onClick: () => onExecuteCommand('FLATTEN') },
-        { id: 'e-diff', label: 'Drawing Diff & Revisions', onClick: () => onOpenPlatformHub('diff') },
+        { id: 'e-all', label: 'Select All', shortcut: 'Ctrl+A', icon: <CmSelectIcon size={13} />, onClick: () => onExecuteCommand('SELECTALL') },
       ],
     },
     {
       id: 'view',
       label: 'View',
       items: [
-        { id: 'v-ext', label: 'Zoom Extents', shortcut: 'ZE', icon: <CmFitViewIcon size={14} />, onClick: () => onExecuteCommand('ZOOM_EXTENTS') },
-        { id: 'v-win', label: 'Zoom Window', shortcut: 'ZW', onClick: () => onExecuteCommand('ZOOM_WINDOW') },
-        { id: 'v-pan', label: 'Pan View', shortcut: 'P', onClick: () => onExecuteCommand('PAN') },
-        { id: 'sep-v1', separator: true },
-        { id: 'v-vp', label: 'Multi-Viewport Layout', onClick: onOpenMultiViewport },
-        { id: 'v-split', label: 'Plan & Profile Split View', onClick: onOpenPlanProfileSplit },
-        { id: 'sep-v2', separator: true },
-        { id: 'v-perf', label: 'Performance & WebGL2 Hub', onClick: () => onOpenPlatformHub('performance') },
-        { id: 'v-store', label: 'IndexedDB & .cmd v2 Storage', onClick: () => onOpenPlatformHub('storage') },
-        ...(onOpenPhase1Viewer
-          ? [
-              { id: 'sep-v3', separator: true },
-              { id: 'v-phase1', label: 'CAD Master 2D Viewer (Read-Only)', onClick: onOpenPhase1Viewer },
-            ]
-          : []),
+        {
+          id: 'v-zoom',
+          label: 'Zoom',
+          icon: <CmFitViewIcon size={14} />,
+          children: [
+            { id: 'v-z-ext', label: 'Zoom Extents', shortcut: 'ZE', icon: <CmFitViewIcon size={13} />, onClick: () => onExecuteCommand('ZOOM_EXTENTS') },
+            { id: 'v-z-win', label: 'Zoom Window', shortcut: 'ZW', onClick: () => onExecuteCommand('ZOOM_WINDOW') },
+            { id: 'v-z-in', label: 'Zoom In', shortcut: '+', onClick: () => onExecuteCommand('ZOOM_IN') },
+            { id: 'v-z-out', label: 'Zoom Out', shortcut: '-', onClick: () => onExecuteCommand('ZOOM_OUT') },
+          ],
+        },
+        { id: 'v-pan', label: 'Pan', shortcut: 'P', onClick: () => onExecuteCommand('PAN') },
+        {
+          id: 'v-display',
+          label: 'Display',
+          icon: <CmGridIcon size={14} />,
+          children: [
+            { id: 'v-d-grid', label: 'Grid Display', checked: gridOn, icon: <CmGridIcon size={13} />, onClick: () => onToggleSetting?.('grid') },
+            { id: 'v-d-ortho', label: 'Ortho Mode', checked: orthoOn, icon: <CmOrthoIcon size={13} />, onClick: () => onToggleSetting?.('ortho') },
+            { id: 'v-d-osnap', label: 'Object Snap (OSNAP)', checked: osnapOn, icon: <CmSnapIcon size={13} />, onClick: () => onToggleSetting?.('osnap') },
+            { id: 'v-d-polar', label: 'Polar Tracking', checked: polarOn, icon: <CmPolarIcon size={13} />, onClick: () => onToggleSetting?.('polar') },
+            { id: 'sep-vd1', separator: true },
+            { id: 'v-d-regen', label: 'Regenerate View', shortcut: 'RE', onClick: () => onExecuteCommand('REGEN') },
+            { id: 'v-d-vp', label: 'Multi-Viewport Layout', onClick: onOpenMultiViewport },
+            { id: 'v-d-split', label: 'Plan & Profile Split View', onClick: onOpenPlanProfileSplit },
+            { id: 'v-d-perf', label: 'Performance & WebGL2 Hub', onClick: () => onOpenPlatformHub('performance') },
+          ],
+        },
+        {
+          id: 'v-workspace',
+          label: 'Workspace',
+          icon: <CmSheetIcon size={14} />,
+          children: buildWorkspaceChildren(),
+        },
+        {
+          id: 'v-panels',
+          label: 'Panels',
+          icon: <CmPanelsIcon size={14} />,
+          children: buildPanelsChildren(),
+        },
+      ],
+    },
+    {
+      id: 'insert',
+      label: 'Insert',
+      items: [
+        {
+          id: 'i-block',
+          label: 'Block',
+          icon: <CmBlocksIcon size={14} />,
+          children: [
+            { id: 'i-blk-ins', label: 'Insert Block', shortcut: 'I', icon: <CmBlocksIcon size={13} />, onClick: () => onExecuteCommand('INSERT') },
+            { id: 'i-blk-create', label: 'Create Block', shortcut: 'B', onClick: () => onExecuteCommand('BLOCK') },
+            ...(onImportBlockFile
+              ? [{ id: 'i-blk-file', label: 'Import Block from File...', icon: <CmOpenFileIcon size={13} />, onClick: onImportBlockFile }]
+              : []),
+            { id: 'i-blk-panel', label: 'Show Blocks Library Panel', onClick: () => onToggleDockItem('panel_blocks') },
+          ],
+        },
+        { id: 'i-image', label: 'Image', onClick: () => onExecuteCommand('IMAGEATTACH') },
+        { id: 'i-pdf', label: 'PDF', icon: <PdfFileIcon size={14} />, onClick: () => onExecuteCommand('PDFATTACH') },
+        { id: 'i-xref', label: 'External Reference', shortcut: 'XR', onClick: () => onExecuteCommand('XREF') },
       ],
     },
     {
       id: 'draw',
       label: 'Draw',
       items: [
-        { id: 'd-line', label: 'Line', shortcut: 'L', onClick: () => onExecuteCommand('LINE') },
-        { id: 'd-pline', label: 'Polyline', shortcut: 'PL', onClick: () => onExecuteCommand('PLINE') },
-        { id: 'd-rect', label: 'Rectangle', shortcut: 'REC', onClick: () => onExecuteCommand('RECTANG') },
-        { id: 'd-circle', label: 'Circle', shortcut: 'C', onClick: () => onExecuteCommand('CIRCLE') },
-        { id: 'd-arc', label: 'Arc', shortcut: 'A', onClick: () => onExecuteCommand('ARC') },
-        { id: 'd-poly', label: 'Polygon', shortcut: 'POL', onClick: () => onExecuteCommand('POLYGON') },
-        { id: 'd-ell', label: 'Ellipse', shortcut: 'EL', onClick: () => onExecuteCommand('ELLIPSE') },
-        { id: 'd-spl', label: 'Spline Curve', shortcut: 'SPL', onClick: () => onExecuteCommand('SPLINE') },
-        { id: 'sep-d1', separator: true },
-        { id: 'd-pt', label: 'Point', shortcut: 'PO', onClick: () => onExecuteCommand('POINT') },
-        { id: 'd-ray', label: 'Ray', onClick: () => onExecuteCommand('RAY') },
-        { id: 'd-xline', label: 'Construction Line', shortcut: 'XL', onClick: () => onExecuteCommand('XLINE') },
-        { id: 'sep-d2', separator: true },
-        { id: 'd-hatch', label: 'Hatch Fill', shortcut: 'H', onClick: () => onExecuteCommand('HATCH') },
-        { id: 'd-rev', label: 'Revision Cloud', onClick: () => onExecuteCommand('REVCLOUD') },
+        { id: 'd-line', label: 'Line', shortcut: 'L', icon: <CmLineIcon size={14} />, onClick: () => onExecuteCommand('LINE') },
+        { id: 'd-pline', label: 'Polyline', shortcut: 'PL', icon: <CmPolylineIcon size={14} />, onClick: () => onExecuteCommand('PLINE') },
+        { id: 'd-circle', label: 'Circle', shortcut: 'C', icon: <CmCircleIcon size={14} />, onClick: () => onExecuteCommand('CIRCLE') },
+        { id: 'd-arc', label: 'Arc', shortcut: 'A', icon: <CmArcIcon size={14} />, onClick: () => onExecuteCommand('ARC') },
+        { id: 'd-rect', label: 'Rectangle', shortcut: 'REC', icon: <CmRectIcon size={14} />, onClick: () => onExecuteCommand('RECTANG') },
       ],
     },
     {
       id: 'modify',
       label: 'Modify',
       items: [
-        { id: 'm-move', label: 'Move', shortcut: 'M', onClick: () => onExecuteCommand('MOVE') },
-        { id: 'm-copy', label: 'Copy', shortcut: 'CO', onClick: () => onExecuteCommand('COPY') },
-        { id: 'm-rot', label: 'Rotate', shortcut: 'RO', onClick: () => onExecuteCommand('ROTATE') },
-        { id: 'm-sc', label: 'Scale', shortcut: 'SC', onClick: () => onExecuteCommand('SCALE') },
-        { id: 'm-mi', label: 'Mirror', shortcut: 'MI', onClick: () => onExecuteCommand('MIRROR') },
-        { id: 'm-str', label: 'Stretch', shortcut: 'S', onClick: () => onExecuteCommand('STRETCH') },
-        { id: 'm-off', label: 'Offset', shortcut: 'O', onClick: () => onExecuteCommand('OFFSET') },
-        { id: 'sep-m1', separator: true },
-        { id: 'm-tr', label: 'Trim', shortcut: 'TR', onClick: () => onExecuteCommand('TRIM') },
-        { id: 'm-ex', label: 'Extend', shortcut: 'EX', onClick: () => onExecuteCommand('EXTEND') },
-        { id: 'm-fil', label: 'Fillet', shortcut: 'F', onClick: () => onExecuteCommand('FILLET') },
-        { id: 'm-cha', label: 'Chamfer', shortcut: 'CHA', onClick: () => onExecuteCommand('CHAMFER') },
-        { id: 'm-join', label: 'Join', shortcut: 'J', onClick: () => onExecuteCommand('JOIN') },
-        { id: 'm-exp', label: 'Explode', shortcut: 'X', onClick: () => onExecuteCommand('EXPLODE') },
-        { id: 'sep-m2', separator: true },
-        { id: 'm-erase', label: 'Erase', shortcut: 'E', onClick: () => onExecuteCommand('ERASE') },
+        { id: 'm-move', label: 'Move', shortcut: 'M', icon: <CmMoveIcon size={14} />, onClick: () => onExecuteCommand('MOVE') },
+        { id: 'm-copy', label: 'Copy', shortcut: 'CO', icon: <CmCopyIcon size={14} />, onClick: () => onExecuteCommand('COPY') },
+        { id: 'm-rot', label: 'Rotate', shortcut: 'RO', icon: <CmRotateIcon size={14} />, onClick: () => onExecuteCommand('ROTATE') },
+        { id: 'm-mir', label: 'Mirror', shortcut: 'MI', icon: <CmMirrorIcon size={14} />, onClick: () => onExecuteCommand('MIRROR') },
+        { id: 'm-trim', label: 'Trim', shortcut: 'TR', icon: <CmTrimIcon size={14} />, onClick: () => onExecuteCommand('TRIM') },
+        { id: 'm-ext', label: 'Extend', shortcut: 'EX', icon: <CmExtendIcon size={14} />, onClick: () => onExecuteCommand('EXTEND') },
       ],
     },
     {
       id: 'annotate',
       label: 'Annotate',
       items: [
-        { id: 'a-mt', label: 'Multiline Text', shortcut: 'MT', onClick: () => onExecuteCommand('MTEXT') },
-        { id: 'a-dt', label: 'Single Line Text', shortcut: 'DT', onClick: () => onExecuteCommand('TEXT') },
-        { id: 'sep-a1', separator: true },
-        { id: 'a-dli', label: 'Linear Dimension', shortcut: 'DLI', onClick: () => onExecuteCommand('DIMLINEAR') },
-        { id: 'a-dal', label: 'Aligned Dimension', shortcut: 'DAL', onClick: () => onExecuteCommand('DIMALIGNED') },
-        { id: 'a-dra', label: 'Radius Dimension', shortcut: 'DRA', onClick: () => onExecuteCommand('DIMRADIUS') },
-        { id: 'a-dan', label: 'Angular Dimension', shortcut: 'DAN', onClick: () => onExecuteCommand('DIMANGULAR') },
-        { id: 'sep-a2', separator: true },
-        { id: 'a-mld', label: 'Multileader Callout', shortcut: 'MLD', onClick: () => onExecuteCommand('MLEADER') },
-        { id: 'a-tbl', label: 'Insert Table', shortcut: 'TB', onClick: () => onExecuteCommand('TABLE') },
-        { id: 'a-dist', label: 'Measure Distance', shortcut: 'DI', onClick: () => onExecuteCommand('DIST') },
-        { id: 'a-area', label: 'Measure Area', shortcut: 'AA', onClick: () => onExecuteCommand('AREA') },
+        { id: 'a-text', label: 'Text', shortcut: 'DT', icon: <CmTextIcon size={14} />, onClick: () => onExecuteCommand('TEXT') },
+        { id: 'a-mtext', label: 'MText', shortcut: 'MT', icon: <CmTextIcon size={14} />, onClick: () => onExecuteCommand('MTEXT') },
+        {
+          id: 'a-dim',
+          label: 'Dimension',
+          icon: <CmAnnotateIcon size={14} />,
+          children: [
+            { id: 'a-dli', label: 'Linear Dimension', shortcut: 'DLI', onClick: () => onExecuteCommand('DIMLINEAR') },
+            { id: 'a-dal', label: 'Aligned Dimension', shortcut: 'DAL', onClick: () => onExecuteCommand('DIMALIGNED') },
+            { id: 'a-dra', label: 'Radius Dimension', shortcut: 'DRA', onClick: () => onExecuteCommand('DIMRADIUS') },
+            { id: 'a-dan', label: 'Angular Dimension', shortcut: 'DAN', onClick: () => onExecuteCommand('DIMANGULAR') },
+          ],
+        },
+        { id: 'a-ldr', label: 'Leader', shortcut: 'MLD', icon: <CmLeaderIcon size={14} />, onClick: () => onExecuteCommand('MLEADER') },
       ],
     },
     {
-      id: 'engineering',
-      label: 'Engineering',
+      id: 'tools',
+      label: 'Tools',
       items: [
-        { id: 'sec-civ', section: 'Civil & Corridor' },
-        { id: 'eng-aln', label: 'Horizontal Alignment', shortcut: 'ALN', onClick: () => onExecuteCommand('CIVILALIGNMENT') },
-        { id: 'eng-prof', label: 'Vertical Profile', shortcut: 'PROF', onClick: () => onExecuteCommand('CIVILPROFILE') },
-        { id: 'eng-tin', label: 'TIN Surface & Contours', onClick: () => onExecuteCommand('TIN_SURFACE') },
-        { id: 'eng-surf', label: 'Surfaces & Volumes', onClick: () => onOpenCivilStudio('surfaces') },
-        { id: 'eng-pipe', label: 'Pipe Networks', onClick: () => onOpenCivilStudio('pipes') },
-        { id: 'sec-rail', section: 'Railway Engineering' },
-        { id: 'eng-cant', label: 'Cant Editor & Diagram', onClick: () => onOpenRailTool('cant_editor') },
-        { id: 'eng-turn', label: 'Turnout & Crossover Catalog', onClick: () => onOpenRailTool('turnout_catalog') },
-        { id: 'eng-reg', label: 'Horizontal Regression', onClick: () => onOpenRailTool('regression') },
-        { id: 'eng-spir', label: 'Clothoid Spiral Designer', onClick: () => onOpenPlatformHub('spiral') },
-        { id: 'sec-3d', section: '3D & GIS' },
-        { id: 'eng-box', label: '3D Box Solid', onClick: () => onExecuteCommand('BOX') },
-        { id: 'eng-site', label: 'Generate Sample 3D Site', onClick: () => onExecuteCommand('SAMPLE_WORLD3D') },
-        { id: 'eng-crs', label: 'CRS / UTM / BTM & GeoJSON', onClick: () => onOpenPlatformHub('crs') },
+        {
+          id: 't-measure',
+          label: 'Measure',
+          icon: <CmMeasureIcon size={14} />,
+          children: [
+            { id: 't-m-dist', label: 'Distance', shortcut: 'DI', icon: <CmMeasureIcon size={13} />, onClick: () => onExecuteCommand('DIST') },
+            { id: 't-m-area', label: 'Area & Perimeter', shortcut: 'AA', icon: <CmAreaIcon size={13} />, onClick: () => onExecuteCommand('AREA') },
+            { id: 't-m-id', label: 'ID Point Coordinates', shortcut: 'ID', onClick: () => onExecuteCommand('ID') },
+            { id: 't-m-list', label: 'List Entity Info', shortcut: 'LI', onClick: () => onExecuteCommand('LIST') },
+            { id: 'sep-tm1', separator: true },
+            { id: 't-m-rail', label: 'Railway Cant Editor', onClick: () => onOpenRailTool('cant_editor') },
+            { id: 't-m-diff', label: 'Drawing Diff & Revisions', onClick: () => onOpenPlatformHub('diff') },
+          ],
+        },
+        {
+          id: 't-layers',
+          label: 'Layer Tools',
+          icon: <CmLayersIcon size={14} />,
+          children: [
+            { id: 't-l-iso', label: 'Isolate Layer', onClick: () => onExecuteCommand('LAYISO') },
+            { id: 't-l-uniso', label: 'Unisolate Layers', onClick: () => onExecuteCommand('LAYUNISO') },
+            { id: 't-l-mcur', label: 'Make Object Layer Current', onClick: () => onExecuteCommand('LAYMCUR') },
+            { id: 'sep-tl1', separator: true },
+            { id: 't-l-off', label: 'Layer Off', onClick: () => onExecuteCommand('LAYOFF') },
+            { id: 't-l-on', label: 'Turn All Layers On', onClick: () => onExecuteCommand('LAYON') },
+            { id: 't-l-frz', label: 'Freeze Layer', onClick: () => onExecuteCommand('LAYFRZ') },
+            { id: 't-l-thw', label: 'Thaw All Layers', onClick: () => onExecuteCommand('LAYTHW') },
+            { id: 'sep-tl2', separator: true },
+            { id: 't-l-lck', label: 'Lock Layer', onClick: () => onExecuteCommand('LAYLCK') },
+            { id: 't-l-ulk', label: 'Unlock Layer', onClick: () => onExecuteCommand('LAYULK') },
+          ],
+        },
+        {
+          id: 't-select',
+          label: 'Selection Tools',
+          icon: <CmSelectIcon size={14} />,
+          children: [
+            { id: 't-s-qsel', label: 'Quick Select...', onClick: () => onExecuteCommand('QSELECT') },
+            { id: 't-s-sim', label: 'Select Similar', onClick: () => onExecuteCommand('SELECTSIMILAR') },
+            { id: 't-s-flt', label: 'Selection Filter...', onClick: () => onExecuteCommand('FILTER') },
+            { id: 'sep-ts1', separator: true },
+            { id: 't-s-iso', label: 'Isolate Selected Objects', onClick: () => onExecuteCommand('ISOLATEOBJECTS') },
+            { id: 't-s-hide', label: 'Hide Selected Objects', onClick: () => onExecuteCommand('HIDEOBJECTS') },
+            { id: 't-s-uniso', label: 'End Object Isolation', onClick: () => onExecuteCommand('UNISOLATEOBJECTS') },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'manage',
+      label: 'Manage',
+      items: [
+        { id: 'mg-layer', label: 'Layer Manager', shortcut: 'LA', icon: <CmLayersIcon size={14} />, onClick: () => onExecuteCommand('LAYER') },
+        {
+          id: 'mg-block',
+          label: 'Block Manager',
+          icon: <CmBlocksIcon size={14} />,
+          children: [
+            { id: 'mg-b-edit', label: 'Block Editor', shortcut: 'BE', onClick: () => onExecuteCommand('BEDIT') },
+            { id: 'mg-b-new', label: 'Create Block Definition', shortcut: 'B', onClick: () => onExecuteCommand('BLOCK') },
+            { id: 'mg-b-ins', label: 'Insert Block', shortcut: 'I', onClick: () => onExecuteCommand('INSERT') },
+            { id: 'mg-b-panel', label: 'Toggle Blocks Panel', onClick: () => onToggleDockItem('panel_blocks') },
+          ],
+        },
+        {
+          id: 'mg-styles',
+          label: 'Styles',
+          icon: <CmPrefsIcon size={14} />,
+          children: [
+            { id: 'mg-st-txt', label: 'Text Styles', shortcut: 'ST', onClick: () => onExecuteCommand('STYLE') },
+            { id: 'mg-st-dim', label: 'Dimension Styles', shortcut: 'D', onClick: () => onExecuteCommand('DIMSTYLE') },
+            { id: 'mg-st-ml', label: 'Multiline Styles', onClick: () => onExecuteCommand('MLSTYLE') },
+            { id: 'sep-mg1', separator: true },
+            { id: 'mg-st-units', label: 'Drawing Units', icon: <CmUnitsIcon size={13} />, onClick: onOpenUnits },
+            { id: 'mg-st-prefs', label: 'Studio Preferences', icon: <CmPrefsIcon size={13} />, onClick: onOpenSettings },
+          ],
+        },
       ],
     },
     {
       id: 'window',
       label: 'Window',
       items: [
-        { id: 'sec-tb', section: 'Individual Toolbars' },
-        ...toolbarItems.map((tb) => ({
-          id: `win-${tb.id}`,
-          label: tb.title,
-          shortcut: dockLayout.items[tb.id].dock.toUpperCase(),
-          checked: dockLayout.items[tb.id].visible,
-          onClick: () => onToggleDockItem(tb.id),
-        })),
-        { id: 'sec-pan', section: 'Panels & Palettes' },
-        ...panelItems.map((p) => ({
-          id: `win-${p.id}`,
-          label: p.title,
-          shortcut: dockLayout.items[p.id].dock.toUpperCase(),
-          checked: dockLayout.items[p.id].visible,
-          onClick: () => onToggleDockItem(p.id),
-        })),
-        { id: 'sec-lay', section: 'Workspace Layout' },
         {
-          id: 'pre-def',
-          label: 'Preset: Studio Balanced',
-          checked: dockLayout.activePreset === 'default',
-          onClick: () => onApplyPreset('default'),
+          id: 'w-docs',
+          label: 'Drawing Windows',
+          icon: <CmSheetIcon size={14} />,
+          children: [
+            ...tabs.map((tab) => ({
+              id: `w-tab-${tab.id}`,
+              label: `${tab.filename}${tab.isDirty ? ' *' : ''}`,
+              checked: tab.id === activeTabId,
+              icon: resolveFileIcon(tab.filename, 13),
+              onClick: () => onSwitchTab?.(tab.id),
+            })),
+            ...(tabs.length > 0 ? [{ id: 'sep-wd1', separator: true }] : []),
+            { id: 'w-new', label: 'New Drawing Window', shortcut: 'Ctrl+N', icon: <CmNewFileIcon size={13} />, onClick: onNewFile },
+            { id: 'w-mvp', label: 'Multi-Viewport Layout', onClick: onOpenMultiViewport },
+          ],
         },
         {
-          id: 'pre-min',
-          label: 'Preset: Focus Canvas',
-          checked: dockLayout.activePreset === 'minimal',
-          onClick: () => onApplyPreset('minimal'),
+          id: 'w-panels',
+          label: 'Panels',
+          icon: <CmPanelsIcon size={14} />,
+          children: buildPanelsChildren(),
         },
         {
-          id: 'pre-eng',
-          label: 'Preset: Engineering Suite',
-          checked: dockLayout.activePreset === 'engineering',
-          onClick: () => onApplyPreset('engineering'),
-        },
-        {
-          id: 'pre-flt',
-          label: 'Preset: Floating Palettes',
-          checked: dockLayout.activePreset === 'floating',
-          onClick: () => onApplyPreset('floating'),
-        },
-        { id: 'sep-w1', separator: true },
-        {
-          id: 'win-lock',
-          label: dockLayout.locked ? 'Unlock Docking Layout' : 'Lock Docking Layout',
-          icon: dockLayout.locked ? <CmUnlockIcon size={13} /> : <CmLockIcon size={13} />,
-          onClick: onToggleLockLayout,
-        },
-        {
-          id: 'win-reset',
-          label: 'Reset Layout to Default',
-          icon: <CmLayoutResetIcon size={13} />,
-          onClick: onResetLayout,
+          id: 'w-workspace',
+          label: 'Workspace',
+          icon: <CmSheetIcon size={14} />,
+          children: buildWorkspaceChildren(),
         },
       ],
     },
@@ -343,14 +551,115 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
       id: 'help',
       label: 'Help',
       items: [
-        { id: 'h-pal', label: 'Search Commands...', shortcut: 'Ctrl+K', onClick: onOpenPalette },
-        { id: 'h-mac', label: 'Shortcuts & Macros', onClick: () => onOpenPlatformHub('macros') },
-        { id: 'h-hub', label: 'Platform Hub', onClick: () => onOpenPlatformHub('performance') },
+        {
+          id: 'h-center',
+          label: 'Help Center',
+          shortcut: 'Ctrl+K',
+          icon: <CmSearchIcon size={14} />,
+          onClick: onOpenHelpCenter || onOpenPalette,
+        },
+        {
+          id: 'h-tutorials',
+          label: 'Tutorials',
+          children: [
+            { id: 'h-tut-guide', label: 'Tool Guide & Command Reference', onClick: onOpenTutorials || onOpenHelpCenter || onOpenPalette },
+            { id: 'h-tut-tpl', label: 'Starter Drawing Templates', icon: <DwtFileIcon size={13} />, onClick: onOpenTemplates },
+            { id: 'h-tut-mac', label: 'Keyboard Shortcuts & Macros', onClick: () => onOpenPlatformHub('macros') },
+            ...(onOpenPhase1Viewer
+              ? [{ id: 'h-tut-viewer', label: 'Read-Only DWG/DXF Viewer', onClick: onOpenPhase1Viewer }]
+              : []),
+          ],
+        },
         { id: 'sep-h1', separator: true },
-        { id: 'h-cls', label: 'Switch to Classic Shell', onClick: onSwitchClassicShell },
+        {
+          id: 'h-about',
+          label: 'About CAD Master',
+          onClick: onOpenAbout || (() => onOpenPlatformHub('performance')),
+        },
       ],
     },
   ];
+
+  const renderEntry = (item: MenuEntry, isSub = false) => {
+    if (item.separator) {
+      return <div key={item.id} className="h-px bg-[var(--cm-border)] my-1" />;
+    }
+    if (item.section) {
+      return (
+        <div
+          key={item.id}
+          className="px-2 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--cm-text-subtle)]"
+        >
+          {item.section}
+        </div>
+      );
+    }
+
+    const hasChildren = Boolean(item.children && item.children.length > 0);
+    const subOpen = !isSub && hasChildren && openSubmenu === item.id;
+
+    return (
+      <div
+        key={item.id}
+        className="relative"
+        onMouseEnter={() => {
+          if (!isSub) setOpenSubmenu(hasChildren ? item.id : null);
+        }}
+      >
+        <button
+          type="button"
+          disabled={item.disabled}
+          onClick={() => {
+            if (item.disabled) return;
+            if (hasChildren && !isSub) {
+              setOpenSubmenu((prev) => (prev === item.id ? null : item.id));
+              return;
+            }
+            closeAll();
+            item.onClick?.();
+          }}
+          className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-[11.5px] transition-colors whitespace-nowrap disabled:opacity-40 ${
+            subOpen
+              ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-accent)]'
+              : 'text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+          }`}
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <span className="w-4 flex items-center justify-center shrink-0 text-[var(--cm-text-muted)]">
+              {item.checked !== undefined ? (
+                item.checked ? (
+                  <CmCheckIcon size={12} className="text-[var(--cm-accent)]" />
+                ) : null
+              ) : (
+                item.icon || null
+              )}
+            </span>
+            <span className="truncate">{item.label}</span>
+          </span>
+          <span className="flex items-center gap-1 shrink-0">
+            {item.shortcut && (
+              <span className="font-mono-cad text-[9.5px] text-[var(--cm-text-subtle)]">
+                {item.shortcut}
+              </span>
+            )}
+            {hasChildren && (
+              <CmChevronDownIcon size={11} className="-rotate-90 text-[var(--cm-text-subtle)]" />
+            )}
+          </span>
+        </button>
+
+        {subOpen && item.children && (
+          <div
+            className={`cad-anim-menu absolute top-0 w-60 max-h-[70vh] overflow-y-auto cad-scroll rounded-xl border border-[var(--cm-border-strong)] bg-[var(--cm-surface-solid)] shadow-[var(--cm-shadow)] p-1.5 z-[160] ${
+              flipRightMenu ? 'right-full mr-1' : 'left-full ml-1'
+            }`}
+          >
+            {item.children.map((child) => renderEntry(child, true))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div
@@ -359,7 +668,7 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
       aria-label="Application Menu Bar"
       className="relative z-40 h-7 px-2 flex items-center justify-between bg-[var(--cm-surface-solid)] border-b border-[var(--cm-border)] text-[var(--cm-text)] shrink-0 select-none"
     >
-      <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-0.5 min-w-0 overflow-x-auto no-scrollbar sm:overflow-visible">
         {menus.map((menu) => {
           const isOpen = openMenu === menu.id;
           return (
@@ -368,10 +677,24 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
                 type="button"
                 role="menuitem"
                 aria-expanded={isOpen}
-                onMouseEnter={() => {
-                  if (openMenu && openMenu !== menu.id) setOpenMenu(menu.id);
+                onMouseEnter={(e) => {
+                  if (openMenu && openMenu !== menu.id) {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setFlipRightMenu(rect.left + 480 > window.innerWidth);
+                    setOpenMenu(menu.id);
+                    setOpenSubmenu(null);
+                  }
                 }}
-                onClick={() => setOpenMenu((prev) => (prev === menu.id ? null : menu.id))}
+                onClick={(e) => {
+                  if (isOpen) {
+                    closeAll();
+                  } else {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setFlipRightMenu(rect.left + 480 > window.innerWidth);
+                    setOpenMenu(menu.id);
+                    setOpenSubmenu(null);
+                  }
+                }}
                 className={`h-6 px-2 rounded-md text-[11.5px] font-medium transition-colors whitespace-nowrap ${
                   isOpen
                     ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-accent)]'
@@ -382,53 +705,12 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
               </button>
 
               {isOpen && (
-                <div className="cad-anim-menu fixed sm:absolute left-2 sm:left-0 top-auto mt-1 w-64 max-h-[75vh] overflow-y-auto cad-scroll rounded-xl border border-[var(--cm-border-strong)] bg-[var(--cm-surface-solid)] shadow-[var(--cm-shadow)] p-1.5 z-[140]">
-                  {menu.items.map((item) => {
-                    if (item.separator) {
-                      return <div key={item.id} className="h-px bg-[var(--cm-border)] my-1" />;
-                    }
-                    if (item.section) {
-                      return (
-                        <div
-                          key={item.id}
-                          className="px-2 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--cm-text-subtle)]"
-                        >
-                          {item.section}
-                        </div>
-                      );
-                    }
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        disabled={item.disabled}
-                        onClick={() => {
-                          if (item.disabled) return;
-                          setOpenMenu(null);
-                          item.onClick?.();
-                        }}
-                        className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-[11.5px] text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] disabled:opacity-40 transition-colors whitespace-nowrap"
-                      >
-                        <span className="flex items-center gap-2 min-w-0">
-                          <span className="w-4 flex items-center justify-center shrink-0 text-[var(--cm-text-muted)]">
-                            {item.checked !== undefined ? (
-                              item.checked ? (
-                                <CmCheckIcon size={12} className="text-[var(--cm-accent)]" />
-                              ) : null
-                            ) : (
-                              item.icon || null
-                            )}
-                          </span>
-                          <span className="truncate">{item.label}</span>
-                        </span>
-                        {item.shortcut && (
-                          <span className="font-mono-cad text-[9.5px] text-[var(--cm-text-subtle)] shrink-0">
-                            {item.shortcut}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                <div
+                  className={`cad-anim-menu fixed sm:absolute top-auto mt-1 w-56 rounded-xl border border-[var(--cm-border-strong)] bg-[var(--cm-surface-solid)] shadow-[var(--cm-shadow)] p-1.5 z-[140] ${
+                    flipRightMenu ? 'right-2 sm:right-0 left-auto' : 'left-2 sm:left-0'
+                  }`}
+                >
+                  {menu.items.map((item) => renderEntry(item, false))}
                 </div>
               )}
             </div>

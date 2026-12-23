@@ -566,9 +566,9 @@ test('getCommandStepPrompt provides concise cursor HUD instructions for each CAD
   assert.equal(idle.prompt, '');
   assert.equal(idle.hudInstruction, '');
 
-  // Two-click Window/Crossing box selecting -> displays L->R vs R->L guidance at cursor
+  // Two-click box selecting -> concise opposite-corner instruction without Window/Crossing text
   const box = getCommandStepPrompt(null, true);
-  assert.match(box.hudInstruction, /Window.*Crossing/i);
+  assert.equal(box.hudInstruction, 'Select opposite corner');
 
   // Draw, Modify, Dimension, and Inquiry tools all include clear tool label + step instruction
   const base = {
