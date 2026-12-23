@@ -72,6 +72,24 @@
   font-variant-numeric: tabular-nums;
 }
 
+:root[data-cm-density="compact"] {
+  --cm-density-pad-y: 0.2rem;
+  --cm-density-row-h: 1.75rem;
+}
+
+:root[data-cm-density="comfortable"] {
+  --cm-density-pad-y: 0.375rem;
+  --cm-density-row-h: 2rem;
+}
+
+.cm-reduced-motion *,
+.cm-reduced-motion *::before,
+.cm-reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
 .cm-surface {
   background-color: var(--cm-surface);
   border: 1px solid var(--cm-border);

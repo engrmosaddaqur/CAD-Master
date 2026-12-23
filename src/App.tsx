@@ -495,6 +495,27 @@ import { StudioDimensionsModal } from './components/studio/StudioDimensionsModal
 import { StudioLayoutsModal } from './components/studio/StudioLayoutsModal';
 import { StudioShortcutsModal } from './components/studio/StudioShortcutsModal';
 import { StudioUnsavedDialog } from './components/studio/StudioUnsavedDialog';
+import { StudioRecoveryModal } from './components/studio/StudioRecoveryModal';
+import {
+  StudioImportExportModal,
+  type UnifiedExchangeFormat,
+} from './components/studio/StudioImportExportModal';
+import {
+  SHORTCUTS_UPDATED_EVENT,
+  loadCustomShortcuts,
+  matchKeyboardEventToShortcut,
+  type CustomShortcutEntry,
+} from './engine/macroShortcuts';
+import {
+  loadRecoverySettings,
+  saveRecoverySnapshot,
+} from './engine/recoveryManager';
+import {
+  applyUiPreferencesToDocument,
+  loadUiPreferences,
+  saveUiPreferences,
+  type UiPreferencesState,
+} from './engine/uiPreferences';
 import { StudioOpenFileDialog } from './components/studio/StudioOpenFileDialog';
 import {
   StudioSaveFileDialog,
@@ -2103,7 +2124,12 @@ function CadMasterApp() {
   const [saveFileDialogMode, setSaveFileDialogMode] = useState<'save' | 'save_as' | null>(null);
   const [studioLayoutsOpen, setStudioLayoutsOpen] = useState(false);
   const [studioShortcutsOpen, setStudioShortcutsOpen] = useState(false);
+  const [studioRecoveryOpen, setStudioRecoveryOpen] = useState(false);
+  const [studioImportExportMode, setStudioImportExportMode] = useState<'import' | 'export' | null>(null);
+  const [uiPrefs, setUiPrefs] = useState<UiPreferencesState>(() => loadUiPreferences());
+  const customShortcutsRef = useRef<CustomShortcutEntry[]>(loadCustomShortcuts());
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
+  const pendingCloseQueueRef = useRef<string[]>([]);
   const closeAfterSaveTabIdRef = useRef<string | null>(null);
   const [customDockLayouts, setCustomDockLayouts] = useState<CustomDockLayoutEntry[]>(() =>
     loadCustomDockLayouts()
@@ -2111,6 +2137,37 @@ function CadMasterApp() {
   useEffect(() => {
     persistCustomDockLayouts(customDockLayouts);
   }, [customDockLayouts]);
+  useEffect(() => {
+    saveUiPreferences(uiPrefs);
+    applyUiPreferencesToDocument(uiPrefs);
+  }, [uiPrefs]);
+  useEffect(() => {
+    const syncShortcuts = () => {
+      customShortcutsRef.current = loadCustomShortcuts();
+    };
+    window.addEventListener(SHORTCUTS_UPDATED_EVENT, syncShortcuts);
+    return () => window.removeEventListener(SHORTCUTS_UPDATED_EVENT, syncShortcuts);
+  }, []);
+  useEffect(() => {
+    const electronApi = (window as unknown as {
+      electronAPI?: {
+        onRequestClose?: (cb: () => void) => () => void;
+        confirmClose?: () => void;
+      };
+    }).electronAPI;
+    if (!electronApi?.onRequestClose) return;
+    return electronApi.onRequestClose(() => {
+      const dirtyTabs = tabsRef.current.filter((t) =>
+        t.id === activeTabIdRef.current ? isDirtyRef.current : t.isDirty
+      );
+      if (dirtyTabs.length === 0) {
+        electronApi.confirmClose?.();
+        return;
+      }
+      pendingCloseQueueRef.current = dirtyTabs.slice(1).map((t) => t.id);
+      setPendingCloseTabId(dirtyTabs[0].id);
+    });
+  }, []);
   const [splitterReadout, setSplitterReadout] = useState<{
     x: number;
     y: number;
@@ -3145,12 +3202,18 @@ function CadMasterApp() {
     }
   }, [bootWorkspace]);
 
-  // Periodic Autosave every 15s + persist workspace tabs cleanly
+  // Periodic Autosave + multi-snapshot recovery history
   useEffect(() => {
+    let lastSnapshotAt = Date.now();
     const timer = window.setInterval(() => {
       if (isDirty) {
         saveAutoRecoverySnapshot(docRef.current);
         persistWorkspaceNow();
+        const recSettings = loadRecoverySettings();
+        if (recSettings.enabled && Date.now() - lastSnapshotAt >= recSettings.intervalMinutes * 60_000) {
+          saveRecoverySnapshot(docRef.current, 'autosave');
+          lastSnapshotAt = Date.now();
+        }
       }
     }, 15000);
     return () => window.clearInterval(timer);
@@ -3170,6 +3233,7 @@ function CadMasterApp() {
       persistWorkspaceNow();
       if (isDirtyRef.current) {
         saveAutoRecoverySnapshot(docRef.current);
+        saveRecoverySnapshot(docRef.current, 'crash_guard');
       }
     };
     window.addEventListener('beforeunload', flush);
@@ -12905,6 +12969,30 @@ function CadMasterApp() {
       if (e.key === 'F10') toggle('polar');
       if (e.key === 'F11') toggle('otrack');
       if (e.key === 'F12') toggle('dynInput');
+
+      // User-customized keyboard shortcuts from Keyboard Shortcut Manager
+      if (!activeModal && !leaderEditorState && !textModalPrompt && !arrayModalOpen) {
+        const matched = matchKeyboardEventToShortcut(e, customShortcutsRef.current, inInput);
+        if (matched) {
+          const cmd = matched.command.toUpperCase();
+          if (cmd === 'PALETTE') {
+            e.preventDefault();
+            setStudioPaletteOpen((v) => !v);
+            return;
+          }
+          if (cmd === 'SAVE') {
+            e.preventDefault();
+            startCommand('SAVE');
+            return;
+          }
+          const isSingleKey = !e.ctrlKey && !e.metaKey && !e.altKey;
+          if (!inInput && (isSingleKey || e.altKey || e.shiftKey)) {
+            e.preventDefault();
+            startCommand(cmd as CadCommandId);
+            return;
+          }
+        }
+      }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
@@ -15939,6 +16027,12 @@ function CadMasterApp() {
               Restore
             </button>
             <button
+              onClick={() => setStudioRecoveryOpen(true)}
+              className="px-2 py-0.5 bg-[#1e293b] text-[#fde68a] border border-[#f59e0b]/40 rounded"
+            >
+              Manage All
+            </button>
+            <button
               onClick={() => setRecoveryDoc(null)}
               className="px-2 py-0.5 bg-[#2a313e] text-[#cbd5e1] rounded"
             >
@@ -16007,6 +16101,36 @@ function CadMasterApp() {
             onOpenDimensions={() => setStudioDimensionsOpen(true)}
             onOpenLayouts={() => setStudioLayoutsOpen(true)}
             onOpenShortcuts={() => setStudioShortcutsOpen(true)}
+            onOpenImportExport={(mode) => setStudioImportExportMode(mode)}
+            onOpenRecovery={() => setStudioRecoveryOpen(true)}
+            onCloseOtherTabs={(keepId) => {
+              const others = tabsRef.current.filter((t) => t.id !== keepId);
+              const dirtyIds = others
+                .filter((t) => (t.id === activeTabIdRef.current ? isDirtyRef.current : t.isDirty))
+                .map((t) => t.id);
+              const cleanIds = others.filter((t) => !dirtyIds.includes(t.id)).map((t) => t.id);
+              cleanIds.forEach((id) => closeTab(id, true));
+              if (dirtyIds.length > 0) {
+                pendingCloseQueueRef.current = dirtyIds.slice(1);
+                setPendingCloseTabId(dirtyIds[0]);
+              }
+            }}
+            onCloseAllTabs={() => {
+              const all = [...tabsRef.current];
+              const dirtyIds = all
+                .filter((t) => (t.id === activeTabIdRef.current ? isDirtyRef.current : t.isDirty))
+                .map((t) => t.id);
+              const cleanIds = all.filter((t) => !dirtyIds.includes(t.id)).map((t) => t.id);
+              if (dirtyIds.length === 0) {
+                cleanIds.forEach((id) => closeTab(id, true));
+                return;
+              }
+              cleanIds.forEach((id) => closeTab(id, true));
+              pendingCloseQueueRef.current = dirtyIds.slice(1);
+              setPendingCloseTabId(dirtyIds[0]);
+            }}
+            uiPrefs={uiPrefs}
+            onChangeUiPrefs={(patch) => setUiPrefs((prev) => ({ ...prev, ...patch }))}
             onExecuteCommand={startCommand}
             onUndo={handleUndo}
             onRedo={handleRedo}
@@ -17036,6 +17160,30 @@ function CadMasterApp() {
               activeTabId={activeTabId}
               onSwitchTab={switchToTab}
               onCloseTab={closeTab}
+              onCloseOthers={(keepId) => {
+                const others = tabsRef.current.filter((t) => t.id !== keepId);
+                const dirtyIds = others
+                  .filter((t) => (t.id === activeTabIdRef.current ? isDirtyRef.current : t.isDirty))
+                  .map((t) => t.id);
+                const cleanIds = others.filter((t) => !dirtyIds.includes(t.id)).map((t) => t.id);
+                cleanIds.forEach((id) => closeTab(id, true));
+                if (dirtyIds.length > 0) {
+                  pendingCloseQueueRef.current = dirtyIds.slice(1);
+                  setPendingCloseTabId(dirtyIds[0]);
+                }
+              }}
+              onCloseAll={() => {
+                const all = [...tabsRef.current];
+                const dirtyIds = all
+                  .filter((t) => (t.id === activeTabIdRef.current ? isDirtyRef.current : t.isDirty))
+                  .map((t) => t.id);
+                const cleanIds = all.filter((t) => !dirtyIds.includes(t.id)).map((t) => t.id);
+                cleanIds.forEach((id) => closeTab(id, true));
+                if (dirtyIds.length > 0) {
+                  pendingCloseQueueRef.current = dirtyIds.slice(1);
+                  setPendingCloseTabId(dirtyIds[0]);
+                }
+              }}
               onNewFile={() => createNewDwgTab()}
             />
           )}
@@ -20567,6 +20715,32 @@ function CadMasterApp() {
       <StudioShortcutsModal
         open={studioShortcutsOpen}
         onClose={() => setStudioShortcutsOpen(false)}
+        onShortcutsChanged={(next) => {
+          customShortcutsRef.current = next;
+        }}
+      />
+      <StudioRecoveryModal
+        open={studioRecoveryOpen}
+        currentDoc={doc}
+        onClose={() => setStudioRecoveryOpen(false)}
+        onRestoreSnapshot={(snapDoc, label) => {
+          applyImportedDocument(snapDoc);
+          setRecoveryDoc(null);
+          showSaveToast(`Restored "${label}".`, 'success');
+          appendLog(`RECOVERY: Restored snapshot "${label}".`, 'info');
+        }}
+      />
+      <StudioImportExportModal
+        open={studioImportExportMode !== null}
+        initialMode={studioImportExportMode || 'export'}
+        doc={doc}
+        onClose={() => setStudioImportExportMode(null)}
+        onTriggerOpenFile={() => startCommand('OPEN')}
+        onTriggerImportBlock={triggerInsertFileDialog}
+        onExportFormat={(format: UnifiedExchangeFormat, filenameStem: string) => {
+          void saveDocumentAs(format as SaveAsFormat, filenameStem);
+        }}
+        onOpenPlotPdf={() => setActiveModal('print')}
       />
       <StudioUnsavedDialog
         open={pendingCloseTabId !== null}
@@ -20577,6 +20751,7 @@ function CadMasterApp() {
         }
         onCancel={() => {
           setPendingCloseTabId(null);
+          pendingCloseQueueRef.current = [];
           closeAfterSaveTabIdRef.current = null;
         }}
         onDiscard={() => {
@@ -20584,6 +20759,11 @@ function CadMasterApp() {
           setPendingCloseTabId(null);
           closeAfterSaveTabIdRef.current = null;
           if (idToClose) closeTab(idToClose, true);
+          if (pendingCloseQueueRef.current.length > 0) {
+            const [nextId, ...rest] = pendingCloseQueueRef.current;
+            pendingCloseQueueRef.current = rest;
+            setPendingCloseTabId(nextId);
+          }
         }}
         onSave={() => {
           const idToClose = pendingCloseTabId;

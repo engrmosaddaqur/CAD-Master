@@ -62,6 +62,7 @@ import { STUDIO_DOCK_CATALOG } from '../../engine/studioDocking';
 import type { RailToolModalId } from '../RailToolsModal';
 import type { PlatformHubTab } from './StudioPlatformHub';
 import type { StudioDrawingTab, StudioWorkspaceId } from './StudioHeader';
+import type { UiPreferencesState } from '../../engine/uiPreferences';
 
 interface MenuEntry {
   id: string;
@@ -98,6 +99,12 @@ interface StudioMenuBarProps {
   onOpenDimensions?: () => void;
   onOpenLayouts?: () => void;
   onOpenShortcuts?: () => void;
+  onOpenImportExport?: (mode: 'import' | 'export') => void;
+  onOpenRecovery?: () => void;
+  onCloseOtherTabs?: (keepTabId: string) => void;
+  onCloseAllTabs?: () => void;
+  uiPrefs?: UiPreferencesState;
+  onChangeUiPrefs?: (patch: Partial<UiPreferencesState>) => void;
   onExecuteCommand: (cmd: CadCommandId) => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -158,6 +165,12 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
   onOpenDimensions,
   onOpenLayouts,
   onOpenShortcuts,
+  onOpenImportExport,
+  onOpenRecovery,
+  onCloseOtherTabs,
+  onCloseAllTabs,
+  uiPrefs,
+  onChangeUiPrefs,
   onExecuteCommand,
   onUndo,
   onRedo,
@@ -280,6 +293,47 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
       checked: activeWorkspace === ws.id,
       onClick: () => onChangeWorkspace?.(ws.id),
     })),
+    ...(uiPrefs && onChangeUiPrefs
+      ? [
+          { id: 'sec-ui-den', section: 'UI Density & Scale' },
+          {
+            id: 'ui-den-comf',
+            label: 'Comfortable Density',
+            checked: uiPrefs.density === 'comfortable',
+            onClick: () => onChangeUiPrefs({ density: 'comfortable' }),
+          },
+          {
+            id: 'ui-den-comp',
+            label: 'Compact Density',
+            checked: uiPrefs.density === 'compact',
+            onClick: () => onChangeUiPrefs({ density: 'compact' }),
+          },
+          {
+            id: 'ui-scale-90',
+            label: 'Font Scale: 90%',
+            checked: uiPrefs.fontScale === 0.9,
+            onClick: () => onChangeUiPrefs({ fontScale: 0.9 }),
+          },
+          {
+            id: 'ui-scale-100',
+            label: 'Font Scale: 100%',
+            checked: uiPrefs.fontScale === 1,
+            onClick: () => onChangeUiPrefs({ fontScale: 1 }),
+          },
+          {
+            id: 'ui-scale-110',
+            label: 'Font Scale: 110%',
+            checked: uiPrefs.fontScale === 1.1,
+            onClick: () => onChangeUiPrefs({ fontScale: 1.1 }),
+          },
+          {
+            id: 'ui-reduced-motion',
+            label: 'Reduce Motion',
+            checked: uiPrefs.reducedMotion,
+            onClick: () => onChangeUiPrefs({ reducedMotion: !uiPrefs.reducedMotion }),
+          },
+        ]
+      : []),
     { id: 'sep-ws-1', separator: true },
     { id: 'ws-classic', label: 'Switch to Classic Shell', onClick: onSwitchClassicShell },
   ];
@@ -307,15 +361,31 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
         },
         {
           id: 'f-export',
-          label: 'Export',
+          label: 'Import / Export',
           icon: <DxfFileIcon size={14} />,
           children: [
+            ...(onOpenImportExport
+              ? [
+                  { id: 'f-imp-dlg', label: 'Import Dialog…', icon: <CmOpenFileIcon size={13} />, onClick: () => onOpenImportExport('import') },
+                  { id: 'f-exp-dlg', label: 'Export Dialog…', icon: <CmSaveIcon size={13} />, onClick: () => onOpenImportExport('export') },
+                  { id: 'sep-f-ie', separator: true },
+                ]
+              : []),
             { id: 'f-exp-dxf', label: 'Export DXF', icon: <DxfFileIcon size={14} />, onClick: onExportDxf },
             { id: 'f-exp-svg', label: 'Export SVG', icon: <SvgFileIcon size={14} />, onClick: onExportSvg },
             { id: 'f-exp-pdf', label: 'Export PDF', icon: <PdfFileIcon size={14} />, onClick: onExportPdf },
             { id: 'f-exp-xml', label: 'LandXML / DXF Exchange', icon: <LandXmlFileIcon size={14} />, onClick: () => onOpenCivilStudio('data') },
           ],
         },
+        ...(onOpenRecovery
+          ? [
+              {
+                id: 'f-recovery',
+                label: 'Recovery Manager…',
+                onClick: onOpenRecovery,
+              },
+            ]
+          : []),
         { id: 'f-print', label: 'Print', shortcut: 'Ctrl+P', icon: <CmPlotIcon size={14} />, onClick: onOpenPlot },
         { id: 'sep-f-close', separator: true },
         {
@@ -328,6 +398,24 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
             if (activeTab && onCloseTab && tabs.length > 1) onCloseTab(activeTab.id);
           },
         },
+        ...(onCloseOtherTabs && activeTab && tabs.length > 1
+          ? [
+              {
+                id: 'f-close-others',
+                label: 'Close Other Tabs',
+                onClick: () => onCloseOtherTabs(activeTab.id),
+              },
+            ]
+          : []),
+        ...(onCloseAllTabs && tabs.length > 0
+          ? [
+              {
+                id: 'f-close-all',
+                label: 'Close All Tabs',
+                onClick: onCloseAllTabs,
+              },
+            ]
+          : []),
       ],
     },
     {

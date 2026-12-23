@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, protocol } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
@@ -92,12 +92,64 @@ function registerAppProtocol() {
 }
 
 let mainWindow = null;
+let allowWindowClose = false;
+const detachedPanels = new Map();
+
+function getWindowStatePath() {
+  return path.join(app.getPath('userData'), 'cadmaster-window-state.json');
+}
+
+function loadClampedWindowBounds() {
+  const defaults = { width: 1440, height: 900, x: undefined, y: undefined, isMaximized: false };
+  try {
+    const raw = fs.readFileSync(getWindowStatePath(), 'utf8');
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object') return defaults;
+    const width = typeof saved.width === 'number' && saved.width >= 1024 ? Math.round(saved.width) : 1440;
+    const height = typeof saved.height === 'number' && saved.height >= 680 ? Math.round(saved.height) : 900;
+    let x = typeof saved.x === 'number' ? Math.round(saved.x) : undefined;
+    let y = typeof saved.y === 'number' ? Math.round(saved.y) : undefined;
+
+    if (x !== undefined && y !== undefined) {
+      const displays = screen.getAllDisplays();
+      const visibleOnAny = displays.some((d) => {
+        const wa = d.workArea;
+        return x + 120 > wa.x && x < wa.x + wa.width - 120 && y + 60 > wa.y && y < wa.y + wa.height - 60;
+      });
+      if (!visibleOnAny) {
+        x = undefined;
+        y = undefined;
+      }
+    }
+    return { width, height, x, y, isMaximized: Boolean(saved.isMaximized) };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveWindowBounds(win) {
+  try {
+    if (!win || win.isDestroyed()) return;
+    const isMaximized = win.isMaximized();
+    const bounds = isMaximized ? win.getNormalBounds() : win.getBounds();
+    fs.writeFileSync(
+      getWindowStatePath(),
+      JSON.stringify({ ...bounds, isMaximized }),
+      'utf8'
+    );
+  } catch {
+    // ignore disk errors
+  }
+}
 
 function createWindow() {
   const iconPath = path.join(__dirname, '..', 'assets', 'icons', 'icon.png');
+  const bounds = loadClampedWindowBounds();
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: bounds.width,
+    height: bounds.height,
+    x: bounds.x,
+    y: bounds.y,
     minWidth: 1024,
     minHeight: 680,
     title: 'CAD MASTER',
@@ -111,12 +163,36 @@ function createWindow() {
     },
   });
 
+  if (bounds.isMaximized) mainWindow.maximize();
+
+  mainWindow.on('resize', () => saveWindowBounds(mainWindow));
+  mainWindow.on('move', () => saveWindowBounds(mainWindow));
+  mainWindow.on('close', (event) => {
+    saveWindowBounds(mainWindow);
+    if (!allowWindowClose && mainWindow && !mainWindow.isDestroyed()) {
+      event.preventDefault();
+      mainWindow.webContents.send('app:request-close');
+    }
+  });
+  mainWindow.on('closed', () => {
+    for (const win of detachedPanels.values()) {
+      if (!win.isDestroyed()) win.close();
+    }
+    detachedPanels.clear();
+    mainWindow = null;
+  });
+
   if (process.env.NODE_ENV === 'development') {
     mainWindow.loadURL('http://localhost:3000');
   } else {
     mainWindow.loadURL('app://cadmaster/index.html');
   }
 }
+
+ipcMain.on('app:confirm-close', () => {
+  allowWindowClose = true;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+});
 
 ipcMain.on('window-control', (_event, action) => {
   if (!mainWindow) return;
@@ -126,6 +202,45 @@ ipcMain.on('window-control', (_event, action) => {
     else mainWindow.maximize();
   }
   if (action === 'close') mainWindow.close();
+});
+
+ipcMain.handle('window:open-panel', async (_event, opts) => {
+  const panelId = opts && typeof opts.panelId === 'string' ? opts.panelId : '';
+  if (!panelId) return { ok: false };
+  const existing = detachedPanels.get(panelId);
+  if (existing && !existing.isDestroyed()) {
+    existing.focus();
+    return { ok: true };
+  }
+  const win = new BrowserWindow({
+    width: Math.max(280, Math.min(900, Number(opts.width) || 360)),
+    height: Math.max(240, Math.min(900, Number(opts.height) || 520)),
+    title: typeof opts.title === 'string' ? `${opts.title} — CAD MASTER` : 'CAD MASTER Panel',
+    backgroundColor: '#0a1728',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  const baseUrl =
+    process.env.NODE_ENV === 'development'
+      ? 'http://localhost:3000'
+      : 'app://cadmaster/index.html';
+  win.loadURL(`${baseUrl}?detachedPanel=${encodeURIComponent(panelId)}`);
+  win.on('closed', () => detachedPanels.delete(panelId));
+  detachedPanels.set(panelId, win);
+  return { ok: true };
+});
+
+ipcMain.handle('display:list', async () => {
+  return screen.getAllDisplays().map((d) => ({
+    id: d.id,
+    bounds: d.bounds,
+    workArea: d.workArea,
+    scaleFactor: d.scaleFactor,
+  }));
 });
 
 ipcMain.handle('dialog:open-file', async () => {

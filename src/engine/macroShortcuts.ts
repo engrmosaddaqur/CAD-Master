@@ -57,9 +57,69 @@ export function loadCustomShortcuts(): CustomShortcutEntry[] {
 export function saveCustomShortcuts(list: CustomShortcutEntry[]): void {
   try {
     window.localStorage.setItem(SHORTCUTS_KEY, JSON.stringify(list));
+    if (typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent(SHORTCUTS_UPDATED_EVENT, { detail: list }));
+    }
   } catch {
     // ignore storage errors
   }
+}
+
+export const SHORTCUTS_UPDATED_EVENT = 'cadmaster:shortcuts-updated';
+
+export interface KeyboardEventLike {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}
+
+export function formatKeyboardEventCombo(ev: KeyboardEventLike): string {
+  const parts: string[] = [];
+  if (ev.ctrlKey) parts.push('Ctrl');
+  if (ev.altKey) parts.push('Alt');
+  if (ev.shiftKey) parts.push('Shift');
+  if (ev.metaKey) parts.push('Cmd');
+  const rawKey = ev.key === ' ' ? 'SPACE' : ev.key.toUpperCase();
+  if (!['CONTROL', 'ALT', 'SHIFT', 'META'].includes(rawKey)) {
+    parts.push(rawKey);
+  }
+  return parts.join('+');
+}
+
+export function matchKeyboardEventToShortcut(
+  ev: KeyboardEventLike,
+  entries: CustomShortcutEntry[],
+  inInput: boolean
+): CustomShortcutEntry | null {
+  const hasModifier = ev.ctrlKey || ev.metaKey || ev.altKey;
+  if (inInput && !hasModifier) return null;
+  const pressed = normalizeShortcutCombo(formatKeyboardEventCombo(ev)).toLowerCase();
+  if (!pressed) return null;
+
+  for (const entry of entries) {
+    const bound = normalizeShortcutCombo(entry.shortcut).toLowerCase();
+    if (!bound) continue;
+    // Allow Ctrl+ bindings to match Cmd+ on macOS automatically
+    const boundMac = bound.startsWith('ctrl+') ? `cmd+${bound.slice(5)}` : bound;
+    if (pressed === bound || pressed === boundMac) {
+      // Require modifier for single-key bindings when in input (already guarded)
+      if (!hasModifier && bound.includes('+')) continue;
+      return entry;
+    }
+  }
+  return null;
+}
+
+export function getShortcutForCommand(
+  command: string,
+  entries?: CustomShortcutEntry[]
+): string | null {
+  const target = command.trim().toUpperCase();
+  const list = entries || loadCustomShortcuts();
+  const hit = list.find((e) => e.command.toUpperCase() === target);
+  return hit?.shortcut ? normalizeShortcutCombo(hit.shortcut) : null;
 }
 
 export function loadCommandMacros(): CommandMacroEntry[] {
