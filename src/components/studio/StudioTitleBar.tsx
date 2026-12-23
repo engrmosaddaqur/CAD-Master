@@ -1,15 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StudioBrandLogo } from './StudioBrandLogo';
 import {
+  CmArrowUpIcon,
+  CmCheckIcon,
   CmChevronDownIcon,
   CmCloseIcon,
+  CmCommandKeyIcon,
+  CmLayoutResetIcon,
   CmMoonIcon,
   CmNewFileIcon,
   CmOpenFileIcon,
+  CmPanelsIcon,
   CmPlotIcon,
   CmRedoIcon,
   CmSaveIcon,
   CmSearchIcon,
+  CmSheetIcon,
   CmSunIcon,
   CmSystemIcon,
   CmUndoIcon,
@@ -18,6 +24,16 @@ import {
 } from './StudioIcons';
 import type { StudioDrawingTab, StudioWorkspaceId } from './StudioHeader';
 import type { UiThemePreference } from '../../engine/uiTheme';
+import {
+  QAT_CATALOG,
+  createDefaultQatConfig,
+  loadQatConfig,
+  moveQatItem,
+  saveQatConfig,
+  toggleQatItem,
+  type QatConfigState,
+  type QatItemId,
+} from '../../engine/qatConfig';
 
 interface StudioTitleBarProps {
   tabs: StudioDrawingTab[];
@@ -31,9 +47,14 @@ interface StudioTitleBarProps {
   onNewFile: () => void;
   onOpenFile?: () => void;
   onSaveFile?: () => void;
+  onSaveAsFile?: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
   onOpenPlot?: () => void;
+  onExportDxf?: () => void;
+  onOpenDimensions?: () => void;
+  onOpenLayouts?: () => void;
+  onOpenShortcuts?: () => void;
   onChangeWorkspace: (ws: StudioWorkspaceId) => void;
   onChangeTheme: (pref: UiThemePreference) => void;
   onOpenPalette: () => void;
@@ -59,17 +80,25 @@ export const StudioTitleBar: React.FC<StudioTitleBarProps> = ({
   onNewFile,
   onOpenFile,
   onSaveFile,
+  onSaveAsFile,
   onUndo,
   onRedo,
   onOpenPlot,
+  onExportDxf,
+  onOpenDimensions,
+  onOpenLayouts,
+  onOpenShortcuts,
   onChangeWorkspace,
   onChangeTheme,
   onOpenPalette,
 }) => {
   const [themeOpen, setThemeOpen] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
+  const [qatMenuOpen, setQatMenuOpen] = useState(false);
+  const [qatConfig, setQatConfig] = useState<QatConfigState>(() => loadQatConfig());
   const themeRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<HTMLDivElement | null>(null);
+  const qatRef = useRef<HTMLDivElement | null>(null);
   const electronApi =
     typeof window !== 'undefined'
       ? (window as unknown as { electronAPI?: ElectronApiLike }).electronAPI
@@ -77,7 +106,11 @@ export const StudioTitleBar: React.FC<StudioTitleBarProps> = ({
   const hasNativeControls = Boolean(electronApi?.windowControl);
 
   useEffect(() => {
-    if (!themeOpen && !wsOpen) return;
+    saveQatConfig(qatConfig);
+  }, [qatConfig]);
+
+  useEffect(() => {
+    if (!themeOpen && !wsOpen && !qatMenuOpen) return;
     const onDown = (e: MouseEvent) => {
       if (themeOpen && themeRef.current && !themeRef.current.contains(e.target as Node)) {
         setThemeOpen(false);
@@ -85,22 +118,65 @@ export const StudioTitleBar: React.FC<StudioTitleBarProps> = ({
       if (wsOpen && wsRef.current && !wsRef.current.contains(e.target as Node)) {
         setWsOpen(false);
       }
+      if (qatMenuOpen && qatRef.current && !qatRef.current.contains(e.target as Node)) {
+        setQatMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setThemeOpen(false);
+        setWsOpen(false);
+        setQatMenuOpen(false);
+      }
     };
     window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [themeOpen, wsOpen]);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [themeOpen, wsOpen, qatMenuOpen]);
 
   const ThemeIcon =
     themePref === 'light' ? CmSunIcon : themePref === 'dark' ? CmMoonIcon : CmSystemIcon;
   const activeWsLabel =
     WORKSPACES.find((w) => w.id === activeWorkspace)?.label || 'Drafting Workspace';
 
+  const getQatAction = (id: QatItemId) => {
+    switch (id) {
+      case 'new':
+        return { icon: <CmNewFileIcon size={15} />, onClick: onNewFile, disabled: false };
+      case 'open':
+        return onOpenFile ? { icon: <CmOpenFileIcon size={15} />, onClick: onOpenFile, disabled: false } : null;
+      case 'save':
+        return onSaveFile ? { icon: <CmSaveIcon size={15} />, onClick: onSaveFile, disabled: false } : null;
+      case 'save_as':
+        return onSaveAsFile ? { icon: <CmSaveIcon size={15} />, onClick: onSaveAsFile, disabled: false } : null;
+      case 'plot':
+        return onOpenPlot ? { icon: <CmPlotIcon size={15} />, onClick: onOpenPlot, disabled: false } : null;
+      case 'undo':
+        return onUndo ? { icon: <CmUndoIcon size={15} />, onClick: onUndo, disabled: !canUndo } : null;
+      case 'redo':
+        return onRedo ? { icon: <CmRedoIcon size={15} />, onClick: onRedo, disabled: !canRedo } : null;
+      case 'palette':
+        return { icon: <CmSearchIcon size={14} />, onClick: onOpenPalette, disabled: false };
+      case 'export_dxf':
+        return onExportDxf ? { icon: <CmSheetIcon size={14} />, onClick: onExportDxf, disabled: false } : null;
+      case 'dimensions':
+        return onOpenDimensions ? { icon: <CmPanelsIcon size={14} />, onClick: onOpenDimensions, disabled: false } : null;
+      case 'layouts':
+        return onOpenLayouts ? { icon: <CmSheetIcon size={14} />, onClick: onOpenLayouts, disabled: false } : null;
+      case 'shortcuts':
+        return onOpenShortcuts ? { icon: <CmCommandKeyIcon size={14} />, onClick: onOpenShortcuts, disabled: false } : null;
+    }
+  };
+
   return (
     <header
       className="relative z-50 h-10 px-2.5 flex items-center justify-between gap-3 bg-[var(--cm-surface-solid)] border-b border-[var(--cm-border)] text-[var(--cm-text)] shrink-0 select-none"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
-      {/* Left: Brand Wordmark & Quick Access Toolbar */}
+      {/* Left: Brand Wordmark & Customizable Quick Access Toolbar */}
       <div
         className="flex items-center gap-2 shrink-0"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
@@ -114,72 +190,104 @@ export const StudioTitleBar: React.FC<StudioTitleBarProps> = ({
 
         <span aria-hidden="true" className="hidden sm:block h-4 w-px bg-[var(--cm-border)]" />
 
-        <div className="hidden sm:flex items-center gap-0.5">
+        <div ref={qatRef} className="relative hidden sm:flex items-center gap-0.5">
+          {qatConfig.order.map((id) => {
+            if (!qatConfig.visible[id]) return null;
+            const meta = QAT_CATALOG.find((m) => m.id === id);
+            const action = getQatAction(id);
+            if (!meta || !action) return null;
+            return (
+              <button
+                key={id}
+                type="button"
+                disabled={action.disabled}
+                onClick={action.onClick}
+                title={meta.shortcut ? `${meta.label} (${meta.shortcut})` : meta.label}
+                aria-label={meta.label}
+                className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] disabled:opacity-35 transition-colors"
+              >
+                {action.icon}
+              </button>
+            );
+          })}
+
           <button
             type="button"
-            onClick={onNewFile}
-            title="New Drawing (Ctrl+N)"
-            aria-label="New Drawing"
-            className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
+            onClick={() => setQatMenuOpen((v) => !v)}
+            aria-expanded={qatMenuOpen}
+            aria-label="Customize Quick Access Toolbar"
+            title="Customize Quick Access Toolbar"
+            className={`w-5 h-7 rounded-md flex items-center justify-center transition-colors ${
+              qatMenuOpen
+                ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-accent)]'
+                : 'text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+            }`}
           >
-            <CmNewFileIcon size={15} />
+            <CmChevronDownIcon size={11} />
           </button>
-          {onOpenFile && (
-            <button
-              type="button"
-              onClick={onOpenFile}
-              title="Open / Import (Ctrl+O)"
-              aria-label="Open Drawing"
-              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
-            >
-              <CmOpenFileIcon size={15} />
-            </button>
-          )}
-          {onSaveFile && (
-            <button
-              type="button"
-              onClick={onSaveFile}
-              title="Save Drawing (Ctrl+S)"
-              aria-label="Save Drawing"
-              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
-            >
-              <CmSaveIcon size={15} />
-            </button>
-          )}
-          {onOpenPlot && (
-            <button
-              type="button"
-              onClick={onOpenPlot}
-              title="Print / Plot (Ctrl+P)"
-              aria-label="Print"
-              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
-            >
-              <CmPlotIcon size={15} />
-            </button>
-          )}
-          {onUndo && (
-            <button
-              type="button"
-              disabled={!canUndo}
-              onClick={onUndo}
-              title="Undo (Ctrl+Z)"
-              aria-label="Undo"
-              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] disabled:opacity-35 transition-colors"
-            >
-              <CmUndoIcon size={15} />
-            </button>
-          )}
-          {onRedo && (
-            <button
-              type="button"
-              disabled={!canRedo}
-              onClick={onRedo}
-              title="Redo (Ctrl+Y)"
-              aria-label="Redo"
-              className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] disabled:opacity-35 transition-colors"
-            >
-              <CmRedoIcon size={15} />
-            </button>
+
+          {qatMenuOpen && (
+            <div className="cad-anim-menu absolute left-0 top-full mt-1.5 w-64 rounded-xl border border-[var(--cm-border-strong)] bg-[var(--cm-surface-solid)] shadow-[var(--cm-shadow)] p-2 z-[150]">
+              <div className="px-1.5 pb-1.5 mb-1 border-b border-[var(--cm-border)] flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-[var(--cm-text)]">
+                  Quick Access Toolbar
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setQatConfig(createDefaultQatConfig())}
+                  className="text-[10.5px] text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] flex items-center gap-1"
+                >
+                  <CmLayoutResetIcon size={11} />
+                  <span>Reset</span>
+                </button>
+              </div>
+              <div className="max-h-64 overflow-y-auto cad-scroll space-y-0.5">
+                {qatConfig.order.map((id, idx) => {
+                  const meta = QAT_CATALOG.find((m) => m.id === id);
+                  if (!meta) return null;
+                  const checked = qatConfig.visible[id];
+                  const isAvailable = Boolean(getQatAction(id));
+                  if (!isAvailable) return null;
+                  return (
+                    <div
+                      key={id}
+                      className="flex items-center justify-between gap-1 px-1.5 py-1 rounded-md hover:bg-[var(--cm-surface-hover)]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setQatConfig((prev) => toggleQatItem(prev, id))}
+                        className="flex-1 flex items-center gap-2 min-w-0 text-left text-[11.5px]"
+                      >
+                        <span className="w-4 flex items-center justify-center shrink-0 text-[var(--cm-accent)]">
+                          {checked ? <CmCheckIcon size={12} /> : null}
+                        </span>
+                        <span className="truncate">{meta.label}</span>
+                      </button>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => setQatConfig((prev) => moveQatItem(prev, id, -1))}
+                          aria-label={`Move ${meta.label} left`}
+                          className="w-5 h-5 rounded flex items-center justify-center text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] disabled:opacity-25"
+                        >
+                          <CmArrowUpIcon size={10} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === qatConfig.order.length - 1}
+                          onClick={() => setQatConfig((prev) => moveQatItem(prev, id, 1))}
+                          aria-label={`Move ${meta.label} right`}
+                          className="w-5 h-5 rounded flex items-center justify-center text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] disabled:opacity-25"
+                        >
+                          <CmChevronDownIcon size={10} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
       </div>

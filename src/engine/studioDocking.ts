@@ -1322,3 +1322,120 @@ export function saveStudioDockLayout(layout: StudioDockLayoutState): void {
     // Ignore storage quota errors gracefully
   }
 }
+
+/* ── Named Custom Workspace Layouts ── */
+
+export interface CustomDockLayoutEntry {
+  id: string;
+  name: string;
+  updatedAt: string;
+  layout: StudioDockLayoutState;
+}
+
+export const STUDIO_CUSTOM_LAYOUTS_STORAGE_KEY = 'cadmaster_custom_dock_layouts_v1';
+
+export function cloneDockLayout(layout: StudioDockLayoutState): StudioDockLayoutState {
+  const clonedItems = {} as Record<StudioDockItemId, StudioDockItemState>;
+  for (const id of Object.keys(layout.items) as StudioDockItemId[]) {
+    clonedItems[id] = { ...layout.items[id] };
+  }
+  return {
+    version: 1,
+    locked: Boolean(layout.locked),
+    activePreset: layout.activePreset,
+    leftRailWidth: layout.leftRailWidth,
+    rightRailWidth: layout.rightRailWidth,
+    topRailHeight: layout.topRailHeight,
+    bottomRailHeight: layout.bottomRailHeight,
+    items: clonedItems,
+  };
+}
+
+export function loadCustomDockLayouts(): CustomDockLayoutEntry[] {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(STUDIO_CUSTOM_LAYOUTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const valid: CustomDockLayoutEntry[] = [];
+    for (const entry of parsed) {
+      if (
+        !entry ||
+        typeof entry !== 'object' ||
+        typeof entry.id !== 'string' ||
+        typeof entry.name !== 'string' ||
+        !entry.name.trim() ||
+        !entry.layout ||
+        typeof entry.layout !== 'object' ||
+        !entry.layout.items
+      ) {
+        continue;
+      }
+      valid.push({
+        id: entry.id,
+        name: entry.name.trim().slice(0, 64),
+        updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : new Date().toISOString(),
+        layout: cloneDockLayout(entry.layout as StudioDockLayoutState),
+      });
+    }
+    return valid;
+  } catch {
+    return [];
+  }
+}
+
+export function persistCustomDockLayouts(list: CustomDockLayoutEntry[]): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(STUDIO_CUSTOM_LAYOUTS_STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function upsertCustomDockLayout(
+  list: CustomDockLayoutEntry[],
+  name: string,
+  layout: StudioDockLayoutState,
+  existingId?: string
+): CustomDockLayoutEntry[] {
+  const cleanName = name.trim().slice(0, 64);
+  if (!cleanName) return list;
+  const now = new Date().toISOString();
+  const snapshot = cloneDockLayout(layout);
+
+  if (existingId) {
+    return list.map((entry) =>
+      entry.id === existingId ? { ...entry, name: cleanName, updatedAt: now, layout: snapshot } : entry
+    );
+  }
+  const byName = list.find((e) => e.name.toLowerCase() === cleanName.toLowerCase());
+  if (byName) {
+    return list.map((entry) =>
+      entry.id === byName.id ? { ...entry, name: cleanName, updatedAt: now, layout: snapshot } : entry
+    );
+  }
+  const id = `layout_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  return [{ id, name: cleanName, updatedAt: now, layout: snapshot }, ...list];
+}
+
+export function renameCustomDockLayout(
+  list: CustomDockLayoutEntry[],
+  id: string,
+  newName: string
+): CustomDockLayoutEntry[] {
+  const cleanName = newName.trim().slice(0, 64);
+  if (!cleanName) return list;
+  return list.map((entry) =>
+    entry.id === id ? { ...entry, name: cleanName, updatedAt: new Date().toISOString() } : entry
+  );
+}
+
+export function deleteCustomDockLayout(
+  list: CustomDockLayoutEntry[],
+  id: string
+): CustomDockLayoutEntry[] {
+  return list.filter((entry) => entry.id !== id);
+}
+

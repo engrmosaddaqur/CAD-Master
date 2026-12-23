@@ -688,3 +688,84 @@ export const CmBlocksIcon: React.FC<IconProps> = (p) => (
   </Base>
 );
 
+export const CmFolderIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M3.5 7.2C3.5 6.1 4.4 5.2 5.5 5.2H9.3L11.2 7.3H18.5C19.6 7.3 20.5 8.2 20.5 9.3V17C20.5 18.1 19.6 19 18.5 19H5.5C4.4 19 3.5 18.1 3.5 17V7.2Z" />
+  </Base>
+);
+
+export const CmArrowLeftIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M19 12H5.5M11 6.5L5.5 12L11 17.5" />
+  </Base>
+);
+
+export const CmArrowRightIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M5 12H18.5M13 6.5L18.5 12L13 17.5" />
+  </Base>
+);
+
+export const CmArrowUpIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M12 19V5.5M6.5 11L12 5.5L17.5 11" />
+  </Base>
+);
+
+export const CmRefreshIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M19.5 12A7.5 7.5 0 1 1 17.3 6.7L19.5 9" />
+    <path d="M19.5 4.5V9H15" />
+  </Base>
+);
+
+export const CmListViewIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M8.5 6.5H19.5M8.5 12H19.5M8.5 17.5H19.5" />
+    <circle cx="4.8" cy="6.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="4.8" cy="12" r="1" fill="currentColor" stroke="none" />
+    <circle cx="4.8" cy="17.5" r="1" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+export const CmGridViewIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="4" y="4" width="6.5" height="6.5" rx="1.2" />
+    <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2" />
+    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2" />
+    <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2" />
+  </Base>
+);
+
+export const CmClockIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <circle cx="12" cy="12" r="8.2" />
+    <path d="M12 7.5V12.2L15.2 14" />
+  </Base>
+);
+
+export const CmDatabaseIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <ellipse cx="12" cy="6.2" rx="7.2" ry="2.7" />
+    <path d="M4.8 6.2V12C4.8 13.5 8 14.7 12 14.7C16 14.7 19.2 13.5 19.2 12V6.2" />
+    <path d="M4.8 12V17.8C4.8 19.3 8 20.5 12 20.5C16 20.5 19.2 19.3 19.2 17.8V12" />
+  </Base>
+);
+
+export const CmPreviewIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="1.8" />
+    <path d="M13.5 4.5V19.5" />
+    <path d="M6.5 9.5H10.5M6.5 13H10.5" strokeOpacity="0.6" />
+  </Base>
+);
+
+export const CmHardDriveIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M4.5 13L6.4 5.9C6.6 5.1 7.3 4.5 8.1 4.5H15.9C16.7 4.5 17.4 5.1 17.6 5.9L19.5 13" />
+    <rect x="3.5" y="13" width="17" height="6.5" rx="1.6" />
+    <circle cx="16.8" cy="16.25" r="0.9" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+

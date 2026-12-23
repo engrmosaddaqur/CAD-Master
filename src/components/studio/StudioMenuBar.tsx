@@ -96,6 +96,8 @@ interface StudioMenuBarProps {
   onToggleLockLayout: () => void;
   onResetLayout: () => void;
   onOpenDimensions?: () => void;
+  onOpenLayouts?: () => void;
+  onOpenShortcuts?: () => void;
   onExecuteCommand: (cmd: CadCommandId) => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -154,6 +156,8 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
   onToggleLockLayout,
   onResetLayout,
   onOpenDimensions,
+  onOpenLayouts,
+  onOpenShortcuts,
   onExecuteCommand,
   onUndo,
   onRedo,
@@ -240,6 +244,16 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
     { id: 'pre-eng', label: 'Engineering Suite', checked: dockLayout.activePreset === 'engineering', onClick: () => onApplyPreset('engineering') },
     { id: 'pre-flt', label: 'Floating Palettes', checked: dockLayout.activePreset === 'floating', onClick: () => onApplyPreset('floating') },
     { id: 'sep-pan-1', separator: true },
+    ...(onOpenLayouts
+      ? [
+          {
+            id: 'pan-layouts',
+            label: 'Manage Custom Layouts…',
+            icon: <CmSheetIcon size={13} />,
+            onClick: onOpenLayouts,
+          },
+        ]
+      : []),
     ...(onOpenDimensions
       ? [
           {
@@ -576,7 +590,12 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
           children: [
             { id: 'h-tut-guide', label: 'Tool Guide & Command Reference', onClick: onOpenTutorials || onOpenHelpCenter || onOpenPalette },
             { id: 'h-tut-tpl', label: 'Starter Drawing Templates', icon: <DwtFileIcon size={13} />, onClick: onOpenTemplates },
-            { id: 'h-tut-mac', label: 'Keyboard Shortcuts & Macros', onClick: () => onOpenPlatformHub('macros') },
+            {
+              id: 'h-tut-shortcuts',
+              label: 'Keyboard Shortcut Manager…',
+              onClick: onOpenShortcuts || (() => onOpenPlatformHub('macros')),
+            },
+            { id: 'h-tut-mac', label: 'Command Macros', onClick: () => onOpenPlatformHub('macros') },
             ...(onOpenPhase1Viewer
               ? [{ id: 'h-tut-viewer', label: 'Read-Only DWG/DXF Viewer', onClick: onOpenPhase1Viewer }]
               : []),

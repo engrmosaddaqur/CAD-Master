@@ -457,15 +457,20 @@ import {
   STUDIO_RAIL_LIMITS,
   bringItemToFront,
   clampFloatingBounds,
+  cloneDockLayout,
   closeDockGroup,
   createDefaultDockLayout,
+  deleteCustomDockLayout,
   detachTabFromGroup,
   detectDockZoneFromPointer,
   getMaxZIndex,
   groupPanelAsTab,
+  loadCustomDockLayouts,
   loadStudioDockLayout,
   moveDockGroup,
   moveDockItem,
+  persistCustomDockLayouts,
+  renameCustomDockLayout,
   reorderTabInGroup,
   resetAllDockDimensions,
   resizeDockPairWeights,
@@ -478,6 +483,8 @@ import {
   toggleDockItemVisibility,
   updateDockItem,
   updateGroupBounds,
+  upsertCustomDockLayout,
+  type CustomDockLayoutEntry,
   type StudioDockItemId,
   type StudioDockLayoutState,
   type StudioDockZone,
@@ -485,6 +492,15 @@ import {
 } from './engine/studioDocking';
 import { StudioPaletteModal } from './components/studio/StudioPaletteModal';
 import { StudioDimensionsModal } from './components/studio/StudioDimensionsModal';
+import { StudioLayoutsModal } from './components/studio/StudioLayoutsModal';
+import { StudioShortcutsModal } from './components/studio/StudioShortcutsModal';
+import { StudioUnsavedDialog } from './components/studio/StudioUnsavedDialog';
+import { StudioOpenFileDialog } from './components/studio/StudioOpenFileDialog';
+import {
+  StudioSaveFileDialog,
+  type SaveDialogResultRequest,
+} from './components/studio/StudioSaveFileDialog';
+import { idbSaveDocument } from './engine/indexedDbStorage';
 import { CadMasterViewer } from './viewer/ui/CadMasterViewer';
 import {
   StudioPlatformHub,
@@ -2083,6 +2099,18 @@ function CadMasterApp() {
   );
   const [studioPaletteOpen, setStudioPaletteOpen] = useState(false);
   const [studioDimensionsOpen, setStudioDimensionsOpen] = useState(false);
+  const [openFileDialogOpen, setOpenFileDialogOpen] = useState(false);
+  const [saveFileDialogMode, setSaveFileDialogMode] = useState<'save' | 'save_as' | null>(null);
+  const [studioLayoutsOpen, setStudioLayoutsOpen] = useState(false);
+  const [studioShortcutsOpen, setStudioShortcutsOpen] = useState(false);
+  const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
+  const closeAfterSaveTabIdRef = useRef<string | null>(null);
+  const [customDockLayouts, setCustomDockLayouts] = useState<CustomDockLayoutEntry[]>(() =>
+    loadCustomDockLayouts()
+  );
+  useEffect(() => {
+    persistCustomDockLayouts(customDockLayouts);
+  }, [customDockLayouts]);
   const [splitterReadout, setSplitterReadout] = useState<{
     x: number;
     y: number;
@@ -3272,10 +3300,21 @@ function CadMasterApp() {
   );
 
   const closeTab = useCallback(
-    (targetId: string) => {
+    (targetId: string, force = false) => {
+      const currentTabs = snapshotCurrentTabIntoTabs(tabs);
+      const targetTab = currentTabs.find((t) => t.id === targetId);
+      const targetIsDirty = targetTab
+        ? targetId === activeTabIdRef.current
+          ? isDirtyRef.current
+          : targetTab.isDirty
+        : false;
+      if (!force && targetIsDirty) {
+        setPendingCloseTabId(targetId);
+        return;
+      }
+
       tabFileTargetsRef.current.delete(targetId);
       void deleteTabFileHandle(targetId);
-      const currentTabs = snapshotCurrentTabIntoTabs(tabs);
       if (currentTabs.length <= 1) {
         const nextNum = dwgCounterRef.current++;
         const filename = `Drawing${nextNum}.dwg`;
@@ -5763,6 +5802,157 @@ function CadMasterApp() {
     [appendLog, buildEditableDocumentPayload, commitDiskSaveSuccess, persistWorkspaceNow, showSaveToast]
   );
 
+  const handleConfirmSaveDialog = useCallback(
+    async (req: SaveDialogResultRequest): Promise<{ ok: boolean; error?: string }> => {
+      const currentDoc = docRef.current;
+      const formatProfile = req.formatId as SaveAsFormat;
+
+      if (req.destination === 'recent') {
+        const ok = await saveDocumentAs(formatProfile, req.stem, { destination: 'workspace' });
+        return ok ? { ok: true } : { ok: false, error: 'Could not save to Recent Files.' };
+      }
+
+      const nextDoc: DrawingDocument = {
+        ...currentDoc,
+        metadata: {
+          ...currentDoc.metadata,
+          filename: req.filename,
+          modifiedAt: new Date().toISOString(),
+        },
+      };
+
+      if (req.destination === 'indexeddb') {
+        try {
+          const saveRes = await idbSaveDocument(
+            `ws_${req.filename.toLowerCase()}`,
+            nextDoc,
+            req.thumbnailSvg || undefined
+          );
+          if (!saveRes.ok) {
+            return { ok: false, error: 'Browser workspace storage refused the write.' };
+          }
+          saveRecentFile(nextDoc);
+          saveAutoRecoverySnapshot(nextDoc);
+          docRef.current = nextDoc;
+          isDirtyRef.current = false;
+          setDoc(nextDoc);
+          setIsDirty(false);
+          setRecentRefresh((n) => n + 1);
+          const currentTabId = activeTabIdRef.current;
+          const updatedTabs = tabsRef.current.map((t) =>
+            t.id === currentTabId
+              ? {
+                  ...t,
+                  doc: nextDoc,
+                  isDirty: false,
+                  hasSavedOnce: true,
+                  lastSaveFormat: formatProfile,
+                }
+              : t
+          );
+          setTabs(updatedTabs);
+          persistWorkspaceNow(updatedTabs, currentTabId);
+          showSaveToast(`Saved "${req.filename}" to Saved Workspace.`, 'success');
+          appendLog(`SAVE: Stored "${req.filename}" in Saved Workspace.`, 'info');
+          return { ok: true };
+        } catch (err) {
+          const message = err instanceof Error ? err.message : 'Workspace save failed.';
+          showSaveToast(`Save failed: ${message}`, 'error');
+          appendLog(`SAVE failed: ${message}`, 'error');
+          return { ok: false, error: message };
+        }
+      }
+
+      // Local computer directory handle write
+      if (!req.dirHandle) {
+        return { ok: false, error: 'Choose a writable local folder first.' };
+      }
+      try {
+        let payload: { text?: string; bytes?: Uint8Array; mimeType: string };
+        if (req.ext === 'pdf') {
+          const activeLay =
+            nextDoc.layouts.find((l) => l.id === nextDoc.activeLayoutId) || nextDoc.layouts[0];
+          payload = {
+            bytes: generateVectorPdf(nextDoc, {
+              paperSize: (!activeLay?.isModel && activeLay?.paperSize) || 'A3',
+              orientation: (!activeLay?.isModel && activeLay?.orientation) || 'landscape',
+              plotArea: 'extents',
+              scaleMode: 'fit',
+              customScale: 1,
+              colorMode: 'color',
+              useLineweights: true,
+            }),
+            mimeType: 'application/pdf',
+          };
+        } else if (req.ext === 'svg') {
+          payload = {
+            text: exportToSvg(nextDoc, { background: 'dark' }).svgText,
+            mimeType: 'image/svg+xml',
+          };
+        } else if (req.ext === 'png') {
+          const blob = await renderDocumentToPngBlob(nextDoc, {
+            width: 2400,
+            height: 1600,
+            background: 'dark',
+          });
+          payload = {
+            bytes: new Uint8Array(await blob.arrayBuffer()),
+            mimeType: 'image/png',
+          };
+        } else {
+          const built = buildEditableDocumentPayload(
+            nextDoc,
+            req.ext,
+            resolveDxfVersionFromSaveAs(formatProfile)
+          );
+          if (!built) {
+            return { ok: false, error: 'Unable to serialize drawing in the selected format.' };
+          }
+          payload = built.payload;
+        }
+
+        const fileHandle = await req.dirHandle.getFileHandle(req.filename, { create: true });
+        const writable = await fileHandle.createWritable();
+        await writable.write(payload.bytes ? new Uint8Array(payload.bytes) : (payload.text ?? ''));
+        await writable.close();
+
+        if (req.ext !== 'pdf' && req.ext !== 'svg' && req.ext !== 'png') {
+          commitDiskSaveSuccess(
+            nextDoc,
+            {
+              kind: 'handle',
+              handle: fileHandle,
+              fileName: req.filename,
+              format: req.ext,
+            },
+            `Saved "${req.filename}" to "${req.dirHandle.name}".`,
+            formatProfile
+          );
+          appendLog(`SAVE: Wrote "${req.filename}" to "${req.dirHandle.name}".`, 'info');
+        } else {
+          saveRecentFile(nextDoc);
+          setRecentRefresh((n) => n + 1);
+          showSaveToast(`Exported "${req.filename}" to "${req.dirHandle.name}".`, 'success');
+          appendLog(`EXPORT: Wrote "${req.filename}" to "${req.dirHandle.name}".`, 'info');
+        }
+        return { ok: true };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Could not write file to folder.';
+        showSaveToast(`Save failed: ${message}`, 'error');
+        appendLog(`SAVE failed: ${message}`, 'error');
+        return { ok: false, error: message };
+      }
+    },
+    [
+      appendLog,
+      buildEditableDocumentPayload,
+      commitDiskSaveSuccess,
+      persistWorkspaceNow,
+      saveDocumentAs,
+      showSaveToast,
+    ]
+  );
+
   const startCommand = useCallback(
     (cmdId: CadCommandId, launchOpts?: CommandLaunchOptions) => {
       setContextMenu(null);
@@ -7742,19 +7932,7 @@ function CadMasterApp() {
       }
       if (cmdId === 'OPEN') {
         pendingFileOpenModeRef.current = 'open';
-        if (canUseNativeFilePicker('open')) {
-          void (async () => {
-            const picked = await openLocalFileWithPicker();
-            if (picked.status === 'opened') {
-              await importFileObjectRef.current?.(picked.file, picked.target);
-            } else if (picked.status === 'fallback_input') {
-              fileInputRef.current?.click();
-            }
-          })();
-        } else {
-          // Synchronous click inside user gesture ensures computer OS file dialog ALWAYS opens even inside iframes
-          fileInputRef.current?.click();
-        }
+        setOpenFileDialogOpen(true);
         return;
       }
       if (cmdId === 'SAVE') {
@@ -7788,163 +7966,20 @@ function CadMasterApp() {
             } else {
               showSaveToast(`Could not update "${existingTarget.fileName}": ${res.error}`, 'error');
               appendLog(`Save failed (${res.error}). Choose a location in Save As.`, 'error');
-              setActiveModal('save_as');
+              setSaveFileDialogMode('save_as');
             }
           })();
           return;
         }
 
-        // First-time Save (no linked disk file handle): open OS Save dialog directly when available
-        const rawInferred = inferEditableDiskFormat(currentDoc.metadata.filename);
-        const defaultFmt: EditableDiskFormat =
-          rawInferred === 'dxf' || rawInferred === 'dwt' || rawInferred === 'dws' ? rawInferred : 'dwg';
-        const suggested = normalizeSaveFilename(currentDoc.metadata.filename || 'Drawing1.dwg', defaultFmt);
-        if (canAttemptNativeSaveDialog()) {
-          void (async () => {
-            const res = await saveLocalFileWithNativeMultiDialog(suggested, defaultFmt, async (chosenExt, finalName) => {
-              const previewDoc: DrawingDocument = {
-                ...currentDoc,
-                metadata: { ...currentDoc.metadata, filename: finalName, modifiedAt: new Date().toISOString() },
-              };
-              if (chosenExt === 'pdf') {
-                const activeLay = previewDoc.layouts.find((l) => l.id === previewDoc.activeLayoutId) || previewDoc.layouts[0];
-                return {
-                  bytes: generateVectorPdf(previewDoc, {
-                    paperSize: (!activeLay?.isModel && activeLay?.paperSize) || 'A3',
-                    orientation: (!activeLay?.isModel && activeLay?.orientation) || 'landscape',
-                    plotArea: 'extents',
-                    scaleMode: 'fit',
-                    customScale: 1,
-                    colorMode: 'color',
-                    useLineweights: true,
-                  }),
-                  mimeType: 'application/pdf',
-                };
-              }
-              if (chosenExt === 'svg') {
-                return { text: exportToSvg(previewDoc, { background: 'dark' }).svgText, mimeType: 'image/svg+xml' };
-              }
-              if (chosenExt === 'png') {
-                const blob = await renderDocumentToPngBlob(previewDoc, { width: 2400, height: 1600, background: 'dark' });
-                return { bytes: new Uint8Array(await blob.arrayBuffer()), mimeType: 'image/png' };
-              }
-              if (chosenExt === 'stl' || chosenExt === 'obj') {
-                return { text: '', mimeType: 'text/plain' };
-              }
-              const built = buildEditableDocumentPayload(previewDoc, chosenExt);
-              if (!built) throw new Error('Unable to serialize drawing.');
-              return built.payload;
-            });
-            if (res.status === 'canceled') {
-              appendLog('Save cancelled.', 'info');
-              return;
-            }
-            if (res.status === 'error') {
-              setActiveModal('save_as');
-              return;
-            }
-            if (res.status === 'saved' && res.target) {
-              const chosenExt = res.target.format;
-              const finalDoc: DrawingDocument = {
-                ...currentDoc,
-                metadata: { ...currentDoc.metadata, filename: res.fileName, modifiedAt: new Date().toISOString() },
-              };
-              commitDiskSaveSuccess(
-                finalDoc,
-                res.target,
-                `Saved "${res.fileName}". Ctrl+S updates this file in-place.`,
-                mapExtToDefaultSaveAsFormat(chosenExt)
-              );
-            } else {
-              saveRecentFile(currentDoc);
-              setRecentRefresh((n) => n + 1);
-              showSaveToast(`Saved "${res.fileName}".`, 'success');
-            }
-          })();
-          return;
-        }
-
-        if (activeTabObj?.hasSavedOnce && activeTabObj.lastSaveFormat && activeTabObj.lastSaveFormat !== 'local') {
-          const stem = currentDoc.metadata.filename.replace(/\.[^.]+$/, '') || 'Drawing1';
-          void saveDocumentAs(activeTabObj.lastSaveFormat, stem);
-          return;
-        }
-
-        // Sandbox iframe / fallback: open Save Drawing As dialog with .dwg default
-        setActiveModal('save_as');
-        appendLog('SAVE: Choose filename and format (.dwg, .dxf, .dwt, .dws, .pdf).', 'command');
+        // First-time Save (no linked disk file handle): open native-style Save dialog
+        setSaveFileDialogMode('save');
+        appendLog('SAVE: Choose location, folder, filename, and file format.', 'command');
         return;
       }
       if (cmdId === 'SAVEAS') {
-        const rawInferred = inferEditableDiskFormat(currentDoc.metadata.filename);
-        const defaultFmt: EditableDiskFormat =
-          rawInferred === 'dxf' || rawInferred === 'dwt' || rawInferred === 'dws' ? rawInferred : 'dwg';
-        const suggested = normalizeSaveFilename(currentDoc.metadata.filename || 'Drawing1.dwg', defaultFmt);
-        if (canAttemptNativeSaveDialog()) {
-          void (async () => {
-            const res = await saveLocalFileWithNativeMultiDialog(suggested, defaultFmt, async (chosenExt, finalName) => {
-              const previewDoc: DrawingDocument = {
-                ...currentDoc,
-                metadata: { ...currentDoc.metadata, filename: finalName, modifiedAt: new Date().toISOString() },
-              };
-              if (chosenExt === 'pdf') {
-                const activeLay = previewDoc.layouts.find((l) => l.id === previewDoc.activeLayoutId) || previewDoc.layouts[0];
-                return {
-                  bytes: generateVectorPdf(previewDoc, {
-                    paperSize: (!activeLay?.isModel && activeLay?.paperSize) || 'A3',
-                    orientation: (!activeLay?.isModel && activeLay?.orientation) || 'landscape',
-                    plotArea: 'extents',
-                    scaleMode: 'fit',
-                    customScale: 1,
-                    colorMode: 'color',
-                    useLineweights: true,
-                  }),
-                  mimeType: 'application/pdf',
-                };
-              }
-              if (chosenExt === 'svg') {
-                return { text: exportToSvg(previewDoc, { background: 'dark' }).svgText, mimeType: 'image/svg+xml' };
-              }
-              if (chosenExt === 'png') {
-                const blob = await renderDocumentToPngBlob(previewDoc, { width: 2400, height: 1600, background: 'dark' });
-                return { bytes: new Uint8Array(await blob.arrayBuffer()), mimeType: 'image/png' };
-              }
-              if (chosenExt === 'stl' || chosenExt === 'obj') {
-                return { text: '', mimeType: 'text/plain' };
-              }
-              const built = buildEditableDocumentPayload(previewDoc, chosenExt);
-              if (!built) throw new Error('Unable to serialize drawing.');
-              return built.payload;
-            });
-            if (res.status === 'canceled') {
-              appendLog('Save As cancelled.', 'info');
-              return;
-            }
-            if (res.status === 'error') {
-              setActiveModal('save_as');
-              return;
-            }
-            if (res.status === 'saved' && res.target) {
-              const chosenExt = res.target.format;
-              const finalDoc: DrawingDocument = {
-                ...currentDoc,
-                metadata: { ...currentDoc.metadata, filename: res.fileName, modifiedAt: new Date().toISOString() },
-              };
-              commitDiskSaveSuccess(
-                finalDoc,
-                res.target,
-                `Saved "${res.fileName}". Ctrl+S updates this file in-place.`,
-                mapExtToDefaultSaveAsFormat(chosenExt)
-              );
-            } else {
-              saveRecentFile(currentDoc);
-              setRecentRefresh((n) => n + 1);
-              showSaveToast(`Saved "${res.fileName}".`, 'success');
-            }
-          })();
-          return;
-        }
-        setActiveModal('save_as');
+        setSaveFileDialogMode('save_as');
+        appendLog('SAVEAS: Choose location, folder, filename, and file format.', 'command');
         return;
       }
       if (cmdId === 'DXFOUT') {
@@ -14862,6 +14897,22 @@ function CadMasterApp() {
   );
   triggerInsertAssetPickerRef.current = triggerInsertAssetPicker;
 
+  const handleOpenNativeOsFilePicker = useCallback(() => {
+    pendingFileOpenModeRef.current = 'open';
+    if (canUseNativeFilePicker('open')) {
+      void (async () => {
+        const picked = await openLocalFileWithPicker();
+        if (picked.status === 'opened') {
+          await importFileObjectRef.current?.(picked.file, picked.target);
+        } else if (picked.status === 'fallback_input') {
+          fileInputRef.current?.click();
+        }
+      })();
+    } else {
+      fileInputRef.current?.click();
+    }
+  }, []);
+
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     const mode = pendingFileOpenModeRef.current;
@@ -15912,9 +15963,14 @@ function CadMasterApp() {
             onNewFile={() => createNewDwgTab()}
             onOpenFile={() => startCommand('OPEN')}
             onSaveFile={() => startCommand('SAVE')}
+            onSaveAsFile={() => setSaveFileDialogMode('save_as')}
             onUndo={handleUndo}
             onRedo={handleRedo}
             onOpenPlot={() => setActiveModal('print')}
+            onExportDxf={handleExportDxf}
+            onOpenDimensions={() => setStudioDimensionsOpen(true)}
+            onOpenLayouts={() => setStudioLayoutsOpen(true)}
+            onOpenShortcuts={() => setStudioShortcutsOpen(true)}
             onChangeWorkspace={handleChangeStudioWorkspace}
             onChangeTheme={handleChangeThemePref}
             onOpenPalette={() => setStudioPaletteOpen(true)}
@@ -15949,6 +16005,8 @@ function CadMasterApp() {
             }
             onResetLayout={handleResetStudioDockLayout}
             onOpenDimensions={() => setStudioDimensionsOpen(true)}
+            onOpenLayouts={() => setStudioLayoutsOpen(true)}
+            onOpenShortcuts={() => setStudioShortcutsOpen(true)}
             onExecuteCommand={startCommand}
             onUndo={handleUndo}
             onRedo={handleRedo}
@@ -15956,7 +16014,7 @@ function CadMasterApp() {
             onOpenFile={() => startCommand('OPEN')}
             onSaveFile={() => startCommand('SAVE')}
             onSaveCmdFile={() => void saveDocumentAs('cmd', doc.metadata.filename)}
-            onSaveAsFile={() => setActiveModal('save_as')}
+            onSaveAsFile={() => setSaveFileDialogMode('save_as')}
             onExportDxf={handleExportDxf}
             onExportSvg={handleExportSvg}
             onExportPdf={() => setActiveModal('print')}
@@ -16073,7 +16131,7 @@ function CadMasterApp() {
           if (act === 'close_tab' || act === 'exit') closeTab(activeTabId);
           if (act === 'save') startCommand('SAVE');
           if (act === 'saveas') startCommand('SAVEAS');
-          if (act === 'saveas_modal') setActiveModal('save_as');
+          if (act === 'saveas_modal') setSaveFileDialogMode('save_as');
           if (act === 'export_dwg_2018') void saveDocumentAs('dwg_2018', stem);
           if (act === 'export_dwg_2007') void saveDocumentAs('dwg_2007', stem);
           if (act === 'export_dxf' || act === 'export_dxf_2018') void saveDocumentAs('dxf_2018', stem);
@@ -19937,7 +19995,7 @@ function CadMasterApp() {
               else if (action === 'open') startCommand('OPEN');
               else if (action === 'save') startCommand('SAVE');
               else if (action === 'save_cmd') void saveDocumentAs('cmd', doc.metadata.filename);
-              else if (action === 'save_as') setActiveModal('save_as');
+              else if (action === 'save_as') setSaveFileDialogMode('save_as');
               else if (action === 'export_dxf') handleExportDxf();
               else if (action === 'export_svg') handleExportSvg();
               else if (action === 'export_pdf' || action === 'plot') setActiveModal('print');
@@ -20400,7 +20458,7 @@ function CadMasterApp() {
             return t ? (t.kind === 'electron' ? t.filePath : t.fileName) : null;
           })()}
           onOpenFile={() => startCommand('OPEN')}
-          onOpenSaveAs={() => setActiveModal('save_as')}
+          onOpenSaveAs={() => setSaveFileDialogMode('save_as')}
           onOpenToolbars={() => openCustomizeToolbar('draw')}
           onOpenGuide={() => setActiveModal('tool_guide')}
         />
@@ -20425,6 +20483,151 @@ function CadMasterApp() {
           onClose={() => setActiveModal(null)}
         />
       )}
+      <StudioOpenFileDialog
+        open={openFileDialogOpen}
+        openTabs={tabs.map((t) => ({
+          id: t.id,
+          filename: t.doc.metadata.filename,
+          entityCount: t.doc.entities.length,
+          isDirty: t.id === activeTabId ? isDirty : t.isDirty,
+          doc: t.id === activeTabId ? doc : t.doc,
+        }))}
+        recentFiles={listRecentFiles()}
+        onClose={() => setOpenFileDialogOpen(false)}
+        onOpenFileObject={async (file, target) => {
+          await importFileObject(file, target ?? null);
+        }}
+        onOpenDocument={(loadedDoc) => {
+          applyImportedDocument(loadedDoc);
+        }}
+        onSwitchTab={switchToTab}
+        onLoadTemplate={loadTemplate}
+        onDeleteRecent={(fn) => {
+          deleteRecentFile(fn);
+          setRecentRefresh((n) => n + 1);
+          showSaveToast(`Removed "${fn}" from recent files.`, 'success');
+        }}
+        onBrowseNativeOs={handleOpenNativeOsFilePicker}
+      />
+      <StudioSaveFileDialog
+        open={saveFileDialogMode !== null}
+        mode={saveFileDialogMode || 'save_as'}
+        doc={doc}
+        recentFiles={listRecentFiles()}
+        lastSaveFormat={tabs.find((t) => t.id === activeTabId)?.lastSaveFormat}
+        linkedFileLabel={(() => {
+          const t = tabFileTargetsRef.current.get(activeTabId);
+          return t ? (t.kind === 'electron' ? t.filePath : t.fileName) : null;
+        })()}
+        onClose={() => {
+          setSaveFileDialogMode(null);
+          closeAfterSaveTabIdRef.current = null;
+        }}
+        onConfirmSave={async (req) => {
+          const res = await handleConfirmSaveDialog(req);
+          if (res.ok && closeAfterSaveTabIdRef.current) {
+            const idToClose = closeAfterSaveTabIdRef.current;
+            closeAfterSaveTabIdRef.current = null;
+            closeTab(idToClose, true);
+          }
+          return res;
+        }}
+        onSaveViaNativeOs={(formatId, stem) => {
+          void saveDocumentAs(formatId as SaveAsFormat, stem, { destination: 'disk' });
+        }}
+      />
+      <StudioLayoutsModal
+        open={studioLayoutsOpen}
+        currentLayout={studioDockLayout}
+        savedLayouts={customDockLayouts}
+        onClose={() => setStudioLayoutsOpen(false)}
+        onSaveLayout={(name, existingId) => {
+          setCustomDockLayouts((prev) => upsertCustomDockLayout(prev, name, studioDockLayout, existingId));
+          showSaveToast(`Saved layout "${name}".`, 'success');
+          appendLog(`LAYOUT: Saved custom workspace layout "${name}".`, 'info');
+        }}
+        onApplyLayout={(layout, name) => {
+          setStudioDockLayout(cloneDockLayout(layout));
+          showSaveToast(`Applied layout "${name}".`, 'success');
+          appendLog(`LAYOUT: Restored custom workspace layout "${name}".`, 'info');
+        }}
+        onApplyPreset={(preset) => {
+          handleApplyStudioPreset(preset);
+        }}
+        onRenameLayout={(id, newName) => {
+          setCustomDockLayouts((prev) => renameCustomDockLayout(prev, id, newName));
+          showSaveToast(`Renamed layout to "${newName}".`, 'success');
+        }}
+        onDeleteLayout={(id) => {
+          setCustomDockLayouts((prev) => deleteCustomDockLayout(prev, id));
+          showSaveToast('Deleted custom layout.', 'success');
+        }}
+        onResetDefault={handleResetStudioDockLayout}
+      />
+      <StudioShortcutsModal
+        open={studioShortcutsOpen}
+        onClose={() => setStudioShortcutsOpen(false)}
+      />
+      <StudioUnsavedDialog
+        open={pendingCloseTabId !== null}
+        filename={
+          pendingCloseTabId
+            ? tabs.find((t) => t.id === pendingCloseTabId)?.doc.metadata.filename || doc.metadata.filename
+            : doc.metadata.filename
+        }
+        onCancel={() => {
+          setPendingCloseTabId(null);
+          closeAfterSaveTabIdRef.current = null;
+        }}
+        onDiscard={() => {
+          const idToClose = pendingCloseTabId;
+          setPendingCloseTabId(null);
+          closeAfterSaveTabIdRef.current = null;
+          if (idToClose) closeTab(idToClose, true);
+        }}
+        onSave={() => {
+          const idToClose = pendingCloseTabId;
+          setPendingCloseTabId(null);
+          if (!idToClose) return;
+          if (idToClose !== activeTabIdRef.current) {
+            switchToTab(idToClose);
+          }
+          const existingTarget = tabFileTargetsRef.current.get(idToClose);
+          if (existingTarget) {
+            const activeDoc = docRef.current;
+            const nextDoc: DrawingDocument =
+              activeDoc.metadata.filename === existingTarget.fileName
+                ? activeDoc
+                : { ...activeDoc, metadata: { ...activeDoc.metadata, filename: existingTarget.fileName } };
+            const activeTabObj = tabsRef.current.find((t) => t.id === idToClose);
+            const built = buildEditableDocumentPayload(
+              nextDoc,
+              existingTarget.format,
+              resolveDxfVersionFromSaveAs(activeTabObj?.lastSaveFormat)
+            );
+            if (built) {
+              void (async () => {
+                const res = await overwriteLocalFileTarget(existingTarget, built.payload);
+                if (res.ok) {
+                  commitDiskSaveSuccess(
+                    nextDoc,
+                    existingTarget,
+                    `Saved "${existingTarget.fileName}".`,
+                    activeTabObj?.lastSaveFormat
+                  );
+                  closeTab(idToClose, true);
+                } else {
+                  closeAfterSaveTabIdRef.current = idToClose;
+                  setSaveFileDialogMode('save');
+                }
+              })();
+              return;
+            }
+          }
+          closeAfterSaveTabIdRef.current = idToClose;
+          setSaveFileDialogMode('save');
+        }}
+      />
       {activeModal === 'dwg_notice' && (
         <DwgCompatibilityModal
           onExportDxf={handleExportDxf}

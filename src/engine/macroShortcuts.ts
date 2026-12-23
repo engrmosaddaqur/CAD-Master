@@ -80,3 +80,60 @@ export function saveCommandMacros(list: CommandMacroEntry[]): void {
     // ignore storage errors
   }
 }
+
+export function normalizeShortcutCombo(raw: string): string {
+  const cleaned = raw.trim();
+  if (!cleaned) return '';
+  const parts = cleaned
+    .split('+')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const modifiers: string[] = [];
+  let key = '';
+  for (const part of parts) {
+    const low = part.toLowerCase();
+    if (low === 'ctrl' || low === 'control') {
+      if (!modifiers.includes('Ctrl')) modifiers.push('Ctrl');
+    } else if (low === 'alt' || low === 'option') {
+      if (!modifiers.includes('Alt')) modifiers.push('Alt');
+    } else if (low === 'shift') {
+      if (!modifiers.includes('Shift')) modifiers.push('Shift');
+    } else if (low === 'meta' || low === 'cmd' || low === 'command') {
+      if (!modifiers.includes('Cmd')) modifiers.push('Cmd');
+    } else {
+      key = part.length === 1 ? part.toUpperCase() : part.toUpperCase();
+    }
+  }
+  return [...modifiers, key].filter(Boolean).join('+');
+}
+
+export function detectShortcutConflicts(
+  list: CustomShortcutEntry[]
+): Map<string, string[]> {
+  const byCombo = new Map<string, CustomShortcutEntry[]>();
+  for (const entry of list) {
+    const norm = normalizeShortcutCombo(entry.shortcut).toLowerCase();
+    if (!norm) continue;
+    const bucket = byCombo.get(norm) || [];
+    bucket.push(entry);
+    byCombo.set(norm, bucket);
+  }
+  const conflicts = new Map<string, string[]>();
+  for (const [, entries] of byCombo) {
+    if (entries.length < 2) continue;
+    for (const entry of entries) {
+      conflicts.set(
+        entry.actionId,
+        entries.filter((other) => other.actionId !== entry.actionId).map((o) => o.label)
+      );
+    }
+  }
+  return conflicts;
+}
+
+export function resetShortcutsToDefault(): CustomShortcutEntry[] {
+  const fresh = DEFAULT_SHORTCUTS.map((entry) => ({ ...entry }));
+  saveCustomShortcuts(fresh);
+  return fresh;
+}
+
