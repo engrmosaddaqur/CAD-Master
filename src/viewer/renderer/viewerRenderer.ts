@@ -16,6 +16,7 @@ import {
   formatArea,
   formatLength,
 } from './viewerSnapAndMeasure';
+import { isLightWorkspaceColor, isValidHexColor } from '../../engine/uiTheme';
 
 export interface ViewerRenderState {
   doc: ViewerDocument;
@@ -27,6 +28,7 @@ export interface ViewerRenderState {
   cursorWorld: ViewerPoint | null;
   measurements: readonly ViewerMeasurement[];
   backdrop?: 'dark' | 'light';
+  customBgColor?: string | null;
 }
 
 export function worldToScreen(
@@ -305,7 +307,13 @@ export function renderViewerScene(
   const w = Math.max(1, Math.floor(rect.width));
   const h = Math.max(1, Math.floor(rect.height));
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const backdrop: 'dark' | 'light' = state.backdrop || 'dark';
+  const rawBackdrop: 'dark' | 'light' = state.backdrop || 'dark';
+  const effectiveBg = isValidHexColor(state.customBgColor)
+    ? state.customBgColor.trim()
+    : rawBackdrop === 'light'
+      ? '#f8fafc'
+      : '#0b0f17';
+  const backdrop: 'dark' | 'light' = isLightWorkspaceColor(effectiveBg) ? 'light' : 'dark';
 
   if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
     canvas.width = Math.floor(w * dpr);
@@ -316,7 +324,7 @@ export function renderViewerScene(
   if (!ctx) return;
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = backdrop === 'light' ? '#f8fafc' : '#0b0f17';
+  ctx.fillStyle = effectiveBg;
   ctx.fillRect(0, 0, w, h);
 
   drawAdaptiveGrid(ctx, state.camera, w, h, backdrop);

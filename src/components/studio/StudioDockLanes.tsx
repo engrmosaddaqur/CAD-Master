@@ -79,6 +79,7 @@ export interface StudioDockHandlers {
   onAutoHideClick?: (id: StudioDockItemId) => void;
   onAutoHideDismiss?: () => void;
   onRightStripClick?: (id: StudioDockItemId) => void;
+  onRightStripCollapseToggle?: () => void;
   onToggleAutoHideAllRight?: () => void;
 }
 
@@ -95,6 +96,8 @@ interface LaneSharedProps {
   handlers: StudioDockHandlers;
   activeDrag?: ActiveDockDragState | null;
   activeAutoHide?: ActiveAutoHideState | null;
+  selectedRightPanelId?: StudioDockItemId | null;
+  rightAutoHideMode?: boolean;
 }
 
 function renderDockItemBody(
@@ -585,19 +588,27 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
   handlers,
   activeDrag,
   activeAutoHide,
+  selectedRightPanelId,
+  rightAutoHideMode,
 }) => {
   const rightSlots = getPinnedSlotsInDockZone(layout, 'right', ['panel', 'palette']).slice(0, 1);
   const rightToolbars = getPinnedItemsInDockZone(layout, 'right', 'toolbar');
   const rightAutoHideIds = getAutoHideItemsInDockZone(layout, 'right');
 
-  const lastRightIdRef = useRef<StudioDockItemId>('panel_layers');
-  if (activeAutoHide?.id && rightAutoHideIds.includes(activeAutoHide.id)) {
+  const lastRightIdRef = useRef<StudioDockItemId | null>(selectedRightPanelId ?? null);
+  if (selectedRightPanelId !== undefined) {
+    lastRightIdRef.current = selectedRightPanelId;
+  } else if (activeAutoHide?.id && rightAutoHideIds.includes(activeAutoHide.id)) {
     lastRightIdRef.current = activeAutoHide.id;
   } else if (rightSlots.length > 0) {
     lastRightIdRef.current = rightSlots[0].activeId;
-  } else if (rightAutoHideIds.length > 0 && !rightAutoHideIds.includes(lastRightIdRef.current)) {
-    lastRightIdRef.current = rightAutoHideIds[0];
   }
+  const effectiveSelectedId = selectedRightPanelId !== undefined ? selectedRightPanelId : lastRightIdRef.current;
+  const isAutoHideCondition = Boolean(
+    effectiveSelectedId &&
+      (rightAutoHideMode ?? rightSlots.length === 0) &&
+      rightSlots.length === 0
+  );
 
   const groupCandidates = getGroupTargetCandidates(layout);
   const siblingsExclDrag = activeDrag
@@ -621,8 +632,14 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
       setDisplayedSlot(activeSlot);
       if (wasHidden) {
         setIsRightExpanded(false);
-        const raf = window.requestAnimationFrame(() => setIsRightExpanded(true));
-        return () => window.cancelAnimationFrame(raf);
+        let raf2: number | null = null;
+        const raf1 = window.requestAnimationFrame(() => {
+          raf2 = window.requestAnimationFrame(() => setIsRightExpanded(true));
+        });
+        return () => {
+          window.cancelAnimationFrame(raf1);
+          if (raf2 !== null) window.cancelAnimationFrame(raf2);
+        };
       }
       setIsRightExpanded(true);
       return undefined;
@@ -633,7 +650,7 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
       collapseTimerRef.current = window.setTimeout(() => {
         collapseTimerRef.current = null;
         setDisplayedSlot(null);
-      }, 240);
+      }, 320);
     }
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -672,7 +689,6 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
           <div
             style={{
               width: isRightExpanded ? layout.rightRailWidth : 0,
-              opacity: isRightExpanded ? 1 : 0,
             }}
             className={`cad-panel-rail-animate h-full shrink-0 overflow-hidden ${
               isRightExpanded ? 'pointer-events-auto' : 'pointer-events-none'
@@ -682,9 +698,9 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
               aria-label="Right Panel Dock"
               style={{
                 width: layout.rightRailWidth,
-                transform: isRightExpanded ? 'translate3d(0, 0, 0)' : 'translate3d(18px, 0, 0)',
+                transform: isRightExpanded ? 'translate3d(0, 0, 0)' : 'translate3d(100%, 0, 0)',
               }}
-              className="cad-panel-rail-animate h-full flex flex-col overflow-hidden border-l border-[var(--cm-border)] bg-[var(--cm-surface-solid)]"
+              className="cad-panel-rail-inner h-full flex flex-col overflow-hidden border-l border-[var(--cm-border)] bg-[var(--cm-surface-solid)]"
             >
               {(() => {
                 const slot = renderSlot;
@@ -719,7 +735,7 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
                       style={{
                         flex: st.collapsed ? '0 0 auto' : `${slot.sizeWeight ?? 1} 1 0%`,
                       }}
-                      className={`cad-drawer-slide-right cad-collapse-flex ${st.collapsed ? 'shrink-0' : 'min-h-[84px]'}`}
+                      className={`cad-collapse-flex ${st.collapsed ? 'shrink-0' : 'min-h-[84px]'}`}
                     >
                       {renderDockItemBody(id, 'vertical', toolbarActions, panelCtx)}
                     </StudioDockSurface>
@@ -754,8 +770,9 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
         </StudioDockSurface>
       ))}
 
-      {!activeSlot && !isRightExpanded && !activeAutoHide && (() => {
-        const tabId = lastRightIdRef.current;
+      {/* Condition 3 ONLY: show single active vertical title tab when a panel is selected AND Auto-Hide is ON */}
+      {isAutoHideCondition && effectiveSelectedId && !activeSlot && !isRightExpanded && !activeAutoHide && (() => {
+        const tabId = effectiveSelectedId;
         const tabMeta = STUDIO_DOCK_META_MAP[tabId];
         if (!tabMeta) return null;
         return (
@@ -767,7 +784,7 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
             onMouseLeave={() => handlers.onAutoHideHoverLeave?.(tabId)}
             onClick={() => handlers.onRightStripClick?.(tabId)}
             title={`${tabMeta.title} — hover to preview or click to expand`}
-            className="w-6 shrink-0 h-full flex flex-col items-center pt-3 border-l border-[var(--cm-border)] bg-[var(--cm-surface-solid)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors select-none cursor-pointer z-30"
+            className="cad-tab-reveal w-6 shrink-0 h-full flex flex-col items-center pt-3 border-l border-[var(--cm-border)] bg-[var(--cm-surface-solid)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors duration-200 select-none cursor-pointer z-30"
           >
             <span
               style={{ writingMode: 'vertical-rl' }}
@@ -782,17 +799,17 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
       <StudioRightPanelStrip
         layout={layout}
         activeAutoHideId={activeAutoHide?.id}
-        highlightedId={lastRightIdRef.current}
-        autoHideEnabled={rightSlots.length === 0}
+        selectedPanelId={effectiveSelectedId}
+        highlightedId={effectiveSelectedId}
+        autoHideEnabled={isAutoHideCondition}
         onIconClick={(id) => {
-          lastRightIdRef.current = id;
           handlers.onRightStripClick?.(id);
         }}
         onIconHoverEnter={(id) => {
-          lastRightIdRef.current = id;
           handlers.onAutoHideHoverEnter?.(id);
         }}
         onIconHoverLeave={(id) => handlers.onAutoHideHoverLeave?.(id)}
+        onCollapseToggle={handlers.onRightStripCollapseToggle}
         onToggleAutoHideMode={handlers.onToggleAutoHideAllRight}
       />
     </div>
@@ -993,14 +1010,21 @@ const AutoHideSlideDrawer: React.FC<{
 
   if (typeof document !== 'undefined' && (side === 'left' || side === 'right')) {
     const laneEl = document.querySelector(`[data-dock-lane="${side}"]`) as HTMLElement | null;
+    const stripEl =
+      side === 'right'
+        ? (document.querySelector('[data-panel-icon-strip="right"]') as HTMLElement | null)
+        : null;
     const parentEl = laneEl?.parentElement;
-    if (laneEl && parentEl) {
+    if (parentEl) {
       const parentRect = parentEl.getBoundingClientRect();
-      const laneRect = laneEl.getBoundingClientRect();
-      if (side === 'left') {
+      if (side === 'left' && laneEl) {
+        const laneRect = laneEl.getBoundingClientRect();
         leftOffset = Math.max(0, Math.round(laneRect.right - parentRect.left));
-      } else {
-        rightOffset = Math.max(0, Math.round(parentRect.right - laneRect.left));
+      } else if (side === 'right') {
+        const anchorRect = (stripEl ?? laneEl)?.getBoundingClientRect();
+        if (anchorRect) {
+          rightOffset = Math.max(0, Math.round(parentRect.right - anchorRect.left));
+        }
       }
     }
   }
@@ -1027,68 +1051,81 @@ const AutoHideSlideDrawer: React.FC<{
     handlers.onResizeRail(side, e);
   };
 
+  const slideClass =
+    side === 'right'
+      ? isExiting
+        ? 'cad-drawer-slide-out-right'
+        : 'cad-drawer-slide-right'
+      : side === 'left'
+        ? isExiting
+          ? 'cad-drawer-slide-out-left'
+          : 'cad-drawer-slide-left'
+        : side === 'top'
+          ? isExiting
+            ? 'cad-drawer-slide-out-top'
+            : 'cad-drawer-slide-top'
+          : isExiting
+            ? 'cad-drawer-slide-out-bottom'
+            : 'cad-drawer-slide-bottom';
+
   return (
     <div
-      ref={drawerRef}
-      data-autohide-drawer={activeAutoHide.id}
-      onMouseEnter={() => handlers.onAutoHideHoverEnter?.(activeAutoHide.id)}
-      onMouseLeave={() => handlers.onAutoHideHoverLeave?.(activeAutoHide.id)}
-      onBlur={(e) => {
-        const next = e.relatedTarget as HTMLElement | null;
-        if (!next) return;
-        if (drawerRef.current?.contains(next)) return;
-        if (next.closest(`[data-autohide-tab="${activeAutoHide.id}"]`)) return;
-        handlers.onAutoHideDismiss?.();
-      }}
       style={drawerStyle}
-      className={`${
-        side === 'right'
-          ? isExiting
-            ? 'cad-drawer-slide-out-right pointer-events-none'
-            : 'cad-drawer-slide-right'
-          : side === 'left'
-            ? 'cad-drawer-slide-left'
-            : 'cad-anim-panel'
-      } absolute z-[95] flex flex-col ${borderCls} border-[var(--cm-border-strong)] bg-[var(--cm-surface-solid)] shadow-[var(--cm-shadow)] overflow-hidden`}
+      className={`absolute z-[95] overflow-hidden ${isExiting ? 'pointer-events-none' : ''}`}
     >
-      <StudioDockSurface
-        meta={meta}
-        state={{ ...state, collapsed: false }}
-        locked={layout.locked}
-        isAutoHideDrawer
-        onStartDrag={handlers.onStartDrag}
-        onDockChange={handlers.onDockChange}
-        onToggleCollapse={handlers.onToggleCollapse}
-        onToggleFloat={handlers.onToggleFloat}
-        onToggleAutoHide={handlers.onToggleAutoHide}
-        onClose={handlers.onClose}
-        onFocus={handlers.onFocus}
-        onOpenDimensions={handlers.onOpenDimensions}
-        className="flex-1 min-h-0 h-full border-0"
+      <div
+        ref={drawerRef}
+        data-autohide-drawer={activeAutoHide.id}
+        onMouseEnter={() => handlers.onAutoHideHoverEnter?.(activeAutoHide.id)}
+        onMouseLeave={() => handlers.onAutoHideHoverLeave?.(activeAutoHide.id)}
+        onBlur={(e) => {
+          const next = e.relatedTarget as HTMLElement | null;
+          if (!next) return;
+          if (drawerRef.current?.contains(next)) return;
+          if (next.closest(`[data-autohide-tab="${activeAutoHide.id}"]`)) return;
+          handlers.onAutoHideDismiss?.();
+        }}
+        className={`${slideClass} relative w-full h-full flex flex-col ${borderCls} border-[var(--cm-border-strong)] bg-[var(--cm-surface-solid)] shadow-[var(--cm-shadow)] overflow-hidden`}
       >
-        {renderDockItemBody(
-          activeAutoHide.id,
-          side === 'top' || side === 'bottom' ? 'horizontal' : 'vertical',
-          toolbarActions,
-          panelCtx
-        )}
-      </StudioDockSurface>
+        <StudioDockSurface
+          meta={meta}
+          state={{ ...state, collapsed: false }}
+          locked={layout.locked}
+          isAutoHideDrawer
+          onStartDrag={handlers.onStartDrag}
+          onDockChange={handlers.onDockChange}
+          onToggleCollapse={handlers.onToggleCollapse}
+          onToggleFloat={handlers.onToggleFloat}
+          onToggleAutoHide={handlers.onToggleAutoHide}
+          onClose={handlers.onClose}
+          onFocus={handlers.onFocus}
+          onOpenDimensions={handlers.onOpenDimensions}
+          className="flex-1 min-h-0 h-full border-0"
+        >
+          {renderDockItemBody(
+            activeAutoHide.id,
+            side === 'top' || side === 'bottom' ? 'horizontal' : 'vertical',
+            toolbarActions,
+            panelCtx
+          )}
+        </StudioDockSurface>
 
-      {!layout.locked && (
-        <div
-          onPointerDown={handleDrawerResize}
-          title="Drag to resize slide-out panel"
-          className={`absolute z-40 transition-colors hover:bg-[var(--cm-accent)]/60 touch-none ${
-            side === 'left'
-              ? 'right-0 top-0 bottom-0 w-1.5 cursor-col-resize'
-              : side === 'right'
-                ? 'left-0 top-0 bottom-0 w-1.5 cursor-col-resize'
-                : side === 'top'
-                  ? 'bottom-0 left-0 right-0 h-1.5 cursor-row-resize'
-                  : 'top-0 left-0 right-0 h-1.5 cursor-row-resize'
-          }`}
-        />
-      )}
+        {!layout.locked && (
+          <div
+            onPointerDown={handleDrawerResize}
+            title="Drag to resize slide-out panel"
+            className={`absolute z-40 transition-colors hover:bg-[var(--cm-accent)]/60 touch-none ${
+              side === 'left'
+                ? 'right-0 top-0 bottom-0 w-1.5 cursor-col-resize'
+                : side === 'right'
+                  ? 'left-0 top-0 bottom-0 w-1.5 cursor-col-resize'
+                  : side === 'top'
+                    ? 'bottom-0 left-0 right-0 h-1.5 cursor-row-resize'
+                    : 'top-0 left-0 right-0 h-1.5 cursor-row-resize'
+            }`}
+          />
+        )}
+      </div>
     </div>
   );
 };
@@ -1172,13 +1209,13 @@ export const StudioFloatingLayer: React.FC<
     }
     if (renderedAutoHide) {
       const side = layout.items[renderedAutoHide.id]?.dock;
-      if (side === 'right' && !activeDrag) {
+      if (side && side !== 'float' && !activeDrag) {
         setAutoHideExiting(true);
         autoHideExitTimerRef.current = window.setTimeout(() => {
           autoHideExitTimerRef.current = null;
           setRenderedAutoHide(null);
           setAutoHideExiting(false);
-        }, 190);
+        }, 280);
       } else {
         setRenderedAutoHide(null);
         setAutoHideExiting(false);

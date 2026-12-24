@@ -1,13 +1,9 @@
 import React from 'react';
 import {
   CmBlocksIcon,
-  CmChevronsLeftIcon,
-  CmChevronsRightIcon,
   CmFolderIcon,
   CmLayersIcon,
   CmPanelsIcon,
-  CmPinIcon,
-  CmPinOffIcon,
   CmPlatformIcon,
   CmPropsIcon,
   CmTerminalIcon,
@@ -47,62 +43,65 @@ export interface StudioRightPanelStripProps {
   layout: StudioDockLayoutState;
   activeAutoHideId?: StudioDockItemId | null;
   highlightedId?: StudioDockItemId | null;
+  selectedPanelId?: StudioDockItemId | null;
   autoHideEnabled?: boolean;
   onIconClick: (id: StudioDockItemId) => void;
   onIconHoverEnter: (id: StudioDockItemId) => void;
   onIconHoverLeave: (id: StudioDockItemId) => void;
+  onCollapseToggle?: () => void;
   onToggleAutoHideMode?: () => void;
 }
 
 /**
- * Single-column 40px right-side vertical icon strip matching the video workflow:
- * top «/» collapse-expand button, crisp icon separators, single active panel expansion,
- * and Auto-Hide ON/OFF pin control.
+ * Single-column 40px right-side vertical icon strip supporting 3 exact conditions:
+ * 1. No panel selected: bare icon strip (no highlight, no top chevron, no vertical tab).
+ * 2. Panel selected & expanded: highlighted icon + top « chevron + docked panel.
+ * 3. Panel selected & Auto-Hide ON: highlighted icon + top « chevron + slim vertical tab (hover peeks drawer).
  */
 export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
   layout,
   activeAutoHideId,
   highlightedId,
+  selectedPanelId,
   autoHideEnabled,
   onIconClick,
   onIconHoverEnter,
   onIconHoverLeave,
-  onToggleAutoHideMode,
+  onCollapseToggle,
 }) => {
   const hasAnyPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((id) => {
     const st = layout.items[id];
     return st && st.visible && st.dock === 'right' && !st.autoHide;
   });
-  const isAutoHideOn = autoHideEnabled ?? !hasAnyPinnedRight;
-  const activePanelId: StudioDockItemId =
-    activeAutoHideId && RIGHT_STRIP_PANEL_ORDER.includes(activeAutoHideId)
-      ? activeAutoHideId
-      : highlightedId && RIGHT_STRIP_PANEL_ORDER.includes(highlightedId)
-        ? highlightedId
-        : 'panel_layers';
+
+  // Determine the 3-state condition explicitly
+  const effectiveSelectedId: StudioDockItemId | null =
+    selectedPanelId !== undefined
+      ? selectedPanelId
+      : hasAnyPinnedRight
+        ? RIGHT_STRIP_PANEL_ORDER.find((id) => {
+            const st = layout.items[id];
+            return st && st.visible && st.dock === 'right' && !st.autoHide;
+          }) ?? null
+        : highlightedId && RIGHT_STRIP_PANEL_ORDER.includes(highlightedId)
+          ? highlightedId
+          : null;
+
+  const isNoneSelected = !effectiveSelectedId && !activeAutoHideId;
+  const isAutoHideOn = !isNoneSelected && (autoHideEnabled ?? !hasAnyPinnedRight);
+  const panelMode: 'none' | 'expanded' | 'autohide' = isNoneSelected
+    ? 'none'
+    : isAutoHideOn
+      ? 'autohide'
+      : 'expanded';
 
   return (
     <nav
       data-panel-icon-strip="right"
+      data-right-panel-mode={panelMode}
       aria-label="Panels Icon Strip"
       className="w-10 shrink-0 h-full flex flex-col items-center py-1.5 gap-1 border-l border-[var(--cm-border)] bg-[var(--cm-surface-solid)] select-none z-30"
     >
-      <button
-        type="button"
-        data-panel-strip-collapse-btn="true"
-        onClick={() => onIconClick(activePanelId)}
-        title={isAutoHideOn ? 'Expand Panel' : 'Collapse Panel'}
-        aria-label={isAutoHideOn ? 'Expand Panel' : 'Collapse Panel'}
-        className="w-8 h-7 rounded-md flex items-center justify-center text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors shrink-0"
-      >
-        {isAutoHideOn ? (
-          <CmChevronsLeftIcon size={15} />
-        ) : (
-          <CmChevronsRightIcon size={15} />
-        )}
-      </button>
-      <div aria-hidden="true" className="w-5 h-px bg-[var(--cm-border)] shrink-0" />
-
       <div className="flex flex-col items-center gap-1 flex-1 min-h-0 overflow-y-auto no-scrollbar w-full px-1">
         {RIGHT_STRIP_PANEL_ORDER.map((id, idx) => {
           const st = layout.items[id];
@@ -110,7 +109,7 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
           const Icon = PANEL_ICON_MAP[id];
           const isSlideOutOpen = isAutoHideOn && activeAutoHideId === id;
           const isPinnedActive = Boolean(
-            !isAutoHideOn &&
+            panelMode === 'expanded' &&
               st &&
               st.visible &&
               !st.autoHide &&
@@ -120,20 +119,26 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
           const isPinnedInBackground = Boolean(
             st && st.visible && !st.autoHide && st.dock !== 'right'
           );
+          // Condition 1: zero highlighted icons
+          // Condition 2: pinned expanded icon highlighted
+          // Condition 3: selected auto-hide icon (or hovered preview) highlighted
           const isHighlighted =
-            isSlideOutOpen ||
-            isPinnedActive ||
-            Boolean(isAutoHideOn && !activeAutoHideId && highlightedId === id);
+            panelMode !== 'none' &&
+            (isSlideOutOpen ||
+              isPinnedActive ||
+              Boolean(isAutoHideOn && !activeAutoHideId && effectiveSelectedId === id));
 
           const stateHint = isPinnedActive
-            ? 'Expanded — click to collapse'
+            ? 'Expanded — click to close'
             : isSlideOutOpen
               ? 'Auto-Hide preview — click to pin open'
-              : isAutoHideOn
-                ? 'Collapsed — hover to peek or click to expand'
-                : isPinnedInBackground
-                  ? `Open (${st.dock}) — click to move to right`
-                  : 'Collapsed — click to expand';
+              : isAutoHideOn && effectiveSelectedId === id
+                ? 'Auto-Hide tab — hover to peek or click to expand'
+                : isAutoHideOn
+                  ? 'Hover to peek or click to expand'
+                  : isPinnedInBackground
+                    ? `Open (${st.dock}) — click to move to right`
+                    : 'Click to open panel';
 
           return (
             <React.Fragment key={id}>
@@ -149,16 +154,16 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
                 data-panel-strip-icon={id}
                 data-autohide-tab={id}
                 onMouseEnter={() => {
-                  if (isAutoHideOn) onIconHoverEnter(id);
+                  if (isAutoHideOn && id === effectiveSelectedId) onIconHoverEnter(id);
                 }}
                 onMouseLeave={() => {
-                  if (isAutoHideOn) onIconHoverLeave(id);
+                  if (isAutoHideOn && id === effectiveSelectedId) onIconHoverLeave(id);
                 }}
                 onClick={() => onIconClick(id)}
                 title={`${meta.shortTitle} — ${stateHint}`}
                 aria-label={meta.title}
                 aria-pressed={isHighlighted}
-                className={`group relative w-8 h-8 rounded-md flex items-center justify-center transition-all duration-150 shrink-0 ${
+                className={`group relative w-8 h-8 rounded-md flex items-center justify-center transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] shrink-0 ${
                   isHighlighted
                     ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--cm-cyan)_35%,transparent)]'
                     : 'text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
@@ -176,31 +181,6 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
           );
         })}
       </div>
-
-      {onToggleAutoHideMode && (
-        <>
-          <div className="w-5 h-px bg-[var(--cm-border)] my-0.5 shrink-0" />
-          <button
-            type="button"
-            data-panel-autohide-toggle="right"
-            onClick={onToggleAutoHideMode}
-            title={
-              isAutoHideOn
-                ? 'Auto-Hide: ON (click to pin panel open)'
-                : 'Auto-Hide: OFF (click to enable Auto-Hide)'
-            }
-            aria-label={isAutoHideOn ? 'Turn Auto-Hide off' : 'Turn Auto-Hide on'}
-            aria-pressed={isAutoHideOn}
-            className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors shrink-0 ${
-              isAutoHideOn
-                ? 'text-[var(--cm-text-subtle)] hover:text-[var(--cm-cyan)] hover:bg-[var(--cm-surface-hover)]'
-                : 'text-[var(--cm-cyan)] bg-[var(--cm-accent-soft)] hover:brightness-110'
-            }`}
-          >
-            {isAutoHideOn ? <CmPinOffIcon size={14} /> : <CmPinIcon size={14} />}
-          </button>
-        </>
-      )}
     </nav>
   );
 };

@@ -25,6 +25,10 @@
     --cm-cyan: #0284c7;
     --cm-danger: #dc2626;
     --cm-shadow: 0 8px 24px -10px rgba(12, 26, 46, 0.14), 0 1px 2px rgba(12, 26, 46, 0.06);
+
+    /* Fluid panel strip & auto-hide motion tokens */
+    --cm-panel-ease-fluid: cubic-bezier(0.32, 0.72, 0, 1);
+    --cm-panel-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .dark {
@@ -333,8 +337,11 @@
 }
 
 .cad-chevron-rot {
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 280ms var(--cm-panel-ease-fluid);
   transform: rotate(0deg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .cad-chevron-rot[data-open="true"] {
@@ -343,62 +350,146 @@
 
 @keyframes cadDrawerSlideInRight {
   from {
-    opacity: 0;
-    transform: translate3d(22px, 0, 0);
+    transform: translate3d(100%, 0, 0);
   }
   to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes cadDrawerSlideInLeft {
-  from {
-    opacity: 0;
-    transform: translate3d(-22px, 0, 0);
-  }
-  to {
-    opacity: 1;
     transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes cadDrawerSlideOutRight {
   from {
-    opacity: 1;
     transform: translate3d(0, 0, 0);
   }
   to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes cadDrawerSlideInLeft {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cadDrawerSlideOutLeft {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+@keyframes cadDrawerSlideInTop {
+  from {
+    transform: translate3d(0, -100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cadDrawerSlideOutTop {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, -100%, 0);
+  }
+}
+
+@keyframes cadDrawerSlideInBottom {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cadDrawerSlideOutBottom {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+@keyframes cadTabReveal {
+  from {
     opacity: 0;
-    transform: translate3d(20px, 0, 0);
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .cad-drawer-slide-right {
-  animation: cadDrawerSlideInRight 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: cadDrawerSlideInRight 300ms var(--cm-panel-ease-enter) both;
+  will-change: transform;
 }
 
 .cad-drawer-slide-out-right {
-  animation: cadDrawerSlideOutRight 190ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: cadDrawerSlideOutRight 260ms var(--cm-panel-ease-fluid) both;
+  will-change: transform;
 }
 
 .cad-drawer-slide-left {
-  animation: cadDrawerSlideInLeft 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: cadDrawerSlideInLeft 300ms var(--cm-panel-ease-enter) both;
+  will-change: transform;
+}
+
+.cad-drawer-slide-out-left {
+  animation: cadDrawerSlideOutLeft 260ms var(--cm-panel-ease-fluid) both;
+  will-change: transform;
+}
+
+.cad-drawer-slide-top {
+  animation: cadDrawerSlideInTop 280ms var(--cm-panel-ease-enter) both;
+  will-change: transform;
+}
+
+.cad-drawer-slide-out-top {
+  animation: cadDrawerSlideOutTop 240ms var(--cm-panel-ease-fluid) both;
+  will-change: transform;
+}
+
+.cad-drawer-slide-bottom {
+  animation: cadDrawerSlideInBottom 280ms var(--cm-panel-ease-enter) both;
+  will-change: transform;
+}
+
+.cad-drawer-slide-out-bottom {
+  animation: cadDrawerSlideOutBottom 240ms var(--cm-panel-ease-fluid) both;
+  will-change: transform;
+}
+
+.cad-tab-reveal {
+  animation: cadTabReveal 240ms var(--cm-panel-ease-enter) both;
 }
 
 .cad-width-animate {
   transition:
-    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 190ms cubic-bezier(0.22, 1, 0.36, 1);
+    width 300ms var(--cm-panel-ease-fluid),
+    opacity 220ms var(--cm-panel-ease-enter);
   will-change: width, opacity;
 }
 
 .cad-panel-rail-animate {
-  transition:
-    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 190ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: width, opacity, transform;
+  transition: width 300ms var(--cm-panel-ease-fluid);
+  will-change: width;
+}
+
+.cad-panel-rail-inner {
+  transition: transform 300ms var(--cm-panel-ease-fluid);
+  will-change: transform;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -415,7 +506,13 @@
   .cad-anim-panel,
   .cad-drawer-slide-right,
   .cad-drawer-slide-out-right,
-  .cad-drawer-slide-left {
+  .cad-drawer-slide-left,
+  .cad-drawer-slide-out-left,
+  .cad-drawer-slide-top,
+  .cad-drawer-slide-out-top,
+  .cad-drawer-slide-bottom,
+  .cad-drawer-slide-out-bottom,
+  .cad-tab-reveal {
     animation: none !important;
   }
 
@@ -423,7 +520,8 @@
   .cad-collapse-flex,
   .cad-chevron-rot,
   .cad-width-animate,
-  .cad-panel-rail-animate {
+  .cad-panel-rail-animate,
+  .cad-panel-rail-inner {
     transition: none !important;
   }
 }

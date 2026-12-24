@@ -2741,6 +2741,7 @@ export const WorkspaceSettingsModal: React.FC<{
   onOpenSaveAs?: () => void;
   onOpenToolbars?: () => void;
   onOpenGuide?: () => void;
+  onSaveModelWorkspaceBg?: (hex: string | null) => void;
 }> = ({
   doc,
   onUpdate,
@@ -2758,6 +2759,7 @@ export const WorkspaceSettingsModal: React.FC<{
   onOpenSaveAs,
   onOpenToolbars,
   onOpenGuide,
+  onSaveModelWorkspaceBg,
 }) => {
   type OptionsTab = 'Files' | 'Display' | 'Open and Save' | 'Drafting' | 'Selection';
   const [activeTab, setActiveTab] = useState<OptionsTab>('Display');
@@ -2830,6 +2832,13 @@ export const WorkspaceSettingsModal: React.FC<{
     }
     if (onToggleMultiSelect && draftMultiSelect !== multiSelectMode) {
       onToggleMultiSelect(draftMultiSelect);
+    }
+    if (onSaveModelWorkspaceBg && draftSettings.backgroundColor !== doc.settings.backgroundColor) {
+      onSaveModelWorkspaceBg(
+        draftSettings.backgroundColor.toLowerCase() === '#02060c'
+          ? null
+          : draftSettings.backgroundColor
+      );
     }
   };
 
@@ -3034,6 +3043,20 @@ export const WorkspaceSettingsModal: React.FC<{
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchDraft({
+                          backgroundColor: '#02060c',
+                          crosshairColor: '#ffffff',
+                          paperBackgroundColor: '#040a12',
+                          paperSheetColor: '#ffffff',
+                        })
+                      }
+                      className="px-2 py-1 rounded bg-[#222833] border border-[#384152] text-[10.5px] hover:text-white"
+                    >
+                      Default Dark
+                    </button>
                     <button
                       type="button"
                       onClick={() =>

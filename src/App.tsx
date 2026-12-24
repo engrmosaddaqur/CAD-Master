@@ -537,11 +537,15 @@ import {
   type PlatformHubTab,
 } from './components/studio/StudioPlatformHub';
 import {
-  STUDIO_CANVAS_BG,
+  DEFAULT_MODEL_WORKSPACE_BG,
   STUDIO_PAPER_BACKDROP,
   applyThemeToDocument,
+  isLightWorkspaceColor,
+  loadModelWorkspaceBg,
   loadThemePreference,
+  resolveModelWorkspaceBg,
   resolveUiTheme,
+  saveModelWorkspaceBg,
   saveThemePreference,
   type ResolvedUiTheme,
   type UiThemePreference,
@@ -2127,6 +2131,9 @@ function CadMasterApp() {
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedUiTheme>(() =>
     resolveUiTheme(loadThemePreference())
   );
+  const [modelWorkspaceBg, setModelWorkspaceBg] = useState<string | null>(() =>
+    loadModelWorkspaceBg()
+  );
   const [studioPaletteOpen, setStudioPaletteOpen] = useState(false);
   const [studioDimensionsOpen, setStudioDimensionsOpen] = useState(false);
   const [openFileDialogOpen, setOpenFileDialogOpen] = useState(false);
@@ -2224,6 +2231,23 @@ function CadMasterApp() {
   }, []);
   const [studioDockDrag, setStudioDockDrag] = useState<ActiveDockDragState | null>(null);
   const [activeAutoHide, setActiveAutoHide] = useState<ActiveAutoHideState | null>(null);
+  const [selectedRightPanelId, setSelectedRightPanelId] = useState<StudioDockItemId | null>(() => {
+    return (
+      RIGHT_STRIP_PANEL_ORDER.find((id) => {
+        const st = studioDockLayout.items[id];
+        return st && st.visible && st.dock === 'right' && !st.autoHide;
+      }) ?? null
+    );
+  });
+  const [rightAutoHideMode, setRightAutoHideMode] = useState<boolean>(false);
+  const selectedRightPanelIdRef = useRef<StudioDockItemId | null>(selectedRightPanelId);
+  const rightAutoHideModeRef = useRef<boolean>(rightAutoHideMode);
+  useEffect(() => {
+    selectedRightPanelIdRef.current = selectedRightPanelId;
+  }, [selectedRightPanelId]);
+  useEffect(() => {
+    rightAutoHideModeRef.current = rightAutoHideMode;
+  }, [rightAutoHideMode]);
   const autoHideTimerRef = useRef<number | null>(null);
   useEffect(() => {
     return () => {
@@ -2292,11 +2316,41 @@ function CadMasterApp() {
     return () => mq.removeEventListener('change', sync);
   }, [themePref]);
 
+  const handleChangeModelWorkspaceBg = useCallback((hex: string | null) => {
+    const normalized = hex && hex.trim() ? hex.trim().toLowerCase() : null;
+    const effectiveBg = resolveModelWorkspaceBg(normalized);
+    const isDefault = effectiveBg === DEFAULT_MODEL_WORKSPACE_BG && normalized === null;
+    saveModelWorkspaceBg(isDefault ? null : effectiveBg);
+    setModelWorkspaceBg(isDefault ? null : effectiveBg);
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('--cm-canvas-bg', effectiveBg);
+    }
+    const nextCrosshair = isLightWorkspaceColor(effectiveBg) ? '#0f172a' : '#ffffff';
+    setTabs((prev) =>
+      prev.map((tab) => ({
+        ...tab,
+        doc: {
+          ...tab.doc,
+          settings: {
+            ...tab.doc.settings,
+            backgroundColor: effectiveBg,
+            crosshairColor: nextCrosshair,
+          },
+        },
+      }))
+    );
+  }, []);
+
   useEffect(() => {
     applyThemeToDocument(resolvedTheme);
     if (uiShell !== 'studio') return;
-    const nextBg = STUDIO_CANVAS_BG[resolvedTheme];
+    // Model workspace color stays dark by default (#02060c) or keeps the user's custom color,
+    // independent of whether the UI shell is Light or Dark.
+    const nextBg = resolveModelWorkspaceBg(modelWorkspaceBg);
     const nextPaperBg = STUDIO_PAPER_BACKDROP[resolvedTheme];
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('--cm-canvas-bg', nextBg);
+    }
     setTabs((prev) =>
       prev.map((tab) =>
         tab.doc.settings.backgroundColor === nextBg &&
@@ -2315,7 +2369,7 @@ function CadMasterApp() {
             }
       )
     );
-  }, [resolvedTheme, uiShell]);
+  }, [resolvedTheme, uiShell, modelWorkspaceBg]);
   const [findBarOpen, setFindBarOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findMatchIndex, setFindMatchIndex] = useState(0);
@@ -4354,19 +4408,13 @@ function CadMasterApp() {
       return;
     }
 
-    const currentBg = (cur.settings.backgroundColor || '#000000').toLowerCase();
+    const currentBg = (cur.settings.backgroundColor || DEFAULT_MODEL_WORKSPACE_BG).toLowerCase();
     const curIdx = FASTVIEW_BG_CYCLE.findIndex((c) => c.toLowerCase() === currentBg);
     const nextBg = FASTVIEW_BG_CYCLE[(curIdx + 1) % FASTVIEW_BG_CYCLE.length];
-    updateDocument(
-      (prev) => ({
-        ...prev,
-        settings: { ...prev.settings, backgroundColor: nextBg },
-      }),
-      false
-    );
+    handleChangeModelWorkspaceBg(nextBg);
     const label = nextBg === '#f8fafc' ? 'White Paper' : nextBg === '#1e2430' ? 'Midnight Slate' : 'AutoCAD Black';
     appendLog(`Canvas background switched to ${label} (${nextBg}).`, 'info');
-  }, [appendLog, updateDocument]);
+  }, [appendLog, handleChangeModelWorkspaceBg, updateDocument]);
 
   const toggleWorkspaceMode = useCallback(() => {
     setWorkspaceMode((prev) => {
@@ -6782,11 +6830,31 @@ function CadMasterApp() {
       if (cmdId === 'LAYER') {
         setRightTab('layers');
         setShowRightPanels(true);
+        if (uiShell === 'studio') {
+          if (autoHideTimerRef.current !== null) {
+            window.clearTimeout(autoHideTimerRef.current);
+            autoHideTimerRef.current = null;
+          }
+          setActiveAutoHide(null);
+          setSelectedRightPanelId('panel_layers');
+          setRightAutoHideMode(false);
+          setStudioDockLayout((prev) => activateSingleRightPanel(prev, 'panel_layers'));
+        }
         return;
       }
       if (cmdId === 'PROPERTIES') {
         setRightTab('properties');
         setShowRightPanels(true);
+        if (uiShell === 'studio') {
+          if (autoHideTimerRef.current !== null) {
+            window.clearTimeout(autoHideTimerRef.current);
+            autoHideTimerRef.current = null;
+          }
+          setActiveAutoHide(null);
+          setSelectedRightPanelId('panel_properties');
+          setRightAutoHideMode(false);
+          setStudioDockLayout((prev) => activateSingleRightPanel(prev, 'panel_properties'));
+        }
         return;
       }
       if (cmdId === 'DIMSTYLE') {
@@ -11744,6 +11812,88 @@ function CadMasterApp() {
           return;
         }
         const upperTrim = trimmed.toUpperCase();
+        // AutoCAD-style panel & shortcut command aliases in Command Line
+        const panelAliasMap: Record<string, StudioDockItemId> = {
+          PANEL_LAYERS: 'panel_layers',
+          LAYERS: 'panel_layers',
+          PANEL_PROPERTIES: 'panel_properties',
+          PROP: 'panel_properties',
+          PR: 'panel_properties',
+          PANEL_BLOCKS: 'panel_blocks',
+          BLOCKS: 'panel_blocks',
+          DC: 'panel_blocks',
+          ADCENTER: 'panel_blocks',
+          PANEL_ACTIONS: 'panel_actions',
+          ACTIONS: 'panel_actions',
+          TP: 'panel_actions',
+          TOOLPALETTES: 'panel_actions',
+          PANEL_DRAWINGS: 'panel_drawings',
+          DRAWINGS: 'panel_drawings',
+          SSM: 'panel_drawings',
+          SHEETSET: 'panel_drawings',
+          PANEL_PLATFORM: 'panel_platform',
+          PLATFORM: 'panel_platform',
+          DOCS: 'panel_platform',
+          PANEL_COMMAND: 'panel_command',
+          CONSOLE: 'panel_command',
+        };
+        if (upperTrim in panelAliasMap) {
+          const targetPanel = panelAliasMap[upperTrim];
+          if (autoHideTimerRef.current !== null) {
+            window.clearTimeout(autoHideTimerRef.current);
+            autoHideTimerRef.current = null;
+          }
+          setActiveAutoHide(null);
+          const cur = studioDockLayoutRef.current.items[targetPanel];
+          const isExpanded = Boolean(cur && cur.visible && cur.dock === 'right' && !cur.autoHide);
+          if (isExpanded) {
+            setSelectedRightPanelId(null);
+            setRightAutoHideMode(false);
+            setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, targetPanel));
+          } else {
+            setSelectedRightPanelId(targetPanel);
+            setRightAutoHideMode(false);
+            setStudioDockLayout((prev) => activateSingleRightPanel(prev, targetPanel));
+          }
+          appendLog(`Toggled ${targetPanel.replace('panel_', '').toUpperCase()} panel.`, 'info');
+          return;
+        }
+        if (upperTrim === 'TOGGLE_AUTOHIDE' || upperTrim === 'AUTOHIDE') {
+          if (autoHideTimerRef.current !== null) {
+            window.clearTimeout(autoHideTimerRef.current);
+            autoHideTimerRef.current = null;
+          }
+          setActiveAutoHide(null);
+          const anyPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((pid) => {
+            const st = studioDockLayoutRef.current.items[pid];
+            return st && st.visible && st.dock === 'right' && !st.autoHide;
+          });
+          if (anyPinnedRight) {
+            const activeId =
+              RIGHT_STRIP_PANEL_ORDER.find((pid) => {
+                const st = studioDockLayoutRef.current.items[pid];
+                return st && st.visible && st.dock === 'right' && !st.autoHide;
+              }) ?? selectedRightPanelIdRef.current ?? 'panel_layers';
+            setSelectedRightPanelId(activeId);
+            setRightAutoHideMode(true);
+            setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, activeId));
+          } else {
+            const target = selectedRightPanelIdRef.current ?? 'panel_layers';
+            setSelectedRightPanelId(target);
+            setRightAutoHideMode(false);
+            setStudioDockLayout((prev) => activateSingleRightPanel(prev, target));
+          }
+          appendLog('Toggled right panel Auto-Hide mode.', 'info');
+          return;
+        }
+        if (upperTrim === 'SHORTCUTS' || upperTrim === 'KEYSHORTCUTS') {
+          setStudioShortcutsOpen(true);
+          return;
+        }
+        if (upperTrim === 'COMMANDLINE') {
+          setShowCommandLine((v) => !v);
+          return;
+        }
         // Handle pending workspace switch auto-prompt (e.g., CANT typed in Drafting)
         if (pendingWorkspaceSwitchCmdRef.current) {
           const pendingRaw = pendingWorkspaceSwitchCmdRef.current;
@@ -12844,6 +12994,78 @@ function CadMasterApp() {
         setShowCommandLine((v) => !v);
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && (e.key === '/' || e.key === '?')) {
+        e.preventDefault();
+        setStudioShortcutsOpen((v) => !v);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        if (autoHideTimerRef.current !== null) {
+          window.clearTimeout(autoHideTimerRef.current);
+          autoHideTimerRef.current = null;
+        }
+        setActiveAutoHide(null);
+        const anyPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((pid) => {
+          const st = studioDockLayoutRef.current.items[pid];
+          return st && st.visible && st.dock === 'right' && !st.autoHide;
+        });
+        if (anyPinnedRight) {
+          const activeId =
+            RIGHT_STRIP_PANEL_ORDER.find((pid) => {
+              const st = studioDockLayoutRef.current.items[pid];
+              return st && st.visible && st.dock === 'right' && !st.autoHide;
+            }) ?? selectedRightPanelIdRef.current ?? 'panel_layers';
+          setSelectedRightPanelId(activeId);
+          setRightAutoHideMode(true);
+          setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, activeId));
+        } else {
+          const target = selectedRightPanelIdRef.current ?? 'panel_layers';
+          setSelectedRightPanelId(target);
+          setRightAutoHideMode(false);
+          setStudioDockLayout((prev) => activateSingleRightPanel(prev, target));
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && ['1', '2', '3', '4', '5', '6', '7'].includes(e.key)) {
+        const panelMap: Record<string, StudioDockItemId> = {
+          '1': 'panel_properties',
+          '2': 'panel_blocks',
+          '3': 'panel_actions',
+          '4': 'panel_drawings',
+          '5': 'panel_platform',
+          '6': 'panel_command',
+          '7': 'panel_layers',
+        };
+        const panelId = panelMap[e.key];
+        if (panelId) {
+          e.preventDefault();
+          if (autoHideTimerRef.current !== null) {
+            window.clearTimeout(autoHideTimerRef.current);
+            autoHideTimerRef.current = null;
+          }
+          setActiveAutoHide(null);
+          const cur = studioDockLayoutRef.current.items[panelId];
+          const isExpanded = Boolean(cur && cur.visible && cur.dock === 'right' && !cur.autoHide);
+          if (isExpanded) {
+            setSelectedRightPanelId(null);
+            setRightAutoHideMode(false);
+            setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, panelId));
+          } else {
+            setSelectedRightPanelId(panelId);
+            setRightAutoHideMode(false);
+            setStudioDockLayout((prev) => activateSingleRightPanel(prev, panelId));
+          }
+          if (panelId === 'panel_layers') {
+            setRightTab('layers');
+            setShowRightPanels(true);
+          } else if (panelId === 'panel_properties') {
+            setRightTab('properties');
+            setShowRightPanels(true);
+          }
+          return;
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !inInput) {
         e.preventDefault();
         setSelectedIds(new Set(visibleEntities.map((ent) => ent.id)));
@@ -12996,13 +13218,89 @@ function CadMasterApp() {
             setStudioPaletteOpen((v) => !v);
             return;
           }
+          if (cmd === 'SHORTCUTS') {
+            e.preventDefault();
+            setStudioShortcutsOpen((v) => !v);
+            return;
+          }
           if (cmd === 'SAVE') {
             e.preventDefault();
             startCommand('SAVE');
             return;
           }
-          const isSingleKey = !e.ctrlKey && !e.metaKey && !e.altKey;
-          if (!inInput && (isSingleKey || e.altKey || e.shiftKey)) {
+          if (cmd === 'COMMANDLINE') {
+            e.preventDefault();
+            setShowCommandLine((v) => !v);
+            return;
+          }
+          if (cmd === 'CLEANSCREEN') {
+            e.preventDefault();
+            setCleanScreen((v) => !v);
+            return;
+          }
+          if (cmd === 'CIVIL_TOOLSPACE') {
+            e.preventDefault();
+            setCivilToolspaceOpen((v) => !v);
+            return;
+          }
+          if (cmd === 'PLAN_PROFILE') {
+            e.preventDefault();
+            setPlanProfileSplitOpen((v) => !v);
+            return;
+          }
+          if (cmd === 'TOGGLE_AUTOHIDE') {
+            e.preventDefault();
+            if (autoHideTimerRef.current !== null) {
+              window.clearTimeout(autoHideTimerRef.current);
+              autoHideTimerRef.current = null;
+            }
+            setActiveAutoHide(null);
+            const anyPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((pid) => {
+              const st = studioDockLayoutRef.current.items[pid];
+              return st && st.visible && st.dock === 'right' && !st.autoHide;
+            });
+            if (anyPinnedRight) {
+              const activeId =
+                RIGHT_STRIP_PANEL_ORDER.find((pid) => {
+                  const st = studioDockLayoutRef.current.items[pid];
+                  return st && st.visible && st.dock === 'right' && !st.autoHide;
+                }) ?? selectedRightPanelIdRef.current ?? 'panel_layers';
+              setSelectedRightPanelId(activeId);
+              setRightAutoHideMode(true);
+              setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, activeId));
+            } else {
+              const target = selectedRightPanelIdRef.current ?? 'panel_layers';
+              setSelectedRightPanelId(target);
+              setRightAutoHideMode(false);
+              setStudioDockLayout((prev) => activateSingleRightPanel(prev, target));
+            }
+            return;
+          }
+          if (cmd.startsWith('PANEL_')) {
+            const panelId = cmd.toLowerCase() as StudioDockItemId;
+            if (RIGHT_STRIP_PANEL_ORDER.includes(panelId)) {
+              e.preventDefault();
+              if (autoHideTimerRef.current !== null) {
+                window.clearTimeout(autoHideTimerRef.current);
+                autoHideTimerRef.current = null;
+              }
+              setActiveAutoHide(null);
+              const cur = studioDockLayoutRef.current.items[panelId];
+              const isExpanded = Boolean(cur && cur.visible && cur.dock === 'right' && !cur.autoHide);
+              if (isExpanded) {
+                setSelectedRightPanelId(null);
+                setRightAutoHideMode(false);
+                setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, panelId));
+              } else {
+                setSelectedRightPanelId(panelId);
+                setRightAutoHideMode(false);
+                setStudioDockLayout((prev) => activateSingleRightPanel(prev, panelId));
+              }
+              return;
+            }
+          }
+          const hasModifier = e.ctrlKey || e.metaKey || e.altKey;
+          if (!inInput || hasModifier) {
             e.preventDefault();
             startCommand(cmd as CadCommandId);
             return;
@@ -15803,11 +16101,15 @@ function CadMasterApp() {
       const cur = studioDockLayoutRef.current.items[itemId];
       if (cur && RIGHT_STRIP_PANEL_ORDER.includes(itemId)) {
         if (cur.autoHide || cur.dock !== 'right') {
-          // Turning Auto-Hide OFF pins strictly this single panel open
+          // Condition 3 -> Condition 2: Pin this single panel open
+          setSelectedRightPanelId(itemId);
+          setRightAutoHideMode(false);
           setStudioDockLayout((prev) => activateSingleRightPanel(prev, itemId));
           setActiveAutoHide(null);
         } else {
-          // Turning Auto-Hide ON keeps it open while cursor is inside, then smoothly slides shut on mouse leave
+          // Condition 2 -> Condition 3: Turn Auto-Hide ON; stays open while cursor inside, glides to tab on leave
+          setSelectedRightPanelId(itemId);
+          setRightAutoHideMode(true);
           setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, itemId));
           setActiveAutoHide({ id: itemId, pinnedOpen: false });
         }
@@ -15821,8 +16123,15 @@ function CadMasterApp() {
         window.clearTimeout(autoHideTimerRef.current);
         autoHideTimerRef.current = null;
       }
-      // Never expand a second panel on the right while a pinned right panel is open
+      // Condition 1, 2 & 3: In Auto-Hide mode, hovering expands ONLY the currently selected/active panel
       if (RIGHT_STRIP_PANEL_ORDER.includes(id)) {
+        if (
+          !rightAutoHideModeRef.current ||
+          !selectedRightPanelIdRef.current ||
+          id !== selectedRightPanelIdRef.current
+        ) {
+          return;
+        }
         const hasPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((pid) => {
           const st = studioDockLayoutRef.current.items[pid];
           return st && st.visible && st.dock === 'right' && !st.autoHide;
@@ -15859,6 +16168,8 @@ function CadMasterApp() {
       }
       setActiveAutoHide(null);
       if (RIGHT_STRIP_PANEL_ORDER.includes(id)) {
+        setSelectedRightPanelId(id);
+        setRightAutoHideMode(false);
         setStudioDockLayout((prev) => activateSingleRightPanel(prev, id));
         return;
       }
@@ -15880,18 +16191,44 @@ function CadMasterApp() {
         autoHideTimerRef.current = null;
       }
       setActiveAutoHide(null);
-      setStudioDockLayout((prev) => {
-        const cur = prev.items[id];
-        const isCurrentlyExpanded = Boolean(
-          cur && cur.visible && cur.dock === 'right' && !cur.autoHide
-        );
-        if (isCurrentlyExpanded) {
-          // Clicking the expanded panel icon smoothly collapses it
-          return setAllRightPanelsAutoHide(prev, true, id);
-        }
-        // Clicking any other/collapsed icon smoothly expands strictly that single panel
-        return activateSingleRightPanel(prev, id);
+      const cur = studioDockLayoutRef.current.items[id];
+      const isCurrentlyExpanded = Boolean(
+        cur && cur.visible && cur.dock === 'right' && !cur.autoHide
+      );
+      if (isCurrentlyExpanded) {
+        // Condition 2 -> Condition 1: Deselect active panel back to bare icon strip
+        setSelectedRightPanelId(null);
+        setRightAutoHideMode(false);
+        setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, id));
+        return;
+      }
+      // Condition 1 or 3 (or switching panel) -> Condition 2: Expand strictly this single panel
+      setSelectedRightPanelId(id);
+      setRightAutoHideMode(false);
+      setStudioDockLayout((prev) => activateSingleRightPanel(prev, id));
+    },
+    onRightStripCollapseToggle: () => {
+      if (autoHideTimerRef.current !== null) {
+        window.clearTimeout(autoHideTimerRef.current);
+        autoHideTimerRef.current = null;
+      }
+      setActiveAutoHide(null);
+      const pinnedId = RIGHT_STRIP_PANEL_ORDER.find((id) => {
+        const st = studioDockLayoutRef.current.items[id];
+        return st && st.visible && st.dock === 'right' && !st.autoHide;
       });
+      if (pinnedId) {
+        // Condition 2 -> Condition 3: Collapse expanded panel smoothly into vertical title tab (Auto-Hide ON)
+        setSelectedRightPanelId(pinnedId);
+        setRightAutoHideMode(true);
+        setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, pinnedId));
+        return;
+      }
+      // Condition 3 -> Condition 2: Expand selected auto-hide panel back out
+      const target = selectedRightPanelIdRef.current ?? 'panel_layers';
+      setSelectedRightPanelId(target);
+      setRightAutoHideMode(false);
+      setStudioDockLayout((prev) => activateSingleRightPanel(prev, target));
     },
     onToggleAutoHideAllRight: () => {
       if (autoHideTimerRef.current !== null) {
@@ -15899,28 +16236,42 @@ function CadMasterApp() {
         autoHideTimerRef.current = null;
       }
       setActiveAutoHide(null);
-      setStudioDockLayout((prev) => {
-        const anyPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((id) => {
-          const st = prev.items[id];
-          return st && st.visible && st.dock === 'right' && !st.autoHide;
-        });
-        if (anyPinnedRight) {
-          return setAllRightPanelsAutoHide(prev, true);
-        }
-        return activateSingleRightPanel(prev, 'panel_layers');
+      const pinnedId = RIGHT_STRIP_PANEL_ORDER.find((id) => {
+        const st = studioDockLayoutRef.current.items[id];
+        return st && st.visible && st.dock === 'right' && !st.autoHide;
       });
+      if (pinnedId) {
+        // Condition 2 -> Condition 3: Auto-Hide ON
+        setSelectedRightPanelId(pinnedId);
+        setRightAutoHideMode(true);
+        setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, pinnedId));
+        return;
+      }
+      // Condition 1 or 3 -> Condition 2: Pin open selected panel (or Layers if none selected)
+      const target = selectedRightPanelIdRef.current ?? 'panel_layers';
+      setSelectedRightPanelId(target);
+      setRightAutoHideMode(false);
+      setStudioDockLayout((prev) => activateSingleRightPanel(prev, target));
     },
     onClose: (itemId, groupItemIds) => {
-      setStudioDockLayout((prev) => {
-        const closed = closeDockGroup(
+      if (RIGHT_STRIP_PANEL_ORDER.includes(itemId)) {
+        if (autoHideTimerRef.current !== null) {
+          window.clearTimeout(autoHideTimerRef.current);
+          autoHideTimerRef.current = null;
+        }
+        // Closing a right panel always returns to Condition 1 (bare icon strip, no selection, no tab)
+        setActiveAutoHide(null);
+        setSelectedRightPanelId(null);
+        setRightAutoHideMode(false);
+        setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, itemId));
+        return;
+      }
+      setStudioDockLayout((prev) =>
+        closeDockGroup(
           prev,
           groupItemIds && groupItemIds.length > 1 ? groupItemIds : [itemId]
-        );
-        if (RIGHT_STRIP_PANEL_ORDER.includes(itemId)) {
-          return ensureOneRightPanelExpanded(closed, 'panel_layers', itemId);
-        }
-        return closed;
-      });
+        )
+      );
       setActiveAutoHide((prev) => (prev?.id === itemId ? null : prev));
     },
     onFocus: (itemId, groupItemIds) =>
@@ -16149,6 +16500,8 @@ function CadMasterApp() {
             onOpenShortcuts={() => setStudioShortcutsOpen(true)}
             onChangeWorkspace={handleChangeStudioWorkspace}
             onChangeTheme={handleChangeThemePref}
+            modelWorkspaceBg={modelWorkspaceBg}
+            onChangeModelWorkspaceBg={handleChangeModelWorkspaceBg}
             onOpenPalette={() => setStudioPaletteOpen(true)}
           />
           <StudioMenuBar
@@ -20137,6 +20490,8 @@ function CadMasterApp() {
               handlers={studioDockHandlers}
               activeDrag={studioDockDrag}
               activeAutoHide={activeAutoHide}
+              selectedRightPanelId={selectedRightPanelId}
+              rightAutoHideMode={rightAutoHideMode}
             />
             <StudioFloatingLayer
               layout={studioDockLayout}
@@ -20692,6 +21047,7 @@ function CadMasterApp() {
           onOpenSaveAs={() => setSaveFileDialogMode('save_as')}
           onOpenToolbars={() => openCustomizeToolbar('draw')}
           onOpenGuide={() => setActiveModal('tool_guide')}
+          onSaveModelWorkspaceBg={handleChangeModelWorkspaceBg}
         />
       )}
       {activeModal === 'templates' && (

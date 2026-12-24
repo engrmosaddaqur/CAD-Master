@@ -122,15 +122,22 @@ test('Studio and Viewer strips match video workflow with single active vertical 
     'utf8'
   );
 
+  const surfaceSource = readFileSync(
+    resolve(process.cwd(), 'src/components/studio/StudioDockSurface.tsx'),
+    'utf8'
+  );
   assert.equal(stripSource.includes('lucide-react'), false);
   assert.equal(stripSource.includes('data-panel-strip-toggle'), false);
-  assert.equal(stripSource.includes('CmPinOffIcon'), true);
-  assert.equal(stripSource.includes('data-panel-strip-collapse-btn'), true);
-  assert.equal(stripSource.includes('data-panel-autohide-toggle="right"'), true);
+  assert.equal(stripSource.includes('data-panel-autohide-toggle="right"'), false);
+  assert.equal(surfaceSource.includes('CmPinOffIcon'), true);
+  assert.equal(stripSource.includes('data-panel-strip-collapse-btn'), false);
   assert.equal(stripSource.includes('data-panel-strip-separator'), true);
+  assert.equal(stripSource.includes('data-right-panel-mode={panelMode}'), true);
+  assert.equal(stripSource.includes('!isNoneSelected'), true);
   assert.equal(lanesSource.includes('RightAutoHideTitleStrip'), false);
   assert.equal(lanesSource.includes('data-autohide-strip="right"'), false);
   assert.equal(lanesSource.includes('data-single-active-tab="right"'), true);
+  assert.equal(lanesSource.includes('isAutoHideCondition'), true);
   assert.equal(lanesSource.includes('cad-drawer-slide-out-right'), true);
   assert.equal(lanesSource.includes('cad-panel-rail-animate'), true);
   assert.equal(viewerSource.includes('lucide-react'), false);
@@ -138,7 +145,12 @@ test('Studio and Viewer strips match video workflow with single active vertical 
   assert.equal(viewerSource.includes('ViewerPinOffIcon'), true);
   assert.equal(viewerSource.includes('data-viewer-strip-collapse-btn'), true);
   assert.equal(viewerSource.includes('data-viewer-single-active-tab="right"'), true);
+  assert.equal(viewerSource.includes('data-viewer-panel-mode={viewerPanelMode}'), true);
+  assert.equal(viewerSource.includes("viewerPanelMode === 'autohide'"), true);
+  assert.equal(viewerSource.includes("viewerPanelMode !== 'none'"), true);
   assert.equal(viewerSource.includes('data-viewer-autohide-toggle="right"'), true);
   assert.equal(viewerSource.includes('data-viewer-strip-separator'), true);
+  assert.equal(stripSource.includes('id === effectiveSelectedId'), true);
+  assert.equal(viewerSource.includes('id !== viewerSelectedRightId'), true);
   assert.equal(viewerSource.includes('cad-panel-rail-animate'), true);
 });

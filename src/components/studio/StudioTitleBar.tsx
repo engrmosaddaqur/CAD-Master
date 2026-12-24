@@ -23,7 +23,12 @@ import {
   CmWinMinIcon,
 } from './StudioIcons';
 import type { StudioDrawingTab, StudioWorkspaceId } from './StudioHeader';
-import type { UiThemePreference } from '../../engine/uiTheme';
+import {
+  DEFAULT_MODEL_WORKSPACE_BG,
+  MODEL_WORKSPACE_BG_PRESETS,
+  resolveModelWorkspaceBg,
+  type UiThemePreference,
+} from '../../engine/uiTheme';
 import {
   QAT_CATALOG,
   createDefaultQatConfig,
@@ -57,6 +62,8 @@ interface StudioTitleBarProps {
   onOpenShortcuts?: () => void;
   onChangeWorkspace: (ws: StudioWorkspaceId) => void;
   onChangeTheme: (pref: UiThemePreference) => void;
+  modelWorkspaceBg?: string | null;
+  onChangeModelWorkspaceBg?: (hex: string | null) => void;
   onOpenPalette: () => void;
 }
 
@@ -90,6 +97,8 @@ export const StudioTitleBar: React.FC<StudioTitleBarProps> = ({
   onOpenShortcuts,
   onChangeWorkspace,
   onChangeTheme,
+  modelWorkspaceBg = null,
+  onChangeModelWorkspaceBg,
   onOpenPalette,
 }) => {
   const [themeOpen, setThemeOpen] = useState(false);
@@ -366,7 +375,10 @@ export const StudioTitleBar: React.FC<StudioTitleBarProps> = ({
           </button>
 
           {themeOpen && (
-            <div className="cad-anim-menu absolute right-0 top-full mt-1.5 w-40 rounded-lg border border-[var(--cm-border-strong)] bg-[var(--cm-surface-solid)] shadow-lg p-1 z-[130]">
+            <div className="cad-anim-menu absolute right-0 top-full mt-1.5 w-60 rounded-lg border border-[var(--cm-border-strong)] bg-[var(--cm-surface-solid)] shadow-lg p-1.5 z-[130]">
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--cm-text-subtle)]">
+                Interface Theme
+              </div>
               {(
                 [
                   { id: 'dark', label: 'Dark Blueprint', icon: <CmMoonIcon size={13} /> },
@@ -379,7 +391,6 @@ export const StudioTitleBar: React.FC<StudioTitleBarProps> = ({
                   type="button"
                   onClick={() => {
                     onChangeTheme(opt.id);
-                    setThemeOpen(false);
                   }}
                   className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[11.5px] transition-colors ${
                     themePref === opt.id
@@ -389,8 +400,71 @@ export const StudioTitleBar: React.FC<StudioTitleBarProps> = ({
                 >
                   {opt.icon}
                   <span>{opt.label}</span>
+                  {themePref === opt.id && <CmCheckIcon size={11} className="ml-auto" />}
                 </button>
               ))}
+
+              {onChangeModelWorkspaceBg && (() => {
+                const activeBg = resolveModelWorkspaceBg(modelWorkspaceBg);
+                const isDefaultDark = activeBg === DEFAULT_MODEL_WORKSPACE_BG;
+                return (
+                  <>
+                    <div className="h-px bg-[var(--cm-border)] my-1.5" />
+                    <div className="px-2 pb-1 flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--cm-text-subtle)]">
+                        Model Workspace Color
+                      </span>
+                      {!isDefaultDark && (
+                        <button
+                          type="button"
+                          onClick={() => onChangeModelWorkspaceBg(null)}
+                          className="text-[10px] text-[var(--cm-cyan)] hover:underline"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    <div className="px-2 py-1 flex items-center gap-1.5">
+                      {MODEL_WORKSPACE_BG_PRESETS.map((preset) => {
+                        const selected = activeBg === preset.color;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            data-model-bg-preset={preset.id}
+                            title={`${preset.label} (${preset.color})`}
+                            aria-label={preset.label}
+                            aria-pressed={selected}
+                            onClick={() => onChangeModelWorkspaceBg(preset.id === 'obsidian' ? null : preset.color)}
+                            style={{ backgroundColor: preset.color }}
+                            className={`w-6 h-6 rounded-md border transition-transform hover:scale-105 ${
+                              selected
+                                ? 'border-[var(--cm-cyan)] ring-2 ring-[var(--cm-cyan)]/40'
+                                : 'border-[var(--cm-border-strong)]'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                    <label className="mt-1 px-2 py-1.5 rounded-md bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] flex items-center justify-between gap-2 cursor-pointer hover:border-[var(--cm-accent)]">
+                      <span className="text-[11px] text-[var(--cm-text-muted)]">Custom Color</span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="font-mono-cad text-[10.5px] uppercase text-[var(--cm-text)]">
+                          {activeBg}
+                        </span>
+                        <input
+                          type="color"
+                          data-model-bg-picker="studio"
+                          aria-label="Custom Model Workspace Color"
+                          value={activeBg}
+                          onChange={(e) => onChangeModelWorkspaceBg(e.target.value)}
+                          className="w-5 h-5 p-0 border-0 bg-transparent rounded cursor-pointer"
+                        />
+                      </span>
+                    </label>
+                  </>
+                );
+              })()}
             </div>
           )}
         </div>
