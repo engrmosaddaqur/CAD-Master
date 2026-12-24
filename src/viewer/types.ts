@@ -38,6 +38,7 @@ export type ViewerEntity =
       readonly p1: ViewerPoint;
       readonly p2: ViewerPoint;
       readonly dashed?: boolean;
+      readonly excludeFromBBox?: boolean;
     }
   | {
       readonly id: string;
@@ -47,6 +48,10 @@ export type ViewerEntity =
       readonly points: readonly ViewerPoint[];
       readonly closed: boolean;
       readonly dashed?: boolean;
+      readonly fillColor?: string;
+      readonly fillAlpha?: number;
+      readonly holes?: readonly (readonly ViewerPoint[])[];
+      readonly excludeFromBBox?: boolean;
     }
   | {
       readonly id: string;

@@ -26,6 +26,7 @@ export interface ViewerRenderState {
   activeMeasurePoints: readonly ViewerPoint[];
   cursorWorld: ViewerPoint | null;
   measurements: readonly ViewerMeasurement[];
+  backdrop?: 'dark' | 'light';
 }
 
 export function worldToScreen(
@@ -74,9 +75,27 @@ export function computeZoomExtentsCamera(
   };
 }
 
-function resolveStrokeColor(rawColor: string | undefined, layerColor: string): string {
-  const col = (rawColor || layerColor || '#cbd5e1').trim();
+function resolveStrokeColor(
+  rawColor: string | undefined,
+  layerColor: string,
+  backdrop: 'dark' | 'light'
+): string {
+  const col = (rawColor || layerColor || (backdrop === 'light' ? '#0f172a' : '#cbd5e1')).trim();
   const low = col.toLowerCase();
+  if (backdrop === 'light') {
+    // Invert white / near-white CAD ACI-7 strokes so blueprints stay crisp on white paper
+    if (
+      low === '#ffffff' ||
+      low === '#fff' ||
+      low === 'white' ||
+      low === '#f8fafc' ||
+      low === '#e2e8f0'
+    ) {
+      return '#0f172a';
+    }
+    if (low === '#cbd5e1') return '#334155';
+    return col;
+  }
   // Ensure pure black AutoCAD strokes remain crisp on the modern dark viewer canvas
   if (low === '#000000' || low === '#000' || low === 'black') {
     return '#e2e8f0';
@@ -88,7 +107,8 @@ function drawAdaptiveGrid(
   ctx: CanvasRenderingContext2D,
   camera: ViewerCamera,
   w: number,
-  h: number
+  h: number,
+  backdrop: 'dark' | 'light'
 ): void {
   const targetPx = 64;
   const rawStep = targetPx / Math.max(1e-6, camera.zoom);
@@ -105,7 +125,8 @@ function drawAdaptiveGrid(
 
   ctx.save();
   ctx.lineWidth = 1;
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+  ctx.strokeStyle =
+    backdrop === 'light' ? 'rgba(15, 23, 42, 0.08)' : 'rgba(148, 163, 184, 0.08)';
   ctx.beginPath();
 
   const maxLines = 140;
@@ -126,14 +147,16 @@ function drawAdaptiveGrid(
   // Origin axes (subtle CAD Master teal/indigo hairlines)
   const origin = worldToScreen({ x: 0, y: 0 }, camera, w, h);
   if (origin.y >= 0 && origin.y <= h) {
-    ctx.strokeStyle = 'rgba(45, 212, 191, 0.25)';
+    ctx.strokeStyle =
+      backdrop === 'light' ? 'rgba(13, 148, 136, 0.35)' : 'rgba(45, 212, 191, 0.25)';
     ctx.beginPath();
     ctx.moveTo(0, Math.round(origin.y) + 0.5);
     ctx.lineTo(w, Math.round(origin.y) + 0.5);
     ctx.stroke();
   }
   if (origin.x >= 0 && origin.x <= w) {
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+    ctx.strokeStyle =
+      backdrop === 'light' ? 'rgba(2, 132, 199, 0.35)' : 'rgba(56, 189, 248, 0.25)';
     ctx.beginPath();
     ctx.moveTo(Math.round(origin.x) + 0.5, 0);
     ctx.lineTo(Math.round(origin.x) + 0.5, h);
@@ -147,7 +170,8 @@ function drawBadge(
   x: number,
   y: number,
   text: string,
-  accent: string
+  accent: string,
+  backdrop: 'dark' | 'light' = 'dark'
 ): void {
   ctx.save();
   ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
@@ -158,7 +182,7 @@ function drawBadge(
   const bx = x - boxW * 0.5;
   const by = y - boxH * 0.5;
 
-  ctx.fillStyle = 'rgba(11, 17, 26, 0.92)';
+  ctx.fillStyle = backdrop === 'light' ? 'rgba(255, 255, 255, 0.94)' : 'rgba(11, 17, 26, 0.92)';
   ctx.strokeStyle = accent;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -166,7 +190,7 @@ function drawBadge(
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = backdrop === 'light' ? '#0f172a' : '#f8fafc';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, x, y + 0.5);
@@ -180,11 +204,12 @@ function drawMeasurement(
   w: number,
   h: number,
   units: string,
-  preview = false
+  preview = false,
+  backdrop: 'dark' | 'light' = 'dark'
 ): void {
   if (m.points.length < 2) return;
   const screenPts = m.points.map((p) => worldToScreen(p, camera, w, h));
-  const accent = m.kind === 'area' ? '#2dd4bf' : '#38bdf8';
+  const accent = m.kind === 'area' ? (backdrop === 'light' ? '#0d9488' : '#2dd4bf') : (backdrop === 'light' ? '#0284c7' : '#38bdf8');
 
   ctx.save();
   if (m.kind === 'area' && screenPts.length >= 3) {
@@ -208,7 +233,7 @@ function drawMeasurement(
 
   // Vertices
   for (const sp of screenPts) {
-    ctx.fillStyle = '#0b111a';
+    ctx.fillStyle = backdrop === 'light' ? '#f8fafc' : '#0b111a';
     ctx.strokeStyle = accent;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -221,11 +246,11 @@ function drawMeasurement(
   if (m.kind === 'distance') {
     const mid = screenPts[screenPts.length - 1];
     const prev = screenPts[screenPts.length - 2];
-    drawBadge(ctx, (mid.x + prev.x) * 0.5, (mid.y + prev.y) * 0.5 - 16, formatLength(m.totalLength, units), accent);
+    drawBadge(ctx, (mid.x + prev.x) * 0.5, (mid.y + prev.y) * 0.5 - 16, formatLength(m.totalLength, units), accent, backdrop);
   } else if (screenPts.length >= 3) {
     const cx = screenPts.reduce((s, p) => s + p.x, 0) / screenPts.length;
     const cy = screenPts.reduce((s, p) => s + p.y, 0) / screenPts.length;
-    drawBadge(ctx, cx, cy, formatArea(m.area, units), accent);
+    drawBadge(ctx, cx, cy, formatArea(m.area, units), accent, backdrop);
   }
   ctx.restore();
 }
@@ -235,7 +260,8 @@ function drawSnapMarker(
   snap: ViewerSnapResult,
   camera: ViewerCamera,
   w: number,
-  h: number
+  h: number,
+  backdrop: 'dark' | 'light' = 'dark'
 ): void {
   const sp = worldToScreen(snap.point, camera, w, h);
   ctx.save();
@@ -244,7 +270,7 @@ function drawSnapMarker(
   if (snap.kind === 'endpoint') {
     ctx.strokeStyle = '#10b981';
     ctx.strokeRect(sp.x - 6, sp.y - 6, 12, 12);
-    drawBadge(ctx, sp.x, sp.y - 20, 'Endpoint', '#10b981');
+    drawBadge(ctx, sp.x, sp.y - 20, 'Endpoint', '#10b981', backdrop);
   } else if (snap.kind === 'midpoint') {
     ctx.strokeStyle = '#f59e0b';
     ctx.beginPath();
@@ -253,7 +279,7 @@ function drawSnapMarker(
     ctx.lineTo(sp.x - 7, sp.y + 6);
     ctx.closePath();
     ctx.stroke();
-    drawBadge(ctx, sp.x, sp.y - 20, 'Midpoint', '#f59e0b');
+    drawBadge(ctx, sp.x, sp.y - 20, 'Midpoint', '#f59e0b', backdrop);
   } else {
     ctx.strokeStyle = '#38bdf8';
     ctx.beginPath();
@@ -263,7 +289,7 @@ function drawSnapMarker(
     ctx.beginPath();
     ctx.arc(sp.x, sp.y, 1.8, 0, Math.PI * 2);
     ctx.fill();
-    drawBadge(ctx, sp.x, sp.y - 20, 'Center', '#38bdf8');
+    drawBadge(ctx, sp.x, sp.y - 20, 'Center', '#38bdf8', backdrop);
   }
   ctx.restore();
 }
@@ -279,6 +305,7 @@ export function renderViewerScene(
   const w = Math.max(1, Math.floor(rect.width));
   const h = Math.max(1, Math.floor(rect.height));
   const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const backdrop: 'dark' | 'light' = state.backdrop || 'dark';
 
   if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
     canvas.width = Math.floor(w * dpr);
@@ -289,10 +316,10 @@ export function renderViewerScene(
   if (!ctx) return;
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#0b0f17';
+  ctx.fillStyle = backdrop === 'light' ? '#f8fafc' : '#0b0f17';
   ctx.fillRect(0, 0, w, h);
 
-  drawAdaptiveGrid(ctx, state.camera, w, h);
+  drawAdaptiveGrid(ctx, state.camera, w, h, backdrop);
 
   const layerColorMap = new Map<string, string>();
   for (const l of state.doc.layers) {
@@ -308,7 +335,11 @@ export function renderViewerScene(
     const ent = state.doc.entities[i];
     if (!state.visibleLayerIds.has(ent.layerId)) continue;
 
-    const stroke = resolveStrokeColor(ent.color, layerColorMap.get(ent.layerId) || '#cbd5e1');
+    const stroke = resolveStrokeColor(
+      ent.color,
+      layerColorMap.get(ent.layerId) || (backdrop === 'light' ? '#0f172a' : '#cbd5e1'),
+      backdrop
+    );
     ctx.strokeStyle = stroke;
     ctx.fillStyle = stroke;
     ctx.lineWidth = 1.25;
@@ -326,6 +357,21 @@ export function renderViewerScene(
       ctx.stroke();
     } else if (ent.type === 'polyline') {
       if (ent.points.length < 2) continue;
+      // Fast viewport bounding-box culling for polylines & hatches
+      let minSx = Infinity;
+      let maxSx = -Infinity;
+      let minSy = Infinity;
+      let maxSy = -Infinity;
+      for (let j = 0; j < ent.points.length; j++) {
+        const sx = w * 0.5 + (ent.points[j].x - cam.centerX) * cam.zoom;
+        const sy = h * 0.5 - (ent.points[j].y - cam.centerY) * cam.zoom;
+        if (sx < minSx) minSx = sx;
+        if (sx > maxSx) maxSx = sx;
+        if (sy < minSy) minSy = sy;
+        if (sy > maxSy) maxSy = sy;
+      }
+      if (maxSx < -20 || minSx > w + 20 || maxSy < -20 || minSy > h + 20) continue;
+
       ctx.beginPath();
       const first = worldToScreen(ent.points[0], cam, w, h);
       ctx.moveTo(first.x, first.y);
@@ -334,6 +380,31 @@ export function renderViewerScene(
         ctx.lineTo(sp.x, sp.y);
       }
       if (ent.closed) ctx.closePath();
+
+      if (ent.holes && ent.holes.length > 0) {
+        for (const hole of ent.holes) {
+          if (hole.length < 3) continue;
+          const hFirst = worldToScreen(hole[0], cam, w, h);
+          ctx.moveTo(hFirst.x, hFirst.y);
+          for (let j = 1; j < hole.length; j++) {
+            const hsp = worldToScreen(hole[j], cam, w, h);
+            ctx.lineTo(hsp.x, hsp.y);
+          }
+          ctx.closePath();
+        }
+      }
+
+      if (ent.fillColor && ent.closed) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0.04, Math.min(0.85, ent.fillAlpha ?? 0.16));
+        ctx.fillStyle = resolveStrokeColor(
+          ent.fillColor,
+          layerColorMap.get(ent.layerId) || stroke,
+          backdrop
+        );
+        ctx.fill(ent.holes && ent.holes.length > 0 ? 'evenodd' : 'nonzero');
+        ctx.restore();
+      }
       ctx.stroke();
     } else if (ent.type === 'circle') {
       const c = worldToScreen(ent.center, cam, w, h);
@@ -364,17 +435,23 @@ export function renderViewerScene(
       const pxHeight = ent.height * cam.zoom;
       if (pxHeight < 4.5) continue;
       const sp = worldToScreen(ent.position, cam, w, h);
-      if (sp.x < -120 || sp.x > w + 120 || sp.y < -40 || sp.y > h + 40) continue;
+      if (sp.x < -160 || sp.x > w + 160 || sp.y < -80 || sp.y > h + 80) continue;
+      const fontSize = Math.min(72, Math.max(8, pxHeight));
+      const lines = ent.content.split(/\r?\n/);
       ctx.save();
       ctx.setLineDash([]);
       ctx.translate(sp.x, sp.y);
       ctx.rotate(-ent.rotation);
-      ctx.font = `500 ${Math.min(72, Math.max(8, pxHeight))}px "Plus Jakarta Sans", ui-sans-serif, sans-serif`;
+      ctx.font = `500 ${fontSize}px "Plus Jakarta Sans", ui-sans-serif, sans-serif`;
       ctx.textBaseline = 'bottom';
-      ctx.fillText(ent.content, 0, 0);
+      const lineStep = fontSize * 1.25;
+      for (let li = 0; li < lines.length; li++) {
+        ctx.fillText(lines[li], 0, li * lineStep);
+      }
       ctx.restore();
     } else if (ent.type === 'point') {
       const sp = worldToScreen(ent.position, cam, w, h);
+      if (sp.x < -10 || sp.x > w + 10 || sp.y < -10 || sp.y > h + 10) continue;
       ctx.setLineDash([]);
       ctx.beginPath();
       ctx.arc(sp.x, sp.y, 2.2, 0, Math.PI * 2);
@@ -385,7 +462,7 @@ export function renderViewerScene(
 
   // Saved measurements
   for (const m of state.measurements) {
-    drawMeasurement(ctx, m, cam, w, h, state.doc.units, false);
+    drawMeasurement(ctx, m, cam, w, h, state.doc.units, false, backdrop);
   }
 
   // Active rubber-band measurement preview
@@ -398,11 +475,11 @@ export function renderViewerScene(
       state.activeMeasureKind === 'distance'
         ? computeDistanceMeasurement(pts, 'preview')
         : computeAreaMeasurement(pts, 'preview');
-    drawMeasurement(ctx, m, cam, w, h, state.doc.units, true);
+    drawMeasurement(ctx, m, cam, w, h, state.doc.units, true, backdrop);
   }
 
   // Live OSNAP marker
   if (state.snapResult) {
-    drawSnapMarker(ctx, state.snapResult, cam, w, h);
+    drawSnapMarker(ctx, state.snapResult, cam, w, h, backdrop);
   }
 }

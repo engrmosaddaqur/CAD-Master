@@ -466,6 +466,7 @@ import {
   getMaxZIndex,
   groupPanelAsTab,
   loadCustomDockLayouts,
+  STUDIO_DOCK_STORAGE_KEY,
   loadStudioDockLayout,
   moveDockGroup,
   moveDockItem,
@@ -496,6 +497,14 @@ import { StudioLayoutsModal } from './components/studio/StudioLayoutsModal';
 import { StudioShortcutsModal } from './components/studio/StudioShortcutsModal';
 import { StudioUnsavedDialog } from './components/studio/StudioUnsavedDialog';
 import { StudioRecoveryModal } from './components/studio/StudioRecoveryModal';
+import { OpenSourceAcknowledgementsModal } from './components/studio/OpenSourceAcknowledgementsModal';
+import {
+  RIGHT_STRIP_PANEL_ORDER,
+  activateSingleRightPanel,
+  applyRightStripLayout,
+  ensureOneRightPanelExpanded,
+  setAllRightPanelsAutoHide,
+} from './components/studio/StudioRightPanelStrip';
 import {
   StudioImportExportModal,
   type UnifiedExchangeFormat,
@@ -2125,6 +2134,7 @@ function CadMasterApp() {
   const [studioLayoutsOpen, setStudioLayoutsOpen] = useState(false);
   const [studioShortcutsOpen, setStudioShortcutsOpen] = useState(false);
   const [studioRecoveryOpen, setStudioRecoveryOpen] = useState(false);
+  const [studioAcksOpen, setStudioAcksOpen] = useState(false);
   const [studioImportExportMode, setStudioImportExportMode] = useState<'import' | 'export' | null>(null);
   const [uiPrefs, setUiPrefs] = useState<UiPreferencesState>(() => loadUiPreferences());
   const customShortcutsRef = useRef<CustomShortcutEntry[]>(loadCustomShortcuts());
@@ -2173,9 +2183,15 @@ function CadMasterApp() {
     y: number;
     label: string;
   } | null>(null);
-  const [studioDockLayout, setStudioDockLayout] = useState<StudioDockLayoutState>(() =>
-    loadStudioDockLayout()
-  );
+  const [studioDockLayout, setStudioDockLayout] = useState<StudioDockLayoutState>(() => {
+    try {
+      const hasSaved = typeof window !== 'undefined' && Boolean(window.localStorage.getItem(STUDIO_DOCK_STORAGE_KEY));
+      const base = loadStudioDockLayout();
+      return ensureOneRightPanelExpanded(hasSaved ? base : applyRightStripLayout(base));
+    } catch {
+      return ensureOneRightPanelExpanded(applyRightStripLayout(loadStudioDockLayout()));
+    }
+  });
   const studioDockLayoutRef = useRef<StudioDockLayoutState>(studioDockLayout);
   useEffect(() => {
     studioDockLayoutRef.current = studioDockLayout;
@@ -15784,6 +15800,19 @@ function CadMasterApp() {
         window.clearTimeout(autoHideTimerRef.current);
         autoHideTimerRef.current = null;
       }
+      const cur = studioDockLayoutRef.current.items[itemId];
+      if (cur && RIGHT_STRIP_PANEL_ORDER.includes(itemId)) {
+        if (cur.autoHide || cur.dock !== 'right') {
+          // Turning Auto-Hide OFF pins strictly this single panel open
+          setStudioDockLayout((prev) => activateSingleRightPanel(prev, itemId));
+          setActiveAutoHide(null);
+        } else {
+          // Turning Auto-Hide ON keeps it open while cursor is inside, then smoothly slides shut on mouse leave
+          setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, itemId));
+          setActiveAutoHide({ id: itemId, pinnedOpen: false });
+        }
+        return;
+      }
       setStudioDockLayout((prev) => toggleDockAutoHide(prev, itemId));
       setActiveAutoHide((prev) => (prev?.id === itemId ? null : prev));
     },
@@ -15791,6 +15820,14 @@ function CadMasterApp() {
       if (autoHideTimerRef.current !== null) {
         window.clearTimeout(autoHideTimerRef.current);
         autoHideTimerRef.current = null;
+      }
+      // Never expand a second panel on the right while a pinned right panel is open
+      if (RIGHT_STRIP_PANEL_ORDER.includes(id)) {
+        const hasPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((pid) => {
+          const st = studioDockLayoutRef.current.items[pid];
+          return st && st.visible && st.dock === 'right' && !st.autoHide;
+        });
+        if (hasPinnedRight) return;
       }
       setActiveAutoHide((prev) => {
         if (prev?.id === id) return prev;
@@ -15820,6 +15857,11 @@ function CadMasterApp() {
         window.clearTimeout(autoHideTimerRef.current);
         autoHideTimerRef.current = null;
       }
+      setActiveAutoHide(null);
+      if (RIGHT_STRIP_PANEL_ORDER.includes(id)) {
+        setStudioDockLayout((prev) => activateSingleRightPanel(prev, id));
+        return;
+      }
       setActiveAutoHide((prev) => {
         if (prev?.id === id && prev.pinnedOpen) return null;
         return { id, pinnedOpen: true };
@@ -15832,13 +15874,53 @@ function CadMasterApp() {
       }
       setActiveAutoHide(null);
     },
+    onRightStripClick: (id) => {
+      if (autoHideTimerRef.current !== null) {
+        window.clearTimeout(autoHideTimerRef.current);
+        autoHideTimerRef.current = null;
+      }
+      setActiveAutoHide(null);
+      setStudioDockLayout((prev) => {
+        const cur = prev.items[id];
+        const isCurrentlyExpanded = Boolean(
+          cur && cur.visible && cur.dock === 'right' && !cur.autoHide
+        );
+        if (isCurrentlyExpanded) {
+          // Clicking the expanded panel icon smoothly collapses it
+          return setAllRightPanelsAutoHide(prev, true, id);
+        }
+        // Clicking any other/collapsed icon smoothly expands strictly that single panel
+        return activateSingleRightPanel(prev, id);
+      });
+    },
+    onToggleAutoHideAllRight: () => {
+      if (autoHideTimerRef.current !== null) {
+        window.clearTimeout(autoHideTimerRef.current);
+        autoHideTimerRef.current = null;
+      }
+      setActiveAutoHide(null);
+      setStudioDockLayout((prev) => {
+        const anyPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((id) => {
+          const st = prev.items[id];
+          return st && st.visible && st.dock === 'right' && !st.autoHide;
+        });
+        if (anyPinnedRight) {
+          return setAllRightPanelsAutoHide(prev, true);
+        }
+        return activateSingleRightPanel(prev, 'panel_layers');
+      });
+    },
     onClose: (itemId, groupItemIds) => {
-      setStudioDockLayout((prev) =>
-        closeDockGroup(
+      setStudioDockLayout((prev) => {
+        const closed = closeDockGroup(
           prev,
           groupItemIds && groupItemIds.length > 1 ? groupItemIds : [itemId]
-        )
-      );
+        );
+        if (RIGHT_STRIP_PANEL_ORDER.includes(itemId)) {
+          return ensureOneRightPanelExpanded(closed, 'panel_layers', itemId);
+        }
+        return closed;
+      });
       setActiveAutoHide((prev) => (prev?.id === itemId ? null : prev));
     },
     onFocus: (itemId, groupItemIds) =>
@@ -16157,6 +16239,7 @@ function CadMasterApp() {
             onOpenHelpCenter={() => setActiveModal('tool_guide')}
             onOpenTutorials={() => setActiveModal('tool_guide')}
             onOpenAbout={() => setActiveModal('about')}
+            onOpenAcknowledgements={() => setStudioAcksOpen(true)}
             onOpenPhase1Viewer={() => setViewerOnlyMode(true)}
             onSwitchClassicShell={() => handleChangeUiShell('classic')}
           />
@@ -20729,6 +20812,10 @@ function CadMasterApp() {
           showSaveToast(`Restored "${label}".`, 'success');
           appendLog(`RECOVERY: Restored snapshot "${label}".`, 'info');
         }}
+      />
+      <OpenSourceAcknowledgementsModal
+        open={studioAcksOpen}
+        onClose={() => setStudioAcksOpen(false)}
       />
       <StudioImportExportModal
         open={studioImportExportMode !== null}

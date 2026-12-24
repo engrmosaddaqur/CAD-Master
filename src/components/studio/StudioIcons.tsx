@@ -768,4 +768,35 @@ export const CmHardDriveIcon: React.FC<IconProps> = (p) => (
   </Base>
 );
 
+export const CmMoreDotsIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+export const CmChevronsLeftIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M11.5 7L6.5 12L11.5 17" />
+    <path d="M17.5 7L12.5 12L17.5 17" />
+  </Base>
+);
+
+export const CmChevronsRightIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M6.5 7L11.5 12L6.5 17" />
+    <path d="M12.5 7L17.5 12L12.5 17" />
+  </Base>
+);
+
+export const CmPinOffIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M3.5 3.5L20.5 20.5" />
+    <path d="M9 4.5H15L14 10L16.3 12" />
+    <path d="M9.6 10.2L6.5 13H13.2" />
+    <path d="M12 13V20" />
+  </Base>
+);
+
 

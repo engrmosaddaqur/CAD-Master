@@ -1,10 +1,13 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { ViewerPanelDock, ViewerPanelState } from './viewerLayout';
 import {
   ViewerCloseIcon,
   ViewerDockLeftIcon,
   ViewerDockRightIcon,
   ViewerFloatIcon,
+  ViewerMoreDotsIcon,
+  ViewerPinIcon,
+  ViewerPinOffIcon,
 } from './ViewerIcons';
 
 interface ViewerDockPanelProps {
@@ -12,6 +15,7 @@ interface ViewerDockPanelProps {
   icon: React.ReactNode;
   badgeText?: string;
   onDockChange: (dock: ViewerPanelDock) => void;
+  onToggleAutoHide?: () => void;
   onClose: () => void;
   onMoveFloat: (x: number, y: number) => void;
   onFocus: () => void;
@@ -19,18 +23,22 @@ interface ViewerDockPanelProps {
 }
 
 /**
- * Reusable dockable / floatable / closable panel frame for the CAD Master Windows UI.
+ * Reusable dockable / floatable / auto-hide panel frame matching the sleek
+ * right-side vertical icon strip header chrome ([Title] [Pin] [⋯] [×]).
  */
 export const ViewerDockPanel: React.FC<ViewerDockPanelProps> = ({
   panel,
   icon,
   badgeText,
   onDockChange,
+  onToggleAutoHide,
   onClose,
   onMoveFloat,
   onFocus,
   children,
 }) => {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -39,6 +47,18 @@ export const ViewerDockPanel: React.FC<ViewerDockPanelProps> = ({
   } | null>(null);
 
   const isFloat = panel.dock === 'float';
+  const isPinned = !panel.autoHide;
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [menuOpen]);
 
   const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isFloat) return;
@@ -68,13 +88,6 @@ export const ViewerDockPanel: React.FC<ViewerDockPanelProps> = ({
     dragRef.current = null;
   };
 
-  const headerBtnCls = (active: boolean) =>
-    `w-5 h-5 rounded flex items-center justify-center transition-colors ${
-      active
-        ? 'bg-teal-500/20 text-teal-300'
-        : 'text-slate-500 hover:text-slate-200 hover:bg-slate-800'
-    }`;
-
   return (
     <section
       aria-label={`${panel.title} panel`}
@@ -101,58 +114,129 @@ export const ViewerDockPanel: React.FC<ViewerDockPanelProps> = ({
         onPointerMove={handleHeaderPointerMove}
         onPointerUp={handleHeaderPointerUp}
         onPointerCancel={handleHeaderPointerUp}
-        className={`h-8 px-2.5 flex items-center justify-between gap-2 bg-[#131c2b] border-b border-slate-800 shrink-0 ${
+        className={`h-9 px-2.5 flex items-center justify-between gap-2 bg-[#131c2b] border-b border-slate-800 shrink-0 ${
           isFloat ? 'cursor-move' : ''
         }`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-teal-300">{icon}</span>
-          <h2 className="text-[12px] font-semibold text-slate-100 truncate">
-            {panel.title}
-          </h2>
-          {badgeText && (
-            <span className="text-[10.5px] font-mono tabular-nums text-slate-500 shrink-0">
-              {badgeText}
-            </span>
-          )}
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-[#0f1622] border border-slate-700/70 text-[12px] font-semibold text-slate-100 truncate">
+            <span className="text-sky-400 shrink-0">{icon}</span>
+            <span className="truncate">{panel.title}</span>
+            {badgeText && (
+              <span className="text-[10.5px] font-mono tabular-nums text-slate-400 shrink-0">
+                {badgeText}
+              </span>
+            )}
+          </span>
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
-          <button
-            type="button"
-            title="Dock left"
-            aria-label={`Dock ${panel.title} left`}
-            onClick={() => onDockChange('left')}
-            className={headerBtnCls(panel.dock === 'left')}
-          >
-            <ViewerDockLeftIcon size={12} />
-          </button>
-          <button
-            type="button"
-            title="Dock right"
-            aria-label={`Dock ${panel.title} right`}
-            onClick={() => onDockChange('right')}
-            className={headerBtnCls(panel.dock === 'right')}
-          >
-            <ViewerDockRightIcon size={12} />
-          </button>
-          <button
-            type="button"
-            title={isFloat ? 'Floating (drag header to move)' : 'Float panel'}
-            aria-label={`Float ${panel.title}`}
-            onClick={() => onDockChange('float')}
-            className={headerBtnCls(isFloat)}
-          >
-            <ViewerFloatIcon size={12} />
-          </button>
+          {!isFloat && onToggleAutoHide && (
+            <button
+              type="button"
+              title={
+                isPinned
+                  ? 'Auto-Hide: OFF — Click to turn on Auto-Hide'
+                  : 'Auto-Hide: ON — Click to pin panel open'
+              }
+              aria-label={isPinned ? `Auto-Hide OFF — Enable for ${panel.title}` : `Auto-Hide ON — Pin ${panel.title} open`}
+              aria-pressed={isPinned}
+              onClick={onToggleAutoHide}
+              className={`w-6 h-6 rounded flex items-center justify-center transition-colors ${
+                isPinned
+                  ? 'text-sky-400 hover:bg-sky-500/15'
+                  : 'text-slate-400 hover:text-sky-300 hover:bg-slate-800'
+              }`}
+            >
+              {isPinned ? <ViewerPinIcon size={13} /> : <ViewerPinOffIcon size={13} />}
+            </button>
+          )}
+
+          <div ref={menuRef} className="relative">
+            <button
+              type="button"
+              title={`More options for ${panel.title}`}
+              aria-label={`More options for ${panel.title}`}
+              onClick={() => setMenuOpen((v) => !v)}
+              className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            >
+              <ViewerMoreDotsIcon size={14} />
+            </button>
+            {menuOpen && (
+              <div className="cad-anim-menu absolute right-0 top-full mt-1 w-40 rounded-lg bg-[#131c2b] border border-slate-700 shadow-2xl p-1 z-50 text-[11.5px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onDockChange('left');
+                  }}
+                  className={`w-full flex items-center gap-2 px-2 py-1.5 rounded text-left transition-colors ${
+                    panel.dock === 'left'
+                      ? 'bg-sky-500/20 text-sky-300 font-medium'
+                      : 'text-slate-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <ViewerDockLeftIcon size={12} />
+                  <span>Dock Left</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onDockChange('right');
+                  }}
+                  className={`w-full flex items-center gap-2 px-2 py-1.5 rounded text-left transition-colors ${
+                    panel.dock === 'right'
+                      ? 'bg-sky-500/20 text-sky-300 font-medium'
+                      : 'text-slate-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <ViewerDockRightIcon size={12} />
+                  <span>Dock Right</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onDockChange('float');
+                  }}
+                  className={`w-full flex items-center gap-2 px-2 py-1.5 rounded text-left transition-colors ${
+                    isFloat
+                      ? 'bg-sky-500/20 text-sky-300 font-medium'
+                      : 'text-slate-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <ViewerFloatIcon size={12} />
+                  <span>Float Panel</span>
+                </button>
+                {!isFloat && onToggleAutoHide && (
+                  <>
+                    <div className="my-1 border-t border-slate-800" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onToggleAutoHide();
+                      }}
+                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left text-slate-200 hover:bg-slate-800 transition-colors"
+                    >
+                      {isPinned ? <ViewerPinIcon size={12} /> : <ViewerPinOffIcon size={12} />}
+                      <span>{isPinned ? 'Auto-Hide: OFF (Enable)' : 'Auto-Hide: ON (Pin Open)'}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             title={`Close ${panel.title}`}
             aria-label={`Close ${panel.title}`}
             onClick={onClose}
-            className="w-5 h-5 rounded flex items-center justify-center text-slate-500 hover:text-rose-300 hover:bg-rose-500/15 transition-colors ml-0.5"
+            className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
           >
-            <ViewerCloseIcon size={12} />
+            <ViewerCloseIcon size={13} />
           </button>
         </div>
       </div>
@@ -161,3 +245,4 @@ export const ViewerDockPanel: React.FC<ViewerDockPanelProps> = ({
     </section>
   );
 };
+

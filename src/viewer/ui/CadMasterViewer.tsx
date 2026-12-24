@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StudioBrandLogo } from '../../components/studio/StudioBrandLogo';
+import { OpenSourceAcknowledgementsModal } from '../../components/studio/OpenSourceAcknowledgementsModal';
 import { createSampleViewerDocument } from '../parser/viewerMapper';
 import { parseDrawingFile } from '../parser/viewerParserClient';
 import {
@@ -21,6 +22,8 @@ import {
   ViewerAngleIcon,
   ViewerAreaIcon,
   ViewerCalibrateIcon,
+  ViewerChevronsLeftIcon,
+  ViewerChevronsRightIcon,
   ViewerCloseIcon,
   ViewerDistanceIcon,
   ViewerExtentsIcon,
@@ -28,6 +31,8 @@ import {
   ViewerMeasureListIcon,
   ViewerOpenIcon,
   ViewerPanIcon,
+  ViewerPinIcon,
+  ViewerPinOffIcon,
   ViewerPolylineDistIcon,
   ViewerPrintIcon,
   ViewerPropertiesIcon,
@@ -224,7 +229,16 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
       calibratedScale: null,
     };
   });
-  const [layout, setLayout] = useState<ViewerLayoutState>(() => loadViewerLayout());
+  const [layout, setLayout] = useState<ViewerLayoutState>(() => {
+    const loaded = loadViewerLayout();
+    const ids: ViewerPanelId[] = ['layers', 'properties', 'measurements'];
+    const hasExpandedRight = ids.some(
+      (id) => loaded.panels[id].open && loaded.panels[id].dock === 'right' && !loaded.panels[id].autoHide
+    );
+    if (hasExpandedRight) return loaded;
+    const candidate = ids.find((id) => loaded.panels[id].open && loaded.panels[id].dock === 'right') ?? 'layers';
+    return updateViewerPanel(loaded, candidate, { open: true, dock: 'right', autoHide: false });
+  });
   const [activeSheet, setActiveSheet] = useState<ViewerSheetTab>('model');
   const [parsing, setParsing] = useState<ViewerParseProgress | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -233,6 +247,70 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
     'Ready. Open a DWG/DXF file, select an object, or use the Measure tools.'
   );
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [acksOpen, setAcksOpen] = useState(false);
+  const [viewerAutoHideId, setViewerAutoHideId] = useState<ViewerPanelId | null>(null);
+  const [viewerAutoHidePinnedClick, setViewerAutoHidePinnedClick] = useState(false);
+  const viewerAutoHideTimerRef = useRef<number | null>(null);
+  const viewerIntentTimerRef = useRef<number | null>(null);
+  const viewerCollapseTimerRef = useRef<number | null>(null);
+  const viewerOverlayExitTimerRef = useRef<number | null>(null);
+  const lastViewerRightIdRef = useRef<ViewerPanelId>('layers');
+  const [renderedViewerOverlayId, setRenderedViewerOverlayId] = useState<ViewerPanelId | null>(null);
+  const [viewerOverlayExiting, setViewerOverlayExiting] = useState(false);
+  const [displayedViewerRightId, setDisplayedViewerRightId] = useState<ViewerPanelId | null>(() => {
+    const ids: ViewerPanelId[] = ['layers', 'properties', 'measurements'];
+    return ids.find((id) => layout.panels[id].open && layout.panels[id].dock === 'right' && !layout.panels[id].autoHide) ?? null;
+  });
+  const [isViewerRightExpanded, setIsViewerRightExpanded] = useState<boolean>(() => {
+    const ids: ViewerPanelId[] = ['layers', 'properties', 'measurements'];
+    return ids.some((id) => layout.panels[id].open && layout.panels[id].dock === 'right' && !layout.panels[id].autoHide);
+  });
+  useEffect(() => {
+    return () => {
+      if (viewerAutoHideTimerRef.current !== null) {
+        window.clearTimeout(viewerAutoHideTimerRef.current);
+      }
+      if (viewerIntentTimerRef.current !== null) {
+        window.clearTimeout(viewerIntentTimerRef.current);
+      }
+      if (viewerCollapseTimerRef.current !== null) {
+        window.clearTimeout(viewerCollapseTimerRef.current);
+      }
+      if (viewerOverlayExitTimerRef.current !== null) {
+        window.clearTimeout(viewerOverlayExitTimerRef.current);
+      }
+    };
+  }, []);
+  useEffect(() => {
+    if (!viewerAutoHideId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setViewerAutoHideId(null);
+        setViewerAutoHidePinnedClick(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [viewerAutoHideId]);
+  const [backdrop, setBackdrop] = useState<'dark' | 'light'>(() => {
+    try {
+      const v = typeof window !== 'undefined' ? window.localStorage.getItem('cadmaster_viewer_backdrop_v1') : null;
+      return v === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const toggleBackdrop = useCallback(() => {
+    setBackdrop((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try {
+        window.localStorage.setItem('cadmaster_viewer_backdrop_v1', next);
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
   const [uiOverride, setUiOverride] = useState<'auto' | 'touch' | 'desktop'>('auto');
   const [autoIsTouch, setAutoIsTouch] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -341,8 +419,9 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
       activeMeasurePoints: [],
       cursorWorld: null,
       measurements: [],
+      backdrop,
     });
-  }, [doc, camera, visibleLayerIds, viewportSize]);
+  }, [doc, camera, visibleLayerIds, viewportSize, backdrop]);
 
   const finishMultiPoint = useCallback(() => {
     if (interactionMode === 'measure_polyline' && activePoints.length >= 2) {
@@ -822,9 +901,48 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
     );
   };
 
-  const renderPanel = (id: ViewerPanelId) => {
+  const toggleViewerPanelAutoHide = (id: ViewerPanelId) => {
+    if (viewerAutoHideTimerRef.current !== null) {
+      window.clearTimeout(viewerAutoHideTimerRef.current);
+      viewerAutoHideTimerRef.current = null;
+    }
+    const target = layout.panels[id];
+    const nextIds: ViewerPanelId[] = ['layers', 'properties', 'measurements'];
+    if (target.autoHide || target.dock !== 'right') {
+      // Turn Auto-Hide OFF and pin strictly this single panel open
+      setLayout((prev) => {
+        let next = prev;
+        for (const pid of nextIds) {
+          if (pid === id) {
+            next = updateViewerPanel(next, pid, { open: true, dock: 'right', autoHide: false });
+          } else if (next.panels[pid].open && next.panels[pid].dock === 'right') {
+            next = updateViewerPanel(next, pid, { autoHide: true });
+          }
+        }
+        return next;
+      });
+      setViewerAutoHideId(null);
+      setViewerAutoHidePinnedClick(false);
+    } else {
+      // Turn Auto-Hide ON: keep panel open until cursor leaves to the canvas (matching video 00:17->00:21)
+      lastViewerRightIdRef.current = id;
+      setLayout((prev) => {
+        let next = prev;
+        for (const pid of nextIds) {
+          if (next.panels[pid].open && next.panels[pid].dock === 'right') {
+            next = updateViewerPanel(next, pid, { autoHide: true });
+          }
+        }
+        return next;
+      });
+      setViewerAutoHideId(id);
+      setViewerAutoHidePinnedClick(false);
+    }
+  };
+
+  const renderPanel = (id: ViewerPanelId, forceVisible = false) => {
     const p = layout.panels[id];
-    if (!p.open) return null;
+    if (!forceVisible && !p.open) return null;
     const icon =
       id === 'layers' ? (
         <ViewerLayersIcon size={13} />
@@ -845,8 +963,30 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
         panel={p}
         icon={icon}
         badgeText={badge}
-        onDockChange={(dock) => setPanelDock(id, dock)}
-        onClose={() => setLayout((prev) => updateViewerPanel(prev, id, { open: false }))}
+        onDockChange={(dock) => {
+          setPanelDock(id, dock);
+          if (dock === 'float') {
+            setLayout((prev) => updateViewerPanel(prev, id, { autoHide: false }));
+          }
+          if (viewerAutoHideId === id) setViewerAutoHideId(null);
+        }}
+        onToggleAutoHide={() => toggleViewerPanelAutoHide(id)}
+        onClose={() => {
+          setLayout((prev) => {
+            let next = updateViewerPanel(prev, id, { open: false });
+            const hasExpandedRight = (['layers', 'properties', 'measurements'] as ViewerPanelId[]).some(
+              (pid) => next.panels[pid].open && next.panels[pid].dock === 'right' && !next.panels[pid].autoHide
+            );
+            if (!hasExpandedRight) {
+              const fallback = (['layers', 'properties', 'measurements'] as ViewerPanelId[]).find(
+                (pid) => pid !== id && next.panels[pid].open && next.panels[pid].dock === 'right'
+              ) ?? (id === 'layers' ? 'properties' : 'layers');
+              next = updateViewerPanel(next, fallback, { open: true, dock: 'right', autoHide: false });
+            }
+            return next;
+          });
+          if (viewerAutoHideId === id) setViewerAutoHideId(null);
+        }}
         onMoveFloat={(x, y) =>
           setLayout((prev) => updateViewerPanel(prev, id, { floatX: x, floatY: y }))
         }
@@ -862,12 +1002,140 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
     .sort((a, b) => layout.panels[a].order - layout.panels[b].order);
 
   const rightPanels = (['layers', 'properties', 'measurements'] as ViewerPanelId[])
-    .filter((id) => layout.panels[id].open && layout.panels[id].dock === 'right')
+    .filter((id) => layout.panels[id].open && layout.panels[id].dock === 'right' && !layout.panels[id].autoHide)
+    .sort((a, b) => layout.panels[a].order - layout.panels[b].order)
+    .slice(0, 1);
+
+  const rightAutoHidePanels = (['layers', 'properties', 'measurements'] as ViewerPanelId[])
+    .filter((id) => layout.panels[id].open && layout.panels[id].dock === 'right' && Boolean(layout.panels[id].autoHide))
     .sort((a, b) => layout.panels[a].order - layout.panels[b].order);
+
+  if (viewerAutoHideId && rightAutoHidePanels.includes(viewerAutoHideId)) {
+    lastViewerRightIdRef.current = viewerAutoHideId;
+  } else if (rightPanels.length > 0) {
+    lastViewerRightIdRef.current = rightPanels[0];
+  } else if (rightAutoHidePanels.length > 0 && !rightAutoHidePanels.includes(lastViewerRightIdRef.current)) {
+    lastViewerRightIdRef.current = rightAutoHidePanels[0];
+  }
+
+  const viewerAutoHideOn = rightPanels.length === 0;
+  const activeViewerRightId: ViewerPanelId | null = rightPanels[0] ?? null;
+
+  useEffect(() => {
+    if (viewerCollapseTimerRef.current !== null) {
+      window.clearTimeout(viewerCollapseTimerRef.current);
+      viewerCollapseTimerRef.current = null;
+    }
+    if (activeViewerRightId) {
+      const wasHidden = !displayedViewerRightId;
+      setDisplayedViewerRightId(activeViewerRightId);
+      if (wasHidden) {
+        setIsViewerRightExpanded(false);
+        const raf = window.requestAnimationFrame(() => setIsViewerRightExpanded(true));
+        return () => window.cancelAnimationFrame(raf);
+      }
+      setIsViewerRightExpanded(true);
+      return undefined;
+    }
+    if (displayedViewerRightId) {
+      setIsViewerRightExpanded(false);
+      viewerCollapseTimerRef.current = window.setTimeout(() => {
+        viewerCollapseTimerRef.current = null;
+        setDisplayedViewerRightId(null);
+      }, 240);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeViewerRightId]);
+
+  const renderedViewerRightId = activeViewerRightId ?? displayedViewerRightId;
+
+  useEffect(() => {
+    if (viewerOverlayExitTimerRef.current !== null) {
+      window.clearTimeout(viewerOverlayExitTimerRef.current);
+      viewerOverlayExitTimerRef.current = null;
+    }
+    if (viewerAutoHideOn && viewerAutoHideId) {
+      setRenderedViewerOverlayId(viewerAutoHideId);
+      setViewerOverlayExiting(false);
+      return;
+    }
+    if (renderedViewerOverlayId) {
+      setViewerOverlayExiting(true);
+      viewerOverlayExitTimerRef.current = window.setTimeout(() => {
+        viewerOverlayExitTimerRef.current = null;
+        setRenderedViewerOverlayId(null);
+        setViewerOverlayExiting(false);
+      }, 190);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewerAutoHideOn, viewerAutoHideId]);
 
   const floatPanels = (['layers', 'properties', 'measurements'] as ViewerPanelId[]).filter(
     (id) => layout.panels[id].open && layout.panels[id].dock === 'float'
   );
+
+  const handleViewerStripClick = (id: ViewerPanelId) => {
+    if (viewerAutoHideTimerRef.current !== null) {
+      window.clearTimeout(viewerAutoHideTimerRef.current);
+      viewerAutoHideTimerRef.current = null;
+    }
+    if (viewerIntentTimerRef.current !== null) {
+      window.clearTimeout(viewerIntentTimerRef.current);
+      viewerIntentTimerRef.current = null;
+    }
+    setViewerAutoHideId(null);
+    setViewerAutoHidePinnedClick(false);
+    lastViewerRightIdRef.current = id;
+    setLayout((prev) => {
+      const cur = prev.panels[id];
+      const isExpandedNow = Boolean(cur.open && cur.dock === 'right' && !cur.autoHide);
+      let next = prev;
+      for (const pid of ['layers', 'properties', 'measurements'] as ViewerPanelId[]) {
+        if (isExpandedNow) {
+          // Clicking the expanded panel icon smoothly collapses it
+          if (next.panels[pid].open && next.panels[pid].dock === 'right') {
+            next = updateViewerPanel(next, pid, { autoHide: true });
+          }
+        } else if (pid === id) {
+          // Clicking a collapsed/other icon smoothly expands strictly that single panel
+          next = updateViewerPanel(next, pid, { open: true, dock: 'right', autoHide: false });
+        } else if (next.panels[pid].open && next.panels[pid].dock === 'right') {
+          next = updateViewerPanel(next, pid, { autoHide: true });
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleViewerStripHoverEnter = (id: ViewerPanelId) => {
+    // Never expand a second panel on the right while a pinned panel is open
+    if (!viewerAutoHideOn) return;
+    if (viewerAutoHideTimerRef.current !== null) {
+      window.clearTimeout(viewerAutoHideTimerRef.current);
+      viewerAutoHideTimerRef.current = null;
+    }
+    if (viewerIntentTimerRef.current !== null) {
+      window.clearTimeout(viewerIntentTimerRef.current);
+      viewerIntentTimerRef.current = null;
+    }
+    lastViewerRightIdRef.current = id;
+    setViewerAutoHideId((prev) => (prev && viewerAutoHidePinnedClick ? prev : id));
+  };
+
+  const handleViewerStripHoverLeave = (id: ViewerPanelId) => {
+    if (viewerIntentTimerRef.current !== null) {
+      window.clearTimeout(viewerIntentTimerRef.current);
+      viewerIntentTimerRef.current = null;
+    }
+    if (viewerAutoHideTimerRef.current !== null) {
+      window.clearTimeout(viewerAutoHideTimerRef.current);
+    }
+    viewerAutoHideTimerRef.current = window.setTimeout(() => {
+      viewerAutoHideTimerRef.current = null;
+      setViewerAutoHideId((prev) => (prev === id && !viewerAutoHidePinnedClick ? null : prev));
+    }, 260);
+  };
 
   const StdBtn: React.FC<{
     title: string;
@@ -1075,6 +1343,9 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
         onShowShortcuts={() =>
           showToast('Shortcuts: Ctrl+O Open · Esc Cancel · Space+Drag Pan · +/- Zoom · Enter Finish Measure')
         }
+        backdrop={backdrop}
+        onToggleBackdrop={toggleBackdrop}
+        onShowAcknowledgements={() => setAcksOpen(true)}
         onSwitchToTouch={() => setUiOverride('touch')}
         onExitToStudio={onExitToStudio}
       />
@@ -1238,13 +1509,16 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
 
         {/* Left Docked Panels Lane */}
         {leftPanels.length > 0 && (
-          <aside className="w-[272px] shrink-0 flex flex-col border-r border-slate-800 bg-[#0f1622] overflow-hidden z-20">
-            {leftPanels.map(renderPanel)}
+          <aside className="cad-drawer-slide-left w-[272px] shrink-0 flex flex-col border-r border-slate-800 bg-[#0f1622] overflow-hidden z-20">
+            {leftPanels.map((id) => renderPanel(id))}
           </aside>
         )}
 
         {/* Central Canvas Viewport */}
-        <main ref={viewportRef} className="flex-1 relative min-w-0 min-h-0 overflow-hidden bg-[#0b0f17]">
+        <main
+          ref={viewportRef}
+          className={`flex-1 relative min-w-0 min-h-0 overflow-hidden ${backdrop === 'light' ? 'bg-[#f8fafc]' : 'bg-[#0b0f17]'}`}
+        >
           <canvas
             ref={canvasRef}
             onPointerDown={handlePointerDown}
@@ -1365,15 +1639,194 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
           )}
         </main>
 
-        {/* Right Docked Panels Lane */}
-        {rightPanels.length > 0 && (
-          <aside className="w-[280px] shrink-0 flex flex-col border-l border-slate-800 bg-[#0f1622] overflow-hidden z-20">
-            {rightPanels.map(renderPanel)}
-          </aside>
+        {/* Right Auto-Hide Slide-Out Overlay Drawer with smooth exit glide */}
+        {renderedViewerOverlayId && (
+          <div
+            key={renderedViewerOverlayId}
+            onMouseEnter={() => {
+              if (viewerAutoHideTimerRef.current !== null) {
+                window.clearTimeout(viewerAutoHideTimerRef.current);
+                viewerAutoHideTimerRef.current = null;
+              }
+            }}
+            onMouseLeave={() => handleViewerStripHoverLeave(renderedViewerOverlayId)}
+            style={{ right: 40 }}
+            className={`${
+              viewerOverlayExiting ? 'cad-drawer-slide-out-right pointer-events-none' : 'cad-drawer-slide-right'
+            } absolute top-0 bottom-0 w-[280px] flex flex-col border-l border-slate-700 bg-[#0f1622] shadow-2xl overflow-hidden z-40`}
+          >
+            {renderPanel(renderedViewerOverlayId, true)}
+          </div>
         )}
 
+        {/* Right Docked Panels Lane — smooth expand/collapse animation, strictly one panel at a time */}
+        {renderedViewerRightId && (
+          <div
+            style={{
+              width: isViewerRightExpanded ? 280 : 0,
+              opacity: isViewerRightExpanded ? 1 : 0,
+            }}
+            className={`cad-panel-rail-animate h-full shrink-0 overflow-hidden z-20 ${
+              isViewerRightExpanded ? 'pointer-events-auto' : 'pointer-events-none'
+            }`}
+          >
+            <aside
+              key={renderedViewerRightId}
+              style={{
+                width: 280,
+                transform: isViewerRightExpanded ? 'translate3d(0, 0, 0)' : 'translate3d(18px, 0, 0)',
+              }}
+              className="cad-panel-rail-animate cad-drawer-slide-right h-full flex flex-col border-l border-slate-800 bg-[#0f1622] overflow-hidden"
+            >
+              {renderPanel(renderedViewerRightId, true)}
+            </aside>
+          </div>
+        )}
+
+        {/* Single Active Vertical Tab when collapsed (matches video 00:02, 00:14, 00:21) */}
+        {!activeViewerRightId && !isViewerRightExpanded && !viewerAutoHideId && (
+          <button
+            type="button"
+            data-viewer-single-active-tab="right"
+            onMouseEnter={() => handleViewerStripHoverEnter(lastViewerRightIdRef.current)}
+            onMouseLeave={() => handleViewerStripHoverLeave(lastViewerRightIdRef.current)}
+            onClick={() => handleViewerStripClick(lastViewerRightIdRef.current)}
+            title={`${
+              lastViewerRightIdRef.current === 'layers'
+                ? 'Layers'
+                : lastViewerRightIdRef.current === 'properties'
+                  ? 'Properties'
+                  : 'Measurements'
+            } — hover to preview or click to expand`}
+            className="w-6 shrink-0 h-full flex flex-col items-center pt-3 border-l border-slate-800 bg-[#0f1622] text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors select-none cursor-pointer z-30"
+          >
+            <span
+              style={{ writingMode: 'vertical-rl' }}
+              className="text-[11px] font-medium tracking-[0.04em] leading-none whitespace-nowrap"
+            >
+              {lastViewerRightIdRef.current === 'layers'
+                ? 'Layers'
+                : lastViewerRightIdRef.current === 'properties'
+                  ? 'Properties'
+                  : 'Measurements'}
+            </span>
+          </button>
+        )}
+
+        {/* Sleek Right-Side Vertical Panel Icon Strip */}
+        <nav
+          data-viewer-panel-strip="right"
+          aria-label="Viewer panels icon strip"
+          className="w-10 shrink-0 h-full flex flex-col items-center py-1.5 gap-1 border-l border-slate-800 bg-[#0f1622] select-none z-30"
+        >
+          <button
+            type="button"
+            data-viewer-strip-collapse-btn="true"
+            onClick={() => handleViewerStripClick(viewerAutoHideId ?? lastViewerRightIdRef.current)}
+            title={viewerAutoHideOn ? 'Expand Panel' : 'Collapse Panel'}
+            aria-label={viewerAutoHideOn ? 'Expand Panel' : 'Collapse Panel'}
+            className="w-8 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
+          >
+            {viewerAutoHideOn ? (
+              <ViewerChevronsLeftIcon size={15} />
+            ) : (
+              <ViewerChevronsRightIcon size={15} />
+            )}
+          </button>
+          <div aria-hidden="true" className="w-5 h-px bg-slate-800 shrink-0" />
+
+          <div className="flex flex-col items-center gap-1 flex-1 min-h-0 overflow-y-auto no-scrollbar w-full px-1">
+            {(
+              [
+                { id: 'layers', title: 'Layers', icon: <ViewerLayersIcon size={16} /> },
+                { id: 'properties', title: 'Properties', icon: <ViewerPropertiesIcon size={16} /> },
+                { id: 'measurements', title: 'Measurements', icon: <ViewerMeasureListIcon size={16} /> },
+              ] as Array<{ id: ViewerPanelId; title: string; icon: React.ReactNode }>
+            ).map((item, idx) => {
+              const p = layout.panels[item.id];
+              const isPinnedActive = !viewerAutoHideOn && p.open && p.dock === 'right' && !p.autoHide;
+              const isHighlighted =
+                (viewerAutoHideOn && viewerAutoHideId === item.id) ||
+                isPinnedActive ||
+                (viewerAutoHideOn && !viewerAutoHideId && lastViewerRightIdRef.current === item.id);
+              return (
+                <React.Fragment key={item.id}>
+                  {idx > 0 && (
+                    <div
+                      aria-hidden="true"
+                      data-viewer-strip-separator={idx}
+                      className="w-5 h-px bg-slate-800 shrink-0"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    title={`${item.title}${isPinnedActive ? ' — Expanded (click to collapse)' : viewerAutoHideOn ? ' — Collapsed (hover to peek or click to expand)' : ' — Click to expand'}`}
+                    aria-label={`${item.title} panel`}
+                    aria-pressed={isHighlighted}
+                    onMouseEnter={() => handleViewerStripHoverEnter(item.id)}
+                    onMouseLeave={() => handleViewerStripHoverLeave(item.id)}
+                    onClick={() => handleViewerStripClick(item.id)}
+                    className={`relative w-8 h-8 rounded-md flex items-center justify-center transition-all duration-150 ${
+                      isHighlighted
+                        ? 'bg-sky-500/20 text-sky-400 shadow-[inset_0_0_0_1px_rgba(56,189,248,0.35)]'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                    }`}
+                  >
+                    {item.icon}
+                  </button>
+                </React.Fragment>
+              );
+            })}
+          </div>
+          <div className="w-5 h-px bg-slate-800 my-0.5 shrink-0" />
+          <button
+            type="button"
+            data-viewer-autohide-toggle="right"
+            title={
+              viewerAutoHideOn
+                ? 'Auto-Hide: ON (click to pin panel open)'
+                : 'Auto-Hide: OFF (click to enable Auto-Hide)'
+            }
+            aria-label={viewerAutoHideOn ? 'Turn Auto-Hide off' : 'Turn Auto-Hide on'}
+            aria-pressed={viewerAutoHideOn}
+            onClick={() => {
+              setViewerAutoHideId(null);
+              setViewerAutoHidePinnedClick(false);
+              setLayout((prev) => {
+                const ids: ViewerPanelId[] = ['layers', 'properties', 'measurements'];
+                if (viewerAutoHideOn) {
+                  const target = lastViewerRightIdRef.current ?? 'layers';
+                  let next = prev;
+                  for (const pid of ids) {
+                    if (pid === target) {
+                      next = updateViewerPanel(next, pid, { open: true, dock: 'right', autoHide: false });
+                    } else if (next.panels[pid].open && next.panels[pid].dock === 'right') {
+                      next = updateViewerPanel(next, pid, { autoHide: true });
+                    }
+                  }
+                  return next;
+                }
+                let next = prev;
+                for (const pid of ids) {
+                  if (next.panels[pid].open && next.panels[pid].dock === 'right') {
+                    next = updateViewerPanel(next, pid, { autoHide: true });
+                  }
+                }
+                return next;
+              });
+            }}
+            className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors shrink-0 ${
+              viewerAutoHideOn
+                ? 'text-slate-500 hover:text-sky-300 hover:bg-slate-800'
+                : 'text-sky-400 bg-sky-500/20 hover:brightness-110'
+            }`}
+          >
+            {viewerAutoHideOn ? <ViewerPinOffIcon size={14} /> : <ViewerPinIcon size={14} />}
+          </button>
+        </nav>
+
         {/* Floating Panels */}
-        {floatPanels.map(renderPanel)}
+        {floatPanels.map((id) => renderPanel(id))}
       </div>
 
       {/* 6. Model / Layout Tabs */}
@@ -1408,9 +1861,19 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
             );
           })}
         </div>
-        <div className="text-[10.5px] font-mono tabular-nums text-slate-500 hidden sm:block">
-          {unitSettings.displayUnit}
-          {unitSettings.calibratedScale !== null ? ' (calibrated)' : ''} · {doc.parsedVia}
+        <div className="flex items-center gap-3 text-[10.5px] font-mono tabular-nums text-slate-500 hidden sm:flex">
+          <button
+            type="button"
+            onClick={() => setAcksOpen(true)}
+            title="View open-source DWG engine licences and acknowledgements"
+            className="text-slate-400 hover:text-teal-300 underline decoration-slate-700 underline-offset-2 transition-colors whitespace-nowrap"
+          >
+            DWG: LibreDWG (GPL-3.0)
+          </button>
+          <span>
+            {unitSettings.displayUnit}
+            {unitSettings.calibratedScale !== null ? ' (calibrated)' : ''} · {doc.parsedVia}
+          </span>
         </div>
       </div>
 
@@ -1500,6 +1963,8 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
           </button>
         </div>
       </footer>
+
+      <OpenSourceAcknowledgementsModal open={acksOpen} onClose={() => setAcksOpen(false)} />
     </div>
   );
 };

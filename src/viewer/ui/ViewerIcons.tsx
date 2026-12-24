@@ -351,3 +351,42 @@ export const ViewerCalibrateIcon: React.FC<IconProps> = (p) => (
   </Base>
 );
 
+export const ViewerPinIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M9.5 4.5h5l-1 5 3 3v1.5h-9V12.5l3-3-1-5Z" />
+    <path d="M12 14v5.5" />
+  </Base>
+);
+
+export const ViewerMoreDotsIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="18.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+export const ViewerChevronsLeftIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M11.5 7L6.5 12L11.5 17" />
+    <path d="M17.5 7L12.5 12L17.5 17" />
+  </Base>
+);
+
+export const ViewerChevronsRightIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M6.5 7L11.5 12L6.5 17" />
+    <path d="M12.5 7L17.5 12L12.5 17" />
+  </Base>
+);
+
+export const ViewerPinOffIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M3.5 3.5L20.5 20.5" />
+    <path d="M9.5 4.5H14.5L13.5 9.5L15.8 11.8" />
+    <path d="M9.8 10.3L7.5 12.5V14H13.8" />
+    <path d="M12 14V19.5" />
+  </Base>
+);
+
+

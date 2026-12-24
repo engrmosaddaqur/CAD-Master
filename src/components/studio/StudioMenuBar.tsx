@@ -131,6 +131,7 @@ interface StudioMenuBarProps {
   onOpenHelpCenter?: () => void;
   onOpenTutorials?: () => void;
   onOpenAbout?: () => void;
+  onOpenAcknowledgements?: () => void;
   onOpenPhase1Viewer?: () => void;
   onSwitchClassicShell: () => void;
 }
@@ -197,6 +198,7 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
   onOpenHelpCenter,
   onOpenTutorials,
   onOpenAbout,
+  onOpenAcknowledgements,
   onOpenPhase1Viewer,
   onSwitchClassicShell,
 }) => {
@@ -690,6 +692,15 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
           ],
         },
         { id: 'sep-h1', separator: true },
+        ...(onOpenAcknowledgements
+          ? [
+              {
+                id: 'h-acks',
+                label: 'Open Source Acknowledgements…',
+                onClick: onOpenAcknowledgements,
+              },
+            ]
+          : []),
         {
           id: 'h-about',
           label: 'About CAD Master',

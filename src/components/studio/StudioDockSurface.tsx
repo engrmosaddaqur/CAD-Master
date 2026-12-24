@@ -8,8 +8,10 @@ import {
   CmDockTopIcon,
   CmFloatWindowIcon,
   CmGripDotsIcon,
+  CmMoreDotsIcon,
   CmPanelsIcon,
   CmPinIcon,
+  CmPinOffIcon,
 } from './StudioIcons';
 import type {
   StudioDockItemId,
@@ -154,9 +156,9 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
         }}
         title={isTabGroup ? `Dock or manage tab group` : `Dock or float ${meta.title}`}
         aria-label={`Dock options for ${meta.title}`}
-        className="w-5 h-5 flex items-center justify-center rounded text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
+        className="w-6 h-6 flex items-center justify-center rounded text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors"
       >
-        <CmFloatWindowIcon size={12} />
+        <CmMoreDotsIcon size={14} />
       </button>
       {menuOpen && (
         <div
@@ -245,8 +247,8 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
                     : 'text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
                 }`}
               >
-                <CmPinIcon size={12} className={state.autoHide ? '' : 'rotate-45'} />
-                <span>{state.autoHide ? 'Pin Panel Open' : 'Auto-Hide'}</span>
+                {state.autoHide ? <CmPinOffIcon size={12} /> : <CmPinIcon size={12} />}
+                <span>{state.autoHide ? 'Auto-Hide: ON (Pin Open)' : 'Auto-Hide: OFF (Enable)'}</span>
               </button>
             </>
           )}
@@ -508,8 +510,8 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
                 ? 'Drag to dock or drop onto another panel header to tab · Double-click to re-dock'
                 : 'Drag to dock, reorder, or drop onto another panel header to tab · Double-click to float'
         }
-        className={`h-8 flex items-center justify-between gap-1 border-b border-[var(--cm-border)] select-none shrink-0 ${
-          isTabGroup ? 'pl-1 pr-1.5 bg-[var(--cm-surface-muted)]/90' : 'px-2 bg-[var(--cm-surface-muted)]/75'
+        className={`h-9 flex items-center justify-between gap-1 border-b border-[var(--cm-border)] select-none shrink-0 ${
+          isTabGroup ? 'pl-1.5 pr-1.5 bg-[var(--cm-surface-muted)]/95' : 'px-2.5 bg-[var(--cm-surface-muted)]/85'
         } ${
           isTabDropTarget
             ? 'bg-[var(--cm-accent-soft)]/70'
@@ -612,9 +614,8 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
           </div>
         ) : (
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
-            <CmGripDotsIcon size={12} className="text-[var(--cm-text-subtle)] shrink-0" />
-            <span className="text-[11.5px] font-semibold tracking-tight text-[var(--cm-text)] truncate">
-              {meta.title}
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded bg-[var(--cm-surface-solid)]/90 border border-[var(--cm-border)]/70 text-[12px] font-semibold tracking-tight text-[var(--cm-text)] truncate">
+              {meta.shortTitle}
             </span>
             {isTabDropTarget && (
               <span className="ml-auto px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-[var(--cm-cyan)]/20 text-[var(--cm-cyan)] whitespace-nowrap">
@@ -656,20 +657,24 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
                 e.stopPropagation();
                 onToggleAutoHide(meta.id);
               }}
-              title={state.autoHide ? `Pin ${meta.title} open` : `Auto-hide ${meta.title}`}
-              aria-label={state.autoHide ? `Pin ${meta.title}` : `Auto-hide ${meta.title}`}
-              aria-pressed={Boolean(state.autoHide)}
-              className={`w-5 h-5 flex items-center justify-center rounded transition-colors ${
+              title={
                 state.autoHide
-                  ? 'text-[var(--cm-cyan)] bg-[var(--cm-accent-soft)] hover:bg-[var(--cm-accent)]/25'
-                  : 'text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+                  ? 'Auto-Hide: ON — Click to pin panel open'
+                  : 'Auto-Hide: OFF — Click to turn on Auto-Hide'
+              }
+              aria-label={state.autoHide ? `Auto-Hide ON — Pin ${meta.title}` : `Auto-Hide OFF — Hide ${meta.title}`}
+              aria-pressed={!state.autoHide}
+              className={`w-6 h-6 flex items-center justify-center rounded transition-colors ${
+                !state.autoHide
+                  ? 'text-[var(--cm-cyan)] hover:bg-[var(--cm-accent-soft)]'
+                  : 'text-[var(--cm-text-subtle)] hover:text-[var(--cm-cyan)] hover:bg-[var(--cm-surface-hover)]'
               }`}
             >
-              <CmPinIcon size={12} className={state.autoHide ? '-rotate-45' : ''} />
+              {state.autoHide ? <CmPinOffIcon size={13} /> : <CmPinIcon size={13} />}
             </button>
           )}
           {dockMenu(true)}
-          {!isAutoHideDrawer && (
+          {!isAutoHideDrawer && state.dock !== 'right' && (
             <button
               type="button"
               onClick={(e) => {
@@ -678,7 +683,7 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
               }}
               aria-expanded={!state.collapsed}
               title={state.collapsed ? `Expand ${meta.title}` : `Collapse ${meta.title}`}
-              className="w-5 h-5 flex items-center justify-center rounded text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]"
+              className="w-6 h-6 flex items-center justify-center rounded text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]"
             >
               <span className="cad-chevron-rot inline-flex" data-open={!state.collapsed ? 'true' : 'false'}>
                 <CmChevronDownIcon size={12} />
@@ -691,11 +696,11 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
               e.stopPropagation();
               onClose(meta.id, groupIds);
             }}
-            title={isTabGroup ? 'Hide tab group' : `Hide ${meta.title}`}
-            aria-label={isTabGroup ? 'Hide tab group' : `Hide ${meta.title}`}
-            className="w-5 h-5 flex items-center justify-center rounded text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]"
+            title={isTabGroup ? 'Collapse tab group' : `Close ${meta.title}`}
+            aria-label={isTabGroup ? 'Close tab group' : `Close ${meta.title}`}
+            className="w-6 h-6 flex items-center justify-center rounded text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]"
           >
-            <CmCloseIcon size={11} />
+            <CmCloseIcon size={13} />
           </button>
         </div>
       </div>

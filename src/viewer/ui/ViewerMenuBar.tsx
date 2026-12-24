@@ -27,6 +27,9 @@ interface ViewerMenuBarProps {
   onResetLayout: () => void;
   onComingSoon: (feature: string) => void;
   onShowShortcuts: () => void;
+  backdrop?: 'dark' | 'light';
+  onToggleBackdrop?: () => void;
+  onShowAcknowledgements?: () => void;
   onSwitchToTouch?: () => void;
   onExitToStudio?: () => void;
 }
@@ -45,6 +48,9 @@ export const ViewerMenuBar: React.FC<ViewerMenuBarProps> = ({
   onResetLayout,
   onComingSoon,
   onShowShortcuts,
+  backdrop = 'dark',
+  onToggleBackdrop,
+  onShowAcknowledgements,
   onSwitchToTouch,
   onExitToStudio,
 }) => {
@@ -108,6 +114,16 @@ export const ViewerMenuBar: React.FC<ViewerMenuBarProps> = ({
         { id: 'v-ext', label: 'Zoom Extents', shortcut: 'Z', onClick: onZoomExtents },
         { id: 'v-sep1', separator: true },
         { id: 'v-ribbon', label: ribbonCollapsed ? 'Show Ribbon' : 'Collapse Ribbon', onClick: onToggleRibbon },
+        ...(onToggleBackdrop
+          ? [
+              {
+                id: 'v-backdrop',
+                label: 'Light Paper Canvas',
+                checked: backdrop === 'light',
+                onClick: onToggleBackdrop,
+              },
+            ]
+          : []),
         ...(onSwitchToTouch
           ? [{ id: 'v-touch', label: 'Android Touch UI', onClick: onSwitchToTouch }]
           : []),
@@ -146,6 +162,16 @@ export const ViewerMenuBar: React.FC<ViewerMenuBarProps> = ({
       label: 'Help',
       items: [
         { id: 'h-keys', label: 'Keyboard & Command Reference', onClick: onShowShortcuts },
+        ...(onShowAcknowledgements
+          ? [
+              { id: 'h-sep1', separator: true },
+              {
+                id: 'h-acks',
+                label: 'Open Source Acknowledgements…',
+                onClick: onShowAcknowledgements,
+              },
+            ]
+          : []),
         { id: 'h-docs', label: 'Viewer Guide', soon: true, onClick: () => onComingSoon('Online Viewer Guide') },
       ],
     },

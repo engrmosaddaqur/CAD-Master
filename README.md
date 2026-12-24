@@ -32,3 +32,11 @@ npm run build    # Production web bundle in dist/
 - [User Manual](docs/USER_MANUAL.md)
 - [Supported File Formats & DWG Policy](docs/FILE_FORMATS.md)
 - [Known Limitations & Compatibility](docs/KNOWN_LIMITATIONS.md)
+- [Third-Party Open Source Notices](THIRD_PARTY_NOTICES.md)
+
+## Open Source Acknowledgements
+
+CAD MASTER's read-only DWG/DXF viewer is powered by **[GNU LibreDWG](https://www.gnu.org/software/libredwg/)** (`GPL-3.0-or-later`) via **[@mlightcad/libredwg-web](https://github.com/mlightcad/libredwg-web)** (`GPL-3.0`), executed inside an isolated Web Worker for responsive, non-blocking client-side parsing. Viewer ergonomics also acknowledge **[@mlightcad/cad-viewer](https://github.com/mlightcad/cad-viewer)** (`MIT`).
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the complete list of open-source libraries, versions, and license notices.
+

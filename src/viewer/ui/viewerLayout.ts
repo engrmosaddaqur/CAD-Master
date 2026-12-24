@@ -19,6 +19,7 @@ export interface ViewerPanelState {
   floatWidth: number;
   floatHeight: number;
   zIndex: number;
+  autoHide?: boolean;
 }
 
 export interface ViewerLayoutState {
@@ -117,6 +118,7 @@ export function sanitizeViewerLayout(raw: unknown): ViewerLayoutState {
       floatWidth: clampNum(src.floatWidth, base.floatWidth, 230, 520),
       floatHeight: clampNum(src.floatHeight, base.floatHeight, 180, 900),
       zIndex: clampNum(src.zIndex, base.zIndex, 20, 200),
+      autoHide: typeof src.autoHide === 'boolean' ? src.autoHide : base.autoHide,
     };
   });
 

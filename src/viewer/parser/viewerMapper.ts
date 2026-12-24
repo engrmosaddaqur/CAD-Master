@@ -22,12 +22,18 @@ export function computeViewerBBox(entities: readonly ViewerEntity[]): ViewerBBox
   let bbox: ViewerBBox | null = null;
   for (let i = 0; i < entities.length; i++) {
     const ent = entities[i];
+    if ('excludeFromBBox' in ent && ent.excludeFromBBox) continue;
     if (ent.type === 'line') {
       bbox = expandBBox(bbox, ent.p1.x, ent.p1.y);
       bbox = expandBBox(bbox, ent.p2.x, ent.p2.y);
     } else if (ent.type === 'polyline') {
       for (const p of ent.points) {
         bbox = expandBBox(bbox, p.x, p.y);
+      }
+      if (ent.holes) {
+        for (const hole of ent.holes) {
+          for (const p of hole) bbox = expandBBox(bbox, p.x, p.y);
+        }
       }
     } else if (ent.type === 'circle' || ent.type === 'arc') {
       bbox = expandBBox(bbox, ent.center.x - ent.radius, ent.center.y - ent.radius);
@@ -47,6 +53,80 @@ function isDashed(linetype?: string): boolean {
   if (!linetype) return false;
   const lt = linetype.toUpperCase();
   return lt.includes('DASH') || lt.includes('HIDDEN') || lt.includes('CENTER') || lt.includes('DOT');
+}
+
+function resolveEffectiveColor(childColor: string | undefined, parentColor?: string): string | undefined {
+  const c = childColor?.trim();
+  if (!c || c.toLowerCase() === 'byblock') {
+    return parentColor;
+  }
+  return c;
+}
+
+function sampleSplinePoints(src: readonly ViewerPoint[], closed: boolean): ViewerPoint[] {
+  const n = src.length;
+  if (n < 3) return src.map((p) => ({ x: p.x, y: p.y }));
+  const segCount = closed ? n : n - 1;
+  const stepsPerSeg = Math.max(2, Math.min(8, Math.floor(480 / Math.max(1, segCount))));
+  const out: ViewerPoint[] = [];
+
+  const getPt = (idx: number): ViewerPoint => {
+    if (closed) return src[((idx % n) + n) % n];
+    return src[Math.max(0, Math.min(n - 1, idx))];
+  };
+
+  for (let i = 0; i < segCount; i++) {
+    const p0 = getPt(i - 1);
+    const p1 = getPt(i);
+    const p2 = getPt(i + 1);
+    const p3 = getPt(i + 2);
+    for (let s = 0; s < stepsPerSeg; s++) {
+      const t = s / stepsPerSeg;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      out.push({
+        x:
+          0.5 *
+          (2 * p1.x +
+            (-p0.x + p2.x) * t +
+            (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+            (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+        y:
+          0.5 *
+          (2 * p1.y +
+            (-p0.y + p2.y) * t +
+            (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+            (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+      });
+    }
+  }
+  if (!closed) {
+    out.push({ x: src[n - 1].x, y: src[n - 1].y });
+  }
+  return out;
+}
+
+function offsetPolyline(pts: readonly ViewerPoint[], halfOffset: number): ViewerPoint[] {
+  const n = pts.length;
+  if (n < 2) return [];
+  const out: ViewerPoint[] = [];
+  for (let i = 0; i < n; i++) {
+    const prev = pts[Math.max(0, i - 1)];
+    const curr = pts[i];
+    const next = pts[Math.min(n - 1, i + 1)];
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-9) {
+      out.push({ x: curr.x, y: curr.y });
+    } else {
+      out.push({
+        x: curr.x + (-dy / len) * halfOffset,
+        y: curr.y + (dx / len) * halfOffset,
+      });
+    }
+  }
+  return out;
 }
 
 function transformPt(
@@ -86,10 +166,23 @@ export function mapDrawingDocumentToViewer(
 ): ViewerDocument {
   const outEntities: ViewerEntity[] = [];
   const layerEntityCounts = new Map<string, number>();
+  const layerColorLookup = new Map<string, string>();
+  for (const l of doc.layers) {
+    layerColorLookup.set(l.id, l.color || '#cbd5e1');
+  }
 
   const bump = (layerId: string) => {
     layerEntityCounts.set(layerId, (layerEntityCounts.get(layerId) || 0) + 1);
   };
+
+  const deferredRays: Array<{
+    uid: string;
+    kind: 'xline' | 'ray';
+    layerId: string;
+    color?: string;
+    origin: ViewerPoint;
+    dir: ViewerPoint;
+  }> = [];
 
   const pushMapped = (
     ent: DrawingDocument['entities'][number],
@@ -98,13 +191,15 @@ export function mapDrawingDocumentToViewer(
     tx?: (p: ViewerPoint) => ViewerPoint,
     scaleFactor = 1,
     rotAdd = 0,
-    depth = 0
+    depth = 0,
+    parentColor?: string
   ) => {
     if (depth > 4) return;
     const layerId = overrideLayer || ent.layerId;
     const dashed = isDashed(ent.linetype);
     const mapPt = (p: ViewerPoint) => (tx ? tx(p) : { x: p.x, y: p.y });
     const uid = idPrefix ? `${idPrefix}_${ent.id}` : ent.id;
+    const color = resolveEffectiveColor(ent.color, parentColor);
 
     switch (ent.type) {
       case 'line': {
@@ -112,12 +207,80 @@ export function mapDrawingDocumentToViewer(
           id: uid,
           type: 'line',
           layerId,
-          color: ent.color,
+          color,
           p1: mapPt(ent.p1),
           p2: mapPt(ent.p2),
           dashed,
         });
         bump(layerId);
+        break;
+      }
+      case 'xline':
+      case 'ray': {
+        const d = ent.direction || { x: 1, y: 0 };
+        const len = Math.hypot(d.x, d.y);
+        if (len > 1e-9) {
+          const origin = mapPt(ent.origin);
+          const pAlong = mapPt({ x: ent.origin.x + d.x / len, y: ent.origin.y + d.y / len });
+          const dx = pAlong.x - origin.x;
+          const dy = pAlong.y - origin.y;
+          const tLen = Math.hypot(dx, dy);
+          if (tLen > 1e-9) {
+            deferredRays.push({
+              uid,
+              kind: ent.type,
+              layerId,
+              color,
+              origin,
+              dir: { x: dx / tLen, y: dy / tLen },
+            });
+          }
+        }
+        break;
+      }
+      case 'mline': {
+        if (ent.points.length >= 2) {
+          const pts = ent.points.map(mapPt);
+          outEntities.push({
+            id: uid,
+            type: 'polyline',
+            layerId,
+            color,
+            points: pts,
+            closed: Boolean(ent.closed),
+            dashed: true,
+          });
+          bump(layerId);
+          const half = Math.abs((ent.offset || 0) * scaleFactor) * 0.5;
+          if (half > 1e-6) {
+            const left = offsetPolyline(pts, half);
+            const right = offsetPolyline(pts, -half);
+            if (left.length >= 2) {
+              outEntities.push({
+                id: `${uid}_l`,
+                type: 'polyline',
+                layerId,
+                color,
+                points: left,
+                closed: Boolean(ent.closed),
+                dashed,
+              });
+              bump(layerId);
+            }
+            if (right.length >= 2) {
+              outEntities.push({
+                id: `${uid}_r`,
+                type: 'polyline',
+                layerId,
+                color,
+                points: right,
+                closed: Boolean(ent.closed),
+                dashed,
+              });
+              bump(layerId);
+            }
+          }
+        }
         break;
       }
       case 'polyline': {
@@ -126,7 +289,7 @@ export function mapDrawingDocumentToViewer(
             id: uid,
             type: 'polyline',
             layerId,
-            color: ent.color,
+            color,
             points: ent.points.map(mapPt),
             closed: Boolean(ent.closed),
             dashed,
@@ -161,7 +324,7 @@ export function mapDrawingDocumentToViewer(
           id: uid,
           type: 'polyline',
           layerId,
-          color: ent.color,
+          color,
           points: rotated.map(mapPt),
           closed: true,
           dashed,
@@ -176,7 +339,7 @@ export function mapDrawingDocumentToViewer(
             id: uid,
             type: 'circle',
             layerId,
-            color: ent.color,
+            color,
             center: mapPt(ent.center),
             radius: r,
             dashed,
@@ -192,7 +355,7 @@ export function mapDrawingDocumentToViewer(
             id: uid,
             type: 'arc',
             layerId,
-            color: ent.color,
+            color,
             center: mapPt(ent.center),
             radius: r,
             startAngle: ent.startAngle + rotAdd,
@@ -209,7 +372,7 @@ export function mapDrawingDocumentToViewer(
           id: uid,
           type: 'ellipse',
           layerId,
-          color: ent.color,
+          color,
           center: mapPt(ent.center),
           rx: Math.abs(ent.rx * scaleFactor),
           ry: Math.abs(ent.ry * scaleFactor),
@@ -232,7 +395,7 @@ export function mapDrawingDocumentToViewer(
           id: uid,
           type: 'polyline',
           layerId,
-          color: ent.color,
+          color,
           points: pts.map(mapPt),
           closed: true,
           dashed,
@@ -246,16 +409,183 @@ export function mapDrawingDocumentToViewer(
             ? ent.fitPoints
             : ent.controlPoints;
         if (srcPts && srcPts.length >= 2) {
+          const sampled = sampleSplinePoints(srcPts, Boolean(ent.closed));
           outEntities.push({
             id: uid,
             type: 'polyline',
             layerId,
-            color: ent.color,
-            points: srcPts.map(mapPt),
+            color,
+            points: sampled.map(mapPt),
             closed: Boolean(ent.closed),
             dashed,
           });
           bump(layerId);
+        }
+        break;
+      }
+      case 'hatch': {
+        if (ent.boundary && ent.boundary.length >= 3) {
+          const isSolid = ent.pattern === 'SOLID';
+          const effectiveFill =
+            ent.gradientColor1 || ent.backgroundColor || color || layerColorLookup.get(layerId) || '#38bdf8';
+          const holes =
+            ent.holes && ent.holes.length > 0
+              ? ent.holes
+                  .filter((h) => h && h.length >= 3)
+                  .map((h) => h.map(mapPt))
+              : undefined;
+          outEntities.push({
+            id: uid,
+            type: 'polyline',
+            layerId,
+            color,
+            points: ent.boundary.map(mapPt),
+            closed: true,
+            dashed: !isSolid && dashed,
+            fillColor: effectiveFill,
+            fillAlpha: isSolid ? 0.28 : 0.1,
+            holes,
+          });
+          bump(layerId);
+        }
+        break;
+      }
+      case 'dimension': {
+        const p1 = mapPt(ent.p1);
+        const p2 = mapPt(ent.p2);
+        const tp = mapPt(ent.textPos || { x: (ent.p1.x + ent.p2.x) * 0.5, y: (ent.p1.y + ent.p2.y) * 0.5 });
+        const dimLineCol = ent.dimLineColor || color;
+        const extLineCol = ent.extLineColor || dimLineCol;
+        const axis = ent.linearAxis || 'auto';
+
+        let d1: ViewerPoint = p1;
+        let d2: ViewerPoint = p2;
+        if (axis === 'horizontal') {
+          d1 = { x: p1.x, y: tp.y };
+          d2 = { x: p2.x, y: tp.y };
+        } else if (axis === 'vertical') {
+          d1 = { x: tp.x, y: p1.y };
+          d2 = { x: tp.x, y: p2.y };
+        } else {
+          const dx = p2.x - p1.x;
+          const dy = p2.y - p1.y;
+          const len = Math.hypot(dx, dy);
+          if (len > 1e-6) {
+            const nx = -dy / len;
+            const ny = dx / len;
+            const offset = (tp.x - p1.x) * nx + (tp.y - p1.y) * ny;
+            d1 = { x: p1.x + nx * offset, y: p1.y + ny * offset };
+            d2 = { x: p2.x + nx * offset, y: p2.y + ny * offset };
+          }
+        }
+
+        if (!ent.suppressExtLine1) {
+          outEntities.push({ id: `${uid}_e1`, type: 'line', layerId, color: extLineCol, p1, p2: d1 });
+          bump(layerId);
+        }
+        if (!ent.suppressExtLine2) {
+          outEntities.push({ id: `${uid}_e2`, type: 'line', layerId, color: extLineCol, p1: p2, p2: d2 });
+          bump(layerId);
+        }
+        outEntities.push({ id: `${uid}_dl`, type: 'line', layerId, color: dimLineCol, p1: d1, p2: d2 });
+        bump(layerId);
+
+        const measured = Math.hypot(
+          axis === 'vertical' ? 0 : d2.x - d1.x,
+          axis === 'horizontal' ? 0 : d2.y - d1.y
+        );
+        const prec = ent.precision ?? 2;
+        const scaled = measured * (ent.scaleFactor ?? 1);
+        const rawLabel =
+          ent.overrideText && ent.overrideText.trim() && ent.overrideText.trim() !== '<>'
+            ? ent.overrideText.trim()
+            : `${ent.textPrefix || ''}${scaled.toFixed(prec)}${ent.textSuffix || ''}`;
+        const labelHeight = Math.max(0.05, (ent.textHeight || 2.5) * scaleFactor);
+        outEntities.push({
+          id: `${uid}_txt`,
+          type: 'text',
+          layerId,
+          color: ent.textColor || dimLineCol,
+          position: tp,
+          height: labelHeight,
+          rotation: 0,
+          content: rawLabel,
+        });
+        bump(layerId);
+        break;
+      }
+      case 'leader': {
+        if (ent.points && ent.points.length >= 2) {
+          const pts = ent.points.map(mapPt);
+          outEntities.push({
+            id: uid,
+            type: 'polyline',
+            layerId,
+            color,
+            points: pts,
+            closed: false,
+            dashed,
+          });
+          bump(layerId);
+
+          // Arrowhead ticks at tip
+          const tip = pts[0];
+          const next = pts[1];
+          const dx = next.x - tip.x;
+          const dy = next.y - tip.y;
+          const dLen = Math.hypot(dx, dy);
+          if (dLen > 1e-6 && ent.hasArrowhead !== false) {
+            const arrLen = Math.max(0.1, (ent.arrowSize || (ent.textHeight || 2.5) * 0.85) * scaleFactor);
+            const ux = dx / dLen;
+            const uy = dy / dLen;
+            const px = -uy;
+            const py = ux;
+            outEntities.push({
+              id: `${uid}_arr`,
+              type: 'polyline',
+              layerId,
+              color,
+              points: [
+                { x: tip.x + ux * arrLen + px * arrLen * 0.35, y: tip.y + uy * arrLen + py * arrLen * 0.35 },
+                tip,
+                { x: tip.x + ux * arrLen - px * arrLen * 0.35, y: tip.y + uy * arrLen - py * arrLen * 0.35 },
+              ],
+              closed: false,
+            });
+            bump(layerId);
+          }
+
+          if (ent.branches && ent.branches.length > 0) {
+            ent.branches.forEach((br, bi) => {
+              if (br && br.length >= 2) {
+                outEntities.push({
+                  id: `${uid}_b${bi}`,
+                  type: 'polyline',
+                  layerId,
+                  color,
+                  points: br.map(mapPt),
+                  closed: false,
+                  dashed,
+                });
+                bump(layerId);
+              }
+            });
+          }
+
+          if (ent.text && ent.text.trim()) {
+            const anchor = pts[pts.length - 1];
+            outEntities.push({
+              id: `${uid}_txt`,
+              type: 'text',
+              layerId,
+              color,
+              position: anchor,
+              height: Math.max(0.05, (ent.textHeight || 2.5) * scaleFactor),
+              rotation: 0,
+              content: ent.text,
+            });
+            bump(layerId);
+          }
         }
         break;
       }
@@ -266,7 +596,7 @@ export function mapDrawingDocumentToViewer(
             id: uid,
             type: 'text',
             layerId,
-            color: ent.color,
+            color,
             position: mapPt(ent.position),
             height: Math.max(0.01, (ent.height || 2.5) * scaleFactor),
             rotation: ((ent.rotation || 0) * Math.PI) / 180 + rotAdd,
@@ -281,7 +611,7 @@ export function mapDrawingDocumentToViewer(
           id: uid,
           type: 'point',
           layerId,
-          color: ent.color,
+          color,
           position: mapPt(ent.position),
         });
         bump(layerId);
@@ -307,7 +637,8 @@ export function mapDrawingDocumentToViewer(
             nestedTx,
             nestedScale,
             rotAdd + rotRad,
-            depth + 1
+            depth + 1,
+            color
           );
         }
         break;
@@ -319,6 +650,33 @@ export function mapDrawingDocumentToViewer(
 
   for (let i = 0; i < doc.entities.length; i++) {
     pushMapped(doc.entities[i], '');
+  }
+
+  // Convert deferred infinite XLINE / RAY entities into finite construction lines
+  // sized relative to the drawing extents so they render cleanly without blowing up Zoom Extents.
+  if (deferredRays.length > 0) {
+    const finiteBBox = computeViewerBBox(outEntities);
+    const span = finiteBBox
+      ? Math.max(100, Math.hypot(finiteBBox.maxX - finiteBBox.minX, finiteBBox.maxY - finiteBBox.minY) * 2.5)
+      : 2000;
+    for (const r of deferredRays) {
+      const p1 =
+        r.kind === 'xline'
+          ? { x: r.origin.x - r.dir.x * span, y: r.origin.y - r.dir.y * span }
+          : { x: r.origin.x, y: r.origin.y };
+      const p2 = { x: r.origin.x + r.dir.x * span, y: r.origin.y + r.dir.y * span };
+      outEntities.push({
+        id: r.uid,
+        type: 'line',
+        layerId: r.layerId,
+        color: r.color,
+        p1,
+        p2,
+        dashed: true,
+        excludeFromBBox: true,
+      });
+      bump(r.layerId);
+    }
   }
 
   const layers: ViewerLayer[] = doc.layers.map((l) => ({
