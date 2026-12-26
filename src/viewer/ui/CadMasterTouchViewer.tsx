@@ -11,6 +11,7 @@ import type {
   ViewerParseProgress,
   ViewerPoint,
 } from '../types';
+import { MODEL_WORKSPACE_BG_PRESETS, isValidHexColor } from '../../engine/uiTheme';
 import { ViewerBottomSheet } from './ViewerBottomSheet';
 import {
   ViewerAngleIcon,
@@ -100,6 +101,10 @@ interface CadMasterTouchViewerProps {
   onToast: (msg: string) => void;
   onSwitchToDesktop: () => void;
   onExitToStudio?: () => void;
+  backdrop?: 'dark' | 'light';
+  customBgColor?: string | null;
+  onChangeCustomBgColor?: (hex: string | null) => void;
+  onCancelParse?: () => void;
 }
 
 function toOverlayMode(mode: ViewerRibbonMode): ActiveMeasureOverlayMode {
@@ -200,6 +205,10 @@ export const CadMasterTouchViewer: React.FC<CadMasterTouchViewerProps> = ({
   onToast,
   onSwitchToDesktop,
   onExitToStudio,
+  backdrop = 'dark',
+  customBgColor = null,
+  onChangeCustomBgColor,
+  onCancelParse,
 }) => {
   const [activeSheet, setActiveSheet] = useState<TouchSheetId>(null);
   const [quickMenu, setQuickMenu] = useState<{ x: number; y: number } | null>(null);
@@ -268,8 +277,10 @@ export const CadMasterTouchViewer: React.FC<CadMasterTouchViewerProps> = ({
       activeMeasurePoints: [],
       cursorWorld: null,
       measurements: [],
+      backdrop,
+      customBgColor,
     });
-  }, [doc, camera, visibleLayerIds, viewportSize]);
+  }, [doc, camera, visibleLayerIds, viewportSize, backdrop, customBgColor]);
 
   // Android back button handler (both Capacitor App plugin and browser history popstate)
   const handleBackAction = useCallback((): boolean => {
@@ -662,7 +673,14 @@ export const CadMasterTouchViewer: React.FC<CadMasterTouchViewerProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-[100dvh] bg-[#0b0f17] text-slate-100 select-none overflow-hidden touch-none"
+      style={{
+        backgroundColor: isValidHexColor(customBgColor)
+          ? customBgColor
+          : backdrop === 'light'
+            ? '#f8fafc'
+            : '#0b0f17',
+      }}
+      className="relative w-full h-[100dvh] text-slate-100 select-none overflow-hidden touch-none"
     >
       {/* Full-screen CAD Canvas */}
       <canvas
@@ -829,6 +847,20 @@ export const CadMasterTouchViewer: React.FC<CadMasterTouchViewerProps> = ({
                 style={{ width: `${parsing.percent}%` }}
               />
             </div>
+            {onCancelParse && (
+              <div className="flex items-center justify-between pt-1">
+                <span className="font-mono text-[11px] text-slate-400">
+                  {Math.round(parsing.percent)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={onCancelParse}
+                  className="h-8 px-3 rounded-lg border border-slate-600 bg-slate-800 active:bg-slate-700 text-[12px] font-medium text-slate-200"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1131,6 +1163,65 @@ export const CadMasterTouchViewer: React.FC<CadMasterTouchViewerProps> = ({
             <ViewerPropertiesIcon size={18} />
             <span>Switch to Desktop UI</span>
           </button>
+
+          {onChangeCustomBgColor && (
+            <div className="rounded-xl bg-[#131c2b] border border-slate-800 p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  Model Workspace Color
+                </span>
+                {customBgColor && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeCustomBgColor(null)}
+                    className="text-[11px] text-sky-400 font-medium"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {MODEL_WORKSPACE_BG_PRESETS.map((preset) => {
+                  const activeHex = isValidHexColor(customBgColor)
+                    ? customBgColor.toLowerCase()
+                    : backdrop === 'light'
+                      ? '#f8fafc'
+                      : '#0b0f17';
+                  const active = activeHex === preset.color.toLowerCase();
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      title={preset.label}
+                      aria-label={`Workspace color ${preset.label}`}
+                      onClick={() => onChangeCustomBgColor(preset.color)}
+                      style={{ backgroundColor: preset.color }}
+                      className={`w-8 h-8 rounded-lg border-2 transition-transform ${
+                        active ? 'border-sky-400 scale-105' : 'border-slate-600'
+                      }`}
+                    />
+                  );
+                })}
+                <label className="ml-auto flex items-center gap-2 px-2.5 h-8 rounded-lg bg-[#0b1220] border border-slate-700 text-[11px] text-slate-300">
+                  <span>Custom</span>
+                  <input
+                    type="color"
+                    data-model-bg-picker="touch-viewer"
+                    aria-label="Custom Model Workspace Color"
+                    value={
+                      isValidHexColor(customBgColor)
+                        ? customBgColor
+                        : backdrop === 'light'
+                          ? '#f8fafc'
+                          : '#0b0f17'
+                    }
+                    onChange={(e) => onChangeCustomBgColor(e.target.value)}
+                    className="w-6 h-6 p-0 border-0 bg-transparent rounded cursor-pointer"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
 
           {onExitToStudio && (
             <button

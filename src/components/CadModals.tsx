@@ -6211,7 +6211,10 @@ export const WorkspaceSettingsDialog: React.FC<{
   );
 };
 
-export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
+export const AboutModal: React.FC<{
+  onClose: () => void;
+  onOpenAcknowledgements?: () => void;
+}> = ({ onClose, onOpenAcknowledgements }) => (
   <ModalShell title="About CAD MASTER" onClose={onClose} width="max-w-md">
     <div className="space-y-3 text-xs text-[#cbd5e1]">
       <div className="flex items-center gap-3.5">
@@ -6238,6 +6241,17 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
       <p className="text-[#94a3b8] leading-relaxed">
         Engineered with a shared precision 2D/3D computational geometry core supporting Windows Desktop (Electron), Android Phone &amp; Tablet (Capacitor), and Web. Features full OSNAP precision snapping, associative dimensions, universal AutoCAD hatch &amp; gradient patterns, layer management, DXF/DWG interoperability, and Vector PDF plotting.
       </p>
+      {onOpenAcknowledgements && (
+        <div className="pt-2 border-t border-[#1e293b] flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onOpenAcknowledgements}
+            className="px-3 py-1.5 rounded-md border border-[#38bdf8]/40 bg-[#0b1f3a] hover:bg-[#123059] text-[#bae6fd] text-[11.5px] font-medium transition-colors"
+          >
+            Open Source Acknowledgements…
+          </button>
+        </div>
+      )}
     </div>
   </ModalShell>
 );

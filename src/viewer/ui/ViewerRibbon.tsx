@@ -43,9 +43,13 @@ interface ViewerRibbonProps {
   collapsed: boolean;
   interactionMode: ViewerRibbonMode;
   panelsOpen: Record<ViewerPanelId, boolean>;
+  markupActive?: boolean;
+  compareActive?: boolean;
+  findOpen?: boolean;
   onChangeTab: (tab: ViewerRibbonTab) => void;
   onToggleCollapse: () => void;
   onOpenFile: () => void;
+  onSaveCopy: () => void;
   onSetMode: (mode: ViewerRibbonMode) => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -53,7 +57,14 @@ interface ViewerRibbonProps {
   onTogglePanel: (id: ViewerPanelId) => void;
   onResetLayout: () => void;
   onExportCsv: () => void;
-  onComingSoon: (feature: string) => void;
+  onExportPdf: () => void;
+  onExportDxf: () => void;
+  onPrint: () => void;
+  onBatchPlot: () => void;
+  onToggleMarkup: () => void;
+  onOpenFindText: () => void;
+  onOpenOrbit3D: () => void;
+  onCompareDrawings: () => void;
 }
 
 const RibbonGroup: React.FC<{ label: string; children: React.ReactNode }> = ({
@@ -70,26 +81,20 @@ const RibbonBtn: React.FC<{
   icon: React.ReactNode;
   label: string;
   active?: boolean;
-  soon?: boolean;
   onClick: () => void;
-}> = ({ icon, label, active, soon, onClick }) => (
+}> = ({ icon, label, active, onClick }) => (
   <button
     type="button"
-    title={soon ? `${label} — Coming soon` : label}
+    title={label}
     onClick={onClick}
     className={`h-[50px] min-w-[54px] px-2 rounded-md flex flex-col items-center justify-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
       active
         ? 'bg-teal-500/20 text-teal-200 border border-teal-400/50'
-        : soon
-          ? 'text-slate-500 hover:text-slate-300 hover:bg-slate-800/50 border border-transparent'
-          : 'text-slate-200 hover:text-white hover:bg-slate-800 border border-transparent'
+        : 'text-slate-200 hover:text-white hover:bg-slate-800 border border-transparent'
     }`}
   >
     {icon}
-    <span className="text-[10.5px] font-medium leading-none">
-      {label}
-    </span>
-    {soon && <span className="text-[8.5px] text-slate-500 leading-none">Soon</span>}
+    <span className="text-[10.5px] font-medium leading-none">{label}</span>
   </button>
 );
 
@@ -98,9 +103,13 @@ export const ViewerRibbon: React.FC<ViewerRibbonProps> = ({
   collapsed,
   interactionMode,
   panelsOpen,
+  markupActive = false,
+  compareActive = false,
+  findOpen = false,
   onChangeTab,
   onToggleCollapse,
   onOpenFile,
+  onSaveCopy,
   onSetMode,
   onZoomIn,
   onZoomOut,
@@ -108,7 +117,14 @@ export const ViewerRibbon: React.FC<ViewerRibbonProps> = ({
   onTogglePanel,
   onResetLayout,
   onExportCsv,
-  onComingSoon,
+  onExportPdf,
+  onExportDxf,
+  onPrint,
+  onBatchPlot,
+  onToggleMarkup,
+  onOpenFindText,
+  onOpenOrbit3D,
+  onCompareDrawings,
 }) => {
   const tabs: Array<{ id: ViewerRibbonTab; label: string }> = [
     { id: 'home', label: 'Home' },
@@ -162,12 +178,7 @@ export const ViewerRibbon: React.FC<ViewerRibbonProps> = ({
             <>
               <RibbonGroup label="File">
                 <RibbonBtn icon={<ViewerOpenIcon size={18} />} label="Open" onClick={onOpenFile} />
-                <RibbonBtn
-                  icon={<ViewerSaveIcon size={18} />}
-                  label="Save Copy"
-                  soon
-                  onClick={() => onComingSoon('Save Copy')}
-                />
+                <RibbonBtn icon={<ViewerSaveIcon size={18} />} label="Save Copy" onClick={onSaveCopy} />
               </RibbonGroup>
               <RibbonGroup label="Navigate">
                 <RibbonBtn
@@ -210,14 +221,14 @@ export const ViewerRibbon: React.FC<ViewerRibbonProps> = ({
                 <RibbonBtn
                   icon={<ViewerMarkupIcon size={18} />}
                   label="Markup"
-                  soon
-                  onClick={() => onComingSoon('Redline & Markup')}
+                  active={markupActive}
+                  onClick={onToggleMarkup}
                 />
                 <RibbonBtn
                   icon={<ViewerSearchIcon size={18} />}
                   label="Find Text"
-                  soon
-                  onClick={() => onComingSoon('Find Text')}
+                  active={findOpen}
+                  onClick={onOpenFindText}
                 />
               </RibbonGroup>
             </>
@@ -259,14 +270,13 @@ export const ViewerRibbon: React.FC<ViewerRibbonProps> = ({
                 <RibbonBtn
                   icon={<ViewerCubeIcon size={18} />}
                   label="3D Orbit"
-                  soon
-                  onClick={() => onComingSoon('3D Orbit View')}
+                  onClick={onOpenOrbit3D}
                 />
                 <RibbonBtn
                   icon={<ViewerCompareIcon size={18} />}
                   label="Compare"
-                  soon
-                  onClick={() => onComingSoon('Drawing Compare')}
+                  active={compareActive}
+                  onClick={onCompareDrawings}
                 />
               </RibbonGroup>
             </>
@@ -336,28 +346,24 @@ export const ViewerRibbon: React.FC<ViewerRibbonProps> = ({
                 <RibbonBtn
                   icon={<ViewerPrintIcon size={18} />}
                   label="Print Sheet"
-                  soon
-                  onClick={() => onComingSoon('Print / Plot Sheet')}
+                  onClick={onPrint}
                 />
                 <RibbonBtn
                   icon={<ViewerExportIcon size={18} />}
                   label="Export PDF"
-                  soon
-                  onClick={() => onComingSoon('Export to PDF')}
+                  onClick={onExportPdf}
                 />
                 <RibbonBtn
                   icon={<ViewerSaveIcon size={18} />}
                   label="Export DXF"
-                  soon
-                  onClick={() => onComingSoon('Export DXF')}
+                  onClick={onExportDxf}
                 />
               </RibbonGroup>
               <RibbonGroup label="Publish">
                 <RibbonBtn
                   icon={<ViewerCompareIcon size={18} />}
                   label="Batch Plot"
-                  soon
-                  onClick={() => onComingSoon('Batch Plot')}
+                  onClick={onBatchPlot}
                 />
               </RibbonGroup>
             </>

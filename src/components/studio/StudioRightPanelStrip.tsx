@@ -28,8 +28,15 @@ const PANEL_ICON_MAP: Record<StudioDockItemId, React.FC<{ size?: number; classNa
   tb_standard: CmPanelsIcon,
   tb_draw: CmPanelsIcon,
   tb_modify: CmPanelsIcon,
+  tb_dimension: CmPanelsIcon,
   tb_annotate: CmPanelsIcon,
+  tb_layers: CmPanelsIcon,
+  tb_blocks: CmPanelsIcon,
+  tb_view: CmPanelsIcon,
+  tb_inquiry: CmPanelsIcon,
+  tb_solid3d: CmPanelsIcon,
   tb_engineering: CmPanelsIcon,
+  tb_dynamic: CmPanelsIcon,
   panel_layers: CmLayersIcon,
   panel_properties: CmPropsIcon,
   panel_blocks: CmBlocksIcon,
@@ -48,6 +55,8 @@ export interface StudioRightPanelStripProps {
   onIconClick: (id: StudioDockItemId) => void;
   onIconHoverEnter: (id: StudioDockItemId) => void;
   onIconHoverLeave: (id: StudioDockItemId) => void;
+  onStripHoverEnter?: () => void;
+  onStripHoverLeave?: () => void;
   onCollapseToggle?: () => void;
   onToggleAutoHideMode?: () => void;
 }
@@ -67,6 +76,8 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
   onIconClick,
   onIconHoverEnter,
   onIconHoverLeave,
+  onStripHoverEnter,
+  onStripHoverLeave,
   onCollapseToggle,
 }) => {
   const hasAnyPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((id) => {
@@ -100,6 +111,16 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
       data-panel-icon-strip="right"
       data-right-panel-mode={panelMode}
       aria-label="Panels Icon Strip"
+      onMouseEnter={() => {
+        if (isAutoHideOn && effectiveSelectedId) {
+          onStripHoverEnter?.();
+        }
+      }}
+      onMouseLeave={() => {
+        if (isAutoHideOn && effectiveSelectedId) {
+          onStripHoverLeave?.();
+        }
+      }}
       className="w-10 shrink-0 h-full flex flex-col items-center py-1.5 gap-1 border-l border-[var(--cm-border)] bg-[var(--cm-surface-solid)] select-none z-30"
     >
       <div className="flex flex-col items-center gap-1 flex-1 min-h-0 overflow-y-auto no-scrollbar w-full px-1">
@@ -155,9 +176,6 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
                 data-autohide-tab={id}
                 onMouseEnter={() => {
                   if (isAutoHideOn && id === effectiveSelectedId) onIconHoverEnter(id);
-                }}
-                onMouseLeave={() => {
-                  if (isAutoHideOn && id === effectiveSelectedId) onIconHoverLeave(id);
                 }}
                 onClick={() => onIconClick(id)}
                 title={`${meta.shortTitle} — ${stateHint}`}

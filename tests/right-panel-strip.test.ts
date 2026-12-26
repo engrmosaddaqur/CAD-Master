@@ -154,3 +154,42 @@ test('Studio and Viewer strips match video workflow with single active vertical 
   assert.equal(viewerSource.includes('id !== viewerSelectedRightId'), true);
   assert.equal(viewerSource.includes('cad-panel-rail-animate'), true);
 });
+
+test('Right panels overlay Model Space without shifting canvas and prevent Marked 1 / Marked 2 hover jitter', () => {
+  const stripSource = readFileSync(
+    resolve(process.cwd(), 'src/components/studio/StudioRightPanelStrip.tsx'),
+    'utf8'
+  );
+  const lanesSource = readFileSync(
+    resolve(process.cwd(), 'src/components/studio/StudioDockLanes.tsx'),
+    'utf8'
+  );
+  const viewerSource = readFileSync(
+    resolve(process.cwd(), 'src/viewer/ui/CadMasterViewer.tsx'),
+    'utf8'
+  );
+  const appSource = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+
+  // 1. Studio & Viewer expand/collapse as zero-width-anchored absolute overlays (zero canvas shift)
+  assert.equal(lanesSource.includes('relative w-0 h-full shrink-0'), true);
+  assert.equal(lanesSource.includes('width: isRightExpanded ? layout.rightRailWidth : 0'), false);
+  assert.equal(viewerSource.includes('relative w-0 h-full shrink-0'), true);
+  assert.equal(viewerSource.includes('width: isViewerRightExpanded ? 280 : 0'), false);
+
+  // 2. Vertical active tab (Marked 2) stays mounted while auto-hide drawer is open (zero unmount jitter)
+  assert.equal(lanesSource.includes('!isRightExpanded && !activeAutoHide'), false);
+  assert.equal(viewerSource.includes('!isViewerRightExpanded && !viewerAutoHideId'), false);
+
+  // 3. Deterministic 64px offset for right auto-hide drawer flush to 40px strip + 24px vertical tab
+  assert.equal(lanesSource.includes('40 + rightToolbarCount * 44 + 24'), true);
+  assert.equal(viewerSource.includes("right: viewerPanelMode === 'autohide' ? 64 : 40"), true);
+
+  // 4. Full right icon strip nav container handles hover for Marked 1 (empty strip area)
+  assert.equal(stripSource.includes('onStripHoverEnter'), true);
+  assert.equal(stripSource.includes('onStripHoverLeave'), true);
+  assert.equal(viewerSource.includes('data-viewer-panel-strip="right"'), true);
+
+  // 5. Neither Studio nor Viewer forces a panel expanded on startup
+  assert.equal(appSource.includes('ensureOneRightPanelExpanded(hasSaved'), false);
+});
+

@@ -46,12 +46,12 @@ import {
   toggleActiveAccordionItem,
 } from '../src/engine/studioAccordions';
 
-test('studioDocking catalog defines 5 individual toolbars and 7 panels/palettes supporting all 4 sides', () => {
+test('studioDocking catalog defines 12 universal toolbars and 7 panels/palettes supporting all 4 sides', () => {
   const toolbars = STUDIO_DOCK_CATALOG.filter((m) => m.kind === 'toolbar');
   const panels = STUDIO_DOCK_CATALOG.filter((m) => m.kind !== 'toolbar');
-  assert.equal(toolbars.length, 5);
+  assert.equal(toolbars.length, 12);
   assert.equal(panels.length, 7);
-  assert.equal(ALL_STUDIO_DOCK_IDS.length, 12);
+  assert.equal(ALL_STUDIO_DOCK_IDS.length, 19);
 
   for (const id of ALL_STUDIO_DOCK_IDS) {
     const docks = STUDIO_DOCK_META_MAP[id].allowedDocks;

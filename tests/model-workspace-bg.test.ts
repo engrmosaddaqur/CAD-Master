@@ -50,4 +50,11 @@ test('Studio and Viewer expose Model Workspace Color customizer without lucide-r
 
   assert.equal(viewerRenderer.includes('customBgColor'), true);
   assert.equal(cadModals.includes('onSaveModelWorkspaceBg'), true);
+
+  const appSource = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  const templatesSource = readFileSync(resolve(process.cwd(), 'src/engine/templates.ts'), 'utf8');
+  assert.equal(appSource.includes('const bootModelBg = resolveModelWorkspaceBg(loadModelWorkspaceBg())'), true);
+  assert.equal(appSource.includes('docRef.current = nextDoc;'), true);
+  assert.equal(appSource.includes('backgroundColor: bootModelBg'), true);
+  assert.equal(templatesSource.includes("backgroundColor: '#02060c'"), true);
 });

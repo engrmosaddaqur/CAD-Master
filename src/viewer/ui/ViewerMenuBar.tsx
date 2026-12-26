@@ -5,8 +5,8 @@ interface MenuItem {
   id: string;
   label?: string;
   shortcut?: string;
-  soon?: boolean;
   checked?: boolean;
+  disabled?: boolean;
   separator?: boolean;
   onClick?: () => void;
 }
@@ -14,8 +14,22 @@ interface MenuItem {
 interface ViewerMenuBarProps {
   panelsOpen: Record<ViewerPanelId, boolean>;
   ribbonCollapsed: boolean;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  markupActive?: boolean;
+  compareActive?: boolean;
   onOpenFile: () => void;
   onResetSample: () => void;
+  onSaveCopy: () => void;
+  onExportPdf: () => void;
+  onExportDxf: () => void;
+  onPrint: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onOpenFindText: () => void;
+  onOpenOrbit3D: () => void;
+  onToggleMarkup: () => void;
+  onCompareDrawings: () => void;
   onSetMode: (
     mode: 'select' | 'pan' | 'measure_distance' | 'measure_polyline' | 'measure_area' | 'measure_angle' | 'measure_radius' | 'calibrate'
   ) => void;
@@ -25,8 +39,9 @@ interface ViewerMenuBarProps {
   onToggleRibbon: () => void;
   onTogglePanel: (id: ViewerPanelId) => void;
   onResetLayout: () => void;
-  onComingSoon: (feature: string) => void;
   onShowShortcuts: () => void;
+  onShowGuide: () => void;
+  onShowAbout: () => void;
   backdrop?: 'dark' | 'light';
   onToggleBackdrop?: () => void;
   onShowAcknowledgements?: () => void;
@@ -37,8 +52,22 @@ interface ViewerMenuBarProps {
 export const ViewerMenuBar: React.FC<ViewerMenuBarProps> = ({
   panelsOpen,
   ribbonCollapsed,
+  canUndo = false,
+  canRedo = false,
+  markupActive = false,
+  compareActive = false,
   onOpenFile,
   onResetSample,
+  onSaveCopy,
+  onExportPdf,
+  onExportDxf,
+  onPrint,
+  onUndo,
+  onRedo,
+  onOpenFindText,
+  onOpenOrbit3D,
+  onToggleMarkup,
+  onCompareDrawings,
   onSetMode,
   onZoomIn,
   onZoomOut,
@@ -46,8 +75,9 @@ export const ViewerMenuBar: React.FC<ViewerMenuBarProps> = ({
   onToggleRibbon,
   onTogglePanel,
   onResetLayout,
-  onComingSoon,
   onShowShortcuts,
+  onShowGuide,
+  onShowAbout,
   backdrop = 'dark',
   onToggleBackdrop,
   onShowAcknowledgements,
@@ -82,9 +112,10 @@ export const ViewerMenuBar: React.FC<ViewerMenuBarProps> = ({
         { id: 'f-open', label: 'Open DWG / DXF...', shortcut: 'Ctrl+O', onClick: onOpenFile },
         { id: 'f-sample', label: 'Load Demo Blueprint', onClick: onResetSample },
         { id: 'f-sep1', separator: true },
-        { id: 'f-save', label: 'Save Copy', soon: true, onClick: () => onComingSoon('Save Copy') },
-        { id: 'f-pdf', label: 'Export to PDF', soon: true, onClick: () => onComingSoon('Export to PDF') },
-        { id: 'f-print', label: 'Print / Plot Sheet', soon: true, onClick: () => onComingSoon('Print / Plot') },
+        { id: 'f-save', label: 'Save Copy (JSON + DXF)', onClick: onSaveCopy },
+        { id: 'f-dxf', label: 'Export DXF', onClick: onExportDxf },
+        { id: 'f-pdf', label: 'Export to PDF', onClick: onExportPdf },
+        { id: 'f-print', label: 'Print / Plot Sheet', shortcut: 'Ctrl+P', onClick: onPrint },
         ...(onExitToStudio
           ? [
               { id: 'f-sep2', separator: true },
@@ -99,9 +130,10 @@ export const ViewerMenuBar: React.FC<ViewerMenuBarProps> = ({
       items: [
         { id: 'e-sel', label: 'Select Object', shortcut: 'S', onClick: () => onSetMode('select') },
         { id: 'e-sep1', separator: true },
-        { id: 'e-undo', label: 'Undo', soon: true, onClick: () => onComingSoon('Undo') },
-        { id: 'e-redo', label: 'Redo', soon: true, onClick: () => onComingSoon('Redo') },
-        { id: 'e-find', label: 'Find Text in Drawing', soon: true, onClick: () => onComingSoon('Find Text') },
+        { id: 'e-undo', label: 'Undo', shortcut: 'Ctrl+Z', disabled: !canUndo, onClick: onUndo },
+        { id: 'e-redo', label: 'Redo', shortcut: 'Ctrl+Y', disabled: !canRedo, onClick: onRedo },
+        { id: 'e-sep2', separator: true },
+        { id: 'e-find', label: 'Find Text in Drawing', shortcut: 'Ctrl+F', onClick: onOpenFindText },
       ],
     },
     {
@@ -127,7 +159,7 @@ export const ViewerMenuBar: React.FC<ViewerMenuBarProps> = ({
         ...(onSwitchToTouch
           ? [{ id: 'v-touch', label: 'Android Touch UI', onClick: onSwitchToTouch }]
           : []),
-        { id: 'v-3d', label: '3D Orbit View', soon: true, onClick: () => onComingSoon('3D Orbit View') },
+        { id: 'v-3d', label: '3D Orbit View', onClick: onOpenOrbit3D },
       ],
     },
     {
@@ -142,8 +174,8 @@ export const ViewerMenuBar: React.FC<ViewerMenuBarProps> = ({
         { id: 't-sep0', separator: true },
         { id: 't-cal', label: 'Calibrate Drawing Scale', onClick: () => onSetMode('calibrate') },
         { id: 't-sep1', separator: true },
-        { id: 't-markup', label: 'Redline & Markup', soon: true, onClick: () => onComingSoon('Redline & Markup') },
-        { id: 't-cmp', label: 'Compare Drawings', soon: true, onClick: () => onComingSoon('Compare Drawings') },
+        { id: 't-markup', label: 'Redline & Markup', checked: markupActive, onClick: onToggleMarkup },
+        { id: 't-cmp', label: compareActive ? 'Close Drawing Compare' : 'Compare Drawings…', checked: compareActive, onClick: onCompareDrawings },
       ],
     },
     {
@@ -158,21 +190,33 @@ export const ViewerMenuBar: React.FC<ViewerMenuBarProps> = ({
       ],
     },
     {
-      id: 'help',
-      label: 'Help',
+      id: 'program',
+      label: 'Program',
       items: [
-        { id: 'h-keys', label: 'Keyboard & Command Reference', onClick: onShowShortcuts },
+        { id: 'prog-about', label: 'About CAD Master Viewer', onClick: onShowAbout },
         ...(onShowAcknowledgements
           ? [
-              { id: 'h-sep1', separator: true },
               {
-                id: 'h-acks',
+                id: 'prog-acks',
                 label: 'Open Source Acknowledgements…',
                 onClick: onShowAcknowledgements,
               },
             ]
           : []),
-        { id: 'h-docs', label: 'Viewer Guide', soon: true, onClick: () => onComingSoon('Online Viewer Guide') },
+        ...(onExitToStudio
+          ? [
+              { id: 'prog-sep1', separator: true },
+              { id: 'prog-studio', label: 'Open Full CAD Master Studio', onClick: onExitToStudio },
+            ]
+          : []),
+      ],
+    },
+    {
+      id: 'help',
+      label: 'Help',
+      items: [
+        { id: 'h-keys', label: 'Keyboard & Command Reference', onClick: onShowShortcuts },
+        { id: 'h-docs', label: 'Viewer Guide', onClick: onShowGuide },
       ],
     },
   ];
@@ -215,13 +259,15 @@ export const ViewerMenuBar: React.FC<ViewerMenuBarProps> = ({
                       key={item.id}
                       type="button"
                       role="menuitem"
+                      disabled={item.disabled}
                       onClick={() => {
+                        if (item.disabled) return;
                         setOpenMenu(null);
                         item.onClick?.();
                       }}
                       className={`w-full px-3 py-1.5 flex items-center justify-between gap-3 text-left text-[11.5px] transition-colors ${
-                        item.soon
-                          ? 'text-slate-400 hover:bg-slate-800/60'
+                        item.disabled
+                          ? 'text-slate-600 cursor-not-allowed'
                           : 'text-slate-200 hover:bg-teal-500/15 hover:text-white'
                       }`}
                     >
@@ -231,9 +277,7 @@ export const ViewerMenuBar: React.FC<ViewerMenuBarProps> = ({
                         </span>
                         <span className="truncate">{item.label}</span>
                       </span>
-                      {item.soon ? (
-                        <span className="text-[10px] text-slate-500 shrink-0">Coming soon</span>
-                      ) : item.shortcut ? (
+                      {item.shortcut ? (
                         <span className="font-mono text-[10px] text-slate-500 shrink-0">
                           {item.shortcut}
                         </span>

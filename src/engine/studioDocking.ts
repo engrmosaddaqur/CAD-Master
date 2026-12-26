@@ -12,8 +12,15 @@ export type StudioDockItemId =
   | 'tb_standard'
   | 'tb_draw'
   | 'tb_modify'
+  | 'tb_dimension'
   | 'tb_annotate'
+  | 'tb_layers'
+  | 'tb_blocks'
+  | 'tb_view'
+  | 'tb_inquiry'
+  | 'tb_solid3d'
   | 'tb_engineering'
+  | 'tb_dynamic'
   | 'panel_properties'
   | 'panel_layers'
   | 'panel_blocks'
@@ -97,9 +104,9 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
     title: 'Draw Toolbar',
     shortTitle: 'Draw',
     kind: 'toolbar',
-    description: 'Lines, polylines, rectangles, circles, arcs, splines, and points',
+    description: 'Lines, polylines, xlines, rectangles, circles, arcs, polygons, ellipses, splines, hatch, and revcloud',
     allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
-    defaultWidth: 380,
+    defaultWidth: 440,
     defaultHeight: 40,
     minWidth: 160,
     minHeight: 36,
@@ -109,7 +116,19 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
     title: 'Modify Toolbar',
     shortTitle: 'Modify',
     kind: 'toolbar',
-    description: 'Move, copy, rotate, mirror, trim, extend, offset, fillet, and erase',
+    description: 'Move, copy, rotate, scale, mirror, offset, array, trim, extend, fillet, chamfer, break, join, and erase',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 460,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_dimension',
+    title: 'Dimension Toolbar',
+    shortTitle: 'Dimension',
+    kind: 'toolbar',
+    description: 'Linear, aligned, angular, radius, diameter, arc length, continue, baseline, ordinate, center mark, and dim styles',
     allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
     defaultWidth: 420,
     defaultHeight: 40,
@@ -121,9 +140,69 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
     title: 'Annotate Toolbar',
     shortTitle: 'Annotate',
     kind: 'toolbar',
-    description: 'Text, dimensions, multileaders, tables, hatch, and revision clouds',
+    description: 'Single-line/multiline text, leaders, multileaders, tables, fields, hatch, and text/leader styles',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 380,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_layers',
+    title: 'Layers & Properties Toolbar',
+    shortTitle: 'Layers',
+    kind: 'toolbar',
+    description: 'Layer manager, isolate, freeze, lock, color, linetype, lineweight, match properties, and groups',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 420,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_blocks',
+    title: 'Blocks & References Toolbar',
+    shortTitle: 'Blocks',
+    kind: 'toolbar',
+    description: 'Create/insert blocks, block editor, attributes, burst, xref manager, and PDF/image attach',
     allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
     defaultWidth: 360,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_view',
+    title: 'View & Navigation Toolbar',
+    shortTitle: 'View',
+    kind: 'toolbar',
+    description: 'Pan, zoom extents/window/in/out, previous/next views, 3D orbit, viewports, model/paper space, and regen',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 400,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_inquiry',
+    title: 'Inquiry & Utilities Toolbar',
+    shortTitle: 'Inquiry',
+    kind: 'toolbar',
+    description: 'Distance, area, radius, angle, ID, calibrate, QuickCalc, Quick Select, isolate, find, purge, and audit',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 420,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_solid3d',
+    title: '3D Modeling Toolbar',
+    shortTitle: '3D Solid',
+    kind: 'toolbar',
+    description: '3D primitives, extrude, revolve, sweep, loft, boolean union/subtract/intersect, 3D transforms, and STL/OBJ export',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 440,
     defaultHeight: 40,
     minWidth: 160,
     minHeight: 36,
@@ -136,6 +215,18 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
     description: '3D solids, corridor/civil, rail engineering, and sheet tools',
     allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
     defaultWidth: 360,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_dynamic',
+    title: 'Dynamic Contextual Toolbar',
+    shortTitle: 'Dynamic',
+    kind: 'toolbar',
+    description: 'Smart contextual toolbar that automatically adapts tools to the selected objects or active command',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 420,
     defaultHeight: 40,
     minWidth: 160,
     minHeight: 36,
@@ -250,48 +341,125 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
       zIndex: 20,
     },
     tb_draw: {
-      visible: false,
+      visible: true,
       dock: 'left',
       order: 0,
       collapsed: false,
       floatX: 24,
       floatY: 148,
-      width: 340,
+      width: 420,
       height: 42,
       zIndex: 21,
     },
     tb_modify: {
-      visible: false,
+      visible: true,
       dock: 'left',
       order: 1,
       collapsed: false,
       floatX: 24,
       floatY: 204,
-      width: 380,
+      width: 440,
       height: 42,
       zIndex: 22,
     },
-    tb_annotate: {
-      visible: false,
+    tb_dimension: {
+      visible: true,
       dock: 'top',
       order: 1,
       collapsed: false,
       floatX: 24,
       floatY: 260,
-      width: 340,
+      width: 420,
       height: 42,
       zIndex: 23,
     },
-    tb_engineering: {
+    tb_annotate: {
       visible: false,
       dock: 'top',
-      order: 2,
+      order: 3,
       collapsed: false,
       floatX: 24,
       floatY: 316,
       width: 360,
       height: 42,
       zIndex: 24,
+    },
+    tb_layers: {
+      visible: false,
+      dock: 'top',
+      order: 4,
+      collapsed: false,
+      floatX: 24,
+      floatY: 372,
+      width: 420,
+      height: 42,
+      zIndex: 25,
+    },
+    tb_blocks: {
+      visible: false,
+      dock: 'top',
+      order: 5,
+      collapsed: false,
+      floatX: 24,
+      floatY: 428,
+      width: 360,
+      height: 42,
+      zIndex: 26,
+    },
+    tb_view: {
+      visible: false,
+      dock: 'right',
+      order: 0,
+      collapsed: false,
+      floatX: 460,
+      floatY: 148,
+      width: 380,
+      height: 42,
+      zIndex: 27,
+    },
+    tb_inquiry: {
+      visible: false,
+      dock: 'bottom',
+      order: 1,
+      collapsed: false,
+      floatX: 460,
+      floatY: 204,
+      width: 400,
+      height: 42,
+      zIndex: 28,
+    },
+    tb_solid3d: {
+      visible: false,
+      dock: 'left',
+      order: 2,
+      collapsed: false,
+      floatX: 460,
+      floatY: 260,
+      width: 420,
+      height: 42,
+      zIndex: 29,
+    },
+    tb_engineering: {
+      visible: false,
+      dock: 'top',
+      order: 6,
+      collapsed: false,
+      floatX: 460,
+      floatY: 316,
+      width: 360,
+      height: 42,
+      zIndex: 29,
+    },
+    tb_dynamic: {
+      visible: true,
+      dock: 'top',
+      order: 2,
+      collapsed: false,
+      floatX: 24,
+      floatY: 96,
+      width: 420,
+      height: 42,
+      zIndex: 29,
     },
     panel_properties: {
       visible: true,
@@ -379,9 +547,17 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
   };
 
   if (preset === 'minimal') {
-    baseItems.tb_annotate.visible = false;
+    baseItems.tb_draw.visible = false;
     baseItems.tb_modify.visible = false;
+    baseItems.tb_dimension.visible = false;
+    baseItems.tb_annotate.visible = false;
+    baseItems.tb_layers.visible = false;
+    baseItems.tb_blocks.visible = false;
+    baseItems.tb_view.visible = false;
+    baseItems.tb_inquiry.visible = false;
+    baseItems.tb_solid3d.visible = false;
     baseItems.tb_engineering.visible = false;
+    baseItems.tb_dynamic.visible = true;
     baseItems.panel_properties.visible = false;
     baseItems.panel_layers.visible = false;
     baseItems.panel_blocks.visible = false;
@@ -393,7 +569,13 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
   } else if (preset === 'engineering') {
     baseItems.tb_engineering.visible = true;
     baseItems.tb_engineering.dock = 'top';
-    baseItems.tb_engineering.order = 2;
+    baseItems.tb_engineering.order = 3;
+    baseItems.tb_layers.visible = true;
+    baseItems.tb_layers.dock = 'top';
+    baseItems.tb_layers.order = 4;
+    baseItems.tb_solid3d.visible = true;
+    baseItems.tb_solid3d.dock = 'left';
+    baseItems.tb_solid3d.order = 2;
     baseItems.panel_actions.visible = true;
     baseItems.panel_actions.dock = 'right';
     baseItems.panel_actions.order = 0;
@@ -408,6 +590,8 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
   } else if (preset === 'floating') {
     baseItems.tb_standard.dock = 'top';
     baseItems.tb_standard.visible = true;
+    baseItems.tb_dynamic.dock = 'top';
+    baseItems.tb_dynamic.visible = true;
     baseItems.tb_draw.dock = 'float';
     baseItems.tb_draw.visible = true;
     baseItems.tb_draw.floatX = 20;
@@ -416,10 +600,14 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
     baseItems.tb_modify.visible = true;
     baseItems.tb_modify.floatX = 20;
     baseItems.tb_modify.floatY = 74;
+    baseItems.tb_dimension.dock = 'float';
+    baseItems.tb_dimension.visible = true;
+    baseItems.tb_dimension.floatX = 20;
+    baseItems.tb_dimension.floatY = 130;
     baseItems.tb_annotate.dock = 'float';
     baseItems.tb_annotate.visible = true;
     baseItems.tb_annotate.floatX = 20;
-    baseItems.tb_annotate.floatY = 130;
+    baseItems.tb_annotate.floatY = 186;
     baseItems.panel_properties.dock = 'float';
     baseItems.panel_properties.visible = true;
     baseItems.panel_properties.floatX = 760;
@@ -572,6 +760,28 @@ export function toggleDockItemVisibility(
     ...layout,
     items: nextItems,
   };
+}
+
+/**
+ * Bulk-applies toolbar visibility presets without touching panel states or positions.
+ */
+export function setToolbarsVisibility(
+  layout: StudioDockLayoutState,
+  visibleIds: StudioDockItemId[]
+): StudioDockLayoutState {
+  const showSet = new Set(visibleIds);
+  const nextItems = { ...layout.items };
+  for (const meta of STUDIO_DOCK_CATALOG) {
+    if (meta.kind !== 'toolbar') continue;
+    const prev = nextItems[meta.id];
+    const nextVisible = showSet.has(meta.id);
+    nextItems[meta.id] = {
+      ...prev,
+      visible: nextVisible,
+      collapsed: nextVisible ? false : prev.collapsed,
+    };
+  }
+  return { ...layout, items: nextItems };
 }
 
 export function moveDockItem(

@@ -162,6 +162,37 @@ async function parseOnMainThread(
   });
 }
 
+export class ViewerParseAbortError extends Error {
+  constructor(message = 'Drawing parsing cancelled.') {
+    super(message);
+    this.name = 'AbortError';
+  }
+}
+
+export function isParseAbortError(err: unknown): boolean {
+  return err instanceof Error && (err.name === 'AbortError' || err instanceof ViewerParseAbortError);
+}
+
+/**
+ * Cancels any currently running worker parse job and resets the worker cleanly.
+ */
+export function cancelActiveParse(reason = 'Drawing parsing cancelled.'): void {
+  const err = new ViewerParseAbortError(reason);
+  for (const job of pendingJobs.values()) {
+    job.reject(err);
+  }
+  pendingJobs.clear();
+  if (cachedWorker) {
+    try {
+      cachedWorker.terminate();
+    } catch {
+      // ignore
+    }
+  }
+  cachedWorker = null;
+  readyPromise = null;
+}
+
 /**
  * Parses a DWG or DXF file into an immutable read-only ViewerDocument using a Web Worker.
  * Clones the ArrayBuffer before transfer so the caller's bytes are never altered.
@@ -169,32 +200,81 @@ async function parseOnMainThread(
 export async function parseDrawingBytes(
   sourceBuffer: ArrayBuffer,
   filename: string,
-  onProgress?: (p: ViewerParseProgress) => void
+  onProgress?: (p: ViewerParseProgress) => void,
+  signal?: AbortSignal
 ): Promise<ViewerDocument> {
+  if (signal?.aborted) {
+    throw new ViewerParseAbortError();
+  }
   const format = detectFormat(filename);
   const copy = sourceBuffer.slice(0);
 
+  let abortListener: (() => void) | null = null;
+
   try {
     const worker = await acquireParserWorker();
+    if (signal?.aborted) {
+      throw new ViewerParseAbortError();
+    }
     const id = nextReqId++;
     return await new Promise<ViewerDocument>((resolve, reject) => {
-      pendingJobs.set(id, { resolve, reject, onProgress });
+      const cleanup = () => {
+        if (signal && abortListener) {
+          signal.removeEventListener('abort', abortListener);
+          abortListener = null;
+        }
+      };
+      pendingJobs.set(id, {
+        resolve: (doc) => {
+          cleanup();
+          resolve(doc);
+        },
+        reject: (err) => {
+          cleanup();
+          reject(err);
+        },
+        onProgress,
+      });
+      if (signal) {
+        abortListener = () => {
+          if (pendingJobs.has(id)) {
+            pendingJobs.delete(id);
+            cancelActiveParse();
+            reject(new ViewerParseAbortError());
+          }
+        };
+        signal.addEventListener('abort', abortListener, { once: true });
+      }
       const msg: ViewerParserWorkerRequest = { id, filename, format, buffer: copy };
       // Transfer our private copy so zero memory duplication occurs
       worker.postMessage(msg, [copy]);
     });
-  } catch {
-    return parseOnMainThread(sourceBuffer.slice(0), filename, format, onProgress);
+  } catch (err) {
+    if (isParseAbortError(err) || signal?.aborted) {
+      throw new ViewerParseAbortError();
+    }
+    const doc = await parseOnMainThread(sourceBuffer.slice(0), filename, format, onProgress);
+    if (signal?.aborted) {
+      throw new ViewerParseAbortError();
+    }
+    return doc;
   }
 }
 
 export async function parseDrawingFile(
   file: File,
-  onProgress?: (p: ViewerParseProgress) => void
+  onProgress?: (p: ViewerParseProgress) => void,
+  signal?: AbortSignal
 ): Promise<ViewerDocument> {
+  if (signal?.aborted) {
+    throw new ViewerParseAbortError();
+  }
   onProgress?.({ stage: 'reading', label: `Opening "${file.name}"...`, percent: 5 });
   const raw = await file.arrayBuffer();
-  return parseDrawingBytes(raw, file.name, onProgress);
+  if (signal?.aborted) {
+    throw new ViewerParseAbortError();
+  }
+  return parseDrawingBytes(raw, file.name, onProgress, signal);
 }
 
 export function disposeParserWorker(): void {

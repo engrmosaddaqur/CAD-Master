@@ -450,7 +450,12 @@ import {
   type StudioDockHandlers,
 } from './components/studio/StudioDockLanes';
 import type { ActiveDockDragState } from './components/studio/StudioDockSurface';
-import type { StudioToolbarActions } from './components/studio/StudioDockToolbars';
+import {
+  CORE_UNIVERSAL_TOOLBAR_IDS,
+  UNIVERSAL_TOOLBAR_IDS,
+  type StudioToolbarActions,
+  type StudioToolbarPresetId,
+} from './components/studio/StudioDockToolbars';
 import type { StudioPanelContextProps } from './components/studio/StudioDockPanels';
 import {
   STUDIO_DOCK_META_MAP,
@@ -479,6 +484,7 @@ import {
   setActiveTabInGroup,
   setDockItemDimensions,
   setDockRailSize,
+  setToolbarsVisibility,
   toggleDockAutoHide,
   toggleDockFloat,
   toggleDockItemVisibility,
@@ -502,7 +508,6 @@ import {
   RIGHT_STRIP_PANEL_ORDER,
   activateSingleRightPanel,
   applyRightStripLayout,
-  ensureOneRightPanelExpanded,
   setAllRightPanelsAutoHide,
 } from './components/studio/StudioRightPanelStrip';
 import {
@@ -550,6 +555,7 @@ import {
   type ResolvedUiTheme,
   type UiThemePreference,
 } from './engine/uiTheme';
+import { applyWorkspaceBgToDoc, applyWorkspaceBgToTabs } from './engine/tabSyncHelpers';
 import {
   CMD_MIME_TYPE,
   isCmdBinaryBuffer,
@@ -1965,10 +1971,19 @@ function CadMasterApp() {
     [bootWorkspaceSystem]
   );
   const initialTabs: DrawingTab[] = useMemo(() => {
+    const bootModelBg = resolveModelWorkspaceBg(loadModelWorkspaceBg());
+    const bootCrosshair = isLightWorkspaceColor(bootModelBg) ? '#0f172a' : '#ffffff';
     if (bootWorkspace && bootWorkspace.tabs.length > 0) {
       return bootWorkspace.tabs.map((t) => ({
         id: t.id,
-        doc: t.doc,
+        doc: {
+          ...t.doc,
+          settings: {
+            ...t.doc.settings,
+            backgroundColor: bootModelBg,
+            crosshairColor: bootCrosshair,
+          },
+        },
         undoStack: [],
         redoStack: [],
         isDirty: Boolean(t.isDirty),
@@ -2134,6 +2149,8 @@ function CadMasterApp() {
   const [modelWorkspaceBg, setModelWorkspaceBg] = useState<string | null>(() =>
     loadModelWorkspaceBg()
   );
+  const modelWorkspaceBgRef = useRef<string | null>(modelWorkspaceBg);
+  modelWorkspaceBgRef.current = modelWorkspaceBg;
   const [studioPaletteOpen, setStudioPaletteOpen] = useState(false);
   const [studioDimensionsOpen, setStudioDimensionsOpen] = useState(false);
   const [openFileDialogOpen, setOpenFileDialogOpen] = useState(false);
@@ -2193,10 +2210,17 @@ function CadMasterApp() {
   const [studioDockLayout, setStudioDockLayout] = useState<StudioDockLayoutState>(() => {
     try {
       const hasSaved = typeof window !== 'undefined' && Boolean(window.localStorage.getItem(STUDIO_DOCK_STORAGE_KEY));
-      const base = loadStudioDockLayout();
-      return ensureOneRightPanelExpanded(hasSaved ? base : applyRightStripLayout(base));
+      const base = hasSaved ? loadStudioDockLayout() : setAllRightPanelsAutoHide(applyRightStripLayout(loadStudioDockLayout()), true);
+      const pinnedRightIds = RIGHT_STRIP_PANEL_ORDER.filter((id) => {
+        const st = base.items[id];
+        return st && st.visible && st.dock === 'right' && !st.autoHide;
+      });
+      if (pinnedRightIds.length > 1) {
+        return activateSingleRightPanel(base, pinnedRightIds[0]);
+      }
+      return base;
     } catch {
-      return ensureOneRightPanelExpanded(applyRightStripLayout(loadStudioDockLayout()));
+      return setAllRightPanelsAutoHide(applyRightStripLayout(loadStudioDockLayout()), true);
     }
   });
   const studioDockLayoutRef = useRef<StudioDockLayoutState>(studioDockLayout);
@@ -2320,54 +2344,78 @@ function CadMasterApp() {
     const normalized = hex && hex.trim() ? hex.trim().toLowerCase() : null;
     const effectiveBg = resolveModelWorkspaceBg(normalized);
     const isDefault = effectiveBg === DEFAULT_MODEL_WORKSPACE_BG && normalized === null;
-    saveModelWorkspaceBg(isDefault ? null : effectiveBg);
-    setModelWorkspaceBg(isDefault ? null : effectiveBg);
+    const storedVal = isDefault ? null : effectiveBg;
+    saveModelWorkspaceBg(storedVal);
+    modelWorkspaceBgRef.current = storedVal;
+    setModelWorkspaceBg(storedVal);
     if (typeof document !== 'undefined') {
       document.documentElement.style.setProperty('--cm-canvas-bg', effectiveBg);
     }
     const nextCrosshair = isLightWorkspaceColor(effectiveBg) ? '#0f172a' : '#ffffff';
-    setTabs((prev) =>
-      prev.map((tab) => ({
-        ...tab,
-        doc: {
-          ...tab.doc,
-          settings: {
-            ...tab.doc.settings,
-            backgroundColor: effectiveBg,
-            crosshairColor: nextCrosshair,
-          },
-        },
-      }))
-    );
+    setDoc((prev) => {
+      const nextDoc = applyWorkspaceBgToDoc(prev, effectiveBg, nextCrosshair);
+      if (nextDoc !== prev) {
+        docRef.current = nextDoc;
+      }
+      return nextDoc;
+    });
+    setTabs((prev) => applyWorkspaceBgToTabs(prev, effectiveBg, nextCrosshair));
   }, []);
 
   useEffect(() => {
     applyThemeToDocument(resolvedTheme);
-    if (uiShell !== 'studio') return;
     // Model workspace color stays dark by default (#02060c) or keeps the user's custom color,
     // independent of whether the UI shell is Light or Dark.
     const nextBg = resolveModelWorkspaceBg(modelWorkspaceBg);
-    const nextPaperBg = STUDIO_PAPER_BACKDROP[resolvedTheme];
+    const nextCrosshair = isLightWorkspaceColor(nextBg) ? '#0f172a' : '#ffffff';
+    const nextPaperBg = uiShell === 'studio' ? STUDIO_PAPER_BACKDROP[resolvedTheme] : undefined;
     if (typeof document !== 'undefined') {
       document.documentElement.style.setProperty('--cm-canvas-bg', nextBg);
     }
+    setDoc((prev) => {
+      const targetPaper = nextPaperBg ?? prev.settings.paperBackgroundColor;
+      if (
+        prev.settings.backgroundColor === nextBg &&
+        prev.settings.crosshairColor === nextCrosshair &&
+        prev.settings.paperBackgroundColor === targetPaper
+      ) {
+        return prev;
+      }
+      const nextDoc: DrawingDocument = {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          backgroundColor: nextBg,
+          crosshairColor: nextCrosshair,
+          ...(nextPaperBg ? { paperBackgroundColor: nextPaperBg } : {}),
+        },
+      };
+      docRef.current = nextDoc;
+      return nextDoc;
+    });
     setTabs((prev) =>
-      prev.map((tab) =>
-        tab.doc.settings.backgroundColor === nextBg &&
-        tab.doc.settings.paperBackgroundColor === nextPaperBg
-          ? tab
-          : {
-              ...tab,
-              doc: {
-                ...tab.doc,
-                settings: {
-                  ...tab.doc.settings,
-                  backgroundColor: nextBg,
-                  paperBackgroundColor: nextPaperBg,
-                },
-              },
-            }
-      )
+      prev.map((tab) => {
+        const targetPaper = nextPaperBg ?? tab.doc.settings.paperBackgroundColor;
+        if (
+          tab.doc.settings.backgroundColor === nextBg &&
+          tab.doc.settings.crosshairColor === nextCrosshair &&
+          tab.doc.settings.paperBackgroundColor === targetPaper
+        ) {
+          return tab;
+        }
+        return {
+          ...tab,
+          doc: {
+            ...tab.doc,
+            settings: {
+              ...tab.doc.settings,
+              backgroundColor: nextBg,
+              crosshairColor: nextCrosshair,
+              ...(nextPaperBg ? { paperBackgroundColor: nextPaperBg } : {}),
+            },
+          },
+        };
+      })
     );
   }, [resolvedTheme, uiShell, modelWorkspaceBg]);
   const [findBarOpen, setFindBarOpen] = useState(false);
@@ -3350,7 +3398,21 @@ function CadMasterApp() {
   );
 
   const restoreTabState = useCallback((target: DrawingTab) => {
-    docRef.current = target.doc;
+    const activeBg = resolveModelWorkspaceBg(modelWorkspaceBgRef.current);
+    const activeCrosshair = isLightWorkspaceColor(activeBg) ? '#0f172a' : '#ffffff';
+    const syncedDoc: DrawingDocument =
+      target.doc.settings.backgroundColor === activeBg &&
+      target.doc.settings.crosshairColor === activeCrosshair
+        ? target.doc
+        : {
+            ...target.doc,
+            settings: {
+              ...target.doc.settings,
+              backgroundColor: activeBg,
+              crosshairColor: activeCrosshair,
+            },
+          };
+    docRef.current = syncedDoc;
     undoStackRef.current = target.undoStack;
     redoStackRef.current = target.redoStack;
     isDirtyRef.current = target.isDirty;
@@ -3371,7 +3433,7 @@ function CadMasterApp() {
     setSelectionCycleMenu(null);
     setIsTwoClickBoxSelecting(false);
     setActiveTabId(target.id);
-    setDoc(target.doc);
+    setDoc(syncedDoc);
     setUndoStack(target.undoStack);
     setRedoStack(target.redoStack);
     setIsDirty(target.isDirty);
@@ -3404,7 +3466,16 @@ function CadMasterApp() {
     (customFilename?: string) => {
       const nextNum = dwgCounterRef.current++;
       const filename = customFilename || `Drawing${nextNum}.dwg`;
-      const newDoc = createBlankDwgDocument(filename);
+      const baseDoc = createBlankDwgDocument(filename);
+      const activeBg = resolveModelWorkspaceBg(modelWorkspaceBgRef.current);
+      const newDoc: DrawingDocument = {
+        ...baseDoc,
+        settings: {
+          ...baseDoc.settings,
+          backgroundColor: activeBg,
+          crosshairColor: isLightWorkspaceColor(activeBg) ? '#0f172a' : '#ffffff',
+        },
+      };
       const rect = containerRef.current?.getBoundingClientRect();
       const freshCamera: ViewportCamera = rect && rect.width > 0 && rect.height > 0
         ? { panX: rect.width / 2, panY: rect.height / 2, zoom: 0.25 }
@@ -3452,7 +3523,16 @@ function CadMasterApp() {
       if (currentTabs.length <= 1) {
         const nextNum = dwgCounterRef.current++;
         const filename = `Drawing${nextNum}.dwg`;
-        const freshDoc = createBlankDwgDocument(filename);
+        const baseFreshDoc = createBlankDwgDocument(filename);
+        const activeBg = resolveModelWorkspaceBg(modelWorkspaceBgRef.current);
+        const freshDoc: DrawingDocument = {
+          ...baseFreshDoc,
+          settings: {
+            ...baseFreshDoc.settings,
+            backgroundColor: activeBg,
+            crosshairColor: isLightWorkspaceColor(activeBg) ? '#0f172a' : '#ffffff',
+          },
+        };
         const rect = containerRef.current?.getBoundingClientRect();
         const freshCamera: ViewportCamera = rect && rect.width > 0 && rect.height > 0
           ? { panX: rect.width / 2, panY: rect.height / 2, zoom: 0.25 }
@@ -16339,10 +16419,50 @@ function CadMasterApp() {
     isDirty: t.id === activeTabId ? isDirty : t.isDirty,
   }));
 
+  const studioSelectedEntitiesSummary =
+    selectedIds.size > 0
+      ? doc.entities
+          .filter((ent) => selectedIds.has(ent.id))
+          .map((ent) => ({ id: ent.id, type: ent.type }))
+      : [];
+
+  const handleToggleStudioDraftingSetting = (key: 'grid' | 'ortho' | 'osnap' | 'polar') => {
+    updateDocument(
+      (prev) => ({
+        ...prev,
+        settings: { ...prev.settings, [key]: !prev.settings[key] },
+      }),
+      false
+    );
+  };
+
+  const handleApplyStudioToolbarPreset = (preset: StudioToolbarPresetId) => {
+    setStudioDockLayout((prev) => {
+      if (preset === 'all') {
+        return setToolbarsVisibility(prev, UNIVERSAL_TOOLBAR_IDS);
+      }
+      if (preset === 'dynamic_only') {
+        return setToolbarsVisibility(prev, ['tb_standard', 'tb_dynamic']);
+      }
+      if (preset === 'minimal') {
+        return setToolbarsVisibility(prev, ['tb_standard']);
+      }
+      return setToolbarsVisibility(prev, CORE_UNIVERSAL_TOOLBAR_IDS);
+    });
+  };
+
   const studioToolbarActions: StudioToolbarActions = {
     activeCommand: activeCommand?.id || null,
     canUndo: undoStack.length > 0,
     canRedo: redoStack.length > 0,
+    selectedEntities: studioSelectedEntitiesSummary,
+    gridOn: Boolean(doc.settings.grid),
+    orthoOn: Boolean(doc.settings.ortho),
+    osnapOn: Boolean(doc.settings.osnap),
+    polarOn: Boolean(doc.settings.polar),
+    onToggleSetting: handleToggleStudioDraftingSetting,
+    onOpenUnits: () => setActiveModal('units'),
+    onOpenSettings: () => setActiveModal('settings'),
     onExecuteCommand: startCommand,
     onClearSelection: () => {
       setActiveCommand(null);
@@ -16529,6 +16649,7 @@ function CadMasterApp() {
             onChangeWorkspace={handleChangeStudioWorkspace}
             onToggleDockItem={handleToggleStudioDockItem}
             onApplyPreset={handleApplyStudioPreset}
+            onApplyToolbarPreset={handleApplyStudioToolbarPreset}
             onToggleLockLayout={() =>
               setStudioDockLayout((prev) => ({ ...prev, locked: !prev.locked }))
             }
@@ -21507,7 +21628,15 @@ function CadMasterApp() {
       {activeModal === 'tool_guide' && (
         <ToolGuideModal onRunCommand={startCommand} onClose={() => setActiveModal(null)} />
       )}
-      {activeModal === 'about' && <AboutModal onClose={() => setActiveModal(null)} />}
+      {activeModal === 'about' && (
+        <AboutModal
+          onClose={() => setActiveModal(null)}
+          onOpenAcknowledgements={() => {
+            setActiveModal(null);
+            setStudioAcksOpen(true);
+          }}
+        />
+      )}
 
       {civilStudioTab && (
         <Civil3DStudioModal

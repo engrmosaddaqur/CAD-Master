@@ -94,6 +94,7 @@ interface StudioMenuBarProps {
   onChangeWorkspace?: (ws: StudioWorkspaceId) => void;
   onToggleDockItem: (id: StudioDockItemId) => void;
   onApplyPreset: (preset: StudioLayoutPresetId) => void;
+  onApplyToolbarPreset?: (preset: 'core' | 'all' | 'dynamic_only' | 'minimal') => void;
   onToggleLockLayout: () => void;
   onResetLayout: () => void;
   onOpenDimensions?: () => void;
@@ -161,6 +162,7 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
   onChangeWorkspace,
   onToggleDockItem,
   onApplyPreset,
+  onApplyToolbarPreset,
   onToggleLockLayout,
   onResetLayout,
   onOpenDimensions,
@@ -236,6 +238,33 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
   const toolbarItems = STUDIO_DOCK_CATALOG.filter((m) => m.kind === 'toolbar');
   const panelItems = STUDIO_DOCK_CATALOG.filter((m) => m.kind !== 'toolbar');
 
+  const buildToolbarsChildren = (): MenuEntry[] => [
+    { id: 'sec-tb-list', section: 'Universal Toolbars' },
+    ...toolbarItems.map((tb) => ({
+      id: `tb-${tb.id}`,
+      label: tb.title,
+      shortcut: dockLayout.items[tb.id].dock.toUpperCase(),
+      checked: dockLayout.items[tb.id].visible,
+      onClick: () => onToggleDockItem(tb.id),
+    })),
+    ...(onApplyToolbarPreset
+      ? [
+          { id: 'sec-tb-presets', section: 'Quick Presets' },
+          { id: 'tb-pre-core', label: 'Core Universal (Draw / Modify / Dim / Dynamic)', onClick: () => onApplyToolbarPreset('core') },
+          { id: 'tb-pre-all', label: 'Show All Universal Toolbars', onClick: () => onApplyToolbarPreset('all') },
+          { id: 'tb-pre-dyn', label: 'Dynamic Toolbar Only', onClick: () => onApplyToolbarPreset('dynamic_only') },
+          { id: 'tb-pre-min', label: 'Standard Toolbar Only', onClick: () => onApplyToolbarPreset('minimal') },
+        ]
+      : []),
+    { id: 'sep-tb-lock', separator: true },
+    {
+      id: 'tb-lock',
+      label: dockLayout.locked ? 'Unlock Toolbars & Panels' : 'Lock Toolbars & Panels',
+      icon: dockLayout.locked ? <CmUnlockIcon size={13} /> : <CmLockIcon size={13} />,
+      onClick: onToggleLockLayout,
+    },
+  ];
+
   const buildPanelsChildren = (): MenuEntry[] => [
     { id: 'sec-pan', section: 'Panels & Palettes' },
     ...panelItems.map((p) => ({
@@ -247,7 +276,7 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
     })),
     { id: 'sec-tb', section: 'Toolbars' },
     ...toolbarItems.map((tb) => ({
-      id: `tb-${tb.id}`,
+      id: `tb-p-${tb.id}`,
       label: tb.title,
       shortcut: dockLayout.items[tb.id].dock.toUpperCase(),
       checked: dockLayout.items[tb.id].visible,
@@ -595,6 +624,13 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
             { id: 't-s-uniso', label: 'End Object Isolation', onClick: () => onExecuteCommand('UNISOLATEOBJECTS') },
           ],
         },
+        { id: 'sep-t-tb', separator: true },
+        {
+          id: 't-toolbars',
+          label: 'Toolbars',
+          icon: <CmPanelsIcon size={14} />,
+          children: buildToolbarsChildren(),
+        },
       ],
     },
     {
@@ -650,6 +686,12 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
           ],
         },
         {
+          id: 'w-toolbars',
+          label: 'Toolbars',
+          icon: <CmPanelsIcon size={14} />,
+          children: buildToolbarsChildren(),
+        },
+        {
           id: 'w-panels',
           label: 'Panels',
           icon: <CmPanelsIcon size={14} />,
@@ -661,6 +703,43 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
           icon: <CmSheetIcon size={14} />,
           children: buildWorkspaceChildren(),
         },
+      ],
+    },
+    {
+      id: 'program',
+      label: 'Program',
+      items: [
+        {
+          id: 'prog-about',
+          label: 'About CAD Master',
+          onClick: onOpenAbout || (() => onOpenPlatformHub('performance')),
+        },
+        ...(onOpenAcknowledgements
+          ? [
+              {
+                id: 'prog-acks',
+                label: 'Open Source Acknowledgements…',
+                onClick: onOpenAcknowledgements,
+              },
+            ]
+          : []),
+        { id: 'sep-prog1', separator: true },
+        {
+          id: 'prog-prefs',
+          label: 'Studio Preferences…',
+          shortcut: 'Ctrl+,',
+          icon: <CmPrefsIcon size={14} />,
+          onClick: onOpenSettings,
+        },
+        ...(onOpenPhase1Viewer
+          ? [
+              {
+                id: 'prog-viewer',
+                label: 'Open Read-Only DWG/DXF Viewer',
+                onClick: onOpenPhase1Viewer,
+              },
+            ]
+          : []),
       ],
     },
     {
@@ -690,21 +769,6 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
               ? [{ id: 'h-tut-viewer', label: 'Read-Only DWG/DXF Viewer', onClick: onOpenPhase1Viewer }]
               : []),
           ],
-        },
-        { id: 'sep-h1', separator: true },
-        ...(onOpenAcknowledgements
-          ? [
-              {
-                id: 'h-acks',
-                label: 'Open Source Acknowledgements…',
-                onClick: onOpenAcknowledgements,
-              },
-            ]
-          : []),
-        {
-          id: 'h-about',
-          label: 'About CAD Master',
-          onClick: onOpenAbout || (() => onOpenPlatformHub('performance')),
         },
       ],
     },

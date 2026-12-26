@@ -137,7 +137,7 @@ export const NavigationOverlay: React.FC<NavigationOverlayProps> = ({
       {/* Top-Right AutoCAD ViewCube + Compass Ring + WCS Selector & Navigation Bar */}
       {(visibleCube || visibleNavBar) && (
         <div
-          className={`pointer-events-none absolute right-2.5 ${topOffsetClass} z-20 flex flex-col items-end gap-2 select-none`}
+          className={`pointer-events-none absolute right-2.5 ${topOffsetClass} z-20 flex flex-col items-center gap-2 select-none`}
         >
           {visibleCube && (
             <AutoCadViewCube

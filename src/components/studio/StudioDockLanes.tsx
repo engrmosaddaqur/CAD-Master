@@ -645,6 +645,12 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
       return undefined;
     }
 
+    if (isAutoHideCondition && activeAutoHide) {
+      setIsRightExpanded(false);
+      setDisplayedSlot(null);
+      return undefined;
+    }
+
     if (displayedSlot) {
       setIsRightExpanded(false);
       collapseTimerRef.current = window.setTimeout(() => {
@@ -654,7 +660,7 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
     }
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSlot?.key, activeSlot?.activeId]);
+  }, [activeSlot?.key, activeSlot?.activeId, isAutoHideCondition, activeAutoHide?.id]);
 
   useEffect(() => {
     return () => {
@@ -665,32 +671,22 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
   }, []);
 
   const renderSlot = activeSlot ?? displayedSlot;
+  const showSingleActiveTab = Boolean(isAutoHideCondition && effectiveSelectedId && !activeSlot && !renderSlot);
 
   return (
     <div
       data-dock-lane="right"
-      className="hidden sm:flex shrink-0 h-full overflow-hidden z-20"
+      className="relative hidden sm:flex shrink-0 h-full z-20"
     >
-      {renderSlot && (
-        <>
-          {isRightExpanded && !layout.locked && (
-            <DockSplitter
-              direction="col"
-              title="Drag to resize right dock width (arrow keys nudge, double-click to reset)"
-              value={layout.rightRailWidth}
-              min={STUDIO_RAIL_LIMITS.right.min}
-              max={STUDIO_RAIL_LIMITS.right.max}
-              onPointerDown={(e) => handlers.onResizeRail('right', e)}
-              onDoubleClick={() => handlers.onResetRail?.('right')}
-              onKeyNudge={(delta) => handlers.onNudgeRail?.('right', -delta)}
-            />
-          )}
-
+      {/* Zero-width overlay anchor so expanding/collapsing never resizes or shifts Model Space */}
+      <div className="relative w-0 h-full shrink-0">
+        {renderSlot && (
           <div
             style={{
-              width: isRightExpanded ? layout.rightRailWidth : 0,
+              right: 0,
+              width: layout.rightRailWidth,
             }}
-            className={`cad-panel-rail-animate h-full shrink-0 overflow-hidden ${
+            className={`cad-panel-rail-animate absolute top-0 bottom-0 overflow-hidden z-30 ${
               isRightExpanded ? 'pointer-events-auto' : 'pointer-events-none'
             }`}
           >
@@ -700,8 +696,22 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
                 width: layout.rightRailWidth,
                 transform: isRightExpanded ? 'translate3d(0, 0, 0)' : 'translate3d(100%, 0, 0)',
               }}
-              className="cad-panel-rail-inner h-full flex flex-col overflow-hidden border-l border-[var(--cm-border)] bg-[var(--cm-surface-solid)]"
+              className="cad-panel-rail-inner relative h-full flex flex-col overflow-hidden border-l border-[var(--cm-border)] bg-[var(--cm-surface-solid)] shadow-[var(--cm-shadow)]"
             >
+              {isRightExpanded && !layout.locked && (
+                <div className="absolute left-0 top-0 bottom-0 z-40 flex items-stretch">
+                  <DockSplitter
+                    direction="col"
+                    title="Drag to resize right dock width (arrow keys nudge, double-click to reset)"
+                    value={layout.rightRailWidth}
+                    min={STUDIO_RAIL_LIMITS.right.min}
+                    max={STUDIO_RAIL_LIMITS.right.max}
+                    onPointerDown={(e) => handlers.onResizeRail('right', e)}
+                    onDoubleClick={() => handlers.onResetRail?.('right')}
+                    onKeyNudge={(delta) => handlers.onNudgeRail?.('right', -delta)}
+                  />
+                </div>
+              )}
               {(() => {
                 const slot = renderSlot;
                 const id = slot.activeId;
@@ -747,8 +757,39 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
               )}
             </aside>
           </div>
-        </>
-      )}
+        )}
+
+        {/* Condition 3 ONLY: single active vertical title tab kept mounted even while auto-hide drawer is open (prevents hover jitter) */}
+        {showSingleActiveTab && effectiveSelectedId && (() => {
+          const tabId = effectiveSelectedId;
+          const tabMeta = STUDIO_DOCK_META_MAP[tabId];
+          if (!tabMeta) return null;
+          const isTabActive = activeAutoHide?.id === tabId;
+          return (
+            <button
+              type="button"
+              data-single-active-tab="right"
+              data-autohide-tab={tabId}
+              onMouseEnter={() => handlers.onAutoHideHoverEnter?.(tabId)}
+              onMouseLeave={() => handlers.onAutoHideHoverLeave?.(tabId)}
+              onClick={() => handlers.onRightStripClick?.(tabId)}
+              title={`${tabMeta.title} — hover to preview or click to expand`}
+              className={`cad-tab-reveal absolute top-0 bottom-0 right-0 w-6 flex flex-col items-center pt-3 border-l border-[var(--cm-border)] select-none cursor-pointer z-30 transition-colors duration-200 ${
+                isTabActive
+                  ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)]'
+                  : 'bg-[var(--cm-surface-solid)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+              }`}
+            >
+              <span
+                style={{ writingMode: 'vertical-rl' }}
+                className="text-[11px] font-medium tracking-[0.04em] leading-none whitespace-nowrap"
+              >
+                {tabMeta.shortTitle}
+              </span>
+            </button>
+          );
+        })()}
+      </div>
 
       {rightToolbars.map((id) => (
         <StudioDockSurface
@@ -770,32 +811,6 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
         </StudioDockSurface>
       ))}
 
-      {/* Condition 3 ONLY: show single active vertical title tab when a panel is selected AND Auto-Hide is ON */}
-      {isAutoHideCondition && effectiveSelectedId && !activeSlot && !isRightExpanded && !activeAutoHide && (() => {
-        const tabId = effectiveSelectedId;
-        const tabMeta = STUDIO_DOCK_META_MAP[tabId];
-        if (!tabMeta) return null;
-        return (
-          <button
-            type="button"
-            data-single-active-tab="right"
-            data-autohide-tab={tabId}
-            onMouseEnter={() => handlers.onAutoHideHoverEnter?.(tabId)}
-            onMouseLeave={() => handlers.onAutoHideHoverLeave?.(tabId)}
-            onClick={() => handlers.onRightStripClick?.(tabId)}
-            title={`${tabMeta.title} — hover to preview or click to expand`}
-            className="cad-tab-reveal w-6 shrink-0 h-full flex flex-col items-center pt-3 border-l border-[var(--cm-border)] bg-[var(--cm-surface-solid)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors duration-200 select-none cursor-pointer z-30"
-          >
-            <span
-              style={{ writingMode: 'vertical-rl' }}
-              className="text-[11px] font-medium tracking-[0.04em] leading-none whitespace-nowrap"
-            >
-              {tabMeta.shortTitle}
-            </span>
-          </button>
-        );
-      })()}
-
       <StudioRightPanelStrip
         layout={layout}
         activeAutoHideId={activeAutoHide?.id}
@@ -809,6 +824,16 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
           handlers.onAutoHideHoverEnter?.(id);
         }}
         onIconHoverLeave={(id) => handlers.onAutoHideHoverLeave?.(id)}
+        onStripHoverEnter={() => {
+          if (isAutoHideCondition && effectiveSelectedId) {
+            handlers.onAutoHideHoverEnter?.(effectiveSelectedId);
+          }
+        }}
+        onStripHoverLeave={() => {
+          if (isAutoHideCondition && effectiveSelectedId) {
+            handlers.onAutoHideHoverLeave?.(effectiveSelectedId);
+          }
+        }}
         onCollapseToggle={handlers.onRightStripCollapseToggle}
         onToggleAutoHideMode={handlers.onToggleAutoHideAllRight}
       />
@@ -1006,26 +1031,19 @@ const AutoHideSlideDrawer: React.FC<{
 
   let leftOffset =
     side === 'left' ? (hasPinnedLeft ? layout.leftRailWidth + 28 : 28) : 0;
-  let rightOffset = side === 'right' ? 40 : 0;
+  // Right overlay sits deterministically flush left of the 40px strip + 24px vertical active tab (64px)
+  // so hovering/expanding never triggers getBoundingClientRect() jitter.
+  const rightToolbarCount =
+    side === 'right' ? getPinnedItemsInDockZone(layout, 'right', 'toolbar').length : 0;
+  const rightOffset = side === 'right' ? 40 + rightToolbarCount * 44 + 24 : 0;
 
-  if (typeof document !== 'undefined' && (side === 'left' || side === 'right')) {
-    const laneEl = document.querySelector(`[data-dock-lane="${side}"]`) as HTMLElement | null;
-    const stripEl =
-      side === 'right'
-        ? (document.querySelector('[data-panel-icon-strip="right"]') as HTMLElement | null)
-        : null;
+  if (typeof document !== 'undefined' && side === 'left') {
+    const laneEl = document.querySelector(`[data-dock-lane="left"]`) as HTMLElement | null;
     const parentEl = laneEl?.parentElement;
-    if (parentEl) {
+    if (parentEl && laneEl) {
       const parentRect = parentEl.getBoundingClientRect();
-      if (side === 'left' && laneEl) {
-        const laneRect = laneEl.getBoundingClientRect();
-        leftOffset = Math.max(0, Math.round(laneRect.right - parentRect.left));
-      } else if (side === 'right') {
-        const anchorRect = (stripEl ?? laneEl)?.getBoundingClientRect();
-        if (anchorRect) {
-          rightOffset = Math.max(0, Math.round(parentRect.right - anchorRect.left));
-        }
-      }
+      const laneRect = laneEl.getBoundingClientRect();
+      leftOffset = Math.max(0, Math.round(laneRect.right - parentRect.left));
     }
   }
 
@@ -1208,8 +1226,9 @@ export const StudioFloatingLayer: React.FC<
       return;
     }
     if (renderedAutoHide) {
-      const side = layout.items[renderedAutoHide.id]?.dock;
-      if (side && side !== 'float' && !activeDrag) {
+      const st = layout.items[renderedAutoHide.id];
+      const side = st?.dock;
+      if (side && side !== 'float' && st.autoHide && !activeDrag) {
         setAutoHideExiting(true);
         autoHideExitTimerRef.current = window.setTimeout(() => {
           autoHideExitTimerRef.current = null;

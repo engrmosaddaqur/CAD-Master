@@ -58,7 +58,7 @@ export const DEFAULT_SETTINGS: DraftingSettings = {
     extension: true,
     parallel: false,
   },
-  backgroundColor: '#000000',
+  backgroundColor: '#02060c',
   paperBackgroundColor: '#2b303a',
   paperSheetColor: '#ffffff',
   crosshairColor: '#ffffff',

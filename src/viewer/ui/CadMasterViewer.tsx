@@ -9,7 +9,7 @@ import {
   saveModelWorkspaceBg,
 } from '../../engine/uiTheme';
 import { createSampleViewerDocument } from '../parser/viewerMapper';
-import { parseDrawingFile } from '../parser/viewerParserClient';
+import { cancelActiveParse, isParseAbortError, parseDrawingFile } from '../parser/viewerParserClient';
 import {
   computeZoomExtentsCamera,
   renderViewerScene,
@@ -31,9 +31,12 @@ import {
   ViewerCalibrateIcon,
   ViewerChevronsRightIcon,
   ViewerCloseIcon,
+  ViewerCompareIcon,
+  ViewerCubeIcon,
   ViewerDistanceIcon,
   ViewerExtentsIcon,
   ViewerLayersIcon,
+  ViewerMarkupIcon,
   ViewerMeasureListIcon,
   ViewerOpenIcon,
   ViewerPanIcon,
@@ -45,6 +48,7 @@ import {
   ViewerRadiusIcon,
   ViewerRedoIcon,
   ViewerSaveIcon,
+  ViewerSearchIcon,
   ViewerSelectIcon,
   ViewerShieldIcon,
   ViewerSnapCenterIcon,
@@ -62,6 +66,27 @@ import { ViewerMeasurementsPanel } from './ViewerMeasurementsPanel';
 import { ViewerMenuBar } from './ViewerMenuBar';
 import { ViewerPropertiesPanel } from './ViewerPropertiesPanel';
 import { ViewerRibbon, type ViewerRibbonMode } from './ViewerRibbon';
+import {
+  ViewerAboutModal,
+  ViewerFindTextBar,
+  ViewerGuideModal,
+  ViewerOrbit3DModal,
+  ViewerRedlineNoteModal,
+} from './ViewerFeatureModals';
+import {
+  compareViewerDocuments,
+  searchViewerTextEntities,
+  type ViewerCompareResult,
+  type ViewerMarkup,
+  type ViewerMarkupKind,
+} from './viewerAnalysis';
+import {
+  downloadViewerBatchPdf,
+  downloadViewerCopy,
+  downloadViewerDxf,
+  downloadViewerPdf,
+  printViewerDocument,
+} from './viewerExport';
 import { pickViewerEntity } from './viewerHitTest';
 import {
   bringViewerPanelToFront,
@@ -236,14 +261,31 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
     };
   });
   const [layout, setLayout] = useState<ViewerLayoutState>(() => {
-    const loaded = loadViewerLayout();
     const ids: ViewerPanelId[] = ['layers', 'properties', 'measurements'];
-    const hasExpandedRight = ids.some(
+    let hasSaved = false;
+    try {
+      hasSaved = typeof window !== 'undefined' && Boolean(window.localStorage.getItem('cadmaster_viewer_layout_v1'));
+    } catch {
+      hasSaved = false;
+    }
+    let loaded = loadViewerLayout();
+    if (!hasSaved) {
+      for (const id of ids) {
+        if (loaded.panels[id].dock === 'right') {
+          loaded = updateViewerPanel(loaded, id, { autoHide: true });
+        }
+      }
+      return loaded;
+    }
+    const pinnedRight = ids.filter(
       (id) => loaded.panels[id].open && loaded.panels[id].dock === 'right' && !loaded.panels[id].autoHide
     );
-    if (hasExpandedRight) return loaded;
-    const candidate = ids.find((id) => loaded.panels[id].open && loaded.panels[id].dock === 'right') ?? 'layers';
-    return updateViewerPanel(loaded, candidate, { open: true, dock: 'right', autoHide: false });
+    if (pinnedRight.length > 1) {
+      for (const id of pinnedRight.slice(1)) {
+        loaded = updateViewerPanel(loaded, id, { autoHide: true });
+      }
+    }
+    return loaded;
   });
   const [activeSheet, setActiveSheet] = useState<ViewerSheetTab>('model');
   const [parsing, setParsing] = useState<ViewerParseProgress | null>(null);
@@ -254,7 +296,26 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
   );
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [acksOpen, setAcksOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [orbit3DOpen, setOrbit3DOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findMatchIndex, setFindMatchIndex] = useState(0);
+  const [markupMode, setMarkupMode] = useState<ViewerMarkupKind | null>(null);
+  const [markupColor, setMarkupColor] = useState('#f43f5e');
+  const [markups, setMarkups] = useState<ViewerMarkup[]>([]);
+  const [showMarkups, setShowMarkups] = useState(true);
+  const [pendingMarkupStart, setPendingMarkupStart] = useState<ViewerPoint | null>(null);
+  const [pendingNotePoint, setPendingNotePoint] = useState<ViewerPoint | null>(null);
+  const [compareResult, setCompareResult] = useState<ViewerCompareResult | null>(null);
+  const [orthoMode, setOrthoMode] = useState(false);
+  const [gridOverlay, setGridOverlay] = useState(false);
+  const [undoStack, setUndoStack] = useState<Array<{ measurements: ViewerMeasureItem[]; markups: ViewerMarkup[] }>>([]);
+  const [redoStack, setRedoStack] = useState<Array<{ measurements: ViewerMeasureItem[]; markups: ViewerMarkup[] }>>([]);
+  const compareFileInputRef = useRef<HTMLInputElement | null>(null);
+  const parseAbortRef = useRef<AbortController | null>(null);
   const [aliasBuffer, setAliasBuffer] = useState('');
   const aliasBufferRef = useRef('');
   const aliasTimerRef = useRef<number | null>(null);
@@ -408,10 +469,180 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2800);
   }, []);
 
-  const comingSoon = useCallback(
-    (feature: string) => showToast(`${feature} — Coming soon`),
-    [showToast]
+  const layerVisibilityMap = useMemo(() => {
+    const map: Record<string, boolean> = {};
+    for (const l of doc.layers) {
+      map[l.id] = visibleLayerIds.has(l.id);
+    }
+    return map;
+  }, [doc.layers, visibleLayerIds]);
+
+  const exportOptions = useMemo(
+    () => ({
+      layerVisibility: layerVisibilityMap,
+      markups,
+      showMarkups,
+    }),
+    [layerVisibilityMap, markups, showMarkups]
   );
+
+  const measurementsSummary = useMemo(
+    () =>
+      measurements.map((m) =>
+        m.kind === 'area'
+          ? `Area ${formatAreaValue(m.rawArea, unitSettings)}`
+          : m.kind === 'angle'
+            ? `Angle ${formatAngleDeg(m.angleDeg, Math.min(2, unitSettings.decimals))}`
+            : m.kind === 'radius'
+              ? `Radius ${formatLengthValue(m.rawLength, unitSettings)}`
+              : `Distance ${formatLengthValue(m.rawLength, unitSettings)}`
+      ),
+    [measurements, unitSettings]
+  );
+
+  const findMatches = useMemo(
+    () => searchViewerTextEntities(doc, findQuery, layerVisibilityMap),
+    [doc, findQuery, layerVisibilityMap]
+  );
+
+  useEffect(() => {
+    setFindMatchIndex(0);
+  }, [findQuery, doc]);
+
+  const pushHistory = useCallback(() => {
+    setUndoStack((prev) => [...prev.slice(-39), { measurements, markups }]);
+    setRedoStack([]);
+  }, [measurements, markups]);
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setRedoStack((r) => [...r.slice(-39), { measurements, markups }]);
+      setMeasurements(last.measurements);
+      setMarkups(last.markups);
+      showToast('Undid last measurement / markup.');
+      return prev.slice(0, -1);
+    });
+  }, [markups, measurements, showToast]);
+
+  const handleRedo = useCallback(() => {
+    setRedoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev[prev.length - 1];
+      setUndoStack((u) => [...u.slice(-39), { measurements, markups }]);
+      setMeasurements(next.measurements);
+      setMarkups(next.markups);
+      showToast('Redid measurement / markup.');
+      return prev.slice(0, -1);
+    });
+  }, [markups, measurements, showToast]);
+
+  const focusFindMatch = useCallback(
+    (index: number) => {
+      if (findMatches.length === 0) return;
+      const wrapped = ((index % findMatches.length) + findMatches.length) % findMatches.length;
+      setFindMatchIndex(wrapped);
+      const match = findMatches[wrapped];
+      setSelectedEntityId(match.entityId);
+      setCamera((prev) => ({
+        ...prev,
+        centerX: match.position.x,
+        centerY: match.position.y,
+        zoom: Math.max(prev.zoom, 4),
+      }));
+      setCommandLog(`Match ${wrapped + 1}/${findMatches.length}: "${match.content}"`);
+    },
+    [findMatches]
+  );
+
+  const handleSaveCopy = useCallback(() => {
+    const out = downloadViewerCopy(doc, exportOptions, measurementsSummary);
+    showToast(`Saved copy: ${out}`);
+  }, [doc, exportOptions, measurementsSummary, showToast]);
+
+  const handleExportDxf = useCallback(() => {
+    const out = downloadViewerDxf(doc, exportOptions);
+    showToast(`Exported DXF: ${out}`);
+  }, [doc, exportOptions, showToast]);
+
+  const handleExportPdf = useCallback(() => {
+    const out = downloadViewerPdf(doc, exportOptions);
+    showToast(`Exported PDF: ${out}`);
+  }, [doc, exportOptions, showToast]);
+
+  const handleBatchPlot = useCallback(() => {
+    const out = downloadViewerBatchPdf(doc, exportOptions, measurementsSummary);
+    showToast(`Batch plot PDF created: ${out}`);
+  }, [doc, exportOptions, measurementsSummary, showToast]);
+
+  const handlePrintSheet = useCallback(() => {
+    printViewerDocument(doc, exportOptions);
+    showToast('Opening print dialog for current sheet…');
+  }, [doc, exportOptions, showToast]);
+
+  const handleToggleMarkup = useCallback(() => {
+    setMarkupMode((prev) => {
+      const next = prev ? null : 'note';
+      setPendingMarkupStart(null);
+      setPendingNotePoint(null);
+      if (next) {
+        setShowMarkups(true);
+        setCommandLog('Redline Markup active: click canvas to place a note, or switch to Line / Cloud.');
+      } else {
+        setCommandLog('Redline Markup closed.');
+      }
+      return next;
+    });
+  }, []);
+
+  const handleCompareClick = useCallback(() => {
+    if (compareResult) {
+      setCompareResult(null);
+      showToast('Closed Drawing Compare overlay.');
+      return;
+    }
+    compareFileInputRef.current?.click();
+  }, [compareResult, showToast]);
+
+  const handleCompareFile = useCallback(
+    async (file: File) => {
+      setErrorMsg(null);
+      const ctrl = new AbortController();
+      parseAbortRef.current = ctrl;
+      setParsing({ stage: 'reading', label: `Comparing "${file.name}"...`, percent: 10 });
+      try {
+        const other = await parseDrawingFile(file, (p) => setParsing(p), ctrl.signal);
+        setParsing(null);
+        const diff = compareViewerDocuments(doc, other);
+        setCompareResult(diff);
+        showToast(
+          `Compare "${file.name}": +${diff.added.length} added, -${diff.removed.length} removed, ${diff.unchangedCount} unchanged.`
+        );
+      } catch (err) {
+        setParsing(null);
+        if (isParseAbortError(err)) {
+          showToast('Drawing compare cancelled.');
+          return;
+        }
+        const msg = err instanceof Error ? err.message : 'Unable to compare drawing.';
+        setErrorMsg(msg);
+      } finally {
+        if (parseAbortRef.current === ctrl) parseAbortRef.current = null;
+      }
+    },
+    [doc, showToast]
+  );
+
+  const handleCancelParse = useCallback(() => {
+    if (parseAbortRef.current) {
+      parseAbortRef.current.abort();
+      parseAbortRef.current = null;
+    }
+    cancelActiveParse();
+    setParsing(null);
+    showToast('Drawing loading cancelled.');
+  }, [showToast]);
 
   const overlayMode = toOverlayMode(interactionMode);
   const isMeasurePickMode = overlayMode !== null;
@@ -468,11 +699,13 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
 
   const finishMultiPoint = useCallback(() => {
     if (interactionMode === 'measure_polyline' && activePoints.length >= 2) {
+      pushHistory();
       const item = createPolylineDistanceMeasurement(activePoints);
       setMeasurements((prev) => [item, ...prev]);
       setCommandLog(`Polyline Distance: ${formatLengthValue(item.rawLength, unitSettings)} (${item.rawSegments.length} segments)`);
       setActivePoints([]);
     } else if (interactionMode === 'measure_area' && activePoints.length >= 3) {
+      pushHistory();
       const item = createAreaMeasurement(activePoints);
       setMeasurements((prev) => [item, ...prev]);
       setCommandLog(
@@ -480,7 +713,7 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
       );
       setActivePoints([]);
     }
-  }, [activePoints, interactionMode, unitSettings]);
+  }, [activePoints, interactionMode, pushHistory, unitSettings]);
 
   const applyNewDocument = useCallback((nextDoc: ViewerDocument, message: string) => {
     const detectedUnit = normalizeDrawingUnit(nextDoc.units);
@@ -494,6 +727,12 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
     }));
     setSelectedEntityId(null);
     setMeasurements([]);
+    setMarkups([]);
+    setUndoStack([]);
+    setRedoStack([]);
+    setCompareResult(null);
+    setPendingMarkupStart(null);
+    setPendingNotePoint(null);
     setActivePoints([]);
     setCalibrationPoints([]);
     setHoveredCircleOrArc(null);
@@ -504,10 +743,12 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
 
   const handleOpenFile = useCallback(async (file: File) => {
     setErrorMsg(null);
+    const ctrl = new AbortController();
+    parseAbortRef.current = ctrl;
     setParsing({ stage: 'reading', label: `Opening "${file.name}"...`, percent: 5 });
     setCommandLog(`Opening "${file.name}" (read-only)...`);
     try {
-      const parsed = await parseDrawingFile(file, (p) => setParsing(p));
+      const parsed = await parseDrawingFile(file, (p) => setParsing(p), ctrl.signal);
       setParsing(null);
       applyNewDocument(
         parsed,
@@ -515,11 +756,18 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
       );
     } catch (err) {
       setParsing(null);
+      if (isParseAbortError(err)) {
+        showToast('Opening drawing cancelled.');
+        setCommandLog('Opening drawing cancelled.');
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Unable to parse drawing file.';
       setErrorMsg(msg);
       setCommandLog(`Error: ${msg}`);
+    } finally {
+      if (parseAbortRef.current === ctrl) parseAbortRef.current = null;
     }
-  }, [applyNewDocument]);
+  }, [applyNewDocument, showToast]);
 
   const handleResetSample = useCallback(() => {
     applyNewDocument(createSampleViewerDocument(), 'Loaded sample blueprint.');
@@ -711,13 +959,38 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
       } else if (cmd === 'HELP' || cmd === '?') {
         setShortcutsOpen(true);
         setCommandLog('OPEN, PAN (P), SELECT (S), ZE, ZI, ZO, DI, PL, AA, AN, RA, CAL, CSV, LA, PR, ME, AUTOHIDE, CLEAR, RESETLAYOUT');
-      } else if (cmd === 'SAVE' || cmd === 'PRINT' || cmd === 'PLOT' || cmd === 'EXPORT') {
-        comingSoon(cmd);
-      } else {
+      } else if (cmd === 'SAVE') handleSaveCopy();
+      else if (cmd === 'PRINT' || cmd === 'PLOT') handlePrintSheet();
+      else if (cmd === 'EXPORT' || cmd === 'DXF') handleExportDxf();
+      else if (cmd === 'PDF') handleExportPdf();
+      else if (cmd === 'FIND') setFindOpen(true);
+      else if (cmd === '3D' || cmd === 'ORBIT') setOrbit3DOpen(true);
+      else if (cmd === 'MARKUP' || cmd === 'REDLINE') handleToggleMarkup();
+      else if (cmd === 'COMPARE') handleCompareClick();
+      else if (cmd === 'UNDO' || cmd === 'U') handleUndo();
+      else if (cmd === 'REDO') handleRedo();
+      else if (cmd === 'GUIDE') setGuideOpen(true);
+      else if (cmd === 'ABOUT') setAboutOpen(true);
+      else {
         setCommandLog(`Unknown command "${raw}". Type HELP or press ? for shortcuts.`);
       }
     },
-    [comingSoon, doc, fitExtents, handleExportCsv, handleZoomBy, resetLayout, setMode]
+    [
+      doc,
+      fitExtents,
+      handleCompareClick,
+      handleExportCsv,
+      handleExportDxf,
+      handleExportPdf,
+      handlePrintSheet,
+      handleRedo,
+      handleSaveCopy,
+      handleToggleMarkup,
+      handleUndo,
+      handleZoomBy,
+      resetLayout,
+      setMode,
+    ]
   );
 
   // AutoCAD-style keyboard shortcuts & live alias buffer
@@ -744,6 +1017,29 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
       if (ctrlOrMeta && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         fileInputRef.current?.click();
+        return;
+      }
+      if (ctrlOrMeta && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setFindOpen(true);
+        return;
+      }
+      if (ctrlOrMeta && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        handlePrintSheet();
+        return;
+      }
+      if (ctrlOrMeta && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+        return;
+      }
+      if (
+        (ctrlOrMeta && e.key.toLowerCase() === 'y') ||
+        (ctrlOrMeta && e.shiftKey && e.key.toLowerCase() === 'z')
+      ) {
+        e.preventDefault();
+        handleRedo();
         return;
       }
       if (ctrlOrMeta && (e.key === '/' || e.key === '?')) {
@@ -874,7 +1170,7 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
       window.removeEventListener('keyup', onKeyUp);
       if (aliasTimerRef.current !== null) window.clearTimeout(aliasTimerRef.current);
     };
-  }, [acksOpen, activePoints.length, finishMultiPoint, handleCommandLine, handleZoomBy, shortcutsOpen]);
+  }, [acksOpen, activePoints.length, finishMultiPoint, handleCommandLine, handlePrintSheet, handleRedo, handleUndo, handleZoomBy, shortcutsOpen]);
 
   const updatePointerWorld = useCallback(
     (clientX: number, clientY: number) => {
@@ -927,6 +1223,31 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
 
     if (e.button !== 0) return;
 
+    if (markupMode) {
+      const worldPt = updatePointerWorld(e.clientX, e.clientY);
+      if (!worldPt) return;
+      if (markupMode === 'note') {
+        setPendingNotePoint(worldPt);
+      } else if (!pendingMarkupStart) {
+        setPendingMarkupStart(worldPt);
+        setCommandLog(`Redline ${markupMode}: click second point to finish.`);
+      } else {
+        pushHistory();
+        const mk: ViewerMarkup = {
+          id: `mk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          kind: markupMode,
+          p1: pendingMarkupStart,
+          p2: worldPt,
+          color: markupColor,
+          createdAt: Date.now(),
+        };
+        setMarkups((prev) => [...prev, mk]);
+        setPendingMarkupStart(null);
+        showToast(`Added redline ${markupMode}.`);
+      }
+      return;
+    }
+
     if (interactionMode === 'select') {
       const worldPt = updatePointerWorld(e.clientX, e.clientY);
       if (!worldPt) return;
@@ -960,8 +1281,16 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
       return;
     }
 
-    const picked = updatePointerWorld(e.clientX, e.clientY);
+    let picked = updatePointerWorld(e.clientX, e.clientY);
     if (!picked) return;
+    if (orthoMode && activePoints.length > 0 && (interactionMode === 'measure_distance' || interactionMode === 'measure_polyline')) {
+      const anchor = activePoints[activePoints.length - 1];
+      if (Math.abs(picked.x - anchor.x) >= Math.abs(picked.y - anchor.y)) {
+        picked = { x: picked.x, y: anchor.y };
+      } else {
+        picked = { x: anchor.x, y: picked.y };
+      }
+    }
 
     if (interactionMode === 'calibrate') {
       if (calibrationPoints.length < 2) {
@@ -978,6 +1307,7 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
 
     if (interactionMode === 'measure_distance') {
       if (activePoints.length === 1) {
+        pushHistory();
         const item = createDistanceMeasurement(activePoints[0], picked);
         setMeasurements((prev) => [item, ...prev]);
         setCommandLog(`Distance: ${formatLengthValue(item.rawLength, unitSettings)}`);
@@ -994,6 +1324,7 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
       setCommandLog(`Area: ${activePoints.length + 1} vertices — min 3, double-click / Enter to close.`);
     } else if (interactionMode === 'measure_angle') {
       if (activePoints.length === 2) {
+        pushHistory();
         const item = createAngleMeasurement(activePoints[0], activePoints[1], picked);
         setMeasurements((prev) => [item, ...prev]);
         setCommandLog(`Angle: ${formatAngleDeg(item.angleDeg, Math.min(2, unitSettings.decimals))}`);
@@ -1297,6 +1628,11 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
       setIsViewerRightExpanded(true);
       return undefined;
     }
+    if (viewerAutoHideOn && viewerAutoHideId) {
+      setIsViewerRightExpanded(false);
+      setDisplayedViewerRightId(null);
+      return undefined;
+    }
     if (displayedViewerRightId) {
       setIsViewerRightExpanded(false);
       viewerCollapseTimerRef.current = window.setTimeout(() => {
@@ -1306,7 +1642,7 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
     }
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeViewerRightId]);
+  }, [activeViewerRightId, viewerAutoHideOn, viewerAutoHideId]);
 
   const renderedViewerRightId = activeViewerRightId ?? displayedViewerRightId;
 
@@ -1321,6 +1657,12 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
       return;
     }
     if (renderedViewerOverlayId) {
+      const st = layout.panels[renderedViewerOverlayId];
+      if (!st || !st.autoHide || activeViewerRightId) {
+        setRenderedViewerOverlayId(null);
+        setViewerOverlayExiting(false);
+        return;
+      }
       setViewerOverlayExiting(true);
       viewerOverlayExitTimerRef.current = window.setTimeout(() => {
         viewerOverlayExitTimerRef.current = null;
@@ -1558,6 +1900,10 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
           onToast={showToast}
           onSwitchToDesktop={() => setUiOverride('desktop')}
           onExitToStudio={onExitToStudio}
+          backdrop={backdrop}
+          customBgColor={customBgColor}
+          onChangeCustomBgColor={handleChangeViewerBgColor}
+          onCancelParse={handleCancelParse}
         />
       </>
     );
@@ -1588,6 +1934,17 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) void handleOpenFile(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={compareFileInputRef}
+        type="file"
+        accept=".dwg,.dxf"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleCompareFile(f);
           e.target.value = '';
         }}
       />
@@ -1734,8 +2091,22 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
       <ViewerMenuBar
         panelsOpen={panelsOpen}
         ribbonCollapsed={layout.ribbonCollapsed}
+        canUndo={undoStack.length > 0}
+        canRedo={redoStack.length > 0}
+        markupActive={Boolean(markupMode)}
+        compareActive={Boolean(compareResult)}
         onOpenFile={() => fileInputRef.current?.click()}
         onResetSample={handleResetSample}
+        onSaveCopy={handleSaveCopy}
+        onExportPdf={handleExportPdf}
+        onExportDxf={handleExportDxf}
+        onPrint={handlePrintSheet}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onOpenFindText={() => setFindOpen(true)}
+        onOpenOrbit3D={() => setOrbit3DOpen(true)}
+        onToggleMarkup={handleToggleMarkup}
+        onCompareDrawings={handleCompareClick}
         onSetMode={setMode}
         onZoomIn={() => handleZoomBy(1.3)}
         onZoomOut={() => handleZoomBy(1 / 1.3)}
@@ -1745,10 +2116,9 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
         }
         onTogglePanel={togglePanel}
         onResetLayout={resetLayout}
-        onComingSoon={comingSoon}
-        onShowShortcuts={() =>
-          showToast('Shortcuts: Ctrl+O Open · Esc Cancel · Space+Drag Pan · +/- Zoom · Enter Finish Measure')
-        }
+        onShowShortcuts={() => setShortcutsOpen(true)}
+        onShowGuide={() => setGuideOpen(true)}
+        onShowAbout={() => setAboutOpen(true)}
         backdrop={backdrop}
         onToggleBackdrop={toggleBackdrop}
         onShowAcknowledgements={() => setAcksOpen(true)}
@@ -1762,11 +2132,15 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
         collapsed={layout.ribbonCollapsed}
         interactionMode={interactionMode}
         panelsOpen={panelsOpen}
+        markupActive={Boolean(markupMode)}
+        compareActive={Boolean(compareResult)}
+        findOpen={findOpen}
         onChangeTab={(tab) => setLayout((prev) => ({ ...prev, activeRibbonTab: tab }))}
         onToggleCollapse={() =>
           setLayout((prev) => ({ ...prev, ribbonCollapsed: !prev.ribbonCollapsed }))
         }
         onOpenFile={() => fileInputRef.current?.click()}
+        onSaveCopy={handleSaveCopy}
         onSetMode={setMode}
         onZoomIn={() => handleZoomBy(1.3)}
         onZoomOut={() => handleZoomBy(1 / 1.3)}
@@ -1774,7 +2148,14 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
         onTogglePanel={togglePanel}
         onResetLayout={resetLayout}
         onExportCsv={handleExportCsv}
-        onComingSoon={comingSoon}
+        onExportPdf={handleExportPdf}
+        onExportDxf={handleExportDxf}
+        onPrint={handlePrintSheet}
+        onBatchPlot={handleBatchPlot}
+        onToggleMarkup={handleToggleMarkup}
+        onOpenFindText={() => setFindOpen(true)}
+        onOpenOrbit3D={() => setOrbit3DOpen(true)}
+        onCompareDrawings={handleCompareClick}
       />
 
       {/* 4. Standard Toolbar */}
@@ -1784,11 +2165,16 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
         className="h-9 px-2 flex items-center gap-0.5 bg-[#0f1622] border-b border-slate-800 overflow-x-auto no-scrollbar shrink-0"
       >
         <StdBtn title="Open DWG / DXF" icon={<ViewerOpenIcon size={15} />} onClick={() => fileInputRef.current?.click()} />
-        <StdBtn title="Save Copy" soon icon={<ViewerSaveIcon size={15} />} onClick={() => comingSoon('Save Copy')} />
-        <StdBtn title="Print / Plot" soon icon={<ViewerPrintIcon size={15} />} onClick={() => comingSoon('Print / Plot')} />
+        <StdBtn title="Save Copy (JSON + DXF)" icon={<ViewerSaveIcon size={15} />} onClick={handleSaveCopy} />
+        <StdBtn title="Print / Plot Sheet" icon={<ViewerPrintIcon size={15} />} onClick={handlePrintSheet} />
         <span className="w-px h-5 bg-slate-800 mx-1 shrink-0" />
-        <StdBtn title="Undo" soon icon={<ViewerUndoIcon size={15} />} onClick={() => comingSoon('Undo')} />
-        <StdBtn title="Redo" soon icon={<ViewerRedoIcon size={15} />} onClick={() => comingSoon('Redo')} />
+        <StdBtn title="Undo (Ctrl+Z)" icon={<ViewerUndoIcon size={15} />} onClick={handleUndo} />
+        <StdBtn title="Redo (Ctrl+Y)" icon={<ViewerRedoIcon size={15} />} onClick={handleRedo} />
+        <span className="w-px h-5 bg-slate-800 mx-1 shrink-0" />
+        <StdBtn title="Find Text (Ctrl+F)" active={findOpen} icon={<ViewerSearchIcon size={15} />} onClick={() => setFindOpen((v) => !v)} />
+        <StdBtn title="Redline & Markup" active={Boolean(markupMode)} icon={<ViewerMarkupIcon size={15} />} onClick={handleToggleMarkup} />
+        <StdBtn title={compareResult ? 'Close Compare' : 'Compare Drawings'} active={Boolean(compareResult)} icon={<ViewerCompareIcon size={15} />} onClick={handleCompareClick} />
+        <StdBtn title="3D Orbit Preview" active={orbit3DOpen} icon={<ViewerCubeIcon size={15} />} onClick={() => setOrbit3DOpen(true)} />
         <span className="w-px h-5 bg-slate-800 mx-1 shrink-0" />
         <StdBtn
           title="Select Object"
@@ -1971,33 +2357,298 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
             />
           )}
 
-          {/* Layout Sheet Coming Soon View */}
+          {/* Redline Markups, Grid Overlay & Drawing Compare Diff Overlay */}
+          {activeSheet === 'model' && (gridOverlay || compareResult || (showMarkups && markups.length > 0) || pendingMarkupStart) && (
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 w-full h-full z-10"
+              viewBox={`0 0 ${Math.max(1, viewportSize.w)} ${Math.max(1, viewportSize.h)}`}
+            >
+              {compareResult && (
+                <>
+                  {compareResult.removed.slice(0, 1500).map((seg, i) => {
+                    const a = worldToScreen(seg.p1, camera, viewportSize.w, viewportSize.h);
+                    const b = worldToScreen(seg.p2, camera, viewportSize.w, viewportSize.h);
+                    return (
+                      <line
+                        key={`rem-${i}`}
+                        x1={a.x}
+                        y1={a.y}
+                        x2={b.x}
+                        y2={b.y}
+                        stroke="#ef4444"
+                        strokeWidth={2.2}
+                        strokeOpacity={0.85}
+                      />
+                    );
+                  })}
+                  {compareResult.added.slice(0, 1500).map((seg, i) => {
+                    const a = worldToScreen(seg.p1, camera, viewportSize.w, viewportSize.h);
+                    const b = worldToScreen(seg.p2, camera, viewportSize.w, viewportSize.h);
+                    return (
+                      <line
+                        key={`add-${i}`}
+                        x1={a.x}
+                        y1={a.y}
+                        x2={b.x}
+                        y2={b.y}
+                        stroke="#22c55e"
+                        strokeWidth={2.2}
+                        strokeOpacity={0.9}
+                      />
+                    );
+                  })}
+                </>
+              )}
+              {showMarkups &&
+                markups.map((mk) => {
+                  const a = worldToScreen(mk.p1, camera, viewportSize.w, viewportSize.h);
+                  if (mk.kind === 'line' && mk.p2) {
+                    const b = worldToScreen(mk.p2, camera, viewportSize.w, viewportSize.h);
+                    return (
+                      <line
+                        key={mk.id}
+                        x1={a.x}
+                        y1={a.y}
+                        x2={b.x}
+                        y2={b.y}
+                        stroke={mk.color}
+                        strokeWidth={2.2}
+                        strokeLinecap="round"
+                      />
+                    );
+                  }
+                  if (mk.kind === 'cloud' && mk.p2) {
+                    const b = worldToScreen(mk.p2, camera, viewportSize.w, viewportSize.h);
+                    return (
+                      <rect
+                        key={mk.id}
+                        x={Math.min(a.x, b.x)}
+                        y={Math.min(a.y, b.y)}
+                        width={Math.abs(b.x - a.x)}
+                        height={Math.abs(b.y - a.y)}
+                        fill={mk.color}
+                        fillOpacity={0.1}
+                        stroke={mk.color}
+                        strokeWidth={2}
+                        strokeDasharray="7 4"
+                        rx={6}
+                      />
+                    );
+                  }
+                  return (
+                    <g key={mk.id}>
+                      <circle cx={a.x} cy={a.y} r={5} fill={mk.color} stroke="#0b0f17" strokeWidth={1.4} />
+                      {mk.text && (
+                        <g>
+                          <rect
+                            x={a.x + 8}
+                            y={a.y - 10}
+                            width={Math.max(44, mk.text.length * 6.8 + 12)}
+                            height={20}
+                            rx={4}
+                            fill="#0f172a"
+                            fillOpacity={0.92}
+                            stroke={mk.color}
+                            strokeWidth={1}
+                          />
+                          <text
+                            x={a.x + 14}
+                            y={a.y + 3.5}
+                            fill="#f8fafc"
+                            fontSize={11}
+                            fontFamily="sans-serif"
+                          >
+                            {mk.text}
+                          </text>
+                        </g>
+                      )}
+                    </g>
+                  );
+                })}
+              {pendingMarkupStart && cursorWorld && (() => {
+                const a = worldToScreen(pendingMarkupStart, camera, viewportSize.w, viewportSize.h);
+                const b = worldToScreen(cursorWorld, camera, viewportSize.w, viewportSize.h);
+                return markupMode === 'cloud' ? (
+                  <rect
+                    x={Math.min(a.x, b.x)}
+                    y={Math.min(a.y, b.y)}
+                    width={Math.abs(b.x - a.x)}
+                    height={Math.abs(b.y - a.y)}
+                    fill={markupColor}
+                    fillOpacity={0.08}
+                    stroke={markupColor}
+                    strokeWidth={1.6}
+                    strokeDasharray="5 3"
+                  />
+                ) : (
+                  <line
+                    x1={a.x}
+                    y1={a.y}
+                    x2={b.x}
+                    y2={b.y}
+                    stroke={markupColor}
+                    strokeWidth={1.8}
+                    strokeDasharray="5 3"
+                  />
+                );
+              })()}
+            </svg>
+          )}
+
+          {/* Subtle Grid Overlay */}
+          {gridOverlay && activeSheet === 'model' && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[5] opacity-25"
+              style={{
+                backgroundImage:
+                  'linear-gradient(to right, rgba(56,189,248,0.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(56,189,248,0.35) 1px, transparent 1px)',
+                backgroundSize: '36px 36px',
+              }}
+            />
+          )}
+
+          {/* Floating Find Text Bar */}
+          <ViewerFindTextBar
+            open={findOpen}
+            query={findQuery}
+            matches={findMatches}
+            activeIndex={findMatchIndex}
+            onChangeQuery={setFindQuery}
+            onPrev={() => focusFindMatch(findMatchIndex - 1)}
+            onNext={() => focusFindMatch(findMatchIndex + 1)}
+            onClose={() => setFindOpen(false)}
+          />
+
+          {/* Floating Redline Markup Palette */}
+          {markupMode && (
+            <div className="absolute bottom-3 left-3 z-30 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-rose-500/40 bg-[#0f172a]/95 shadow-2xl text-[11px]">
+              <span className="font-semibold text-rose-300 pr-1">Redline:</span>
+              {(['note', 'line', 'cloud'] as const).map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => {
+                    setMarkupMode(kind);
+                    setPendingMarkupStart(null);
+                  }}
+                  className={`h-6 px-2 rounded capitalize ${
+                    markupMode === kind
+                      ? 'bg-rose-500 text-white font-semibold'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {kind}
+                </button>
+              ))}
+              <div className="flex items-center gap-1 px-1">
+                {['#f43f5e', '#f59e0b', '#22c55e', '#38bdf8'].map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-label={`Markup color ${c}`}
+                    onClick={() => setMarkupColor(c)}
+                    style={{ backgroundColor: c }}
+                    className={`w-4 h-4 rounded-full border ${
+                      markupColor === c ? 'border-white scale-110' : 'border-slate-600'
+                    }`}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMarkups((v) => !v)}
+                className="h-6 px-2 rounded text-slate-300 hover:bg-slate-800"
+              >
+                {showMarkups ? 'Hide' : 'Show'}
+              </button>
+              {markups.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    pushHistory();
+                    setMarkups([]);
+                  }}
+                  className="h-6 px-2 rounded text-rose-300 hover:bg-rose-500/20"
+                >
+                  Clear
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Exit Redline Mode"
+                onClick={() => {
+                  setMarkupMode(null);
+                  setPendingMarkupStart(null);
+                }}
+                className="h-6 w-6 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <ViewerCloseIcon size={12} />
+              </button>
+            </div>
+          )}
+
+          {/* Floating Drawing Compare Legend */}
+          {compareResult && (
+            <div className="absolute bottom-3 right-3 z-30 flex items-center gap-3 px-3 py-1.5 rounded-lg border border-slate-600 bg-[#0f172a]/95 shadow-2xl text-[11px] text-slate-200">
+              <span className="font-semibold text-sky-300 truncate max-w-[140px]">
+                vs {compareResult.compareFilename}
+              </span>
+              <span className="text-emerald-400 font-mono">+{compareResult.added.length}</span>
+              <span className="text-rose-400 font-mono">-{compareResult.removed.length}</span>
+              <span className="text-slate-400 font-mono">{compareResult.unchangedCount} same</span>
+              <button
+                type="button"
+                onClick={() => setCompareResult(null)}
+                className="h-5 px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+              >
+                Close
+              </button>
+            </div>
+          )}
+
+          {/* Layout Sheet Print Preview */}
           {activeSheet !== 'model' && (
             <div className="absolute inset-0 bg-[#0b0f17]/95 flex flex-col items-center justify-center p-6 text-center z-30">
               <div className="max-w-sm space-y-3">
                 <h2 className="text-[16px] font-semibold text-white">
-                  {activeSheet === 'layout1' ? 'Layout 1' : 'Layout 2'} — Coming soon
+                  {activeSheet === 'layout1' ? 'Layout 1 — A3 Landscape Sheet' : 'Layout 2 — Layer & Schedule Sheet'}
                 </h2>
                 <p className="text-[12.5px] text-slate-400 leading-relaxed">
-                  Paper-space viewports and printable sheet layouts are scheduled for a future update. Switch back to Model space to view, measure, and inspect the drawing.
+                  Ready for vector plotting directly from the Viewer. Export a single PDF sheet, run a 2-sheet Batch Plot PDF, or print cleanly without modifying the source file.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveSheet('model')}
-                  className="h-8 px-4 rounded-md bg-teal-500 hover:bg-teal-400 text-[#041016] text-[12px] font-semibold transition-colors"
-                >
-                  Return to Model Space
-                </button>
+                <div className="flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={activeSheet === 'layout1' ? handleExportPdf : handleBatchPlot}
+                    className="h-8 px-4 rounded-md bg-teal-500 hover:bg-teal-400 text-[#041016] text-[12px] font-semibold transition-colors"
+                  >
+                    {activeSheet === 'layout1' ? 'Export PDF' : 'Batch Plot PDF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSheet('model')}
+                    className="h-8 px-4 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-[12px] font-medium transition-colors"
+                  >
+                    Model Space
+                  </button>
+                </div>
               </div>
             </div>
           )}
 
-          {/* Worker Progress Overlay */}
+          {/* Worker Progress Overlay with Cancel Support */}
           {parsing && (
             <div className="absolute inset-0 bg-[#0b0f17]/80 backdrop-blur-xs flex items-center justify-center z-40">
               <div className="w-80 rounded-lg bg-[#111927] border border-slate-700 p-4 space-y-2.5 shadow-2xl">
-                <div className="text-[12.5px] font-semibold text-white">
-                  Parsing drawing in Web Worker
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[12.5px] font-semibold text-white">
+                    Parsing drawing in Web Worker
+                  </div>
+                  <span className="font-mono text-[11px] text-teal-300">
+                    {Math.round(parsing.percent)}%
+                  </span>
                 </div>
                 <div className="text-[11.5px] text-slate-400 truncate">{parsing.label}</div>
                 <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
@@ -2005,6 +2656,16 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
                     className="h-full bg-gradient-to-r from-teal-400 to-sky-400 transition-all duration-200"
                     style={{ width: `${parsing.percent}%` }}
                   />
+                </div>
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    data-viewer-cancel-parse="true"
+                    onClick={handleCancelParse}
+                    className="h-7 px-3 rounded border border-slate-600 bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-200 transition-colors"
+                  >
+                    Cancel
+                  </button>
                 </div>
               </div>
             </div>
@@ -2052,10 +2713,10 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
           )}
         </main>
 
-        {/* Right Auto-Hide Slide-Out Overlay Drawer — clipped flush to the 40px icon strip */}
+        {/* Right Auto-Hide Slide-Out Overlay Drawer — clipped deterministically flush left of 40px strip + 24px vertical tab */}
         {renderedViewerOverlayId && (
           <div
-            style={{ right: 40 }}
+            style={{ right: viewerPanelMode === 'autohide' ? 64 : 40 }}
             className={`absolute top-0 bottom-0 w-[280px] overflow-hidden z-40 ${
               viewerOverlayExiting ? 'pointer-events-none' : ''
             }`}
@@ -2078,64 +2739,82 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
           </div>
         )}
 
-        {/* Right Docked Panels Lane — smooth expand/collapse slide animation, strictly one panel at a time */}
-        {renderedViewerRightId && (
-          <div
-            style={{
-              width: isViewerRightExpanded ? 280 : 0,
-            }}
-            className={`cad-panel-rail-animate h-full shrink-0 overflow-hidden z-20 ${
-              isViewerRightExpanded ? 'pointer-events-auto' : 'pointer-events-none'
-            }`}
-          >
-            <aside
-              key={renderedViewerRightId}
+        {/* Zero-width overlay anchor so expanding/collapsing never resizes or shifts Viewer Model Space */}
+        <div className="relative w-0 h-full shrink-0 z-30">
+          {/* Right Docked Panels Lane — smooth overlay slide animation, strictly one panel at a time */}
+          {renderedViewerRightId && (
+            <div
               style={{
+                right: 0,
                 width: 280,
-                transform: isViewerRightExpanded ? 'translate3d(0, 0, 0)' : 'translate3d(100%, 0, 0)',
               }}
-              className="cad-panel-rail-inner h-full flex flex-col border-l border-slate-800 bg-[#0f1622] overflow-hidden"
+              className={`cad-panel-rail-animate absolute top-0 bottom-0 overflow-hidden z-30 ${
+                isViewerRightExpanded ? 'pointer-events-auto' : 'pointer-events-none'
+              }`}
             >
-              {renderPanel(renderedViewerRightId, true)}
-            </aside>
-          </div>
-        )}
+              <aside
+                key={renderedViewerRightId}
+                style={{
+                  width: 280,
+                  transform: isViewerRightExpanded ? 'translate3d(0, 0, 0)' : 'translate3d(100%, 0, 0)',
+                }}
+                className="cad-panel-rail-inner h-full flex flex-col border-l border-slate-800 bg-[#0f1622] shadow-2xl overflow-hidden"
+              >
+                {renderPanel(renderedViewerRightId, true)}
+              </aside>
+            </div>
+          )}
 
-        {/* Condition 3 ONLY: Single Active Vertical Tab when panel selected AND Auto-Hide ON */}
-        {viewerPanelMode === 'autohide' && viewerSelectedRightId && !activeViewerRightId && !isViewerRightExpanded && !viewerAutoHideId && (
-          <button
-            type="button"
-            data-viewer-single-active-tab="right"
-            onMouseEnter={() => handleViewerStripHoverEnter(viewerSelectedRightId)}
-            onMouseLeave={() => handleViewerStripHoverLeave(viewerSelectedRightId)}
-            onClick={() => handleViewerStripClick(viewerSelectedRightId)}
-            title={`${
-              viewerSelectedRightId === 'layers'
-                ? 'Layers'
-                : viewerSelectedRightId === 'properties'
-                  ? 'Properties'
-                  : 'Measurements'
-            } — hover to preview or click to expand`}
-            className="cad-tab-reveal w-6 shrink-0 h-full flex flex-col items-center pt-3 border-l border-slate-800 bg-[#0f1622] text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors duration-200 select-none cursor-pointer z-30"
-          >
-            <span
-              style={{ writingMode: 'vertical-rl' }}
-              className="text-[11px] font-medium tracking-[0.04em] leading-none whitespace-nowrap"
+          {/* Condition 3 ONLY: Single Active Vertical Tab kept mounted while auto-hide drawer is open (prevents hover jitter) */}
+          {viewerPanelMode === 'autohide' && viewerSelectedRightId && !activeViewerRightId && !renderedViewerRightId && (
+            <button
+              type="button"
+              data-viewer-single-active-tab="right"
+              onMouseEnter={() => handleViewerStripHoverEnter(viewerSelectedRightId)}
+              onMouseLeave={() => handleViewerStripHoverLeave(viewerSelectedRightId)}
+              onClick={() => handleViewerStripClick(viewerSelectedRightId)}
+              title={`${
+                viewerSelectedRightId === 'layers'
+                  ? 'Layers'
+                  : viewerSelectedRightId === 'properties'
+                    ? 'Properties'
+                    : 'Measurements'
+              } — hover to preview or click to expand`}
+              className={`cad-tab-reveal absolute top-0 bottom-0 right-0 w-6 flex flex-col items-center pt-3 border-l border-slate-800 select-none cursor-pointer z-30 transition-colors duration-200 ${
+                viewerAutoHideId === viewerSelectedRightId
+                  ? 'bg-sky-500/20 text-sky-300'
+                  : 'bg-[#0f1622] text-slate-400 hover:text-white hover:bg-slate-800/70'
+              }`}
             >
-              {viewerSelectedRightId === 'layers'
-                ? 'Layers'
-                : viewerSelectedRightId === 'properties'
-                  ? 'Properties'
-                  : 'Measurements'}
-            </span>
-          </button>
-        )}
+              <span
+                style={{ writingMode: 'vertical-rl' }}
+                className="text-[11px] font-medium tracking-[0.04em] leading-none whitespace-nowrap"
+              >
+                {viewerSelectedRightId === 'layers'
+                  ? 'Layers'
+                  : viewerSelectedRightId === 'properties'
+                    ? 'Properties'
+                    : 'Measurements'}
+              </span>
+            </button>
+          )}
+        </div>
 
         {/* Sleek Right-Side Vertical Panel Icon Strip */}
         <nav
           data-viewer-panel-strip="right"
           data-viewer-panel-mode={viewerPanelMode}
           aria-label="Viewer panels icon strip"
+          onMouseEnter={() => {
+            if (viewerAutoHideOn && viewerSelectedRightId) {
+              handleViewerStripHoverEnter(viewerSelectedRightId);
+            }
+          }}
+          onMouseLeave={() => {
+            if (viewerAutoHideOn && viewerSelectedRightId) {
+              handleViewerStripHoverLeave(viewerSelectedRightId);
+            }
+          }}
           className="w-10 shrink-0 h-full flex flex-col items-center py-1.5 gap-1 border-l border-slate-800 bg-[#0f1622] select-none z-30"
         >
           {viewerPanelMode !== 'none' && (
@@ -2193,11 +2872,6 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
                         handleViewerStripHoverEnter(item.id);
                       }
                     }}
-                    onMouseLeave={() => {
-                      if (viewerAutoHideOn && item.id === viewerSelectedRightId) {
-                        handleViewerStripHoverLeave(item.id);
-                      }
-                    }}
                     onClick={() => handleViewerStripClick(item.id)}
                     className={`relative w-8 h-8 rounded-md flex items-center justify-center transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                       isHighlighted
@@ -2251,8 +2925,8 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
           {(
             [
               { id: 'model', label: 'Model' },
-              { id: 'layout1', label: 'Layout 1 (Soon)' },
-              { id: 'layout2', label: 'Layout 2 (Soon)' },
+              { id: 'layout1', label: 'Layout 1' },
+              { id: 'layout2', label: 'Layout 2' },
             ] as Array<{ id: ViewerSheetTab; label: string }>
           ).map((tab) => {
             const active = activeSheet === tab.id;
@@ -2262,10 +2936,7 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => {
-                  setActiveSheet(tab.id);
-                  if (tab.id !== 'model') comingSoon(tab.id === 'layout1' ? 'Layout 1' : 'Layout 2');
-                }}
+                onClick={() => setActiveSheet(tab.id)}
                 className={`h-6 px-3 text-[11px] font-medium rounded-t transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-[#0b0f17] text-teal-300 border-x border-t border-slate-700'
@@ -2363,17 +3034,25 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
           <span className="w-px h-3.5 bg-slate-800 mx-1 hidden sm:inline-block" />
           <button
             type="button"
-            onClick={() => comingSoon('Ortho Mode')}
-            title="Ortho Mode — Coming soon"
-            className="h-5 px-2 rounded text-[10px] font-medium text-slate-600 hover:text-slate-400 whitespace-nowrap hidden sm:inline-block"
+            onClick={() => setOrthoMode((v) => !v)}
+            title={`Ortho Mode: ${orthoMode ? 'ON' : 'OFF'}`}
+            className={`h-5 px-2 rounded text-[10px] font-medium whitespace-nowrap hidden sm:inline-block ${
+              orthoMode
+                ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                : 'text-slate-500 hover:text-slate-300'
+            }`}
           >
             ORTHO
           </button>
           <button
             type="button"
-            onClick={() => comingSoon('Grid Snap')}
-            title="Grid Snap — Coming soon"
-            className="h-5 px-2 rounded text-[10px] font-medium text-slate-600 hover:text-slate-400 whitespace-nowrap hidden sm:inline-block"
+            onClick={() => setGridOverlay((v) => !v)}
+            title={`Grid Overlay: ${gridOverlay ? 'ON' : 'OFF'}`}
+            className={`h-5 px-2 rounded text-[10px] font-medium whitespace-nowrap hidden sm:inline-block ${
+              gridOverlay
+                ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                : 'text-slate-500 hover:text-slate-300'
+            }`}
           >
             GRID
           </button>
@@ -2448,6 +3127,40 @@ export const CadMasterViewer: React.FC<CadMasterViewerProps> = ({ onExitToStudio
         </div>
       )}
 
+      <ViewerAboutModal
+        open={aboutOpen}
+        doc={doc}
+        onClose={() => setAboutOpen(false)}
+        onOpenAcknowledgements={() => setAcksOpen(true)}
+      />
+      <ViewerGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+      <ViewerOrbit3DModal
+        open={orbit3DOpen}
+        doc={doc}
+        layerVisibility={layerVisibilityMap}
+        onClose={() => setOrbit3DOpen(false)}
+      />
+      <ViewerRedlineNoteModal
+        open={Boolean(pendingNotePoint)}
+        onCancel={() => setPendingNotePoint(null)}
+        onSubmit={(text) => {
+          if (!pendingNotePoint) return;
+          pushHistory();
+          setMarkups((prev) => [
+            ...prev,
+            {
+              id: `mk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              kind: 'note',
+              p1: pendingNotePoint,
+              text,
+              color: markupColor,
+              createdAt: Date.now(),
+            },
+          ]);
+          setPendingNotePoint(null);
+          showToast('Redline note added.');
+        }}
+      />
       <OpenSourceAcknowledgementsModal open={acksOpen} onClose={() => setAcksOpen(false)} />
     </div>
   );
