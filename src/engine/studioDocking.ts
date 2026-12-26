@@ -72,6 +72,22 @@ export interface StudioDockSlot {
   sizeWeight: number;
 }
 
+export interface StudioPanelStripState {
+  dock: StudioDockZone;
+  orientation: 'vertical' | 'horizontal';
+  floatX: number;
+  floatY: number;
+  lastDock: Exclude<StudioDockZone, 'float'>;
+}
+
+export const DEFAULT_PANEL_STRIP_STATE: StudioPanelStripState = {
+  dock: 'right',
+  orientation: 'vertical',
+  floatX: 120,
+  floatY: 140,
+  lastDock: 'right',
+};
+
 export interface StudioDockLayoutState {
   version: 1;
   locked: boolean;
@@ -80,6 +96,7 @@ export interface StudioDockLayoutState {
   rightRailWidth: number;
   topRailHeight: number;
   bottomRailHeight: number;
+  panelStrip?: StudioPanelStripState;
   items: Record<StudioDockItemId, StudioDockItemState>;
 }
 
@@ -634,6 +651,7 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
     rightRailWidth: 276,
     topRailHeight: 132,
     bottomRailHeight: 112,
+    panelStrip: { ...DEFAULT_PANEL_STRIP_STATE },
     items: baseItems,
   };
 }
@@ -654,6 +672,116 @@ export function clampFloatingBounds(
     x: Math.round(Math.max(8, Math.min(maxX, x))),
     y: Math.round(Math.max(8, Math.min(maxY, y))),
   };
+}
+
+export function sanitizePanelStripState(raw?: Partial<StudioPanelStripState> | null): StudioPanelStripState {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_PANEL_STRIP_STATE };
+  }
+  const validZones: StudioDockZone[] = ['top', 'bottom', 'left', 'right', 'float'];
+  const validDocked: Array<Exclude<StudioDockZone, 'float'>> = ['top', 'bottom', 'left', 'right'];
+  const dock: StudioDockZone = raw.dock && validZones.includes(raw.dock) ? raw.dock : 'right';
+  const lastDock: Exclude<StudioDockZone, 'float'> =
+    dock !== 'float'
+      ? dock
+      : raw.lastDock && validDocked.includes(raw.lastDock)
+        ? raw.lastDock
+        : 'right';
+  const orientation: 'vertical' | 'horizontal' =
+    raw.orientation === 'horizontal' || raw.orientation === 'vertical'
+      ? raw.orientation
+      : 'vertical';
+  const floatX =
+    typeof raw.floatX === 'number' && Number.isFinite(raw.floatX)
+      ? Math.max(0, Math.round(raw.floatX))
+      : DEFAULT_PANEL_STRIP_STATE.floatX;
+  const floatY =
+    typeof raw.floatY === 'number' && Number.isFinite(raw.floatY)
+      ? Math.max(0, Math.round(raw.floatY))
+      : DEFAULT_PANEL_STRIP_STATE.floatY;
+  return { dock, orientation, floatX, floatY, lastDock };
+}
+
+export function getPanelStripState(layout: StudioDockLayoutState): StudioPanelStripState {
+  return sanitizePanelStripState(layout.panelStrip);
+}
+
+export function getPanelStripOrientation(strip: StudioPanelStripState): 'vertical' | 'horizontal' {
+  if (strip.dock === 'top' || strip.dock === 'bottom') return 'horizontal';
+  if (strip.dock === 'left' || strip.dock === 'right') return 'vertical';
+  return strip.orientation;
+}
+
+export function clampPanelStripScreenPos(
+  x: number,
+  y: number,
+  orientation: 'vertical' | 'horizontal',
+  viewportW: number,
+  viewportH: number,
+  stripW?: number,
+  stripH?: number
+): { x: number; y: number } {
+  const safeVW = Math.max(240, viewportW);
+  const safeVH = Math.max(200, viewportH);
+  const estW = stripW && stripW > 0 ? stripW : orientation === 'horizontal' ? 336 : 44;
+  const estH = stripH && stripH > 0 ? stripH : orientation === 'horizontal' ? 44 : 336;
+  const margin = 6;
+  const maxX = Math.max(margin, safeVW - Math.min(estW, safeVW - margin * 2) - margin);
+  const maxY = Math.max(margin, safeVH - Math.min(estH, safeVH - margin * 2) - margin);
+  return {
+    x: Math.round(Math.max(margin, Math.min(maxX, x))),
+    y: Math.round(Math.max(margin, Math.min(maxY, y))),
+  };
+}
+
+export function updatePanelStripState(
+  layout: StudioDockLayoutState,
+  patch: Partial<StudioPanelStripState>
+): StudioDockLayoutState {
+  const cur = getPanelStripState(layout);
+  const nextDock: StudioDockZone = patch.dock ?? cur.dock;
+  const nextLastDock: Exclude<StudioDockZone, 'float'> =
+    nextDock !== 'float'
+      ? nextDock
+      : patch.lastDock && patch.lastDock !== ('float' as never)
+        ? patch.lastDock
+        : cur.dock !== 'float'
+          ? cur.dock
+          : cur.lastDock;
+  const next = sanitizePanelStripState({
+    ...cur,
+    ...patch,
+    dock: nextDock,
+    lastDock: nextLastDock,
+  });
+  return {
+    ...layout,
+    panelStrip: next,
+  };
+}
+
+export function togglePanelStripFloat(
+  layout: StudioDockLayoutState,
+  floatPos?: { x: number; y: number }
+): StudioDockLayoutState {
+  const cur = getPanelStripState(layout);
+  if (cur.dock === 'float') {
+    return updatePanelStripState(layout, { dock: cur.lastDock || 'right' });
+  }
+  return updatePanelStripState(layout, {
+    dock: 'float',
+    lastDock: cur.dock,
+    orientation: cur.dock === 'top' || cur.dock === 'bottom' ? 'horizontal' : 'vertical',
+    floatX: floatPos ? floatPos.x : cur.floatX,
+    floatY: floatPos ? floatPos.y : cur.floatY,
+  });
+}
+
+export function togglePanelStripOrientation(layout: StudioDockLayoutState): StudioDockLayoutState {
+  const cur = getPanelStripState(layout);
+  const nextOrientation: 'vertical' | 'horizontal' =
+    cur.orientation === 'horizontal' ? 'vertical' : 'horizontal';
+  return updatePanelStripState(layout, { orientation: nextOrientation });
 }
 
 export function getMaxZIndex(layout: StudioDockLayoutState): number {
@@ -1517,6 +1645,7 @@ export function loadStudioDockLayout(): StudioDockLayoutState {
         typeof parsed.bottomRailHeight === 'number'
           ? Math.max(STUDIO_RAIL_LIMITS.bottom.min, Math.min(STUDIO_RAIL_LIMITS.bottom.max, parsed.bottomRailHeight))
           : fallback.bottomRailHeight,
+      panelStrip: sanitizePanelStripState(parsed.panelStrip),
       items: cleanedItems,
     };
   } catch {
@@ -1557,6 +1686,7 @@ export function cloneDockLayout(layout: StudioDockLayoutState): StudioDockLayout
     rightRailWidth: layout.rightRailWidth,
     topRailHeight: layout.topRailHeight,
     bottomRailHeight: layout.bottomRailHeight,
+    panelStrip: sanitizePanelStripState(layout.panelStrip),
     items: clonedItems,
   };
 }

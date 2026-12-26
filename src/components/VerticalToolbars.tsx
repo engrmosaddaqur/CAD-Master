@@ -4,14 +4,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  GripHorizontal,
-  GripVertical,
   Lock,
   RotateCw,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { CadToolIcon } from './CadIcons';
+import { CmGripLineIcon } from './studio/StudioIcons';
 import { getCommandDefinition, type CadCommandId } from '../engine/commands';
 import {
   ALL_TOOLBAR_IDS,
@@ -298,7 +297,7 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
                 : 'text-[#7c8aa0] hover:text-white cursor-grab active:cursor-grabbing'
             }`}
           >
-            {locked ? <Lock size={10} className="shrink-0" /> : <GripHorizontal size={11} className="shrink-0" />}
+            {locked ? <Lock size={10} className="shrink-0" /> : <CmGripLineIcon size={16} orientation="horizontal" />}
           </button>
         </div>
         <button
@@ -510,7 +509,7 @@ export const HorizontalToolbarStrip: React.FC<{
           locked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
         }`}
       >
-        {locked ? <Lock size={10} className="text-[#f59e0b]/80" /> : <GripVertical size={11} className="text-[#64748b]" />}
+        {locked ? <Lock size={10} className="text-[#f59e0b]/80" /> : <CmGripLineIcon size={14} orientation="vertical" className="text-[#64748b]" />}
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
@@ -699,7 +698,7 @@ export const FloatingToolbarWindow: React.FC<{
             locked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
           }`}
         >
-          {locked ? <Lock size={10} className="text-[#f59e0b]/80" /> : <GripVertical size={12} className="text-[#8a97ad]" />}
+          {locked ? <Lock size={10} className="text-[#f59e0b]/80" /> : <CmGripLineIcon size={16} orientation="vertical" className="text-[#8a97ad]" />}
         </div>
 
         {/* Expand / Collapse Button for Floating Horizontal Strip */}
@@ -877,7 +876,7 @@ export const FloatingToolbarWindow: React.FC<{
           {locked ? (
             <Lock size={10} className="text-[#f59e0b]/80 shrink-0" />
           ) : (
-            <GripHorizontal size={11} className="text-[#8a97ad] shrink-0" />
+            <CmGripLineIcon size={16} orientation="horizontal" className="text-[#8a97ad]" />
           )}
           {collapsed && <CadToolIcon command={leadIconCmd} size={12} />}
         </div>

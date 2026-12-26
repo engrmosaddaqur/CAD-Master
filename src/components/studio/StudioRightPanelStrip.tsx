@@ -1,8 +1,15 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CmBlocksIcon,
+  CmDockBottomIcon,
+  CmDockLeftIcon,
+  CmDockRightIcon,
+  CmDockTopIcon,
+  CmFloatWindowIcon,
   CmFolderIcon,
+  CmGripLineIcon,
   CmLayersIcon,
+  CmMoreDotsIcon,
   CmPanelsIcon,
   CmPlatformIcon,
   CmPropsIcon,
@@ -10,8 +17,11 @@ import {
 } from './StudioIcons';
 import {
   STUDIO_DOCK_META_MAP,
+  getPanelStripOrientation,
+  getPanelStripState,
   type StudioDockItemId,
   type StudioDockLayoutState,
+  type StudioDockZone,
 } from '../../engine/studioDocking';
 
 export const RIGHT_STRIP_PANEL_ORDER: StudioDockItemId[] = [
@@ -52,6 +62,7 @@ export interface StudioRightPanelStripProps {
   highlightedId?: StudioDockItemId | null;
   selectedPanelId?: StudioDockItemId | null;
   autoHideEnabled?: boolean;
+  isBeingDragged?: boolean;
   onIconClick: (id: StudioDockItemId) => void;
   onIconHoverEnter: (id: StudioDockItemId) => void;
   onIconHoverLeave: (id: StudioDockItemId) => void;
@@ -59,13 +70,18 @@ export interface StudioRightPanelStripProps {
   onStripHoverLeave?: () => void;
   onCollapseToggle?: () => void;
   onToggleAutoHideMode?: () => void;
+  onStartStripDrag?: (e: React.PointerEvent) => void;
+  onStripDockChange?: (dock: StudioDockZone) => void;
+  onStripToggleFloat?: () => void;
+  onStripToggleOrientation?: () => void;
 }
 
 /**
- * Single-column 40px right-side vertical icon strip supporting 3 exact conditions:
- * 1. No panel selected: bare icon strip (no highlight, no top chevron, no vertical tab).
- * 2. Panel selected & expanded: highlighted icon + top « chevron + docked panel.
- * 3. Panel selected & Auto-Hide ON: highlighted icon + top « chevron + slim vertical tab (hover peeks drawer).
+ * Floating & 4-side dockable panels icon strip with a toolbar-style 1-row solid line grip.
+ * Supports 3 exact panel selection conditions:
+ * 1. No panel selected: bare icon strip (no highlight, no vertical tab).
+ * 2. Panel selected & expanded: highlighted icon + overlay panel.
+ * 3. Panel selected & Auto-Hide ON: highlighted icon + slim vertical tab (hover peeks drawer).
  */
 export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
   layout,
@@ -73,13 +89,44 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
   highlightedId,
   selectedPanelId,
   autoHideEnabled,
+  isBeingDragged = false,
   onIconClick,
   onIconHoverEnter,
   onIconHoverLeave,
   onStripHoverEnter,
   onStripHoverLeave,
-  onCollapseToggle,
+  onStartStripDrag,
+  onStripDockChange,
+  onStripToggleFloat,
+  onStripToggleOrientation,
 }) => {
+  const strip = getPanelStripState(layout);
+  const orientation = getPanelStripOrientation(strip);
+  const isHorizontal = orientation === 'horizontal';
+  const isFloating = strip.dock === 'float';
+  const locked = layout.locked;
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
+
   const hasAnyPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((id) => {
     const st = layout.items[id];
     return st && st.visible && st.dock === 'right' && !st.autoHide;
@@ -106,24 +153,134 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
       ? 'autohide'
       : 'expanded';
 
+  const dockEdgeCls =
+    strip.dock === 'right'
+      ? 'w-10 h-full flex-col py-1 border-l border-[var(--cm-border)]'
+      : strip.dock === 'left'
+        ? 'w-10 h-full flex-col py-1 border-r border-[var(--cm-border)]'
+        : strip.dock === 'top'
+          ? 'h-10 w-full flex-row px-1.5 border-b border-[var(--cm-border)]'
+          : strip.dock === 'bottom'
+            ? 'h-10 w-full flex-row px-1.5 border-t border-[var(--cm-border)]'
+            : isHorizontal
+              ? 'h-10 flex-row px-1.5 rounded-xl border border-[var(--cm-border-strong)] shadow-[var(--cm-shadow)]'
+              : 'w-10 flex-col py-1 rounded-xl border border-[var(--cm-border-strong)] shadow-[var(--cm-shadow)]';
+
+  const menuAlignCls = (() => {
+    if (strip.dock === 'right') return 'right-full mr-1.5 bottom-0';
+    if (strip.dock === 'left') return 'left-full ml-1.5 bottom-0';
+    if (strip.dock === 'top') return 'top-full mt-1.5 right-0';
+    if (strip.dock === 'bottom') return 'bottom-full mb-1.5 right-0';
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
+    const openLeft = strip.floatX > vw - 210;
+    const openUp = strip.floatY > vh - 240;
+    if (isHorizontal) {
+      return `${openUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'} ${openLeft ? 'right-0' : 'left-0'}`;
+    }
+    return `${openLeft ? 'right-full mr-1.5' : 'left-full ml-1.5'} ${openUp ? 'bottom-0' : 'top-0'}`;
+  })();
+
+  const floatingStyle: React.CSSProperties | undefined = isFloating
+    ? {
+        position: 'fixed',
+        left: strip.floatX,
+        top: strip.floatY,
+        zIndex: 140,
+      }
+    : undefined;
+
+  const dockOptions: Array<{ zone: StudioDockZone; label: string; icon: React.ReactNode }> = [
+    { zone: 'left', label: 'Dock Left', icon: <CmDockLeftIcon size={13} /> },
+    { zone: 'right', label: 'Dock Right', icon: <CmDockRightIcon size={13} /> },
+    { zone: 'top', label: 'Dock Top', icon: <CmDockTopIcon size={13} /> },
+    { zone: 'bottom', label: 'Dock Bottom', icon: <CmDockBottomIcon size={13} /> },
+    { zone: 'float', label: 'Float (Full Screen)', icon: <CmFloatWindowIcon size={13} /> },
+  ];
+
   return (
     <nav
-      data-panel-icon-strip="right"
+      data-panel-icon-strip={strip.dock}
+      data-panel-strip-orientation={orientation}
       data-right-panel-mode={panelMode}
       aria-label="Panels Icon Strip"
+      style={floatingStyle}
       onMouseEnter={() => {
-        if (isAutoHideOn && effectiveSelectedId) {
+        if (strip.dock === 'right' && isAutoHideOn && effectiveSelectedId) {
           onStripHoverEnter?.();
         }
       }}
       onMouseLeave={() => {
-        if (isAutoHideOn && effectiveSelectedId) {
+        if (strip.dock === 'right' && isAutoHideOn && effectiveSelectedId) {
           onStripHoverLeave?.();
         }
       }}
-      className="w-10 shrink-0 h-full flex flex-col items-center py-1.5 gap-1 border-l border-[var(--cm-border)] bg-[var(--cm-surface-solid)] select-none z-30"
+      className={`${
+        isFloating ? 'fixed' : 'relative shrink-0 z-30'
+      } flex items-center gap-1 bg-[var(--cm-surface-solid)]/96 backdrop-blur-sm select-none transition-opacity ${dockEdgeCls} ${
+        isBeingDragged ? 'opacity-70 ring-1 ring-[var(--cm-cyan)]' : ''
+      }`}
     >
-      <div className="flex flex-col items-center gap-1 flex-1 min-h-0 overflow-y-auto no-scrollbar w-full px-1">
+      {/* Toolbar-style single-row solid line grip */}
+      <div
+        role="button"
+        tabIndex={locked ? -1 : 0}
+        data-panel-strip-grip="true"
+        aria-label="Panels strip grip"
+        onPointerDown={(e) => {
+          if (e.button !== 0 || locked) return;
+          setMenuOpen(false);
+          onStartStripDrag?.(e);
+        }}
+        onDoubleClick={() => {
+          if (locked) return;
+          setMenuOpen(false);
+          if (isFloating) {
+            onStripToggleOrientation?.();
+          } else {
+            onStripToggleFloat?.();
+          }
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setMenuOpen((v) => !v);
+        }}
+        title={
+          locked
+            ? 'Panels Strip (Layout locked)'
+            : isFloating
+              ? 'Drag to move anywhere or dock on any side · Double-click to rotate · Right-click for dock menu'
+              : 'Drag Panels Strip to float full-screen or dock any side · Double-click to float · Right-click for dock menu'
+        }
+        className={`group/grip flex items-center justify-center rounded shrink-0 touch-none ${
+          isHorizontal ? 'w-5 h-7' : 'w-7 h-5'
+        } ${
+          locked
+            ? 'cursor-default opacity-50'
+            : 'cursor-grab active:cursor-grabbing hover:bg-[var(--cm-surface-hover)]'
+        }`}
+      >
+        <CmGripLineIcon
+          size={16}
+          orientation={isHorizontal ? 'vertical' : 'horizontal'}
+          className="text-[var(--cm-text-subtle)] group-hover/grip:text-[var(--cm-cyan)] transition-colors"
+        />
+      </div>
+
+      <div
+        aria-hidden="true"
+        className={isHorizontal ? 'w-px h-5 bg-[var(--cm-border)] shrink-0' : 'w-5 h-px bg-[var(--cm-border)] shrink-0'}
+      />
+
+      {/* Panel icons */}
+      <div
+        className={`flex items-center gap-1 min-w-0 min-h-0 no-scrollbar ${
+          isHorizontal
+            ? 'flex-row overflow-x-auto h-full py-1'
+            : 'flex-col flex-1 overflow-y-auto w-full px-1'
+        }`}
+      >
         {RIGHT_STRIP_PANEL_ORDER.map((id, idx) => {
           const st = layout.items[id];
           const meta = STUDIO_DOCK_META_MAP[id];
@@ -140,9 +297,6 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
           const isPinnedInBackground = Boolean(
             st && st.visible && !st.autoHide && st.dock !== 'right'
           );
-          // Condition 1: zero highlighted icons
-          // Condition 2: pinned expanded icon highlighted
-          // Condition 3: selected auto-hide icon (or hovered preview) highlighted
           const isHighlighted =
             panelMode !== 'none' &&
             (isSlideOutOpen ||
@@ -167,7 +321,11 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
                 <div
                   aria-hidden="true"
                   data-panel-strip-separator={idx}
-                  className="w-5 h-px bg-[var(--cm-border)] shrink-0"
+                  className={
+                    isHorizontal
+                      ? 'h-5 w-px bg-[var(--cm-border)] shrink-0'
+                      : 'w-5 h-px bg-[var(--cm-border)] shrink-0'
+                  }
                 />
               )}
               <button
@@ -175,7 +333,9 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
                 data-panel-strip-icon={id}
                 data-autohide-tab={id}
                 onMouseEnter={() => {
-                  if (isAutoHideOn && id === effectiveSelectedId) onIconHoverEnter(id);
+                  if (strip.dock === 'right' && isAutoHideOn && id === effectiveSelectedId) {
+                    onIconHoverEnter(id);
+                  }
                 }}
                 onClick={() => onIconClick(id)}
                 title={`${meta.shortTitle} — ${stateHint}`}
@@ -199,6 +359,91 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
           );
         })}
       </div>
+
+      {/* Compact dock position & orientation menu */}
+      {(onStripDockChange || onStripToggleOrientation || onStripToggleFloat) && (
+        <>
+          <div
+            aria-hidden="true"
+            className={isHorizontal ? 'w-px h-5 bg-[var(--cm-border)] shrink-0' : 'w-5 h-px bg-[var(--cm-border)] shrink-0'}
+          />
+          <div ref={menuRef} className="relative shrink-0 flex items-center justify-center">
+            <button
+              type="button"
+              data-panel-strip-menu-btn="true"
+              onClick={() => setMenuOpen((v) => !v)}
+              title="Panels Strip dock & float options"
+              aria-label="Panels Strip dock options"
+              aria-expanded={menuOpen}
+              className={`rounded flex items-center justify-center text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors ${
+                isHorizontal ? 'w-6 h-7' : 'w-7 h-5'
+              } ${menuOpen ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)]' : ''}`}
+            >
+              <CmMoreDotsIcon size={13} />
+            </button>
+
+            {menuOpen && (
+              <div
+                role="menu"
+                aria-label="Panels Strip dock options"
+                className={`absolute ${menuAlignCls} z-[220] w-44 py-1 rounded-lg border border-[var(--cm-border-strong)] bg-[var(--cm-surface-solid)] shadow-[var(--cm-shadow)] text-[11.5px]`}
+              >
+                <div className="px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--cm-text-subtle)]">
+                  Panels Strip Position
+                </div>
+                {dockOptions.map((opt) => {
+                  const active = strip.dock === opt.zone;
+                  return (
+                    <button
+                      key={opt.zone}
+                      type="button"
+                      role="menuitem"
+                      disabled={locked}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onStripDockChange?.(opt.zone);
+                      }}
+                      className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${
+                        active
+                          ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)] font-medium'
+                          : 'text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+                      } ${locked ? 'opacity-45 cursor-not-allowed' : ''}`}
+                    >
+                      {opt.icon}
+                      <span className="flex-1">{opt.label}</span>
+                      {active && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--cm-cyan)] shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+                {isFloating && onStripToggleOrientation && (
+                  <>
+                    <div className="my-1 h-px bg-[var(--cm-border)]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={locked}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onStripToggleOrientation();
+                      }}
+                      className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors ${
+                        locked ? 'opacity-45 cursor-not-allowed' : ''
+                      }`}
+                    >
+                      <CmPanelsIcon size={13} />
+                      <span>
+                        Switch to {isHorizontal ? 'Vertical' : 'Horizontal'}
+                      </span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </nav>
   );
 };

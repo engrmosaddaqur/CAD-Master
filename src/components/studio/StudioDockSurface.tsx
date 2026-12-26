@@ -7,7 +7,7 @@ import {
   CmDockRightIcon,
   CmDockTopIcon,
   CmFloatWindowIcon,
-  CmGripDotsIcon,
+  CmGripLineIcon,
   CmMoreDotsIcon,
   CmPanelsIcon,
   CmPinIcon,
@@ -294,11 +294,11 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
             if (!locked) onToggleFloat?.(meta.id);
           }}
           title={locked ? `${meta.title} (Layout locked)` : `Drag ${meta.title} to dock anywhere or double-click to float`}
-          className={`flex items-center gap-1 pr-1.5 border-r border-[var(--cm-border)] h-6 select-none ${
+          className={`group/grip flex items-center gap-1 pr-1.5 border-r border-[var(--cm-border)] h-6 select-none ${
             locked ? 'cursor-default opacity-60' : 'cursor-grab active:cursor-grabbing'
           }`}
         >
-          <CmGripDotsIcon size={12} className="text-[var(--cm-text-subtle)]" />
+          <CmGripLineIcon size={16} orientation="vertical" className="text-[var(--cm-text-subtle)] group-hover/grip:text-[var(--cm-text)] transition-colors" />
           <span className="text-[10.5px] font-semibold tracking-tight text-[var(--cm-text-muted)] whitespace-nowrap hidden xl:inline">
             {meta.shortTitle}
           </span>
@@ -354,13 +354,13 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
             if (!locked) onToggleFloat?.(meta.id);
           }}
           title={locked ? `${meta.title} (Layout locked)` : `Drag ${meta.title} to dock anywhere or double-click to float`}
-          className={`w-7 h-5 flex items-center justify-center rounded select-none ${
+          className={`group/grip w-7 h-5 flex items-center justify-center rounded select-none ${
             locked
               ? 'cursor-default opacity-50'
               : 'cursor-grab active:cursor-grabbing hover:bg-[var(--cm-surface-hover)]'
           }`}
         >
-          <CmGripDotsIcon size={12} className="text-[var(--cm-text-subtle)] rotate-90" />
+          <CmGripLineIcon size={16} orientation="horizontal" className="text-[var(--cm-text-subtle)] group-hover/grip:text-[var(--cm-text)] transition-colors" />
         </div>
         <div className="w-5 h-px bg-[var(--cm-border)]" />
 
@@ -532,7 +532,7 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
                 locked ? 'opacity-40' : 'hover:bg-[var(--cm-surface-hover)] cursor-grab active:cursor-grabbing'
               }`}
             >
-              <CmGripDotsIcon size={11} className="text-[var(--cm-text-subtle)]" />
+              <CmGripLineIcon size={14} orientation="vertical" className="text-[var(--cm-text-subtle)]" />
             </div>
             {tabGroupItems.map((tab, idx) => {
               const isActive = tab.id === meta.id;

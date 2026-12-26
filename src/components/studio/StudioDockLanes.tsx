@@ -5,7 +5,7 @@ import {
   CmDockRightIcon,
   CmDockTopIcon,
   CmFloatWindowIcon,
-  CmGripDotsIcon,
+  CmGripLineIcon,
   CmPinIcon,
 } from './StudioIcons';
 import {
@@ -14,6 +14,7 @@ import {
   STUDIO_RAIL_LIMITS,
   getAutoHideItemsInDockZone,
   getFloatingSlots,
+  getPanelStripState,
   getPinnedItemsInDockZone,
   getPinnedSlotsInDockZone,
   type StudioDockItemId,
@@ -32,7 +33,14 @@ import {
   type StudioPanelContextProps,
   type StudioPanelItemId,
 } from './StudioDockPanels';
-import { StudioRightPanelStrip } from './StudioRightPanelStrip';
+import { RIGHT_STRIP_PANEL_ORDER, StudioRightPanelStrip } from './StudioRightPanelStrip';
+
+export interface ActivePanelStripDragState {
+  targetDock: StudioDockZone;
+  pointerX: number;
+  pointerY: number;
+  isFromDocked: boolean;
+}
 
 export interface ActiveAutoHideState {
   id: StudioDockItemId;
@@ -81,6 +89,10 @@ export interface StudioDockHandlers {
   onRightStripClick?: (id: StudioDockItemId) => void;
   onRightStripCollapseToggle?: () => void;
   onToggleAutoHideAllRight?: () => void;
+  onStartPanelStripDrag?: (e: React.PointerEvent) => void;
+  onPanelStripDockChange?: (dock: StudioDockZone) => void;
+  onPanelStripToggleFloat?: () => void;
+  onPanelStripToggleOrientation?: () => void;
 }
 
 function getGroupTargetCandidates(layout: StudioDockLayoutState): StudioDockItemMeta[] {
@@ -95,9 +107,82 @@ interface LaneSharedProps {
   panelCtx: StudioPanelContextProps;
   handlers: StudioDockHandlers;
   activeDrag?: ActiveDockDragState | null;
+  activePanelStripDrag?: ActivePanelStripDragState | null;
   activeAutoHide?: ActiveAutoHideState | null;
   selectedRightPanelId?: StudioDockItemId | null;
   rightAutoHideMode?: boolean;
+}
+
+function computeStripSelection(
+  layout: StudioDockLayoutState,
+  selectedRightPanelId?: StudioDockItemId | null,
+  rightAutoHideMode?: boolean,
+  activeAutoHide?: ActiveAutoHideState | null
+): { effectiveSelectedId: StudioDockItemId | null; isAutoHideCondition: boolean } {
+  const rightSlots = getPinnedSlotsInDockZone(layout, 'right', ['panel', 'palette']).slice(0, 1);
+  const rightAutoHideIds = getAutoHideItemsInDockZone(layout, 'right');
+  const effectiveSelectedId =
+    selectedRightPanelId !== undefined
+      ? selectedRightPanelId
+      : activeAutoHide?.id && rightAutoHideIds.includes(activeAutoHide.id)
+        ? activeAutoHide.id
+        : rightSlots.length > 0
+          ? rightSlots[0].activeId
+          : RIGHT_STRIP_PANEL_ORDER.find((id) => {
+              const st = layout.items[id];
+              return st && st.visible && st.dock === 'right' && !st.autoHide;
+            }) ?? null;
+  const isAutoHideCondition = Boolean(
+    effectiveSelectedId &&
+      (rightAutoHideMode ?? rightSlots.length === 0) &&
+      rightSlots.length === 0
+  );
+  return { effectiveSelectedId, isAutoHideCondition };
+}
+
+function renderPanelStripElement(
+  layout: StudioDockLayoutState,
+  handlers: StudioDockHandlers,
+  activeAutoHide: ActiveAutoHideState | null | undefined,
+  activePanelStripDrag: ActivePanelStripDragState | null | undefined,
+  selectedRightPanelId?: StudioDockItemId | null,
+  rightAutoHideMode?: boolean
+) {
+  const { effectiveSelectedId, isAutoHideCondition } = computeStripSelection(
+    layout,
+    selectedRightPanelId,
+    rightAutoHideMode,
+    activeAutoHide
+  );
+  return (
+    <StudioRightPanelStrip
+      layout={layout}
+      activeAutoHideId={activeAutoHide?.id}
+      selectedPanelId={effectiveSelectedId}
+      highlightedId={effectiveSelectedId}
+      autoHideEnabled={isAutoHideCondition}
+      isBeingDragged={Boolean(activePanelStripDrag)}
+      onIconClick={(id) => handlers.onRightStripClick?.(id)}
+      onIconHoverEnter={(id) => handlers.onAutoHideHoverEnter?.(id)}
+      onIconHoverLeave={(id) => handlers.onAutoHideHoverLeave?.(id)}
+      onStripHoverEnter={() => {
+        if (isAutoHideCondition && effectiveSelectedId) {
+          handlers.onAutoHideHoverEnter?.(effectiveSelectedId);
+        }
+      }}
+      onStripHoverLeave={() => {
+        if (isAutoHideCondition && effectiveSelectedId) {
+          handlers.onAutoHideHoverLeave?.(effectiveSelectedId);
+        }
+      }}
+      onCollapseToggle={handlers.onRightStripCollapseToggle}
+      onToggleAutoHideMode={handlers.onToggleAutoHideAllRight}
+      onStartStripDrag={handlers.onStartPanelStripDrag}
+      onStripDockChange={handlers.onPanelStripDockChange}
+      onStripToggleFloat={handlers.onPanelStripToggleFloat}
+      onStripToggleOrientation={handlers.onPanelStripToggleOrientation}
+    />
+  );
 }
 
 function renderDockItemBody(
@@ -193,9 +278,11 @@ const DockSplitter: React.FC<{
           isCol ? 'flex-col py-1 px-[1px]' : 'flex-row px-1 py-[1px]'
         }`}
       >
-        <span className="w-[3px] h-[3px] rounded-full bg-[var(--cm-cyan)]" />
-        <span className="w-[3px] h-[3px] rounded-full bg-[var(--cm-cyan)]" />
-        <span className="w-[3px] h-[3px] rounded-full bg-[var(--cm-cyan)]" />
+        <span
+          className={`rounded-full bg-[var(--cm-cyan)] ${
+            isCol ? 'w-[2.5px] h-5' : 'h-[2.5px] w-5'
+          }`}
+        />
       </div>
     </div>
   );
@@ -309,11 +396,15 @@ export const StudioTopDockLane: React.FC<LaneSharedProps> = ({
   panelCtx,
   handlers,
   activeDrag,
+  activePanelStripDrag,
   activeAutoHide,
+  selectedRightPanelId,
+  rightAutoHideMode,
 }) => {
   const topSlots = getPinnedSlotsInDockZone(layout, 'top');
   const topAutoHideIds = getAutoHideItemsInDockZone(layout, 'top');
-  if (topSlots.length === 0 && topAutoHideIds.length === 0) return null;
+  const isStripTop = getPanelStripState(layout).dock === 'top';
+  if (topSlots.length === 0 && topAutoHideIds.length === 0 && !isStripTop) return null;
 
   const groupCandidates = getGroupTargetCandidates(layout);
   const hasExpandedTopPanel = topSlots.some(
@@ -330,6 +421,15 @@ export const StudioTopDockLane: React.FC<LaneSharedProps> = ({
       data-dock-lane="top"
       className="relative z-30 shrink-0 flex flex-col"
     >
+      {isStripTop &&
+        renderPanelStripElement(
+          layout,
+          handlers,
+          activeAutoHide,
+          activePanelStripDrag,
+          selectedRightPanelId,
+          rightAutoHideMode
+        )}
       {topSlots.length > 0 && (
         <div
           style={hasExpandedTopPanel ? { height: layout.topRailHeight } : undefined}
@@ -445,13 +545,17 @@ export const StudioLeftDockLane: React.FC<LaneSharedProps> = ({
   panelCtx,
   handlers,
   activeDrag,
+  activePanelStripDrag,
   activeAutoHide,
+  selectedRightPanelId,
+  rightAutoHideMode,
 }) => {
   const leftToolbars = getPinnedItemsInDockZone(layout, 'left', 'toolbar');
   const leftSlots = getPinnedSlotsInDockZone(layout, 'left', ['panel', 'palette']);
   const leftAutoHideIds = getAutoHideItemsInDockZone(layout, 'left');
+  const isStripLeft = getPanelStripState(layout).dock === 'left';
 
-  if (leftToolbars.length === 0 && leftSlots.length === 0 && leftAutoHideIds.length === 0) {
+  if (leftToolbars.length === 0 && leftSlots.length === 0 && leftAutoHideIds.length === 0 && !isStripLeft) {
     return null;
   }
 
@@ -466,6 +570,15 @@ export const StudioLeftDockLane: React.FC<LaneSharedProps> = ({
       data-dock-lane="left"
       className="hidden sm:flex shrink-0 h-full overflow-hidden z-20"
     >
+      {isStripLeft &&
+        renderPanelStripElement(
+          layout,
+          handlers,
+          activeAutoHide,
+          activePanelStripDrag,
+          selectedRightPanelId,
+          rightAutoHideMode
+        )}
       {leftToolbars.map((id) => (
         <StudioDockSurface
           key={id}
@@ -587,10 +700,12 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
   panelCtx,
   handlers,
   activeDrag,
+  activePanelStripDrag,
   activeAutoHide,
   selectedRightPanelId,
   rightAutoHideMode,
 }) => {
+  const isStripRight = getPanelStripState(layout).dock === 'right';
   const rightSlots = getPinnedSlotsInDockZone(layout, 'right', ['panel', 'palette']).slice(0, 1);
   const rightToolbars = getPinnedItemsInDockZone(layout, 'right', 'toolbar');
   const rightAutoHideIds = getAutoHideItemsInDockZone(layout, 'right');
@@ -811,32 +926,39 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
         </StudioDockSurface>
       ))}
 
-      <StudioRightPanelStrip
-        layout={layout}
-        activeAutoHideId={activeAutoHide?.id}
-        selectedPanelId={effectiveSelectedId}
-        highlightedId={effectiveSelectedId}
-        autoHideEnabled={isAutoHideCondition}
-        onIconClick={(id) => {
-          handlers.onRightStripClick?.(id);
-        }}
-        onIconHoverEnter={(id) => {
-          handlers.onAutoHideHoverEnter?.(id);
-        }}
-        onIconHoverLeave={(id) => handlers.onAutoHideHoverLeave?.(id)}
-        onStripHoverEnter={() => {
-          if (isAutoHideCondition && effectiveSelectedId) {
-            handlers.onAutoHideHoverEnter?.(effectiveSelectedId);
-          }
-        }}
-        onStripHoverLeave={() => {
-          if (isAutoHideCondition && effectiveSelectedId) {
-            handlers.onAutoHideHoverLeave?.(effectiveSelectedId);
-          }
-        }}
-        onCollapseToggle={handlers.onRightStripCollapseToggle}
-        onToggleAutoHideMode={handlers.onToggleAutoHideAllRight}
-      />
+      {isStripRight && (
+        <StudioRightPanelStrip
+          layout={layout}
+          activeAutoHideId={activeAutoHide?.id}
+          selectedPanelId={effectiveSelectedId}
+          highlightedId={effectiveSelectedId}
+          autoHideEnabled={isAutoHideCondition}
+          isBeingDragged={Boolean(activePanelStripDrag)}
+          onIconClick={(id) => {
+            handlers.onRightStripClick?.(id);
+          }}
+          onIconHoverEnter={(id) => {
+            handlers.onAutoHideHoverEnter?.(id);
+          }}
+          onIconHoverLeave={(id) => handlers.onAutoHideHoverLeave?.(id)}
+          onStripHoverEnter={() => {
+            if (isAutoHideCondition && effectiveSelectedId) {
+              handlers.onAutoHideHoverEnter?.(effectiveSelectedId);
+            }
+          }}
+          onStripHoverLeave={() => {
+            if (isAutoHideCondition && effectiveSelectedId) {
+              handlers.onAutoHideHoverLeave?.(effectiveSelectedId);
+            }
+          }}
+          onCollapseToggle={handlers.onRightStripCollapseToggle}
+          onToggleAutoHideMode={handlers.onToggleAutoHideAllRight}
+          onStartStripDrag={handlers.onStartPanelStripDrag}
+          onStripDockChange={handlers.onPanelStripDockChange}
+          onStripToggleFloat={handlers.onPanelStripToggleFloat}
+          onStripToggleOrientation={handlers.onPanelStripToggleOrientation}
+        />
+      )}
     </div>
   );
 };
@@ -848,13 +970,17 @@ export const StudioBottomDockLane: React.FC<LaneSharedProps> = ({
   panelCtx,
   handlers,
   activeDrag,
+  activePanelStripDrag,
   activeAutoHide,
+  selectedRightPanelId,
+  rightAutoHideMode,
 }) => {
   const bottomToolbars = getPinnedItemsInDockZone(layout, 'bottom', 'toolbar');
   const bottomSlots = getPinnedSlotsInDockZone(layout, 'bottom', ['panel', 'palette']);
   const bottomAutoHideIds = getAutoHideItemsInDockZone(layout, 'bottom');
+  const isStripBottom = getPanelStripState(layout).dock === 'bottom';
 
-  if (bottomToolbars.length === 0 && bottomSlots.length === 0 && bottomAutoHideIds.length === 0) {
+  if (bottomToolbars.length === 0 && bottomSlots.length === 0 && bottomAutoHideIds.length === 0 && !isStripBottom) {
     return null;
   }
 
@@ -871,6 +997,15 @@ export const StudioBottomDockLane: React.FC<LaneSharedProps> = ({
       data-dock-lane="bottom"
       className="relative z-20 shrink-0 flex flex-col border-t border-[var(--cm-border)] bg-[var(--cm-surface-solid)]"
     >
+      {isStripBottom &&
+        renderPanelStripElement(
+          layout,
+          handlers,
+          activeAutoHide,
+          activePanelStripDrag,
+          selectedRightPanelId,
+          rightAutoHideMode
+        )}
       <AutoHideEdgeStrip
         side="bottom"
         ids={bottomAutoHideIds}
@@ -1035,7 +1170,13 @@ const AutoHideSlideDrawer: React.FC<{
   // so hovering/expanding never triggers getBoundingClientRect() jitter.
   const rightToolbarCount =
     side === 'right' ? getPinnedItemsInDockZone(layout, 'right', 'toolbar').length : 0;
-  const rightOffset = side === 'right' ? 40 + rightToolbarCount * 44 + 24 : 0;
+  const isStripRight = getPanelStripState(layout).dock === 'right';
+  const rightOffset =
+    side === 'right'
+      ? isStripRight
+        ? 40 + rightToolbarCount * 44 + 24
+        : rightToolbarCount * 44 + 24
+      : 0;
 
   if (typeof document !== 'undefined' && side === 'left') {
     const laneEl = document.querySelector(`[data-dock-lane="left"]`) as HTMLElement | null;
@@ -1151,10 +1292,21 @@ const AutoHideSlideDrawer: React.FC<{
 /* ── Floating Windows & Tab Groups, Auto-Hide Slide-Out Drawer, 4-Way Docking Compass, Preview & Ghost Card ── */
 export const StudioFloatingLayer: React.FC<
   LaneSharedProps & { activeDrag: ActiveDockDragState | null }
-> = ({ layout, toolbarActions, panelCtx, handlers, activeDrag, activeAutoHide }) => {
+> = ({
+  layout,
+  toolbarActions,
+  panelCtx,
+  handlers,
+  activeDrag,
+  activePanelStripDrag,
+  activeAutoHide,
+  selectedRightPanelId,
+  rightAutoHideMode,
+}) => {
   const floatSlots = getFloatingSlots(layout);
   const groupCandidates = getGroupTargetCandidates(layout);
   const dragMeta = activeDrag ? STUDIO_DOCK_META_MAP[activeDrag.itemId] : null;
+  const isStripFloating = getPanelStripState(layout).dock === 'float';
 
   const isTarget = (zone: StudioDockZone) =>
     !activeDrag?.targetTabDrop && activeDrag?.targetDock === zone;
@@ -1396,12 +1548,129 @@ export const StudioFloatingLayer: React.FC<
           }}
           className="pointer-events-none fixed z-[200] h-8 px-2.5 rounded-md border border-[var(--cm-cyan)] bg-[var(--cm-surface-solid)]/92 shadow-xl flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--cm-text)] whitespace-nowrap"
         >
-          <CmGripDotsIcon size={12} className="text-[var(--cm-cyan)]" />
+          <CmGripLineIcon size={14} orientation="vertical" className="text-[var(--cm-cyan)]" />
           <span>{activeDrag.title}</span>
           {activeDrag.dragMode === 'group' && activeDrag.groupItemIds && (
             <span className="px-1.5 py-0.5 rounded text-[9.5px] bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)]">
               {activeDrag.groupItemIds.length} tabs
             </span>
+          )}
+        </div>
+      )}
+      {/* Floating Panels Strip (fixed full-screen positioning) */}
+      {isStripFloating &&
+        renderPanelStripElement(
+          layout,
+          handlers,
+          activeAutoHide,
+          activePanelStripDrag,
+          selectedRightPanelId,
+          rightAutoHideMode
+        )}
+
+      {/* Full-Screen Drag & Drop Docking Overlay for Panels Strip */}
+      {activePanelStripDrag && (
+        <div className="pointer-events-none fixed inset-0 z-[190]">
+          {activePanelStripDrag.targetDock === 'left' && (
+            <div className="fixed left-1 top-1 bottom-1 w-10 rounded-lg border-2 border-[var(--cm-cyan)] bg-[var(--cm-accent)]/22 shadow-[inset_0_0_20px_rgba(56,189,248,0.28)]" />
+          )}
+          {activePanelStripDrag.targetDock === 'right' && (
+            <div className="fixed right-1 top-1 bottom-1 w-10 rounded-lg border-2 border-[var(--cm-cyan)] bg-[var(--cm-accent)]/22 shadow-[inset_0_0_20px_rgba(56,189,248,0.28)]" />
+          )}
+          {activePanelStripDrag.targetDock === 'top' && (
+            <div className="fixed left-1 right-1 top-1 h-10 rounded-lg border-2 border-[var(--cm-cyan)] bg-[var(--cm-accent)]/22 shadow-[inset_0_0_20px_rgba(56,189,248,0.28)]" />
+          )}
+          {activePanelStripDrag.targetDock === 'bottom' && (
+            <div className="fixed left-1 right-1 bottom-1 h-10 rounded-lg border-2 border-[var(--cm-cyan)] bg-[var(--cm-accent)]/22 shadow-[inset_0_0_20px_rgba(56,189,248,0.28)]" />
+          )}
+
+          {/* Outer screen edge snap indicators */}
+          {(['top', 'bottom', 'left', 'right'] as const).map((zone) => {
+            const active = activePanelStripDrag.targetDock === zone;
+            const posCls =
+              zone === 'top'
+                ? 'top-2 left-1/2 -translate-x-1/2'
+                : zone === 'bottom'
+                  ? 'bottom-2 left-1/2 -translate-x-1/2'
+                  : zone === 'left'
+                    ? 'left-2 top-1/2 -translate-y-1/2'
+                    : 'right-2 top-1/2 -translate-y-1/2';
+            const icon =
+              zone === 'top' ? (
+                <CmDockTopIcon size={15} />
+              ) : zone === 'bottom' ? (
+                <CmDockBottomIcon size={15} />
+              ) : zone === 'left' ? (
+                <CmDockLeftIcon size={15} />
+              ) : (
+                <CmDockRightIcon size={15} />
+              );
+            return (
+              <div
+                key={zone}
+                className={`fixed ${posCls} w-8 h-8 rounded-md flex items-center justify-center border transition-all ${
+                  active
+                    ? 'bg-[var(--cm-accent)] border-[var(--cm-cyan)] text-[var(--cm-accent-fg)] scale-110 shadow-[0_0_14px_rgba(56,189,248,0.55)]'
+                    : 'bg-[var(--cm-surface-solid)]/88 border-[var(--cm-border-strong)] text-[var(--cm-text-subtle)]'
+                }`}
+              >
+                {icon}
+              </div>
+            );
+          })}
+
+          {/* Center 4-way full-screen docking compass */}
+          <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[140px] h-[140px]">
+            {(
+              [
+                { zone: 'float', tx: 'translate(-50%, -50%)', icon: <CmFloatWindowIcon size={15} /> },
+                { zone: 'top', tx: 'translate(-50%, calc(-50% - 46px))', icon: <CmDockTopIcon size={15} /> },
+                { zone: 'bottom', tx: 'translate(-50%, calc(-50% + 46px))', icon: <CmDockBottomIcon size={15} /> },
+                { zone: 'left', tx: 'translate(calc(-50% - 46px), -50%)', icon: <CmDockLeftIcon size={15} /> },
+                { zone: 'right', tx: 'translate(calc(-50% + 46px), -50%)', icon: <CmDockRightIcon size={15} /> },
+              ] as const
+            ).map((entry) => {
+              const active = activePanelStripDrag.targetDock === entry.zone;
+              return (
+                <div
+                  key={entry.zone}
+                  style={{ transform: entry.tx }}
+                  className="absolute left-1/2 top-1/2"
+                >
+                  <div
+                    className={`w-9 h-9 rounded-md flex items-center justify-center border transition-all ${
+                      active
+                        ? 'bg-[var(--cm-accent)] border-[var(--cm-cyan)] text-[var(--cm-accent-fg)] scale-110 shadow-[0_0_16px_rgba(56,189,248,0.55)]'
+                        : 'bg-[var(--cm-surface-solid)]/92 border-[var(--cm-border-strong)] text-[var(--cm-text-muted)] shadow-md'
+                    }`}
+                  >
+                    {entry.icon}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="fixed left-1/2 top-14 -translate-x-1/2 px-3 py-1 rounded-md bg-[var(--cm-surface-solid)]/95 border border-[var(--cm-border-strong)] shadow-lg text-[11px] font-medium text-[var(--cm-text)] whitespace-nowrap">
+            Panels Strip —{' '}
+            <span className="text-[var(--cm-cyan)] font-semibold">
+              {activePanelStripDrag.targetDock === 'float'
+                ? 'Float full-screen (Esc cancels)'
+                : `Dock ${activePanelStripDrag.targetDock.toUpperCase()}`}
+            </span>
+          </div>
+
+          {activePanelStripDrag.isFromDocked && (
+            <div
+              style={{
+                left: activePanelStripDrag.pointerX + 12,
+                top: activePanelStripDrag.pointerY + 12,
+              }}
+              className="pointer-events-none fixed z-[200] h-8 px-2.5 rounded-md border border-[var(--cm-cyan)] bg-[var(--cm-surface-solid)]/92 shadow-xl flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--cm-text)] whitespace-nowrap"
+            >
+              <CmGripLineIcon size={14} orientation="vertical" className="text-[var(--cm-cyan)]" />
+              <span>Panels Strip</span>
+            </div>
           )}
         </div>
       )}

@@ -193,3 +193,84 @@ test('Right panels overlay Model Space without shifting canvas and prevent Marke
   assert.equal(appSource.includes('ensureOneRightPanelExpanded(hasSaved'), false);
 });
 
+test('Panels Strip supports floating full-screen, all 4 dock sides, orientation toggle, clamping, and solid-line grip', async () => {
+  const docking = await import('../src/engine/studioDocking');
+  const def = docking.createDefaultDockLayout('default');
+  assert.equal(docking.getPanelStripState(def).dock, 'right');
+  assert.equal(docking.getPanelStripOrientation(docking.getPanelStripState(def)), 'vertical');
+
+  // Dock to all 4 sides & verify automatic orientation
+  const left = docking.updatePanelStripState(def, { dock: 'left' });
+  assert.equal(docking.getPanelStripState(left).dock, 'left');
+  assert.equal(docking.getPanelStripOrientation(docking.getPanelStripState(left)), 'vertical');
+
+  const top = docking.updatePanelStripState(left, { dock: 'top' });
+  assert.equal(docking.getPanelStripState(top).dock, 'top');
+  assert.equal(docking.getPanelStripOrientation(docking.getPanelStripState(top)), 'horizontal');
+
+  const bottom = docking.updatePanelStripState(top, { dock: 'bottom' });
+  assert.equal(docking.getPanelStripState(bottom).dock, 'bottom');
+  assert.equal(docking.getPanelStripOrientation(docking.getPanelStripState(bottom)), 'horizontal');
+
+  // Float from bottom preserves horizontal orientation & lastDock='bottom'
+  const floated = docking.togglePanelStripFloat(bottom, { x: 400, y: 260 });
+  assert.equal(docking.getPanelStripState(floated).dock, 'float');
+  assert.equal(docking.getPanelStripState(floated).lastDock, 'bottom');
+  assert.equal(docking.getPanelStripOrientation(docking.getPanelStripState(floated)), 'horizontal');
+  assert.equal(docking.getPanelStripState(floated).floatX, 400);
+  assert.equal(docking.getPanelStripState(floated).floatY, 260);
+
+  // Toggle floating orientation
+  const rotated = docking.togglePanelStripOrientation(floated);
+  assert.equal(docking.getPanelStripOrientation(docking.getPanelStripState(rotated)), 'vertical');
+
+  // Re-dock returns to lastDock
+  const redocked = docking.togglePanelStripFloat(rotated);
+  assert.equal(docking.getPanelStripState(redocked).dock, 'bottom');
+
+  // Full-screen clamp keeps strip inside viewport bounds
+  const clampedHigh = docking.clampPanelStripScreenPos(2000, 1500, 'vertical', 1280, 720, 40, 336);
+  assert.equal(clampedHigh.x, 1280 - 40 - 6);
+  assert.equal(clampedHigh.y, 720 - 336 - 6);
+  const clampedLow = docking.clampPanelStripScreenPos(-50, -30, 'horizontal', 1280, 720, 336, 40);
+  assert.equal(clampedLow.x, 6);
+  assert.equal(clampedLow.y, 6);
+
+  // cloneDockLayout preserves panelStrip
+  const cloned = docking.cloneDockLayout(rotated);
+  assert.deepEqual(cloned.panelStrip, rotated.panelStrip);
+
+  // Corrupt strip values fall back safely
+  const sanitized = docking.sanitizePanelStripState({
+    dock: 'invalid' as never,
+    orientation: 'diag' as never,
+    floatX: Number.NaN,
+    floatY: -99,
+  });
+  assert.equal(sanitized.dock, 'right');
+  assert.equal(sanitized.orientation, 'vertical');
+  assert.equal(sanitized.floatX, docking.DEFAULT_PANEL_STRIP_STATE.floatX);
+  assert.equal(sanitized.floatY, 0);
+
+  // UI assertions: toolbar-style solid line grip, dock menu, full-screen fixed float, zero lucide
+  const stripSource = readFileSync(
+    resolve(process.cwd(), 'src/components/studio/StudioRightPanelStrip.tsx'),
+    'utf8'
+  );
+  const lanesSource = readFileSync(
+    resolve(process.cwd(), 'src/components/studio/StudioDockLanes.tsx'),
+    'utf8'
+  );
+  assert.equal(stripSource.includes('CmGripLineIcon'), true);
+  assert.equal(stripSource.includes('data-panel-strip-grip="true"'), true);
+  assert.equal(stripSource.includes('data-panel-strip-menu-btn="true"'), true);
+  assert.equal(stripSource.includes("position: 'fixed'"), true);
+  assert.equal(stripSource.includes('lucide-react'), false);
+  assert.equal(lanesSource.includes('isStripTop'), true);
+  assert.equal(lanesSource.includes('isStripLeft'), true);
+  assert.equal(lanesSource.includes('isStripRight'), true);
+  assert.equal(lanesSource.includes('isStripBottom'), true);
+  assert.equal(lanesSource.includes('isStripFloating'), true);
+});
+
+

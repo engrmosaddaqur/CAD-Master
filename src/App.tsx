@@ -447,6 +447,7 @@ import {
   StudioRightDockLane,
   StudioTopDockLane,
   type ActiveAutoHideState,
+  type ActivePanelStripDragState,
   type StudioDockHandlers,
 } from './components/studio/StudioDockLanes';
 import type { ActiveDockDragState } from './components/studio/StudioDockSurface';
@@ -462,6 +463,7 @@ import {
   STUDIO_RAIL_LIMITS,
   bringItemToFront,
   clampFloatingBounds,
+  clampPanelStripScreenPos,
   cloneDockLayout,
   closeDockGroup,
   createDefaultDockLayout,
@@ -469,6 +471,8 @@ import {
   detachTabFromGroup,
   detectDockZoneFromPointer,
   getMaxZIndex,
+  getPanelStripOrientation,
+  getPanelStripState,
   groupPanelAsTab,
   loadCustomDockLayouts,
   STUDIO_DOCK_STORAGE_KEY,
@@ -488,8 +492,11 @@ import {
   toggleDockAutoHide,
   toggleDockFloat,
   toggleDockItemVisibility,
+  togglePanelStripFloat,
+  togglePanelStripOrientation,
   updateDockItem,
   updateGroupBounds,
+  updatePanelStripState,
   upsertCustomDockLayout,
   type CustomDockLayoutEntry,
   type StudioDockItemId,
@@ -2247,13 +2254,30 @@ function CadMasterApp() {
             nextItems[id] = { ...item, floatX: clamped.x, floatY: clamped.y };
           }
         }
-        return changed ? { ...prev, items: nextItems } : prev;
+        const strip = getPanelStripState(prev);
+        let nextStrip = prev.panelStrip;
+        if (strip.dock === 'float') {
+          const orient = getPanelStripOrientation(strip);
+          const clampedStrip = clampPanelStripScreenPos(
+            strip.floatX,
+            strip.floatY,
+            orient,
+            window.innerWidth,
+            window.innerHeight
+          );
+          if (clampedStrip.x !== strip.floatX || clampedStrip.y !== strip.floatY) {
+            changed = true;
+            nextStrip = { ...strip, floatX: clampedStrip.x, floatY: clampedStrip.y };
+          }
+        }
+        return changed ? { ...prev, items: nextItems, panelStrip: nextStrip } : prev;
       });
     };
     window.addEventListener('resize', onWinResize);
     return () => window.removeEventListener('resize', onWinResize);
   }, []);
   const [studioDockDrag, setStudioDockDrag] = useState<ActiveDockDragState | null>(null);
+  const [panelStripDrag, setPanelStripDrag] = useState<ActivePanelStripDragState | null>(null);
   const [activeAutoHide, setActiveAutoHide] = useState<ActiveAutoHideState | null>(null);
   const [selectedRightPanelId, setSelectedRightPanelId] = useState<StudioDockItemId | null>(() => {
     return (
@@ -15978,6 +16002,144 @@ function CadMasterApp() {
     []
   );
 
+  const handleStartPanelStripDrag = useCallback((e: React.PointerEvent) => {
+    const startLayout = studioDockLayoutRef.current;
+    if (startLayout.locked) return;
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const startStrip = getPanelStripState(startLayout);
+    const startOrientation = getPanelStripOrientation(startStrip);
+    const isAlreadyFloat = startStrip.dock === 'float';
+    const stripEl = (e.currentTarget as HTMLElement).closest(
+      '[data-panel-icon-strip]'
+    ) as HTMLElement | null;
+    const stripRect = stripEl?.getBoundingClientRect();
+    const stripW = stripRect?.width || (startOrientation === 'horizontal' ? 336 : 44);
+    const stripH = stripRect?.height || (startOrientation === 'horizontal' ? 44 : 336);
+    const grabOffsetX = stripRect ? Math.max(8, Math.min(stripW - 8, e.clientX - stripRect.left)) : 16;
+    const grabOffsetY = stripRect ? Math.max(8, Math.min(stripH - 8, e.clientY - stripRect.top)) : 16;
+
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const prevSelect = document.body.style.userSelect;
+    const prevCursor = document.body.style.cursor;
+    let moved = false;
+    let cancelled = false;
+    let lastTarget: StudioDockZone = startStrip.dock;
+
+    const getViewportRect = () => ({
+      left: 0,
+      top: 0,
+      right: window.innerWidth,
+      bottom: window.innerHeight,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
+
+    const cleanup = () => {
+      document.body.style.userSelect = prevSelect;
+      document.body.style.cursor = prevCursor;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('keydown', onKeyDown);
+      setPanelStripDrag(null);
+    };
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        cancelled = true;
+        if (isAlreadyFloat) {
+          setStudioDockLayout((prev) =>
+            updatePanelStripState(prev, {
+              dock: 'float',
+              floatX: startStrip.floatX,
+              floatY: startStrip.floatY,
+            })
+          );
+        }
+        cleanup();
+      }
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      if (cancelled) return;
+      const dist = Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY);
+      if (!moved && dist < 5) return;
+      if (!moved) {
+        moved = true;
+        document.body.style.userSelect = 'none';
+        document.body.style.cursor = 'grabbing';
+      }
+
+      const vpRect = getViewportRect();
+      const targetDock = detectDockZoneFromPointer(
+        ev.clientX,
+        ev.clientY,
+        vpRect,
+        ['top', 'bottom', 'left', 'right', 'float']
+      );
+      lastTarget = targetDock;
+
+      setPanelStripDrag({
+        targetDock,
+        pointerX: ev.clientX,
+        pointerY: ev.clientY,
+        isFromDocked: !isAlreadyFloat,
+      });
+
+      if (isAlreadyFloat && targetDock === 'float') {
+        const clamped = clampPanelStripScreenPos(
+          ev.clientX - grabOffsetX,
+          ev.clientY - grabOffsetY,
+          startOrientation,
+          vpRect.width,
+          vpRect.height,
+          stripW,
+          stripH
+        );
+        setStudioDockLayout((prev) =>
+          updatePanelStripState(prev, {
+            dock: 'float',
+            floatX: clamped.x,
+            floatY: clamped.y,
+          })
+        );
+      }
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      const wasMoved = moved;
+      const wasCancelled = cancelled;
+      cleanup();
+      if (!wasMoved || wasCancelled) return;
+
+      const vpRect = getViewportRect();
+      const clamped = clampPanelStripScreenPos(
+        ev.clientX - grabOffsetX,
+        ev.clientY - grabOffsetY,
+        startOrientation,
+        vpRect.width,
+        vpRect.height,
+        stripW,
+        stripH
+      );
+
+      setStudioDockLayout((prev) =>
+        updatePanelStripState(prev, {
+          dock: lastTarget,
+          orientation: lastTarget === 'float' ? startOrientation : prev.panelStrip?.orientation,
+          ...(lastTarget === 'float' ? { floatX: clamped.x, floatY: clamped.y } : {}),
+        })
+      );
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('keydown', onKeyDown);
+  }, []);
+
   const handleResizeStudioRail = useCallback((rail: 'left' | 'right' | 'top' | 'bottom', e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -16410,6 +16572,70 @@ function CadMasterApp() {
         return resizeDockPairWeights(prev, firstId, secondId, total * nextR, total * (1 - nextR));
       }),
     onOpenDimensions: () => setStudioDimensionsOpen(true),
+    onStartPanelStripDrag: (e) => {
+      if (autoHideTimerRef.current !== null) {
+        window.clearTimeout(autoHideTimerRef.current);
+        autoHideTimerRef.current = null;
+      }
+      setActiveAutoHide(null);
+      handleStartPanelStripDrag(e);
+    },
+    onPanelStripDockChange: (dock) => {
+      if (autoHideTimerRef.current !== null) {
+        window.clearTimeout(autoHideTimerRef.current);
+        autoHideTimerRef.current = null;
+      }
+      setActiveAutoHide(null);
+      setStudioDockLayout((prev) => {
+        const cur = getPanelStripState(prev);
+        if (dock === 'float') {
+          const orient = getPanelStripOrientation(cur);
+          const pos = clampPanelStripScreenPos(
+            Math.round(window.innerWidth * 0.5 - (orient === 'horizontal' ? 168 : 22)),
+            Math.round(window.innerHeight * 0.25),
+            orient,
+            window.innerWidth,
+            window.innerHeight
+          );
+          return updatePanelStripState(prev, {
+            dock: 'float',
+            orientation: orient,
+            floatX: pos.x,
+            floatY: pos.y,
+          });
+        }
+        return updatePanelStripState(prev, { dock });
+      });
+    },
+    onPanelStripToggleFloat: () => {
+      setStudioDockLayout((prev) => {
+        const cur = getPanelStripState(prev);
+        const orient = getPanelStripOrientation(cur);
+        const pos = clampPanelStripScreenPos(
+          Math.round(window.innerWidth * 0.5 - (orient === 'horizontal' ? 168 : 22)),
+          Math.round(window.innerHeight * 0.25),
+          orient,
+          window.innerWidth,
+          window.innerHeight
+        );
+        return togglePanelStripFloat(prev, pos);
+      });
+    },
+    onPanelStripToggleOrientation: () => {
+      setStudioDockLayout((prev) => {
+        const toggled = togglePanelStripOrientation(prev);
+        const strip = getPanelStripState(toggled);
+        if (strip.dock !== 'float') return toggled;
+        const pos = clampPanelStripScreenPos(
+          strip.floatX,
+          strip.floatY,
+          strip.orientation,
+          window.innerWidth,
+          window.innerHeight
+        );
+        return updatePanelStripState(toggled, { floatX: pos.x, floatY: pos.y });
+      });
+    },
   };
 
   const studioTabsSummary = tabs.map((t) => ({
@@ -16762,7 +16988,10 @@ function CadMasterApp() {
             panelCtx={studioPanelCtx}
             handlers={studioDockHandlers}
             activeDrag={studioDockDrag}
+            activePanelStripDrag={panelStripDrag}
             activeAutoHide={activeAutoHide}
+            selectedRightPanelId={selectedRightPanelId}
+            rightAutoHideMode={rightAutoHideMode}
           />
         </>
       )}
@@ -17688,7 +17917,10 @@ function CadMasterApp() {
             panelCtx={studioPanelCtx}
             handlers={studioDockHandlers}
             activeDrag={studioDockDrag}
+            activePanelStripDrag={panelStripDrag}
             activeAutoHide={activeAutoHide}
+            selectedRightPanelId={selectedRightPanelId}
+            rightAutoHideMode={rightAutoHideMode}
           />
         )}
 
@@ -20610,6 +20842,7 @@ function CadMasterApp() {
               panelCtx={studioPanelCtx}
               handlers={studioDockHandlers}
               activeDrag={studioDockDrag}
+              activePanelStripDrag={panelStripDrag}
               activeAutoHide={activeAutoHide}
               selectedRightPanelId={selectedRightPanelId}
               rightAutoHideMode={rightAutoHideMode}
@@ -20620,7 +20853,10 @@ function CadMasterApp() {
               panelCtx={studioPanelCtx}
               handlers={studioDockHandlers}
               activeDrag={studioDockDrag}
+              activePanelStripDrag={panelStripDrag}
               activeAutoHide={activeAutoHide}
+              selectedRightPanelId={selectedRightPanelId}
+              rightAutoHideMode={rightAutoHideMode}
             />
           </>
         )}
@@ -20635,7 +20871,10 @@ function CadMasterApp() {
             panelCtx={studioPanelCtx}
             handlers={studioDockHandlers}
             activeDrag={studioDockDrag}
+            activePanelStripDrag={panelStripDrag}
             activeAutoHide={activeAutoHide}
+            selectedRightPanelId={selectedRightPanelId}
+            rightAutoHideMode={rightAutoHideMode}
           />
 
           <StudioStatusBar

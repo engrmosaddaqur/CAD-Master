@@ -409,6 +409,35 @@ export const CmGripDotsIcon: React.FC<IconProps> = (p) => (
   </Base>
 );
 
+export const CmGripLineIcon: React.FC<IconProps & { orientation?: 'vertical' | 'horizontal' }> = ({
+  size = 16,
+  className = '',
+  orientation = 'vertical',
+}) =>
+  orientation === 'horizontal' ? (
+    <svg
+      width={size}
+      height={6}
+      viewBox="0 0 24 6"
+      fill="none"
+      aria-hidden="true"
+      className={`shrink-0 ${className}`}
+    >
+      <rect x="1" y="1.75" width="22" height="2.5" rx="1.25" fill="currentColor" />
+    </svg>
+  ) : (
+    <svg
+      width={6}
+      height={size}
+      viewBox="0 0 6 24"
+      fill="none"
+      aria-hidden="true"
+      className={`shrink-0 ${className}`}
+    >
+      <rect x="1.75" y="1" width="2.5" height="22" rx="1.25" fill="currentColor" />
+    </svg>
+  );
+
 export const CmDockLeftIcon: React.FC<IconProps> = (p) => (
   <Base {...p}>
     <rect x="3.5" y="4.5" width="17" height="15" rx="2" />

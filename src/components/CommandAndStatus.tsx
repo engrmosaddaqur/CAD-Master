@@ -14,13 +14,13 @@ import {
   RotateCcw,
   Lock,
   Unlock,
-  GripVertical,
   SlidersHorizontal,
   PanelBottom,
   PanelTop,
   ExternalLink,
   X,
 } from 'lucide-react';
+import { CmGripLineIcon } from './studio/StudioIcons';
 import { getCommandSuggestions, resolveCommandInput } from '../engine/commands';
 import { COMMAND_DISPATCHER_CONFIG } from '../engine/commandDispatcher';
 import { formatLinearValue, getUnitDefinition } from '../engine/units';
@@ -1133,7 +1133,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                     : 'text-[#64748b] hover:text-white cursor-grab active:cursor-grabbing'
                 }`}
               >
-                {locked ? <Lock size={11} /> : <GripVertical size={12} />}
+                {locked ? <Lock size={11} /> : <CmGripLineIcon size={15} orientation="vertical" />}
               </div>
             )}
             <span className="px-1.5 py-0.5 rounded-xs bg-[#232935] border border-[#384152] font-mono-cad text-[10px] font-bold text-[#38bdf8] shrink-0">
