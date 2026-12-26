@@ -828,4 +828,82 @@ export const CmPinOffIcon: React.FC<IconProps> = (p) => (
   </Base>
 );
 
+export const CmGroupsIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <rect x="3.5" y="3.5" width="17" height="17" rx="2" strokeDasharray="2.5 2" />
+    <rect x="6.5" y="6.5" width="5.5" height="5.5" rx="0.8" />
+    <circle cx="14.7" cy="14.7" r="3" />
+  </Base>
+);
+
+export const CmXrefsIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M5 4.5H12.5L15.5 7.5V19.5H5V4.5Z" />
+    <path d="M12.5 4.5V7.5H15.5" />
+    <path d="M12.5 14H19.5" />
+    <path d="M17 11.5L19.5 14L17 16.5" />
+  </Base>
+);
+
+export const CmTextStyleIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M4.5 18.5L9.5 5.5L14.5 18.5" />
+    <path d="M6.4 14H12.6" />
+    <path d="M16.5 9.5H20.5" />
+    <path d="M18.5 9.5V18.5" />
+    <path d="M16.5 18.5H20.5" />
+  </Base>
+);
+
+export const CmDimStyleIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M4.5 5.5V18.5" />
+    <path d="M19.5 5.5V18.5" />
+    <path d="M5.5 12H18.5" />
+    <path d="M8.5 9.5L5.5 12L8.5 14.5" />
+    <path d="M15.5 9.5L18.5 12L15.5 14.5" />
+  </Base>
+);
+
+export const CmPointStyleIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <circle cx="12" cy="12" r="6" />
+    <path d="M12 3.5V20.5" />
+    <path d="M3.5 12H20.5" />
+    <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+  </Base>
+);
+
+export const CmDrawingSettingsIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <circle cx="12" cy="12" r="3.2" />
+    <path d="M12 3.2V5.6M12 18.4V20.8M3.2 12H5.6M18.4 12H20.8" />
+    <path d="M5.8 5.8L7.5 7.5M16.5 16.5L18.2 18.2M18.2 5.8L16.5 7.5M7.5 16.5L5.8 18.2" />
+  </Base>
+);
+
+export const CmCivil3DEngineeringIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M3.5 17.5L8.5 10L12.5 14L16.5 7.5L20.5 17.5H3.5Z" />
+    <path d="M3.5 20.5C7 18.5 10.5 20 14 18.5C16.5 17.5 18.5 18 20.5 17.5" strokeDasharray="2 1.8" />
+  </Base>
+);
+
+export const CmAttributeIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M4.5 12.2V5.5H11.2L19.5 13.8L12.8 20.5L4.5 12.2Z" />
+    <circle cx="8.7" cy="9.2" r="1.2" fill="currentColor" stroke="none" />
+    <path d="M11.2 13.5L14.5 16.8" />
+  </Base>
+);
+
+export const CmDynamicBlockIcon: React.FC<IconProps> = (p) => (
+  <Base {...p}>
+    <path d="M11 4L18 8V16L11 20L4 16V8L11 4Z" />
+    <path d="M11 12L18 8M11 12L4 8M11 12V20" />
+    <path d="M17.5 4.5L20.5 4.5L18.8 7.5L21 7.5" strokeWidth="1.6" />
+  </Base>
+);
+
+
 

@@ -444,19 +444,21 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
     window.addEventListener('pointerup', onUp);
   };
 
+  const isFloatingToolbar = isFloating && meta.kind === 'toolbar';
   const floatingStyle: React.CSSProperties | undefined = isFloating
     ? {
+        ...(isFloatingToolbar ? { position: 'fixed' as const } : {}),
         left: state.floatX,
         top: state.floatY,
         width: state.width,
-        maxWidth: 'calc(100% - 16px)',
+        maxWidth: isFloatingToolbar ? 'calc(100vw - 12px)' : 'calc(100% - 16px)',
         height: state.collapsed
           ? 'auto'
           : meta.kind === 'toolbar'
             ? 'auto'
             : state.height,
-        maxHeight: 'calc(100% - 16px)',
-        zIndex: state.zIndex,
+        maxHeight: isFloatingToolbar ? 'calc(100vh - 12px)' : 'calc(100% - 16px)',
+        zIndex: isFloatingToolbar ? Math.max(130, state.zIndex) : state.zIndex,
         ...externalStyle,
       }
     : externalStyle;
@@ -474,7 +476,7 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
       onMouseDown={() => onFocus?.(meta.id, groupIds)}
       className={`flex flex-col overflow-hidden bg-[var(--cm-surface-solid)] text-[var(--cm-text)] transition-opacity ${
         isFloating
-          ? 'absolute rounded-xl border border-[var(--cm-border-strong)] shadow-[var(--cm-shadow)]'
+          ? `${isFloatingToolbar ? 'fixed' : 'absolute'} rounded-xl border border-[var(--cm-border-strong)] shadow-[var(--cm-shadow)]`
           : 'border-b border-[var(--cm-border)] last:border-b-0'
       } ${isWholeGroupDragged && !isFloating ? 'opacity-40 ring-1 ring-[var(--cm-accent)]' : ''} ${
         isTabDropTarget ? 'ring-2 ring-inset ring-[var(--cm-cyan)]' : ''

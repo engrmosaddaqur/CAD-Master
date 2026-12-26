@@ -60,6 +60,19 @@ import {
   toggleActiveAccordionItem,
   type StudioAccordionState,
 } from '../../engine/studioAccordions';
+import {
+  StudioAttributesPanelBody,
+  StudioCivil3DEngineeringPanelBody,
+  StudioDimStylePanelBody,
+  StudioDrawingSettingsPanelBody,
+  StudioDynamicBlocksPanelBody,
+  StudioGroupsPanelBody,
+  StudioHatchPanelBody,
+  StudioPointStylePanelBody,
+  StudioPrintManagerPanelBody,
+  StudioTextStylePanelBody,
+  StudioXrefsPanelBody,
+} from './StudioExtendedPanels';
 
 let cachedAccordionState: StudioAccordionState | null = null;
 const accordionListeners = new Set<(next: StudioAccordionState) => void>();
@@ -182,6 +195,17 @@ export type StudioPanelItemId =
   | 'panel_properties'
   | 'panel_layers'
   | 'panel_blocks'
+  | 'panel_groups'
+  | 'panel_xrefs'
+  | 'panel_textstyle'
+  | 'panel_dimstyle'
+  | 'panel_pointstyle'
+  | 'panel_hatch'
+  | 'panel_drawing_settings'
+  | 'panel_print_manager'
+  | 'panel_civil_3d'
+  | 'panel_attributes'
+  | 'panel_dynamic_blocks'
   | 'panel_actions'
   | 'panel_drawings'
   | 'panel_command'
@@ -238,6 +262,7 @@ export interface StudioPanelContextProps {
   onOpenRailTool: (tab: RailToolModalId) => void;
   onOpenPlatformHub: (tab: PlatformHubTab) => void;
   onSubmitCommand: (raw: string) => void;
+  onSelectEntities?: (ids: string[]) => void;
 }
 
 const ActionRow: React.FC<{
@@ -1330,5 +1355,27 @@ export const StudioPanelContent: React.FC<{
       return <StudioCommandConsoleBody {...ctx} />;
     case 'panel_platform':
       return <StudioPlatformPaletteBody {...ctx} />;
+    case 'panel_groups':
+      return <StudioGroupsPanelBody {...ctx} />;
+    case 'panel_xrefs':
+      return <StudioXrefsPanelBody {...ctx} />;
+    case 'panel_textstyle':
+      return <StudioTextStylePanelBody {...ctx} />;
+    case 'panel_dimstyle':
+      return <StudioDimStylePanelBody {...ctx} />;
+    case 'panel_pointstyle':
+      return <StudioPointStylePanelBody {...ctx} />;
+    case 'panel_hatch':
+      return <StudioHatchPanelBody {...ctx} />;
+    case 'panel_drawing_settings':
+      return <StudioDrawingSettingsPanelBody {...ctx} />;
+    case 'panel_print_manager':
+      return <StudioPrintManagerPanelBody {...ctx} />;
+    case 'panel_civil_3d':
+      return <StudioCivil3DEngineeringPanelBody {...ctx} />;
+    case 'panel_attributes':
+      return <StudioAttributesPanelBody {...ctx} />;
+    case 'panel_dynamic_blocks':
+      return <StudioDynamicBlocksPanelBody {...ctx} />;
   }
 };

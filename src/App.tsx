@@ -454,6 +454,7 @@ import type { ActiveDockDragState } from './components/studio/StudioDockSurface'
 import {
   CORE_UNIVERSAL_TOOLBAR_IDS,
   UNIVERSAL_TOOLBAR_IDS,
+  isStudioToolbarId,
   type StudioToolbarActions,
   type StudioToolbarPresetId,
 } from './components/studio/StudioDockToolbars';
@@ -461,6 +462,7 @@ import type { StudioPanelContextProps } from './components/studio/StudioDockPane
 import {
   STUDIO_DOCK_META_MAP,
   STUDIO_RAIL_LIMITS,
+  addPanelToStrip,
   bringItemToFront,
   clampFloatingBounds,
   clampPanelStripScreenPos,
@@ -471,6 +473,7 @@ import {
   detachTabFromGroup,
   detectDockZoneFromPointer,
   getMaxZIndex,
+  getPanelStripLinkedSide,
   getPanelStripOrientation,
   getPanelStripState,
   groupPanelAsTab,
@@ -480,9 +483,12 @@ import {
   moveDockGroup,
   moveDockItem,
   persistCustomDockLayouts,
+  removePanelFromStrip,
   renameCustomDockLayout,
+  reorderPanelStripItem,
   reorderTabInGroup,
   resetAllDockDimensions,
+  resetPanelStripOrder,
   resizeDockPairWeights,
   saveStudioDockLayout,
   setActiveTabInGroup,
@@ -503,6 +509,7 @@ import {
   type StudioDockLayoutState,
   type StudioDockZone,
   type StudioLayoutPresetId,
+  type StudioPanelStripDockZone,
 } from './engine/studioDocking';
 import { StudioPaletteModal } from './components/studio/StudioPaletteModal';
 import { StudioDimensionsModal } from './components/studio/StudioDimensionsModal';
@@ -514,8 +521,11 @@ import { OpenSourceAcknowledgementsModal } from './components/studio/OpenSourceA
 import {
   RIGHT_STRIP_PANEL_ORDER,
   activateSingleRightPanel,
+  activateSingleSidePanel,
   applyRightStripLayout,
+  migrateStripPanelsToSide,
   setAllRightPanelsAutoHide,
+  setAllSidePanelsAutoHide,
 } from './components/studio/StudioRightPanelStrip';
 import {
   StudioImportExportModal,
@@ -2218,14 +2228,16 @@ function CadMasterApp() {
     try {
       const hasSaved = typeof window !== 'undefined' && Boolean(window.localStorage.getItem(STUDIO_DOCK_STORAGE_KEY));
       const base = hasSaved ? loadStudioDockLayout() : setAllRightPanelsAutoHide(applyRightStripLayout(loadStudioDockLayout()), true);
-      const pinnedRightIds = RIGHT_STRIP_PANEL_ORDER.filter((id) => {
-        const st = base.items[id];
-        return st && st.visible && st.dock === 'right' && !st.autoHide;
+      const linkedSide = getPanelStripLinkedSide(getPanelStripState(base));
+      const synced = migrateStripPanelsToSide(base, linkedSide);
+      const pinnedSideIds = RIGHT_STRIP_PANEL_ORDER.filter((id) => {
+        const st = synced.items[id];
+        return st && st.visible && st.dock === linkedSide && !st.autoHide;
       });
-      if (pinnedRightIds.length > 1) {
-        return activateSingleRightPanel(base, pinnedRightIds[0]);
+      if (pinnedSideIds.length > 1) {
+        return activateSingleSidePanel(synced, pinnedSideIds[0], linkedSide);
       }
-      return base;
+      return synced;
     } catch {
       return setAllRightPanelsAutoHide(applyRightStripLayout(loadStudioDockLayout()), true);
     }
@@ -2238,7 +2250,6 @@ function CadMasterApp() {
   useEffect(() => {
     const onWinResize = () => {
       const rect = workspaceRef.current?.getBoundingClientRect();
-      if (!rect) return;
       setStudioDockLayout((prev) => {
         let changed = false;
         const nextItems = { ...prev.items };
@@ -2246,9 +2257,12 @@ function CadMasterApp() {
           const item = nextItems[id];
           if (item.dock !== 'float' || !item.visible) continue;
           const meta = STUDIO_DOCK_META_MAP[id];
-          const w = Math.min(item.width, Math.max(180, rect.width - 16));
-          const h = item.collapsed ? 36 : meta.kind === 'toolbar' ? 56 : item.height;
-          const clamped = clampFloatingBounds(item.floatX, item.floatY, w, h, rect.width, rect.height);
+          const isToolbar = meta.kind === 'toolbar';
+          const boundsW = isToolbar ? window.innerWidth : (rect?.width ?? window.innerWidth);
+          const boundsH = isToolbar ? window.innerHeight : (rect?.height ?? window.innerHeight);
+          const w = Math.min(item.width, Math.max(180, boundsW - 16));
+          const h = item.collapsed ? 36 : isToolbar ? 56 : item.height;
+          const clamped = clampFloatingBounds(item.floatX, item.floatY, w, h, boundsW, boundsH);
           if (clamped.x !== item.floatX || clamped.y !== item.floatY) {
             changed = true;
             nextItems[id] = { ...item, floatX: clamped.x, floatY: clamped.y };
@@ -2280,10 +2294,11 @@ function CadMasterApp() {
   const [panelStripDrag, setPanelStripDrag] = useState<ActivePanelStripDragState | null>(null);
   const [activeAutoHide, setActiveAutoHide] = useState<ActiveAutoHideState | null>(null);
   const [selectedRightPanelId, setSelectedRightPanelId] = useState<StudioDockItemId | null>(() => {
+    const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayout));
     return (
       RIGHT_STRIP_PANEL_ORDER.find((id) => {
         const st = studioDockLayout.items[id];
-        return st && st.visible && st.dock === 'right' && !st.autoHide;
+        return st && st.visible && st.dock === linkedSide && !st.autoHide;
       }) ?? null
     );
   });
@@ -6942,7 +6957,9 @@ function CadMasterApp() {
           setActiveAutoHide(null);
           setSelectedRightPanelId('panel_layers');
           setRightAutoHideMode(false);
-          setStudioDockLayout((prev) => activateSingleRightPanel(prev, 'panel_layers'));
+          setStudioDockLayout((prev) =>
+            activateSingleSidePanel(prev, 'panel_layers', getPanelStripLinkedSide(getPanelStripState(prev)))
+          );
         }
         return;
       }
@@ -6957,7 +6974,9 @@ function CadMasterApp() {
           setActiveAutoHide(null);
           setSelectedRightPanelId('panel_properties');
           setRightAutoHideMode(false);
-          setStudioDockLayout((prev) => activateSingleRightPanel(prev, 'panel_properties'));
+          setStudioDockLayout((prev) =>
+            activateSingleSidePanel(prev, 'panel_properties', getPanelStripLinkedSide(getPanelStripState(prev)))
+          );
         }
         return;
       }
@@ -11948,16 +11967,17 @@ function CadMasterApp() {
             autoHideTimerRef.current = null;
           }
           setActiveAutoHide(null);
+          const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
           const cur = studioDockLayoutRef.current.items[targetPanel];
-          const isExpanded = Boolean(cur && cur.visible && cur.dock === 'right' && !cur.autoHide);
+          const isExpanded = Boolean(cur && cur.visible && cur.dock === linkedSide && !cur.autoHide);
           if (isExpanded) {
             setSelectedRightPanelId(null);
             setRightAutoHideMode(false);
-            setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, targetPanel));
+            setStudioDockLayout((prev) => setAllSidePanelsAutoHide(prev, true, linkedSide, targetPanel));
           } else {
             setSelectedRightPanelId(targetPanel);
             setRightAutoHideMode(false);
-            setStudioDockLayout((prev) => activateSingleRightPanel(prev, targetPanel));
+            setStudioDockLayout((prev) => activateSingleSidePanel(prev, targetPanel, linkedSide));
           }
           appendLog(`Toggled ${targetPanel.replace('panel_', '').toUpperCase()} panel.`, 'info');
           return;
@@ -11968,26 +11988,27 @@ function CadMasterApp() {
             autoHideTimerRef.current = null;
           }
           setActiveAutoHide(null);
+          const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
           const anyPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((pid) => {
             const st = studioDockLayoutRef.current.items[pid];
-            return st && st.visible && st.dock === 'right' && !st.autoHide;
+            return st && st.visible && st.dock === linkedSide && !st.autoHide;
           });
           if (anyPinnedRight) {
             const activeId =
               RIGHT_STRIP_PANEL_ORDER.find((pid) => {
                 const st = studioDockLayoutRef.current.items[pid];
-                return st && st.visible && st.dock === 'right' && !st.autoHide;
+                return st && st.visible && st.dock === linkedSide && !st.autoHide;
               }) ?? selectedRightPanelIdRef.current ?? 'panel_layers';
             setSelectedRightPanelId(activeId);
             setRightAutoHideMode(true);
-            setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, activeId));
+            setStudioDockLayout((prev) => setAllSidePanelsAutoHide(prev, true, linkedSide, activeId));
           } else {
             const target = selectedRightPanelIdRef.current ?? 'panel_layers';
             setSelectedRightPanelId(target);
             setRightAutoHideMode(false);
-            setStudioDockLayout((prev) => activateSingleRightPanel(prev, target));
+            setStudioDockLayout((prev) => activateSingleSidePanel(prev, target, linkedSide));
           }
-          appendLog('Toggled right panel Auto-Hide mode.', 'info');
+          appendLog('Toggled panel Auto-Hide mode.', 'info');
           return;
         }
         if (upperTrim === 'SHORTCUTS' || upperTrim === 'KEYSHORTCUTS') {
@@ -13110,24 +13131,25 @@ function CadMasterApp() {
           autoHideTimerRef.current = null;
         }
         setActiveAutoHide(null);
+        const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
         const anyPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((pid) => {
           const st = studioDockLayoutRef.current.items[pid];
-          return st && st.visible && st.dock === 'right' && !st.autoHide;
+          return st && st.visible && st.dock === linkedSide && !st.autoHide;
         });
         if (anyPinnedRight) {
           const activeId =
             RIGHT_STRIP_PANEL_ORDER.find((pid) => {
               const st = studioDockLayoutRef.current.items[pid];
-              return st && st.visible && st.dock === 'right' && !st.autoHide;
+              return st && st.visible && st.dock === linkedSide && !st.autoHide;
             }) ?? selectedRightPanelIdRef.current ?? 'panel_layers';
           setSelectedRightPanelId(activeId);
           setRightAutoHideMode(true);
-          setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, activeId));
+          setStudioDockLayout((prev) => setAllSidePanelsAutoHide(prev, true, linkedSide, activeId));
         } else {
           const target = selectedRightPanelIdRef.current ?? 'panel_layers';
           setSelectedRightPanelId(target);
           setRightAutoHideMode(false);
-          setStudioDockLayout((prev) => activateSingleRightPanel(prev, target));
+          setStudioDockLayout((prev) => activateSingleSidePanel(prev, target, linkedSide));
         }
         return;
       }
@@ -13149,16 +13171,17 @@ function CadMasterApp() {
             autoHideTimerRef.current = null;
           }
           setActiveAutoHide(null);
+          const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
           const cur = studioDockLayoutRef.current.items[panelId];
-          const isExpanded = Boolean(cur && cur.visible && cur.dock === 'right' && !cur.autoHide);
+          const isExpanded = Boolean(cur && cur.visible && cur.dock === linkedSide && !cur.autoHide);
           if (isExpanded) {
             setSelectedRightPanelId(null);
             setRightAutoHideMode(false);
-            setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, panelId));
+            setStudioDockLayout((prev) => setAllSidePanelsAutoHide(prev, true, linkedSide, panelId));
           } else {
             setSelectedRightPanelId(panelId);
             setRightAutoHideMode(false);
-            setStudioDockLayout((prev) => activateSingleRightPanel(prev, panelId));
+            setStudioDockLayout((prev) => activateSingleSidePanel(prev, panelId, linkedSide));
           }
           if (panelId === 'panel_layers') {
             setRightTab('layers');
@@ -13359,24 +13382,25 @@ function CadMasterApp() {
               autoHideTimerRef.current = null;
             }
             setActiveAutoHide(null);
+            const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
             const anyPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((pid) => {
               const st = studioDockLayoutRef.current.items[pid];
-              return st && st.visible && st.dock === 'right' && !st.autoHide;
+              return st && st.visible && st.dock === linkedSide && !st.autoHide;
             });
             if (anyPinnedRight) {
               const activeId =
                 RIGHT_STRIP_PANEL_ORDER.find((pid) => {
                   const st = studioDockLayoutRef.current.items[pid];
-                  return st && st.visible && st.dock === 'right' && !st.autoHide;
+                  return st && st.visible && st.dock === linkedSide && !st.autoHide;
                 }) ?? selectedRightPanelIdRef.current ?? 'panel_layers';
               setSelectedRightPanelId(activeId);
               setRightAutoHideMode(true);
-              setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, activeId));
+              setStudioDockLayout((prev) => setAllSidePanelsAutoHide(prev, true, linkedSide, activeId));
             } else {
               const target = selectedRightPanelIdRef.current ?? 'panel_layers';
               setSelectedRightPanelId(target);
               setRightAutoHideMode(false);
-              setStudioDockLayout((prev) => activateSingleRightPanel(prev, target));
+              setStudioDockLayout((prev) => activateSingleSidePanel(prev, target, linkedSide));
             }
             return;
           }
@@ -13389,16 +13413,17 @@ function CadMasterApp() {
                 autoHideTimerRef.current = null;
               }
               setActiveAutoHide(null);
+              const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
               const cur = studioDockLayoutRef.current.items[panelId];
-              const isExpanded = Boolean(cur && cur.visible && cur.dock === 'right' && !cur.autoHide);
+              const isExpanded = Boolean(cur && cur.visible && cur.dock === linkedSide && !cur.autoHide);
               if (isExpanded) {
                 setSelectedRightPanelId(null);
                 setRightAutoHideMode(false);
-                setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, panelId));
+                setStudioDockLayout((prev) => setAllSidePanelsAutoHide(prev, true, linkedSide, panelId));
               } else {
                 setSelectedRightPanelId(panelId);
                 setRightAutoHideMode(false);
-                setStudioDockLayout((prev) => activateSingleRightPanel(prev, panelId));
+                setStudioDockLayout((prev) => activateSingleSidePanel(prev, panelId, linkedSide));
               }
               return;
             }
@@ -15713,20 +15738,24 @@ function CadMasterApp() {
       e.stopPropagation();
 
       const meta = STUDIO_DOCK_META_MAP[itemId];
+      const isToolbar = meta.kind === 'toolbar';
       const startItem = currentLayout.items[itemId];
       const dragMode = options?.dragMode || 'item';
       const groupItemIds =
         options?.groupItemIds && options.groupItemIds.length > 1
           ? options.groupItemIds
           : undefined;
-      const wsRect = workspaceRef.current?.getBoundingClientRect() || {
+      const getViewportRect = () => ({
         left: 0,
         top: 0,
         right: window.innerWidth,
         bottom: window.innerHeight,
         width: window.innerWidth,
         height: window.innerHeight,
-      };
+      });
+      const wsRect = isToolbar
+        ? getViewportRect()
+        : workspaceRef.current?.getBoundingClientRect() || getViewportRect();
 
       const startClientX = e.clientX;
       const startClientY = e.clientY;
@@ -15734,6 +15763,7 @@ function CadMasterApp() {
       const isMovingWholeFloat = isAlreadyFloat && dragMode !== 'tab';
       const grabOffsetX = isMovingWholeFloat ? e.clientX - wsRect.left - startItem.floatX : 48;
       const grabOffsetY = isMovingWholeFloat ? e.clientY - wsRect.top - startItem.floatY : 14;
+      const dragDeadzone = isMovingWholeFloat && isToolbar ? 2 : 6;
       let moved = false;
       let cancelled = false;
       let lastTarget: StudioDockZone = startItem.dock;
@@ -15741,6 +15771,37 @@ function CadMasterApp() {
       let lastTabDrop: ActiveDockDragState['targetTabDrop'] = null;
       const prevSelect = document.body.style.userSelect;
       const prevCursor = document.body.style.cursor;
+
+      const detectToolbarLaneUnderPointer = (
+        clientX: number,
+        clientY: number
+      ): StudioDockZone | null => {
+        if (!isToolbar) return null;
+        const laneZones: Array<'top' | 'bottom' | 'left' | 'right'> = [
+          'top',
+          'bottom',
+          'left',
+          'right',
+        ];
+        for (const z of laneZones) {
+          if (!meta.allowedDocks.includes(z)) continue;
+          const el = document.querySelector<HTMLElement>(`[data-dock-lane="${z}"]`);
+          if (!el) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) continue;
+          const padX = z === 'left' || z === 'right' ? 16 : 6;
+          const padY = z === 'top' || z === 'bottom' ? 14 : 6;
+          if (
+            clientX >= r.left - padX &&
+            clientX <= r.right + padX &&
+            clientY >= r.top - padY &&
+            clientY <= r.bottom + padY
+          ) {
+            return z;
+          }
+        }
+        return null;
+      };
 
       const computeInsertIndex = (
         zone: StudioDockZone,
@@ -15755,7 +15816,9 @@ function CadMasterApp() {
           document.querySelectorAll<HTMLElement>(`[data-dock-zone="${zone}"][data-dock-item-id]`)
         ).filter((el) => {
           const id = el.getAttribute('data-dock-item-id') as StudioDockItemId | null;
-          return id ? !excludeSet.has(id) : false;
+          if (!id || excludeSet.has(id)) return false;
+          // Keep toolbar ordering independent from panel ordering so the glowing drop line matches the drop slot
+          return isStudioToolbarId(id) === isToolbar;
         });
         if (nodes.length === 0) return 0;
 
@@ -15863,18 +15926,21 @@ function CadMasterApp() {
       const onMove = (ev: PointerEvent) => {
         if (cancelled) return;
         const dist = Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY);
-        if (!moved && dist < 6) return;
+        if (!moved && dist < dragDeadzone) return;
         if (!moved) {
           moved = true;
           document.body.style.userSelect = 'none';
           document.body.style.cursor = 'grabbing';
         }
 
-        const rect = workspaceRef.current?.getBoundingClientRect() || wsRect;
+        const rect = isToolbar
+          ? getViewportRect()
+          : workspaceRef.current?.getBoundingClientRect() || wsRect;
         const tabDrop = computeTabDropTarget(ev.clientX, ev.clientY, rect);
+        const directLane = tabDrop ? null : detectToolbarLaneUnderPointer(ev.clientX, ev.clientY);
         const targetDock = tabDrop
           ? studioDockLayoutRef.current.items[tabDrop.targetItemId].dock
-          : detectDockZoneFromPointer(ev.clientX, ev.clientY, rect, meta.allowedDocks);
+          : directLane ?? detectDockZoneFromPointer(ev.clientX, ev.clientY, rect, meta.allowedDocks);
         const insertIndex = tabDrop
           ? undefined
           : computeInsertIndex(targetDock, ev.clientX, ev.clientY);
@@ -15898,12 +15964,13 @@ function CadMasterApp() {
           targetTabDrop: tabDrop,
         });
 
-        if (isMovingWholeFloat && !tabDrop && targetDock === 'float') {
+        // Floating toolbars follow the cursor instantly across the entire screen even when hovering dock lanes
+        if (isMovingWholeFloat && !tabDrop && (isToolbar || targetDock === 'float')) {
           const clamped = clampFloatingBounds(
             ev.clientX - rect.left - grabOffsetX,
             ev.clientY - rect.top - grabOffsetY,
             startItem.width,
-            startItem.collapsed ? 36 : meta.kind === 'toolbar' ? 56 : startItem.height,
+            startItem.collapsed ? 36 : isToolbar ? 56 : startItem.height,
             rect.width,
             rect.height
           );
@@ -15930,12 +15997,14 @@ function CadMasterApp() {
         cleanup();
         if (!wasMoved || wasCancelled) return;
 
-        const rect = workspaceRef.current?.getBoundingClientRect() || wsRect;
+        const rect = isToolbar
+          ? getViewportRect()
+          : workspaceRef.current?.getBoundingClientRect() || wsRect;
         const clamped = clampFloatingBounds(
           ev.clientX - rect.left - grabOffsetX,
           ev.clientY - rect.top - grabOffsetY,
-          meta.kind === 'toolbar' ? 280 : startItem.width,
-          meta.kind === 'toolbar' ? 48 : startItem.height,
+          isToolbar ? Math.min(startItem.width, 280) : startItem.width,
+          isToolbar ? 48 : startItem.height,
           rect.width,
           rect.height
         );
@@ -16025,9 +16094,10 @@ function CadMasterApp() {
     const startClientY = e.clientY;
     const prevSelect = document.body.style.userSelect;
     const prevCursor = document.body.style.cursor;
+    const dragDeadzone = isAlreadyFloat ? 2 : 5;
     let moved = false;
     let cancelled = false;
-    let lastTarget: StudioDockZone = startStrip.dock;
+    let lastTarget: StudioPanelStripDockZone = startStrip.dock;
 
     const getViewportRect = () => ({
       left: 0,
@@ -16066,7 +16136,7 @@ function CadMasterApp() {
     const onMove = (ev: PointerEvent) => {
       if (cancelled) return;
       const dist = Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY);
-      if (!moved && dist < 5) return;
+      if (!moved && dist < dragDeadzone) return;
       if (!moved) {
         moved = true;
         document.body.style.userSelect = 'none';
@@ -16074,12 +16144,15 @@ function CadMasterApp() {
       }
 
       const vpRect = getViewportRect();
-      const targetDock = detectDockZoneFromPointer(
+      // Panels Strip docks strictly to LEFT or RIGHT (plus floating anywhere over the full screen)
+      const detected = detectDockZoneFromPointer(
         ev.clientX,
         ev.clientY,
         vpRect,
-        ['top', 'bottom', 'left', 'right', 'float']
+        ['left', 'right', 'float']
       );
+      const targetDock: StudioPanelStripDockZone =
+        detected === 'left' || detected === 'right' ? detected : 'float';
       lastTarget = targetDock;
 
       setPanelStripDrag({
@@ -16089,7 +16162,8 @@ function CadMasterApp() {
         isFromDocked: !isAlreadyFloat,
       });
 
-      if (isAlreadyFloat && targetDock === 'float') {
+      // Move floating strip instantly with cursor anywhere across the full screen
+      if (isAlreadyFloat) {
         const clamped = clampPanelStripScreenPos(
           ev.clientX - grabOffsetX,
           ev.clientY - grabOffsetY,
@@ -16126,13 +16200,17 @@ function CadMasterApp() {
         stripH
       );
 
-      setStudioDockLayout((prev) =>
-        updatePanelStripState(prev, {
+      setStudioDockLayout((prev) => {
+        const updated = updatePanelStripState(prev, {
           dock: lastTarget,
-          orientation: lastTarget === 'float' ? startOrientation : prev.panelStrip?.orientation,
+          orientation: lastTarget === 'float' ? startOrientation : 'vertical',
           ...(lastTarget === 'float' ? { floatX: clamped.x, floatY: clamped.y } : {}),
-        })
-      );
+        });
+        if (lastTarget === 'left' || lastTarget === 'right') {
+          return migrateStripPanelsToSide(updated, lastTarget);
+        }
+        return updated;
+      });
     };
 
     window.addEventListener('pointermove', onMove);
@@ -16340,19 +16418,20 @@ function CadMasterApp() {
         window.clearTimeout(autoHideTimerRef.current);
         autoHideTimerRef.current = null;
       }
+      const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
       const cur = studioDockLayoutRef.current.items[itemId];
       if (cur && RIGHT_STRIP_PANEL_ORDER.includes(itemId)) {
-        if (cur.autoHide || cur.dock !== 'right') {
-          // Condition 3 -> Condition 2: Pin this single panel open
+        if (cur.autoHide || cur.dock !== linkedSide) {
+          // Condition 3 -> Condition 2: Pin this single panel open on the strip's linked side
           setSelectedRightPanelId(itemId);
           setRightAutoHideMode(false);
-          setStudioDockLayout((prev) => activateSingleRightPanel(prev, itemId));
+          setStudioDockLayout((prev) => activateSingleSidePanel(prev, itemId, linkedSide));
           setActiveAutoHide(null);
         } else {
           // Condition 2 -> Condition 3: Turn Auto-Hide ON; stays open while cursor inside, glides to tab on leave
           setSelectedRightPanelId(itemId);
           setRightAutoHideMode(true);
-          setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, itemId));
+          setStudioDockLayout((prev) => setAllSidePanelsAutoHide(prev, true, linkedSide, itemId));
           setActiveAutoHide({ id: itemId, pinnedOpen: false });
         }
         return;
@@ -16374,11 +16453,12 @@ function CadMasterApp() {
         ) {
           return;
         }
-        const hasPinnedRight = RIGHT_STRIP_PANEL_ORDER.some((pid) => {
+        const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
+        const hasPinnedSide = RIGHT_STRIP_PANEL_ORDER.some((pid) => {
           const st = studioDockLayoutRef.current.items[pid];
-          return st && st.visible && st.dock === 'right' && !st.autoHide;
+          return st && st.visible && st.dock === linkedSide && !st.autoHide;
         });
-        if (hasPinnedRight) return;
+        if (hasPinnedSide) return;
       }
       setActiveAutoHide((prev) => {
         if (prev?.id === id) return prev;
@@ -16410,9 +16490,10 @@ function CadMasterApp() {
       }
       setActiveAutoHide(null);
       if (RIGHT_STRIP_PANEL_ORDER.includes(id)) {
+        const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
         setSelectedRightPanelId(id);
         setRightAutoHideMode(false);
-        setStudioDockLayout((prev) => activateSingleRightPanel(prev, id));
+        setStudioDockLayout((prev) => activateSingleSidePanel(prev, id, linkedSide));
         return;
       }
       setActiveAutoHide((prev) => {
@@ -16433,21 +16514,22 @@ function CadMasterApp() {
         autoHideTimerRef.current = null;
       }
       setActiveAutoHide(null);
+      const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
       const cur = studioDockLayoutRef.current.items[id];
       const isCurrentlyExpanded = Boolean(
-        cur && cur.visible && cur.dock === 'right' && !cur.autoHide
+        cur && cur.visible && cur.dock === linkedSide && !cur.autoHide
       );
       if (isCurrentlyExpanded) {
         // Condition 2 -> Condition 1: Deselect active panel back to bare icon strip
         setSelectedRightPanelId(null);
         setRightAutoHideMode(false);
-        setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, id));
+        setStudioDockLayout((prev) => setAllSidePanelsAutoHide(prev, true, linkedSide, id));
         return;
       }
-      // Condition 1 or 3 (or switching panel) -> Condition 2: Expand strictly this single panel
+      // Condition 1 or 3 (or switching panel) -> Condition 2: Expand strictly this single panel on the strip's linked side
       setSelectedRightPanelId(id);
       setRightAutoHideMode(false);
-      setStudioDockLayout((prev) => activateSingleRightPanel(prev, id));
+      setStudioDockLayout((prev) => activateSingleSidePanel(prev, id, linkedSide));
     },
     onRightStripCollapseToggle: () => {
       if (autoHideTimerRef.current !== null) {
@@ -16455,22 +16537,23 @@ function CadMasterApp() {
         autoHideTimerRef.current = null;
       }
       setActiveAutoHide(null);
+      const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
       const pinnedId = RIGHT_STRIP_PANEL_ORDER.find((id) => {
         const st = studioDockLayoutRef.current.items[id];
-        return st && st.visible && st.dock === 'right' && !st.autoHide;
+        return st && st.visible && st.dock === linkedSide && !st.autoHide;
       });
       if (pinnedId) {
         // Condition 2 -> Condition 3: Collapse expanded panel smoothly into vertical title tab (Auto-Hide ON)
         setSelectedRightPanelId(pinnedId);
         setRightAutoHideMode(true);
-        setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, pinnedId));
+        setStudioDockLayout((prev) => setAllSidePanelsAutoHide(prev, true, linkedSide, pinnedId));
         return;
       }
-      // Condition 3 -> Condition 2: Expand selected auto-hide panel back out
+      // Condition 3 -> Condition 2: Expand selected auto-hide panel back out on linked side
       const target = selectedRightPanelIdRef.current ?? 'panel_layers';
       setSelectedRightPanelId(target);
       setRightAutoHideMode(false);
-      setStudioDockLayout((prev) => activateSingleRightPanel(prev, target));
+      setStudioDockLayout((prev) => activateSingleSidePanel(prev, target, linkedSide));
     },
     onToggleAutoHideAllRight: () => {
       if (autoHideTimerRef.current !== null) {
@@ -16478,22 +16561,23 @@ function CadMasterApp() {
         autoHideTimerRef.current = null;
       }
       setActiveAutoHide(null);
+      const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
       const pinnedId = RIGHT_STRIP_PANEL_ORDER.find((id) => {
         const st = studioDockLayoutRef.current.items[id];
-        return st && st.visible && st.dock === 'right' && !st.autoHide;
+        return st && st.visible && st.dock === linkedSide && !st.autoHide;
       });
       if (pinnedId) {
         // Condition 2 -> Condition 3: Auto-Hide ON
         setSelectedRightPanelId(pinnedId);
         setRightAutoHideMode(true);
-        setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, pinnedId));
+        setStudioDockLayout((prev) => setAllSidePanelsAutoHide(prev, true, linkedSide, pinnedId));
         return;
       }
       // Condition 1 or 3 -> Condition 2: Pin open selected panel (or Layers if none selected)
       const target = selectedRightPanelIdRef.current ?? 'panel_layers';
       setSelectedRightPanelId(target);
       setRightAutoHideMode(false);
-      setStudioDockLayout((prev) => activateSingleRightPanel(prev, target));
+      setStudioDockLayout((prev) => activateSingleSidePanel(prev, target, linkedSide));
     },
     onClose: (itemId, groupItemIds) => {
       if (RIGHT_STRIP_PANEL_ORDER.includes(itemId)) {
@@ -16501,11 +16585,12 @@ function CadMasterApp() {
           window.clearTimeout(autoHideTimerRef.current);
           autoHideTimerRef.current = null;
         }
-        // Closing a right panel always returns to Condition 1 (bare icon strip, no selection, no tab)
+        const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
+        // Closing a linked strip panel always returns to Condition 1 (bare icon strip, no selection, no tab)
         setActiveAutoHide(null);
         setSelectedRightPanelId(null);
         setRightAutoHideMode(false);
-        setStudioDockLayout((prev) => setAllRightPanelsAutoHide(prev, true, itemId));
+        setStudioDockLayout((prev) => setAllSidePanelsAutoHide(prev, true, linkedSide, itemId));
         return;
       }
       setStudioDockLayout((prev) =>
@@ -16580,7 +16665,7 @@ function CadMasterApp() {
       setActiveAutoHide(null);
       handleStartPanelStripDrag(e);
     },
-    onPanelStripDockChange: (dock) => {
+    onPanelStripDockChange: (dock: StudioPanelStripDockZone) => {
       if (autoHideTimerRef.current !== null) {
         window.clearTimeout(autoHideTimerRef.current);
         autoHideTimerRef.current = null;
@@ -16604,7 +16689,8 @@ function CadMasterApp() {
             floatY: pos.y,
           });
         }
-        return updatePanelStripState(prev, { dock });
+        const next = updatePanelStripState(prev, { dock, orientation: 'vertical' });
+        return migrateStripPanelsToSide(next, dock);
       });
     },
     onPanelStripToggleFloat: () => {
@@ -16618,7 +16704,12 @@ function CadMasterApp() {
           window.innerWidth,
           window.innerHeight
         );
-        return togglePanelStripFloat(prev, pos);
+        const toggled = togglePanelStripFloat(prev, pos);
+        const nextStrip = getPanelStripState(toggled);
+        if (nextStrip.dock === 'left' || nextStrip.dock === 'right') {
+          return migrateStripPanelsToSide(toggled, nextStrip.dock);
+        }
+        return toggled;
       });
     },
     onPanelStripToggleOrientation: () => {
@@ -16635,6 +16726,31 @@ function CadMasterApp() {
         );
         return updatePanelStripState(toggled, { floatX: pos.x, floatY: pos.y });
       });
+    },
+    onPanelStripReorderPanel: (draggedId, targetIndex) => {
+      setStudioDockLayout((prev) => reorderPanelStripItem(prev, draggedId, targetIndex));
+    },
+    onPanelStripAddPanel: (panelId) => {
+      setStudioDockLayout((prev) => addPanelToStrip(prev, panelId));
+    },
+    onPanelStripRemovePanel: (panelId) => {
+      if (selectedRightPanelIdRef.current === panelId) {
+        setSelectedRightPanelId(null);
+        setRightAutoHideMode(false);
+      }
+      setActiveAutoHide((prev) => (prev?.id === panelId ? null : prev));
+      setStudioDockLayout((prev) => {
+        const linkedSide = getPanelStripLinkedSide(getPanelStripState(prev));
+        const stripped = removePanelFromStrip(prev, panelId);
+        const st = stripped.items[panelId];
+        if (st && st.dock === linkedSide && !st.autoHide) {
+          return setAllSidePanelsAutoHide(stripped, true, linkedSide, panelId);
+        }
+        return stripped;
+      });
+    },
+    onPanelStripResetPanels: () => {
+      setStudioDockLayout((prev) => resetPanelStripOrder(prev));
     },
   };
 
@@ -16753,6 +16869,7 @@ function CadMasterApp() {
     onOpenRailTool: (tab) => setStudioRailToolModal(tab),
     onOpenPlatformHub: (tab) => setStudioPlatformHubTab(tab),
     onSubmitCommand: handleCommandLineSubmit,
+    onSelectEntities: (ids) => setSelectedIds(new Set(ids)),
   };
 
   if (viewerOnlyMode) {

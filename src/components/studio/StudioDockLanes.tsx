@@ -14,6 +14,7 @@ import {
   STUDIO_RAIL_LIMITS,
   getAutoHideItemsInDockZone,
   getFloatingSlots,
+  getPanelStripLinkedSide,
   getPanelStripState,
   getPinnedItemsInDockZone,
   getPinnedSlotsInDockZone,
@@ -21,6 +22,7 @@ import {
   type StudioDockItemMeta,
   type StudioDockLayoutState,
   type StudioDockZone,
+  type StudioPanelStripDockZone,
 } from '../../engine/studioDocking';
 import { StudioDockSurface, type ActiveDockDragState } from './StudioDockSurface';
 import {
@@ -90,9 +92,13 @@ export interface StudioDockHandlers {
   onRightStripCollapseToggle?: () => void;
   onToggleAutoHideAllRight?: () => void;
   onStartPanelStripDrag?: (e: React.PointerEvent) => void;
-  onPanelStripDockChange?: (dock: StudioDockZone) => void;
+  onPanelStripDockChange?: (dock: StudioPanelStripDockZone) => void;
   onPanelStripToggleFloat?: () => void;
   onPanelStripToggleOrientation?: () => void;
+  onPanelStripReorderPanel?: (draggedId: StudioDockItemId, targetIndex: number) => void;
+  onPanelStripAddPanel?: (panelId: StudioDockItemId) => void;
+  onPanelStripRemovePanel?: (panelId: StudioDockItemId) => void;
+  onPanelStripResetPanels?: () => void;
 }
 
 function getGroupTargetCandidates(layout: StudioDockLayoutState): StudioDockItemMeta[] {
@@ -119,23 +125,25 @@ function computeStripSelection(
   rightAutoHideMode?: boolean,
   activeAutoHide?: ActiveAutoHideState | null
 ): { effectiveSelectedId: StudioDockItemId | null; isAutoHideCondition: boolean } {
-  const rightSlots = getPinnedSlotsInDockZone(layout, 'right', ['panel', 'palette']).slice(0, 1);
-  const rightAutoHideIds = getAutoHideItemsInDockZone(layout, 'right');
+  const strip = getPanelStripState(layout);
+  const linkedSide = getPanelStripLinkedSide(strip);
+  const sideSlots = getPinnedSlotsInDockZone(layout, linkedSide, ['panel', 'palette']).slice(0, 1);
+  const sideAutoHideIds = getAutoHideItemsInDockZone(layout, linkedSide);
   const effectiveSelectedId =
     selectedRightPanelId !== undefined
       ? selectedRightPanelId
-      : activeAutoHide?.id && rightAutoHideIds.includes(activeAutoHide.id)
+      : activeAutoHide?.id && sideAutoHideIds.includes(activeAutoHide.id)
         ? activeAutoHide.id
-        : rightSlots.length > 0
-          ? rightSlots[0].activeId
+        : sideSlots.length > 0
+          ? sideSlots[0].activeId
           : RIGHT_STRIP_PANEL_ORDER.find((id) => {
               const st = layout.items[id];
-              return st && st.visible && st.dock === 'right' && !st.autoHide;
+              return st && st.visible && st.dock === linkedSide && !st.autoHide;
             }) ?? null;
   const isAutoHideCondition = Boolean(
     effectiveSelectedId &&
-      (rightAutoHideMode ?? rightSlots.length === 0) &&
-      rightSlots.length === 0
+      (rightAutoHideMode ?? sideSlots.length === 0) &&
+      sideSlots.length === 0
   );
   return { effectiveSelectedId, isAutoHideCondition };
 }
@@ -181,6 +189,10 @@ function renderPanelStripElement(
       onStripDockChange={handlers.onPanelStripDockChange}
       onStripToggleFloat={handlers.onPanelStripToggleFloat}
       onStripToggleOrientation={handlers.onPanelStripToggleOrientation}
+      onStripReorderPanel={handlers.onPanelStripReorderPanel}
+      onStripAddPanel={handlers.onPanelStripAddPanel}
+      onStripRemovePanel={handlers.onPanelStripRemovePanel}
+      onStripResetPanels={handlers.onPanelStripResetPanels}
     />
   );
 }
@@ -288,14 +300,41 @@ const DockSplitter: React.FC<{
   );
 };
 
-const DropSlotIndicator: React.FC<{ orientation: 'row' | 'col' }> = ({ orientation }) => (
+const DropSlotIndicator: React.FC<{ orientation: 'row' | 'col'; toolbar?: boolean }> = ({
+  orientation,
+  toolbar = false,
+}) => (
   <div
     aria-hidden="true"
-    className={`pointer-events-none shrink-0 z-40 rounded-full bg-[var(--cm-cyan)] shadow-[0_0_8px_var(--cm-cyan)] ${
-      orientation === 'row' ? 'h-[3px] w-full my-0.5' : 'w-[3px] h-full mx-0.5'
+    data-dock-drop-line={orientation}
+    className={`pointer-events-none shrink-0 z-50 rounded-full bg-[var(--cm-cyan)] shadow-[0_0_10px_var(--cm-cyan),0_0_20px_color-mix(in_srgb,var(--cm-cyan)_65%,transparent)] animate-pulse ${
+      orientation === 'row'
+        ? toolbar
+          ? 'h-[3px] w-7 my-0.5 self-center'
+          : 'h-[3px] w-full my-0.5'
+        : toolbar
+          ? 'w-[3px] h-7 mx-0.5 self-center'
+          : 'w-[3px] h-full mx-0.5'
     }`}
   />
 );
+
+function getToolbarInsertMatch(
+  activeDrag: ActiveDockDragState | null | undefined,
+  zone: StudioDockZone,
+  siblingsWithoutDraggedCount: number
+): number | null {
+  if (
+    !activeDrag ||
+    !isStudioToolbarId(activeDrag.itemId) ||
+    activeDrag.targetTabDrop ||
+    activeDrag.targetDock !== zone ||
+    activeDrag.insertIndex === undefined
+  ) {
+    return null;
+  }
+  return Math.max(0, Math.min(siblingsWithoutDraggedCount, activeDrag.insertIndex));
+}
 
 const AutoHideEdgeStrip: React.FC<{
   side: Exclude<StudioDockZone, 'float'>;
@@ -396,23 +435,26 @@ export const StudioTopDockLane: React.FC<LaneSharedProps> = ({
   panelCtx,
   handlers,
   activeDrag,
-  activePanelStripDrag,
   activeAutoHide,
-  selectedRightPanelId,
-  rightAutoHideMode,
 }) => {
   const topSlots = getPinnedSlotsInDockZone(layout, 'top');
   const topAutoHideIds = getAutoHideItemsInDockZone(layout, 'top');
-  const isStripTop = getPanelStripState(layout).dock === 'top';
-  if (topSlots.length === 0 && topAutoHideIds.length === 0 && !isStripTop) return null;
+  if (topSlots.length === 0 && topAutoHideIds.length === 0) return null;
 
   const groupCandidates = getGroupTargetCandidates(layout);
   const hasExpandedTopPanel = topSlots.some(
     (s) => !isStudioToolbarId(s.activeId) && !layout.items[s.activeId].collapsed
   );
+  const isDraggingToolbar = Boolean(activeDrag && isStudioToolbarId(activeDrag.itemId));
   const siblingsExclDrag = activeDrag
-    ? topSlots.filter((s) => !(activeDrag.dragMode !== 'tab' && s.itemIds.includes(activeDrag.itemId)))
-    : topSlots;
+    ? topSlots.filter((s) => {
+        if (activeDrag.dragMode !== 'tab' && s.itemIds.includes(activeDrag.itemId)) return false;
+        if (isDraggingToolbar) return isStudioToolbarId(s.activeId);
+        return !isStudioToolbarId(s.activeId);
+      })
+    : isDraggingToolbar
+      ? topSlots.filter((s) => isStudioToolbarId(s.activeId))
+      : topSlots;
   const insertAt = getSiblingInsertMatch(activeDrag, 'top', siblingsExclDrag.length);
 
   return (
@@ -421,15 +463,6 @@ export const StudioTopDockLane: React.FC<LaneSharedProps> = ({
       data-dock-lane="top"
       className="relative z-30 shrink-0 flex flex-col"
     >
-      {isStripTop &&
-        renderPanelStripElement(
-          layout,
-          handlers,
-          activeAutoHide,
-          activePanelStripDrag,
-          selectedRightPanelId,
-          rightAutoHideMode
-        )}
       {topSlots.length > 0 && (
         <div
           style={hasExpandedTopPanel ? { height: layout.topRailHeight } : undefined}
@@ -457,7 +490,7 @@ export const StudioTopDockLane: React.FC<LaneSharedProps> = ({
             const showBefore = insertAt !== null && sibIdx === insertAt;
             return (
               <React.Fragment key={slot.key}>
-                {showBefore && <DropSlotIndicator orientation="col" />}
+                {showBefore && <DropSlotIndicator orientation="col" toolbar={isTb} />}
                 <StudioDockSurface
                   meta={meta}
                   state={state}
@@ -508,7 +541,7 @@ export const StudioTopDockLane: React.FC<LaneSharedProps> = ({
             );
           })}
           {insertAt !== null && insertAt >= siblingsExclDrag.length && (
-            <DropSlotIndicator orientation="col" />
+            <DropSlotIndicator orientation="col" toolbar={isDraggingToolbar} />
           )}
         </div>
       )}
@@ -551,11 +584,84 @@ export const StudioLeftDockLane: React.FC<LaneSharedProps> = ({
   rightAutoHideMode,
 }) => {
   const leftToolbars = getPinnedItemsInDockZone(layout, 'left', 'toolbar');
+  const stripState = getPanelStripState(layout);
+  const isStripLeft = stripState.dock === 'left';
+  const isLinkedLeft = getPanelStripLinkedSide(stripState) === 'left';
   const leftSlots = getPinnedSlotsInDockZone(layout, 'left', ['panel', 'palette']);
   const leftAutoHideIds = getAutoHideItemsInDockZone(layout, 'left');
-  const isStripLeft = getPanelStripState(layout).dock === 'left';
 
-  if (leftToolbars.length === 0 && leftSlots.length === 0 && leftAutoHideIds.length === 0 && !isStripLeft) {
+  const activeLeftLinkedSlot = isLinkedLeft ? leftSlots[0] ?? null : null;
+  const effectiveLeftSelectedId = selectedRightPanelId !== undefined ? selectedRightPanelId : activeAutoHide?.id ?? activeLeftLinkedSlot?.activeId ?? null;
+  const isLeftAutoHideCondition = Boolean(
+    isLinkedLeft &&
+      effectiveLeftSelectedId &&
+      (rightAutoHideMode ?? leftSlots.length === 0) &&
+      leftSlots.length === 0
+  );
+
+  const [displayedLeftSlot, setDisplayedLeftSlot] = useState<(typeof leftSlots)[number] | null>(activeLeftLinkedSlot);
+  const [isLeftExpanded, setIsLeftExpanded] = useState<boolean>(Boolean(activeLeftLinkedSlot));
+  const leftCollapseTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isLinkedLeft) {
+      setDisplayedLeftSlot(null);
+      setIsLeftExpanded(false);
+      return undefined;
+    }
+    if (leftCollapseTimerRef.current !== null) {
+      window.clearTimeout(leftCollapseTimerRef.current);
+      leftCollapseTimerRef.current = null;
+    }
+    if (activeLeftLinkedSlot) {
+      const wasHidden = !displayedLeftSlot;
+      setDisplayedLeftSlot(activeLeftLinkedSlot);
+      if (wasHidden) {
+        setIsLeftExpanded(false);
+        let raf2: number | null = null;
+        const raf1 = window.requestAnimationFrame(() => {
+          raf2 = window.requestAnimationFrame(() => setIsLeftExpanded(true));
+        });
+        return () => {
+          window.cancelAnimationFrame(raf1);
+          if (raf2 !== null) window.cancelAnimationFrame(raf2);
+        };
+      }
+      setIsLeftExpanded(true);
+      return undefined;
+    }
+    if (isLeftAutoHideCondition && activeAutoHide) {
+      setIsLeftExpanded(false);
+      setDisplayedLeftSlot(null);
+      return undefined;
+    }
+    if (displayedLeftSlot) {
+      setIsLeftExpanded(false);
+      leftCollapseTimerRef.current = window.setTimeout(() => {
+        leftCollapseTimerRef.current = null;
+        setDisplayedLeftSlot(null);
+      }, 320);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLinkedLeft, activeLeftLinkedSlot?.key, activeLeftLinkedSlot?.activeId, isLeftAutoHideCondition, activeAutoHide?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (leftCollapseTimerRef.current !== null) {
+        window.clearTimeout(leftCollapseTimerRef.current);
+      }
+    };
+  }, []);
+
+  if (
+    leftToolbars.length === 0 &&
+    leftSlots.length === 0 &&
+    leftAutoHideIds.length === 0 &&
+    !isStripLeft &&
+    !displayedLeftSlot &&
+    !(isLeftAutoHideCondition && effectiveLeftSelectedId)
+  ) {
     return null;
   }
 
@@ -564,11 +670,19 @@ export const StudioLeftDockLane: React.FC<LaneSharedProps> = ({
     ? leftSlots.filter((s) => !(activeDrag.dragMode !== 'tab' && s.itemIds.includes(activeDrag.itemId)))
     : leftSlots;
   const insertAt = getSiblingInsertMatch(activeDrag, 'left', siblingsExclDrag.length);
+  const tbExclDrag = activeDrag && isStudioToolbarId(activeDrag.itemId)
+    ? leftToolbars.filter((tid) => tid !== activeDrag.itemId)
+    : leftToolbars;
+  const tbInsertAt = getToolbarInsertMatch(activeDrag, 'left', tbExclDrag.length);
+  const renderLeftLinkedSlot = activeLeftLinkedSlot ?? displayedLeftSlot;
+  const showLeftSingleActiveTab = Boolean(
+    isLeftAutoHideCondition && effectiveLeftSelectedId && !activeLeftLinkedSlot && !renderLeftLinkedSlot
+  );
 
   return (
     <div
       data-dock-lane="left"
-      className="hidden sm:flex shrink-0 h-full overflow-hidden z-20"
+      className="relative hidden sm:flex shrink-0 h-full z-20"
     >
       {isStripLeft &&
         renderPanelStripElement(
@@ -579,26 +693,136 @@ export const StudioLeftDockLane: React.FC<LaneSharedProps> = ({
           selectedRightPanelId,
           rightAutoHideMode
         )}
-      {leftToolbars.map((id) => (
-        <StudioDockSurface
-          key={id}
-          meta={STUDIO_DOCK_META_MAP[id]}
-          state={layout.items[id]}
-          locked={layout.locked}
-          isToolbarVertical
-          isBeingDragged={activeDrag?.itemId === id}
-          onStartDrag={handlers.onStartDrag}
-          onDockChange={handlers.onDockChange}
-          onToggleCollapse={handlers.onToggleCollapse}
-          onToggleFloat={handlers.onToggleFloat}
-          onClose={handlers.onClose}
-          onFocus={handlers.onFocus}
-        >
-          {renderDockItemBody(id, 'vertical', toolbarActions, panelCtx)}
-        </StudioDockSurface>
-      ))}
+      {leftToolbars.map((id) => {
+        const tbIdx = tbExclDrag.indexOf(id);
+        const showBefore = tbInsertAt !== null && tbIdx === tbInsertAt;
+        return (
+          <React.Fragment key={id}>
+            {showBefore && <DropSlotIndicator orientation="row" toolbar />}
+            <StudioDockSurface
+              meta={STUDIO_DOCK_META_MAP[id]}
+              state={layout.items[id]}
+              locked={layout.locked}
+              isToolbarVertical
+              isBeingDragged={activeDrag?.itemId === id}
+              onStartDrag={handlers.onStartDrag}
+              onDockChange={handlers.onDockChange}
+              onToggleCollapse={handlers.onToggleCollapse}
+              onToggleFloat={handlers.onToggleFloat}
+              onClose={handlers.onClose}
+              onFocus={handlers.onFocus}
+            >
+              {renderDockItemBody(id, 'vertical', toolbarActions, panelCtx)}
+            </StudioDockSurface>
+          </React.Fragment>
+        );
+      })}
+      {tbInsertAt !== null && tbInsertAt >= tbExclDrag.length && (
+        <DropSlotIndicator orientation="row" toolbar />
+      )}
 
-      {leftSlots.length > 0 && (
+      {isLinkedLeft && (
+        <div className="relative w-0 h-full shrink-0">
+          {renderLeftLinkedSlot && (
+            <div
+              style={{ left: 0, width: layout.leftRailWidth }}
+              className={`cad-panel-rail-animate absolute top-0 bottom-0 overflow-hidden z-30 ${
+                isLeftExpanded ? 'pointer-events-auto' : 'pointer-events-none'
+              }`}
+            >
+              <aside
+                aria-label="Left Panel Dock"
+                style={{
+                  width: layout.leftRailWidth,
+                  transform: isLeftExpanded ? 'translate3d(0, 0, 0)' : 'translate3d(-100%, 0, 0)',
+                }}
+                className="cad-panel-rail-inner relative h-full flex flex-col overflow-hidden border-r border-[var(--cm-border)] bg-[var(--cm-surface-solid)] shadow-[var(--cm-shadow)]"
+              >
+                {isLeftExpanded && !layout.locked && (
+                  <div className="absolute right-0 top-0 bottom-0 z-40 flex items-stretch">
+                    <DockSplitter
+                      direction="col"
+                      title="Drag to resize left dock width (arrow keys nudge, double-click to reset)"
+                      value={layout.leftRailWidth}
+                      min={STUDIO_RAIL_LIMITS.left.min}
+                      max={STUDIO_RAIL_LIMITS.left.max}
+                      onPointerDown={(e) => handlers.onResizeRail('left', e)}
+                      onDoubleClick={() => handlers.onResetRail?.('left')}
+                      onKeyNudge={(delta) => handlers.onNudgeRail?.('left', delta)}
+                    />
+                  </div>
+                )}
+                {(() => {
+                  const slot = renderLeftLinkedSlot;
+                  const id = slot.activeId;
+                  const st = layout.items[id];
+                  if (!st) return null;
+                  return (
+                    <StudioDockSurface
+                      key={slot.key}
+                      meta={STUDIO_DOCK_META_MAP[id]}
+                      state={st}
+                      locked={layout.locked}
+                      isBeingDragged={Boolean(activeDrag && slot.itemIds.includes(activeDrag.itemId))}
+                      tabGroupId={slot.groupId}
+                      tabGroupItems={slot.isGroup ? slot.itemIds.map((tid) => STUDIO_DOCK_META_MAP[tid]) : undefined}
+                      activeDrag={activeDrag}
+                      groupTargetCandidates={groupCandidates}
+                      onStartDrag={handlers.onStartDrag}
+                      onDockChange={handlers.onDockChange}
+                      onToggleCollapse={handlers.onToggleCollapse}
+                      onToggleFloat={handlers.onToggleFloat}
+                      onToggleAutoHide={handlers.onToggleAutoHide}
+                      onSelectTab={handlers.onSelectTab}
+                      onDetachTab={handlers.onDetachTab}
+                      onGroupWith={handlers.onGroupWith}
+                      onClose={handlers.onClose}
+                      onFocus={handlers.onFocus}
+                      onOpenDimensions={handlers.onOpenDimensions}
+                      style={{ flex: st.collapsed ? '0 0 auto' : '1 1 0%' }}
+                      className={`cad-collapse-flex ${st.collapsed ? 'shrink-0' : 'min-h-[84px]'}`}
+                    >
+                      {renderDockItemBody(id, 'vertical', toolbarActions, panelCtx)}
+                    </StudioDockSurface>
+                  );
+                })()}
+              </aside>
+            </div>
+          )}
+
+          {showLeftSingleActiveTab && effectiveLeftSelectedId && (() => {
+            const tabId = effectiveLeftSelectedId;
+            const tabMeta = STUDIO_DOCK_META_MAP[tabId];
+            if (!tabMeta) return null;
+            const isTabActive = activeAutoHide?.id === tabId;
+            return (
+              <button
+                type="button"
+                data-single-active-tab="left"
+                data-autohide-tab={tabId}
+                onMouseEnter={() => handlers.onAutoHideHoverEnter?.(tabId)}
+                onMouseLeave={() => handlers.onAutoHideHoverLeave?.(tabId)}
+                onClick={() => handlers.onRightStripClick?.(tabId)}
+                title={`${tabMeta.title} — hover to preview or click to expand`}
+                className={`cad-tab-reveal absolute top-0 bottom-0 left-0 w-6 flex flex-col items-center pt-3 border-r border-[var(--cm-border)] select-none cursor-pointer z-30 transition-colors duration-200 ${
+                  isTabActive
+                    ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)]'
+                    : 'bg-[var(--cm-surface-solid)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+                }`}
+              >
+                <span
+                  style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                  className="text-[11px] font-medium tracking-[0.04em] leading-none whitespace-nowrap"
+                >
+                  {tabMeta.shortTitle}
+                </span>
+              </button>
+            );
+          })()}
+        </div>
+      )}
+
+      {!isLinkedLeft && leftSlots.length > 0 && (
         <>
           <aside
             aria-label="Left Panel Dock"
@@ -906,25 +1130,45 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
         })()}
       </div>
 
-      {rightToolbars.map((id) => (
-        <StudioDockSurface
-          key={id}
-          meta={STUDIO_DOCK_META_MAP[id]}
-          state={layout.items[id]}
-          locked={layout.locked}
-          isToolbarVertical
-          isBeingDragged={activeDrag?.itemId === id}
-          onStartDrag={handlers.onStartDrag}
-          onDockChange={handlers.onDockChange}
-          onToggleCollapse={handlers.onToggleCollapse}
-          onToggleFloat={handlers.onToggleFloat}
-          onClose={handlers.onClose}
-          onFocus={handlers.onFocus}
-          className="border-r-0 border-l border-[var(--cm-border)]"
-        >
-          {renderDockItemBody(id, 'vertical', toolbarActions, panelCtx)}
-        </StudioDockSurface>
-      ))}
+      {(() => {
+        const rightTbExcl =
+          activeDrag && isStudioToolbarId(activeDrag.itemId)
+            ? rightToolbars.filter((tid) => tid !== activeDrag.itemId)
+            : rightToolbars;
+        const rightTbInsertAt = getToolbarInsertMatch(activeDrag, 'right', rightTbExcl.length);
+        return (
+          <>
+            {rightToolbars.map((id) => {
+              const tbIdx = rightTbExcl.indexOf(id);
+              const showBefore = rightTbInsertAt !== null && tbIdx === rightTbInsertAt;
+              return (
+                <React.Fragment key={id}>
+                  {showBefore && <DropSlotIndicator orientation="row" toolbar />}
+                  <StudioDockSurface
+                    meta={STUDIO_DOCK_META_MAP[id]}
+                    state={layout.items[id]}
+                    locked={layout.locked}
+                    isToolbarVertical
+                    isBeingDragged={activeDrag?.itemId === id}
+                    onStartDrag={handlers.onStartDrag}
+                    onDockChange={handlers.onDockChange}
+                    onToggleCollapse={handlers.onToggleCollapse}
+                    onToggleFloat={handlers.onToggleFloat}
+                    onClose={handlers.onClose}
+                    onFocus={handlers.onFocus}
+                    className="border-r-0 border-l border-[var(--cm-border)]"
+                  >
+                    {renderDockItemBody(id, 'vertical', toolbarActions, panelCtx)}
+                  </StudioDockSurface>
+                </React.Fragment>
+              );
+            })}
+            {rightTbInsertAt !== null && rightTbInsertAt >= rightTbExcl.length && (
+              <DropSlotIndicator orientation="row" toolbar />
+            )}
+          </>
+        );
+      })()}
 
       {isStripRight && (
         <StudioRightPanelStrip
@@ -957,6 +1201,10 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
           onStripDockChange={handlers.onPanelStripDockChange}
           onStripToggleFloat={handlers.onPanelStripToggleFloat}
           onStripToggleOrientation={handlers.onPanelStripToggleOrientation}
+          onStripReorderPanel={handlers.onPanelStripReorderPanel}
+          onStripAddPanel={handlers.onPanelStripAddPanel}
+          onStripRemovePanel={handlers.onPanelStripRemovePanel}
+          onStripResetPanels={handlers.onPanelStripResetPanels}
         />
       )}
     </div>
@@ -970,17 +1218,13 @@ export const StudioBottomDockLane: React.FC<LaneSharedProps> = ({
   panelCtx,
   handlers,
   activeDrag,
-  activePanelStripDrag,
   activeAutoHide,
-  selectedRightPanelId,
-  rightAutoHideMode,
 }) => {
   const bottomToolbars = getPinnedItemsInDockZone(layout, 'bottom', 'toolbar');
   const bottomSlots = getPinnedSlotsInDockZone(layout, 'bottom', ['panel', 'palette']);
   const bottomAutoHideIds = getAutoHideItemsInDockZone(layout, 'bottom');
-  const isStripBottom = getPanelStripState(layout).dock === 'bottom';
 
-  if (bottomToolbars.length === 0 && bottomSlots.length === 0 && bottomAutoHideIds.length === 0 && !isStripBottom) {
+  if (bottomToolbars.length === 0 && bottomSlots.length === 0 && bottomAutoHideIds.length === 0) {
     return null;
   }
 
@@ -990,6 +1234,11 @@ export const StudioBottomDockLane: React.FC<LaneSharedProps> = ({
     ? bottomSlots.filter((s) => !(activeDrag.dragMode !== 'tab' && s.itemIds.includes(activeDrag.itemId)))
     : bottomSlots;
   const insertAt = getSiblingInsertMatch(activeDrag, 'bottom', siblingsExclDrag.length);
+  const bottomTbExcl =
+    activeDrag && isStudioToolbarId(activeDrag.itemId)
+      ? bottomToolbars.filter((tid) => tid !== activeDrag.itemId)
+      : bottomToolbars;
+  const bottomTbInsertAt = getToolbarInsertMatch(activeDrag, 'bottom', bottomTbExcl.length);
 
   return (
     <div
@@ -997,15 +1246,6 @@ export const StudioBottomDockLane: React.FC<LaneSharedProps> = ({
       data-dock-lane="bottom"
       className="relative z-20 shrink-0 flex flex-col border-t border-[var(--cm-border)] bg-[var(--cm-surface-solid)]"
     >
-      {isStripBottom &&
-        renderPanelStripElement(
-          layout,
-          handlers,
-          activeAutoHide,
-          activePanelStripDrag,
-          selectedRightPanelId,
-          rightAutoHideMode
-        )}
       <AutoHideEdgeStrip
         side="bottom"
         ids={bottomAutoHideIds}
@@ -1030,24 +1270,33 @@ export const StudioBottomDockLane: React.FC<LaneSharedProps> = ({
 
       {bottomToolbars.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 bg-[var(--cm-surface-muted)]/50 border-b border-[var(--cm-border)]">
-          {bottomToolbars.map((id) => (
-            <StudioDockSurface
-              key={id}
-              meta={STUDIO_DOCK_META_MAP[id]}
-              state={layout.items[id]}
-              locked={layout.locked}
-              isToolbarHorizontal
-              isBeingDragged={activeDrag?.itemId === id}
-              onStartDrag={handlers.onStartDrag}
-              onDockChange={handlers.onDockChange}
-              onToggleCollapse={handlers.onToggleCollapse}
-              onToggleFloat={handlers.onToggleFloat}
-              onClose={handlers.onClose}
-              onFocus={handlers.onFocus}
-            >
-              {renderDockItemBody(id, 'horizontal', toolbarActions, panelCtx)}
-            </StudioDockSurface>
-          ))}
+          {bottomToolbars.map((id) => {
+            const tbIdx = bottomTbExcl.indexOf(id);
+            const showBefore = bottomTbInsertAt !== null && tbIdx === bottomTbInsertAt;
+            return (
+              <React.Fragment key={id}>
+                {showBefore && <DropSlotIndicator orientation="col" toolbar />}
+                <StudioDockSurface
+                  meta={STUDIO_DOCK_META_MAP[id]}
+                  state={layout.items[id]}
+                  locked={layout.locked}
+                  isToolbarHorizontal
+                  isBeingDragged={activeDrag?.itemId === id}
+                  onStartDrag={handlers.onStartDrag}
+                  onDockChange={handlers.onDockChange}
+                  onToggleCollapse={handlers.onToggleCollapse}
+                  onToggleFloat={handlers.onToggleFloat}
+                  onClose={handlers.onClose}
+                  onFocus={handlers.onFocus}
+                >
+                  {renderDockItemBody(id, 'horizontal', toolbarActions, panelCtx)}
+                </StudioDockSurface>
+              </React.Fragment>
+            );
+          })}
+          {bottomTbInsertAt !== null && bottomTbInsertAt >= bottomTbExcl.length && (
+            <DropSlotIndicator orientation="col" toolbar />
+          )}
         </div>
       )}
 
@@ -1164,8 +1413,13 @@ const AutoHideSlideDrawer: React.FC<{
     return null;
   }
 
+  const leftToolbarCount =
+    side === 'left' ? getPinnedItemsInDockZone(layout, 'left', 'toolbar').length : 0;
+  const isStripLeft = getPanelStripState(layout).dock === 'left';
   let leftOffset =
-    side === 'left' ? (hasPinnedLeft ? layout.leftRailWidth + 28 : 28) : 0;
+    side === 'left'
+      ? (isStripLeft ? 40 : 0) + leftToolbarCount * 44 + 24
+      : 0;
   // Right overlay sits deterministically flush left of the 40px strip + 24px vertical active tab (64px)
   // so hovering/expanding never triggers getBoundingClientRect() jitter.
   const rightToolbarCount =
@@ -1178,7 +1432,7 @@ const AutoHideSlideDrawer: React.FC<{
         : rightToolbarCount * 44 + 24
       : 0;
 
-  if (typeof document !== 'undefined' && side === 'left') {
+  if (typeof document !== 'undefined' && side === 'left' && !isStripLeft) {
     const laneEl = document.querySelector(`[data-dock-lane="left"]`) as HTMLElement | null;
     const parentEl = laneEl?.parentElement;
     if (parentEl && laneEl) {
@@ -1451,9 +1705,13 @@ export const StudioFloatingLayer: React.FC<
         );
       })}
 
-      {/* 4-Side Drag-and-Drop Docking Overlay */}
+      {/* 4-Side Drag-and-Drop Docking Overlay (full-screen when dragging toolbars) */}
       {activeDrag && dragMeta && (
-        <div className="pointer-events-none absolute inset-0 z-[115]">
+        <div
+          className={`pointer-events-none ${
+            dragMeta.kind === 'toolbar' ? 'fixed inset-0 z-[185]' : 'absolute inset-0 z-[115]'
+          }`}
+        >
           {livePreview && (
             <div
               style={livePreview}
@@ -1568,43 +1826,23 @@ export const StudioFloatingLayer: React.FC<
           rightAutoHideMode
         )}
 
-      {/* Full-Screen Drag & Drop Docking Overlay for Panels Strip */}
+      {/* Full-Screen Drag & Drop Docking Overlay for Panels Strip (LEFT / RIGHT docking only) */}
       {activePanelStripDrag && (
         <div className="pointer-events-none fixed inset-0 z-[190]">
           {activePanelStripDrag.targetDock === 'left' && (
-            <div className="fixed left-1 top-1 bottom-1 w-10 rounded-lg border-2 border-[var(--cm-cyan)] bg-[var(--cm-accent)]/22 shadow-[inset_0_0_20px_rgba(56,189,248,0.28)]" />
+            <div className="fixed left-1 top-1 bottom-1 w-10 rounded-lg border-2 border-[var(--cm-cyan)] bg-[var(--cm-accent)]/22 shadow-[0_0_16px_rgba(56,189,248,0.35),inset_0_0_20px_rgba(56,189,248,0.28)]" />
           )}
           {activePanelStripDrag.targetDock === 'right' && (
-            <div className="fixed right-1 top-1 bottom-1 w-10 rounded-lg border-2 border-[var(--cm-cyan)] bg-[var(--cm-accent)]/22 shadow-[inset_0_0_20px_rgba(56,189,248,0.28)]" />
-          )}
-          {activePanelStripDrag.targetDock === 'top' && (
-            <div className="fixed left-1 right-1 top-1 h-10 rounded-lg border-2 border-[var(--cm-cyan)] bg-[var(--cm-accent)]/22 shadow-[inset_0_0_20px_rgba(56,189,248,0.28)]" />
-          )}
-          {activePanelStripDrag.targetDock === 'bottom' && (
-            <div className="fixed left-1 right-1 bottom-1 h-10 rounded-lg border-2 border-[var(--cm-cyan)] bg-[var(--cm-accent)]/22 shadow-[inset_0_0_20px_rgba(56,189,248,0.28)]" />
+            <div className="fixed right-1 top-1 bottom-1 w-10 rounded-lg border-2 border-[var(--cm-cyan)] bg-[var(--cm-accent)]/22 shadow-[0_0_16px_rgba(56,189,248,0.35),inset_0_0_20px_rgba(56,189,248,0.28)]" />
           )}
 
-          {/* Outer screen edge snap indicators */}
-          {(['top', 'bottom', 'left', 'right'] as const).map((zone) => {
+          {/* Outer screen edge snap indicators (LEFT & RIGHT only) */}
+          {(['left', 'right'] as const).map((zone) => {
             const active = activePanelStripDrag.targetDock === zone;
             const posCls =
-              zone === 'top'
-                ? 'top-2 left-1/2 -translate-x-1/2'
-                : zone === 'bottom'
-                  ? 'bottom-2 left-1/2 -translate-x-1/2'
-                  : zone === 'left'
-                    ? 'left-2 top-1/2 -translate-y-1/2'
-                    : 'right-2 top-1/2 -translate-y-1/2';
-            const icon =
-              zone === 'top' ? (
-                <CmDockTopIcon size={15} />
-              ) : zone === 'bottom' ? (
-                <CmDockBottomIcon size={15} />
-              ) : zone === 'left' ? (
-                <CmDockLeftIcon size={15} />
-              ) : (
-                <CmDockRightIcon size={15} />
-              );
+              zone === 'left'
+                ? 'left-2 top-1/2 -translate-y-1/2'
+                : 'right-2 top-1/2 -translate-y-1/2';
             return (
               <div
                 key={zone}
@@ -1614,18 +1852,16 @@ export const StudioFloatingLayer: React.FC<
                     : 'bg-[var(--cm-surface-solid)]/88 border-[var(--cm-border-strong)] text-[var(--cm-text-subtle)]'
                 }`}
               >
-                {icon}
+                {zone === 'left' ? <CmDockLeftIcon size={15} /> : <CmDockRightIcon size={15} />}
               </div>
             );
           })}
 
-          {/* Center 4-way full-screen docking compass */}
+          {/* Center left/right/float docking compass */}
           <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[140px] h-[140px]">
             {(
               [
                 { zone: 'float', tx: 'translate(-50%, -50%)', icon: <CmFloatWindowIcon size={15} /> },
-                { zone: 'top', tx: 'translate(-50%, calc(-50% - 46px))', icon: <CmDockTopIcon size={15} /> },
-                { zone: 'bottom', tx: 'translate(-50%, calc(-50% + 46px))', icon: <CmDockBottomIcon size={15} /> },
                 { zone: 'left', tx: 'translate(calc(-50% - 46px), -50%)', icon: <CmDockLeftIcon size={15} /> },
                 { zone: 'right', tx: 'translate(calc(-50% + 46px), -50%)', icon: <CmDockRightIcon size={15} /> },
               ] as const
@@ -1656,7 +1892,7 @@ export const StudioFloatingLayer: React.FC<
             <span className="text-[var(--cm-cyan)] font-semibold">
               {activePanelStripDrag.targetDock === 'float'
                 ? 'Float full-screen (Esc cancels)'
-                : `Dock ${activePanelStripDrag.targetDock.toUpperCase()}`}
+                : `Dock ${activePanelStripDrag.targetDock.toUpperCase()} (panels linked)`}
             </span>
           </div>
 

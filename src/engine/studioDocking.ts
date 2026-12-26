@@ -24,6 +24,17 @@ export type StudioDockItemId =
   | 'panel_properties'
   | 'panel_layers'
   | 'panel_blocks'
+  | 'panel_groups'
+  | 'panel_xrefs'
+  | 'panel_textstyle'
+  | 'panel_dimstyle'
+  | 'panel_pointstyle'
+  | 'panel_hatch'
+  | 'panel_drawing_settings'
+  | 'panel_print_manager'
+  | 'panel_civil_3d'
+  | 'panel_attributes'
+  | 'panel_dynamic_blocks'
   | 'panel_actions'
   | 'panel_drawings'
   | 'panel_command'
@@ -72,12 +83,51 @@ export interface StudioDockSlot {
   sizeWeight: number;
 }
 
+export type StudioPanelStripDockSide = 'left' | 'right';
+export type StudioPanelStripDockZone = StudioPanelStripDockSide | 'float';
+
+/** Default 11 panels shown in the Panels Strip out of the box. */
+export const DEFAULT_PANEL_STRIP_ORDER: StudioDockItemId[] = [
+  'panel_properties',
+  'panel_layers',
+  'panel_blocks',
+  'panel_groups',
+  'panel_xrefs',
+  'panel_textstyle',
+  'panel_dimstyle',
+  'panel_pointstyle',
+  'panel_hatch',
+  'panel_drawing_settings',
+  'panel_print_manager',
+];
+
+/** Optional panels that users can add/remove from the Panels Strip at any time. */
+export const OPTIONAL_PANEL_STRIP_IDS: StudioDockItemId[] = [
+  'panel_civil_3d',
+  'panel_attributes',
+  'panel_dynamic_blocks',
+  'panel_actions',
+  'panel_drawings',
+  'panel_platform',
+  'panel_command',
+];
+
+/** All panels compatible with the Panels Strip (default + optional). */
+export const ALL_STRIP_PANEL_IDS: StudioDockItemId[] = [
+  ...DEFAULT_PANEL_STRIP_ORDER,
+  ...OPTIONAL_PANEL_STRIP_IDS,
+];
+
+export const PANEL_STRIP_PRESET_VERSION = 2;
+
 export interface StudioPanelStripState {
-  dock: StudioDockZone;
+  dock: StudioPanelStripDockZone;
   orientation: 'vertical' | 'horizontal';
   floatX: number;
   floatY: number;
-  lastDock: Exclude<StudioDockZone, 'float'>;
+  lastDock: StudioPanelStripDockSide;
+  panelOrder: StudioDockItemId[];
+  stripPresetVersion?: number;
 }
 
 export const DEFAULT_PANEL_STRIP_STATE: StudioPanelStripState = {
@@ -86,6 +136,8 @@ export const DEFAULT_PANEL_STRIP_STATE: StudioPanelStripState = {
   floatX: 120,
   floatY: 140,
   lastDock: 'right',
+  panelOrder: [...DEFAULT_PANEL_STRIP_ORDER],
+  stripPresetVersion: PANEL_STRIP_PRESET_VERSION,
 };
 
 export interface StudioDockLayoutState {
@@ -334,6 +386,138 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
     minWidth: 210,
     minHeight: 140,
   },
+  {
+    id: 'panel_groups',
+    title: 'Groups Manager',
+    shortTitle: 'Groups',
+    kind: 'palette',
+    description: 'Create, rename, select, edit membership, toggle selectable, and ungroup entity groups',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 276,
+    defaultHeight: 340,
+    minWidth: 220,
+    minHeight: 140,
+  },
+  {
+    id: 'panel_xrefs',
+    title: 'External References (XREFs)',
+    shortTitle: 'XREFs',
+    kind: 'palette',
+    description: 'Attach, reload, unload, fade, scale, rotate, clip, bind, and detach external references',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 284,
+    defaultHeight: 360,
+    minWidth: 220,
+    minHeight: 140,
+  },
+  {
+    id: 'panel_textstyle',
+    title: 'Text Style Manager',
+    shortTitle: 'Text Style',
+    kind: 'palette',
+    description: 'Create and edit text styles, fonts, height, width factor, oblique angle, and apply to selection',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 284,
+    defaultHeight: 380,
+    minWidth: 220,
+    minHeight: 160,
+  },
+  {
+    id: 'panel_dimstyle',
+    title: 'Dimension Style Manager',
+    shortTitle: 'Dim Style',
+    kind: 'palette',
+    description: 'Manage dimension styles, arrows, text height, precision, units, fit, tolerance, and apply to dims',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 292,
+    defaultHeight: 420,
+    minWidth: 228,
+    minHeight: 160,
+  },
+  {
+    id: 'panel_pointstyle',
+    title: 'Point Style (PDMODE)',
+    shortTitle: 'Point Style',
+    kind: 'palette',
+    description: 'Select AutoCAD PDMODE marker glyph, PDSIZE scaling, and manage point entities',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 276,
+    defaultHeight: 360,
+    minWidth: 220,
+    minHeight: 160,
+  },
+  {
+    id: 'panel_hatch',
+    title: 'Hatch & Gradient',
+    shortTitle: 'Hatch',
+    kind: 'palette',
+    description: 'Browse hatch patterns, gradients, scale, angle, background fill, transparency, and edit selected hatches',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 288,
+    defaultHeight: 420,
+    minWidth: 228,
+    minHeight: 180,
+  },
+  {
+    id: 'panel_drawing_settings',
+    title: 'Drawing Settings',
+    shortTitle: 'Settings',
+    kind: 'palette',
+    description: 'Units, precision, grid, snap, polar, OSNAP modes, limits, LTSCALE, annotation scale, and display',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 288,
+    defaultHeight: 420,
+    minWidth: 228,
+    minHeight: 180,
+  },
+  {
+    id: 'panel_print_manager',
+    title: 'Print & Plot Manager',
+    shortTitle: 'Print Mgr',
+    kind: 'palette',
+    description: 'Manage layouts, page setups, CTB/STB plot styles, vector PDF export, and batch plot books',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 288,
+    defaultHeight: 420,
+    minWidth: 228,
+    minHeight: 180,
+  },
+  {
+    id: 'panel_civil_3d',
+    title: '3D Engineering',
+    shortTitle: '3D Eng',
+    kind: 'palette',
+    description: 'Alignment design, profile design, 3D COGO points, surface design, automatic labels, and corridors',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 312,
+    defaultHeight: 460,
+    minWidth: 248,
+    minHeight: 200,
+  },
+  {
+    id: 'panel_attributes',
+    title: 'Block Attributes',
+    shortTitle: 'Attributes',
+    kind: 'palette',
+    description: 'Create ATTDEF tags, edit block attribute values live, run ATTSYNC, and export schedules',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 288,
+    defaultHeight: 390,
+    minWidth: 228,
+    minHeight: 160,
+  },
+  {
+    id: 'panel_dynamic_blocks',
+    title: 'Dynamic Blocks',
+    shortTitle: 'Dyn Blocks',
+    kind: 'palette',
+    description: 'Configure visibility states, flip, linear stretch, lookup parameters, and insert dynamic blocks',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 292,
+    defaultHeight: 400,
+    minWidth: 228,
+    minHeight: 160,
+  },
 ];
 
 export const ALL_STUDIO_DOCK_IDS: StudioDockItemId[] = STUDIO_DOCK_CATALOG.map((m) => m.id);
@@ -561,6 +745,138 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
       height: 290,
       zIndex: 36,
     },
+    panel_groups: {
+      visible: true,
+      dock: 'right',
+      order: 5,
+      collapsed: false,
+      floatX: 740,
+      floatY: 160,
+      width: 276,
+      height: 340,
+      autoHide: true,
+      zIndex: 37,
+    },
+    panel_xrefs: {
+      visible: true,
+      dock: 'right',
+      order: 6,
+      collapsed: false,
+      floatX: 740,
+      floatY: 160,
+      width: 284,
+      height: 360,
+      autoHide: true,
+      zIndex: 38,
+    },
+    panel_textstyle: {
+      visible: true,
+      dock: 'right',
+      order: 7,
+      collapsed: false,
+      floatX: 740,
+      floatY: 160,
+      width: 284,
+      height: 380,
+      autoHide: true,
+      zIndex: 39,
+    },
+    panel_dimstyle: {
+      visible: true,
+      dock: 'right',
+      order: 8,
+      collapsed: false,
+      floatX: 740,
+      floatY: 160,
+      width: 292,
+      height: 420,
+      autoHide: true,
+      zIndex: 40,
+    },
+    panel_pointstyle: {
+      visible: true,
+      dock: 'right',
+      order: 9,
+      collapsed: false,
+      floatX: 740,
+      floatY: 160,
+      width: 276,
+      height: 360,
+      autoHide: true,
+      zIndex: 41,
+    },
+    panel_hatch: {
+      visible: true,
+      dock: 'right',
+      order: 10,
+      collapsed: false,
+      floatX: 740,
+      floatY: 160,
+      width: 288,
+      height: 420,
+      autoHide: true,
+      zIndex: 42,
+    },
+    panel_drawing_settings: {
+      visible: true,
+      dock: 'right',
+      order: 11,
+      collapsed: false,
+      floatX: 740,
+      floatY: 160,
+      width: 288,
+      height: 420,
+      autoHide: true,
+      zIndex: 43,
+    },
+    panel_print_manager: {
+      visible: true,
+      dock: 'right',
+      order: 12,
+      collapsed: false,
+      floatX: 740,
+      floatY: 160,
+      width: 288,
+      height: 420,
+      autoHide: true,
+      zIndex: 44,
+    },
+    panel_civil_3d: {
+      visible: true,
+      dock: 'right',
+      order: 13,
+      collapsed: false,
+      floatX: 720,
+      floatY: 140,
+      width: 312,
+      height: 460,
+      autoHide: true,
+      zIndex: 45,
+    },
+    panel_attributes: {
+      visible: true,
+      dock: 'right',
+      order: 14,
+      collapsed: false,
+      floatX: 740,
+      floatY: 160,
+      width: 288,
+      height: 390,
+      autoHide: true,
+      zIndex: 46,
+    },
+    panel_dynamic_blocks: {
+      visible: true,
+      dock: 'right',
+      order: 15,
+      collapsed: false,
+      floatX: 740,
+      floatY: 160,
+      width: 292,
+      height: 400,
+      autoHide: true,
+      zIndex: 47,
+    },
   };
 
   if (preset === 'minimal') {
@@ -676,16 +992,21 @@ export function clampFloatingBounds(
 
 export function sanitizePanelStripState(raw?: Partial<StudioPanelStripState> | null): StudioPanelStripState {
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_PANEL_STRIP_STATE };
+    return {
+      ...DEFAULT_PANEL_STRIP_STATE,
+      panelOrder: [...DEFAULT_PANEL_STRIP_ORDER],
+      stripPresetVersion: PANEL_STRIP_PRESET_VERSION,
+    };
   }
-  const validZones: StudioDockZone[] = ['top', 'bottom', 'left', 'right', 'float'];
-  const validDocked: Array<Exclude<StudioDockZone, 'float'>> = ['top', 'bottom', 'left', 'right'];
-  const dock: StudioDockZone = raw.dock && validZones.includes(raw.dock) ? raw.dock : 'right';
-  const lastDock: Exclude<StudioDockZone, 'float'> =
+  const rawDock = raw.dock as string | undefined;
+  const dock: StudioPanelStripDockZone =
+    rawDock === 'left' || rawDock === 'right' || rawDock === 'float' ? rawDock : 'right';
+  const rawLast = raw.lastDock as string | undefined;
+  const lastDock: StudioPanelStripDockSide =
     dock !== 'float'
       ? dock
-      : raw.lastDock && validDocked.includes(raw.lastDock)
-        ? raw.lastDock
+      : rawLast === 'left' || rawLast === 'right'
+        ? rawLast
         : 'right';
   const orientation: 'vertical' | 'horizontal' =
     raw.orientation === 'horizontal' || raw.orientation === 'vertical'
@@ -699,15 +1020,51 @@ export function sanitizePanelStripState(raw?: Partial<StudioPanelStripState> | n
     typeof raw.floatY === 'number' && Number.isFinite(raw.floatY)
       ? Math.max(0, Math.round(raw.floatY))
       : DEFAULT_PANEL_STRIP_STATE.floatY;
-  return { dock, orientation, floatX, floatY, lastDock };
+
+  const allowedPanelSet = new Set<StudioDockItemId>(ALL_STRIP_PANEL_IDS);
+  const rawVersion = typeof raw.stripPresetVersion === 'number' ? raw.stripPresetVersion : 1;
+  let panelOrder: StudioDockItemId[];
+  if (rawVersion >= PANEL_STRIP_PRESET_VERSION && Array.isArray(raw.panelOrder)) {
+    const seen = new Set<StudioDockItemId>();
+    panelOrder = [];
+    for (const candidate of raw.panelOrder) {
+      if (
+        typeof candidate === 'string' &&
+        allowedPanelSet.has(candidate as StudioDockItemId) &&
+        !seen.has(candidate as StudioDockItemId)
+      ) {
+        seen.add(candidate as StudioDockItemId);
+        panelOrder.push(candidate as StudioDockItemId);
+      }
+    }
+  } else {
+    panelOrder = [...DEFAULT_PANEL_STRIP_ORDER];
+  }
+
+  return {
+    dock,
+    orientation,
+    floatX,
+    floatY,
+    lastDock,
+    panelOrder,
+    stripPresetVersion: PANEL_STRIP_PRESET_VERSION,
+  };
 }
 
 export function getPanelStripState(layout: StudioDockLayoutState): StudioPanelStripState {
   return sanitizePanelStripState(layout.panelStrip);
 }
 
+/**
+ * Resolves which horizontal side ('left' | 'right') linked panels expand & collapse on.
+ */
+export function getPanelStripLinkedSide(strip: StudioPanelStripState): StudioPanelStripDockSide {
+  if (strip.dock === 'left' || strip.dock === 'right') return strip.dock;
+  return strip.lastDock === 'left' ? 'left' : 'right';
+}
+
 export function getPanelStripOrientation(strip: StudioPanelStripState): 'vertical' | 'horizontal' {
-  if (strip.dock === 'top' || strip.dock === 'bottom') return 'horizontal';
   if (strip.dock === 'left' || strip.dock === 'right') return 'vertical';
   return strip.orientation;
 }
@@ -725,7 +1082,7 @@ export function clampPanelStripScreenPos(
   const safeVH = Math.max(200, viewportH);
   const estW = stripW && stripW > 0 ? stripW : orientation === 'horizontal' ? 336 : 44;
   const estH = stripH && stripH > 0 ? stripH : orientation === 'horizontal' ? 44 : 336;
-  const margin = 6;
+  const margin = 4;
   const maxX = Math.max(margin, safeVW - Math.min(estW, safeVW - margin * 2) - margin);
   const maxY = Math.max(margin, safeVH - Math.min(estH, safeVH - margin * 2) - margin);
   return {
@@ -739,11 +1096,15 @@ export function updatePanelStripState(
   patch: Partial<StudioPanelStripState>
 ): StudioDockLayoutState {
   const cur = getPanelStripState(layout);
-  const nextDock: StudioDockZone = patch.dock ?? cur.dock;
-  const nextLastDock: Exclude<StudioDockZone, 'float'> =
+  const rawNextDock = (patch.dock ?? cur.dock) as string;
+  const nextDock: StudioPanelStripDockZone =
+    rawNextDock === 'left' || rawNextDock === 'right' || rawNextDock === 'float'
+      ? rawNextDock
+      : cur.dock;
+  const nextLastDock: StudioPanelStripDockSide =
     nextDock !== 'float'
       ? nextDock
-      : patch.lastDock && patch.lastDock !== ('float' as never)
+      : patch.lastDock === 'left' || patch.lastDock === 'right'
         ? patch.lastDock
         : cur.dock !== 'float'
           ? cur.dock
@@ -753,6 +1114,8 @@ export function updatePanelStripState(
     ...patch,
     dock: nextDock,
     lastDock: nextLastDock,
+    panelOrder: patch.panelOrder !== undefined ? patch.panelOrder : cur.panelOrder,
+    stripPresetVersion: PANEL_STRIP_PRESET_VERSION,
   });
   return {
     ...layout,
@@ -771,7 +1134,7 @@ export function togglePanelStripFloat(
   return updatePanelStripState(layout, {
     dock: 'float',
     lastDock: cur.dock,
-    orientation: cur.dock === 'top' || cur.dock === 'bottom' ? 'horizontal' : 'vertical',
+    orientation: 'vertical',
     floatX: floatPos ? floatPos.x : cur.floatX,
     floatY: floatPos ? floatPos.y : cur.floatY,
   });
@@ -782,6 +1145,54 @@ export function togglePanelStripOrientation(layout: StudioDockLayoutState): Stud
   const nextOrientation: 'vertical' | 'horizontal' =
     cur.orientation === 'horizontal' ? 'vertical' : 'horizontal';
   return updatePanelStripState(layout, { orientation: nextOrientation });
+}
+
+export function reorderPanelStripItem(
+  layout: StudioDockLayoutState,
+  draggedId: StudioDockItemId,
+  targetIndex: number
+): StudioDockLayoutState {
+  const strip = getPanelStripState(layout);
+  const idx = strip.panelOrder.indexOf(draggedId);
+  if (idx < 0) return layout;
+  const without = strip.panelOrder.filter((id) => id !== draggedId);
+  const safeIdx = Math.max(0, Math.min(without.length, Math.round(targetIndex)));
+  const nextOrder = [...without.slice(0, safeIdx), draggedId, ...without.slice(safeIdx)];
+  return updatePanelStripState(layout, { panelOrder: nextOrder });
+}
+
+export function addPanelToStrip(
+  layout: StudioDockLayoutState,
+  panelId: StudioDockItemId,
+  insertIndex?: number
+): StudioDockLayoutState {
+  if (!ALL_STRIP_PANEL_IDS.includes(panelId)) return layout;
+  const strip = getPanelStripState(layout);
+  if (strip.panelOrder.includes(panelId)) return layout;
+  const safeIdx =
+    insertIndex !== undefined && Number.isFinite(insertIndex)
+      ? Math.max(0, Math.min(strip.panelOrder.length, Math.round(insertIndex)))
+      : strip.panelOrder.length;
+  const nextOrder = [
+    ...strip.panelOrder.slice(0, safeIdx),
+    panelId,
+    ...strip.panelOrder.slice(safeIdx),
+  ];
+  return updatePanelStripState(layout, { panelOrder: nextOrder });
+}
+
+export function removePanelFromStrip(
+  layout: StudioDockLayoutState,
+  panelId: StudioDockItemId
+): StudioDockLayoutState {
+  const strip = getPanelStripState(layout);
+  if (!strip.panelOrder.includes(panelId)) return layout;
+  const nextOrder = strip.panelOrder.filter((id) => id !== panelId);
+  return updatePanelStripState(layout, { panelOrder: nextOrder });
+}
+
+export function resetPanelStripOrder(layout: StudioDockLayoutState): StudioDockLayoutState {
+  return updatePanelStripState(layout, { panelOrder: [...DEFAULT_PANEL_STRIP_ORDER] });
 }
 
 export function getMaxZIndex(layout: StudioDockLayoutState): number {
@@ -951,9 +1362,17 @@ export function moveDockItem(
   };
 
   if (targetDock !== 'float') {
-    const siblings = ALL_STUDIO_DOCK_IDS.filter(
-      (otherId) => otherId !== id && nextItems[otherId].dock === targetDock && nextItems[otherId].visible
-    ).sort((a, b) => (nextItems[a].order ?? 0) - (nextItems[b].order ?? 0));
+    const movedKind = STUDIO_DOCK_META_MAP[id].kind;
+    const isMovingToolbar = movedKind === 'toolbar';
+    const siblings = ALL_STUDIO_DOCK_IDS.filter((otherId) => {
+      if (otherId === id) return false;
+      const other = nextItems[otherId];
+      if (!other || !other.visible || other.dock !== targetDock) return false;
+      if (isMovingToolbar) {
+        return STUDIO_DOCK_META_MAP[otherId].kind === 'toolbar';
+      }
+      return STUDIO_DOCK_META_MAP[otherId].kind !== 'toolbar' && !other.autoHide;
+    }).sort((a, b) => (nextItems[a].order ?? 0) - (nextItems[b].order ?? 0));
 
     const safeIdx =
       insertIndex !== undefined && Number.isFinite(insertIndex)

@@ -46,12 +46,12 @@ import {
   toggleActiveAccordionItem,
 } from '../src/engine/studioAccordions';
 
-test('studioDocking catalog defines 12 universal toolbars and 7 panels/palettes supporting all 4 sides', () => {
+test('studioDocking catalog defines 12 universal toolbars and 18 panels/palettes supporting all 4 sides', () => {
   const toolbars = STUDIO_DOCK_CATALOG.filter((m) => m.kind === 'toolbar');
   const panels = STUDIO_DOCK_CATALOG.filter((m) => m.kind !== 'toolbar');
   assert.equal(toolbars.length, 12);
-  assert.equal(panels.length, 7);
-  assert.equal(ALL_STUDIO_DOCK_IDS.length, 19);
+  assert.equal(panels.length, 18);
+  assert.equal(ALL_STUDIO_DOCK_IDS.length, 30);
 
   for (const id of ALL_STUDIO_DOCK_IDS) {
     const docks = STUDIO_DOCK_META_MAP[id].allowedDocks;
@@ -190,14 +190,17 @@ test('all CAD MASTER Studio UI components use custom SVG icons (zero lucide-reac
 test('studioDocking auto-hide separates pinned panels from edge tabs, ignores toolbars/float, clears on float, and persists', () => {
   let layout = createDefaultDockLayout('default');
   assert.ok(getPinnedItemsInDockZone(layout, 'right', ['panel', 'palette']).includes('panel_properties'));
-  assert.deepEqual(getAutoHideItemsInDockZone(layout, 'right'), []);
+  const baselineAutoHide = getAutoHideItemsInDockZone(layout, 'right');
+  assert.ok(!baselineAutoHide.includes('panel_properties'));
 
   // Toggle auto-hide on a docked panel
   layout = toggleDockAutoHide(layout, 'panel_properties');
   assert.equal(layout.items.panel_properties.autoHide, true);
   assert.equal(layout.items.panel_properties.collapsed, false);
   assert.ok(!getPinnedItemsInDockZone(layout, 'right', ['panel', 'palette']).includes('panel_properties'));
-  assert.deepEqual(getAutoHideItemsInDockZone(layout, 'right'), ['panel_properties']);
+  const afterToggle = getAutoHideItemsInDockZone(layout, 'right');
+  assert.ok(afterToggle.includes('panel_properties'));
+  assert.equal(afterToggle.length, baselineAutoHide.length + 1);
 
   // Toolbars ignore auto-hide
   const tbUnchanged = toggleDockAutoHide(layout, 'tb_standard');
@@ -224,13 +227,15 @@ test('studioDocking auto-hide separates pinned panels from edge tabs, ignores to
     saveStudioDockLayout(layout);
     const loaded = loadStudioDockLayout();
     assert.equal(loaded.items.panel_properties.autoHide, true);
-    assert.deepEqual(getAutoHideItemsInDockZone(loaded, 'right'), ['panel_properties']);
+    const loadedAutoHide = getAutoHideItemsInDockZone(loaded, 'right');
+    assert.ok(loadedAutoHide.includes('panel_properties'));
+    assert.equal(loadedAutoHide.length, baselineAutoHide.length + 1);
 
     // Pin back returns panel to pinned list
     const pinnedBack = toggleDockAutoHide(loaded, 'panel_properties');
     assert.equal(pinnedBack.items.panel_properties.autoHide, false);
     assert.ok(getPinnedItemsInDockZone(pinnedBack, 'right', ['panel', 'palette']).includes('panel_properties'));
-    assert.deepEqual(getAutoHideItemsInDockZone(pinnedBack, 'right'), []);
+    assert.deepEqual(getAutoHideItemsInDockZone(pinnedBack, 'right'), baselineAutoHide);
   } finally {
     (globalThis as { window?: unknown }).window = prevWindow;
   }
