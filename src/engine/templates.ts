@@ -583,7 +583,32 @@ export function createDefaultLayers(): Layer[] {
   ];
 }
 
+export const DEFAULT_LAYOUT_MARGINS_MM = {
+  left: 20,
+  top: 10,
+  right: 10,
+  bottom: 10,
+} as const;
+
+export const DEFAULT_A3_VIEWPORT_RECT = {
+  x: DEFAULT_LAYOUT_MARGINS_MM.left,
+  y: DEFAULT_LAYOUT_MARGINS_MM.top,
+  width: 420 - DEFAULT_LAYOUT_MARGINS_MM.left - DEFAULT_LAYOUT_MARGINS_MM.right,
+  height: 297 - DEFAULT_LAYOUT_MARGINS_MM.top - DEFAULT_LAYOUT_MARGINS_MM.bottom,
+} as const;
+
 export function createDefaultLayouts(drawingTitle = 'GROUND FLOOR BUILDING PLAN'): LayoutTab[] {
+  const defaultPageSetup = {
+    paperSize: 'A3' as const,
+    orientation: 'landscape' as const,
+    plotArea: 'layout' as const,
+    scaleMode: 'fit' as const,
+    customScale: 1,
+    colorMode: 'color' as const,
+    useLineweights: true,
+    margins: { ...DEFAULT_LAYOUT_MARGINS_MM },
+  };
+
   return [
     {
       id: 'model',
@@ -609,6 +634,8 @@ export function createDefaultLayouts(drawingTitle = 'GROUND FLOOR BUILDING PLAN'
       isModel: false,
       paperSize: 'A3',
       orientation: 'landscape',
+      showTitleBlock: false,
+      pageSetup: { ...defaultPageSetup, margins: { ...DEFAULT_LAYOUT_MARGINS_MM } },
       titleBlock: {
         projectTitle: 'CAD MASTER ENGINEERING SUITE',
         drawingTitle,
@@ -622,12 +649,13 @@ export function createDefaultLayouts(drawingTitle = 'GROUND FLOOR BUILDING PLAN'
       viewports: [
         {
           id: 'vp_main_1',
-          x: 20,
-          y: 20,
-          width: 380,
-          height: 225,
+          x: DEFAULT_A3_VIEWPORT_RECT.x,
+          y: DEFAULT_A3_VIEWPORT_RECT.y,
+          width: DEFAULT_A3_VIEWPORT_RECT.width,
+          height: DEFAULT_A3_VIEWPORT_RECT.height,
           modelCenter: { x: 6000, y: 4000 },
           modelScale: 0.02,
+          showBorder: true,
         },
       ],
     },
@@ -635,14 +663,16 @@ export function createDefaultLayouts(drawingTitle = 'GROUND FLOOR BUILDING PLAN'
       id: 'layout2',
       name: 'Layout2',
       isModel: false,
-      paperSize: 'A4',
-      orientation: 'portrait',
+      paperSize: 'A3',
+      orientation: 'landscape',
+      showTitleBlock: false,
+      pageSetup: { ...defaultPageSetup, margins: { ...DEFAULT_LAYOUT_MARGINS_MM } },
       titleBlock: {
         projectTitle: 'CAD MASTER ENGINEERING SUITE',
         drawingTitle: `${drawingTitle} — DETAIL`,
         drawingNo: 'A-102',
         revision: 'R0',
-        scaleLabel: '1:25 @ A4',
+        scaleLabel: '1:50 @ A3',
         drawnBy: 'CAD MASTER',
         checkedBy: 'CHIEF ENG.',
         date: '2026-11-30',
@@ -650,12 +680,13 @@ export function createDefaultLayouts(drawingTitle = 'GROUND FLOOR BUILDING PLAN'
       viewports: [
         {
           id: 'vp_detail_1',
-          x: 15,
-          y: 18,
-          width: 180,
-          height: 215,
-          modelCenter: { x: 3000, y: 5500 },
-          modelScale: 0.025,
+          x: DEFAULT_A3_VIEWPORT_RECT.x,
+          y: DEFAULT_A3_VIEWPORT_RECT.y,
+          width: DEFAULT_A3_VIEWPORT_RECT.width,
+          height: DEFAULT_A3_VIEWPORT_RECT.height,
+          modelCenter: { x: 6000, y: 4000 },
+          modelScale: 0.02,
+          showBorder: true,
         },
       ],
     },

@@ -183,7 +183,7 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
       bodyClassName="p-3.5 text-xs space-y-3"
     >
       {/* Top Action Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#252d3a]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#1b3456]">
         <div className="flex items-center gap-1">
           {(
             [
@@ -199,7 +199,7 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
               className={`px-2.5 py-1 rounded text-[11px] font-medium whitespace-nowrap transition-colors ${
                 activeTab === t.id
                   ? 'bg-[#38bdf8]/20 text-[#7dd3fc] border border-[#38bdf8]/60'
-                  : 'bg-[#171c24] text-[#94a3b8] border border-[#2c3442] hover:text-white'
+                  : 'bg-[#0a1728] text-[#94a3b8] border border-[#1b3456] hover:text-white'
               }`}
             >
               {t.label}
@@ -211,7 +211,7 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
           <button
             type="button"
             onClick={handleAutoConstrain}
-            className="px-2.5 py-1 rounded bg-[#182230] hover:bg-[#223146] border border-[#334155] text-[#7dd3fc] flex items-center gap-1 whitespace-nowrap"
+            className="px-2.5 py-1 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[#7dd3fc] flex items-center gap-1 whitespace-nowrap"
           >
             <Sparkles size={12} /> Auto-Constrain
           </button>
@@ -228,13 +228,13 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
       {/* Tab 1: User Variables */}
       {activeTab === 'params' && (
         <div className="space-y-3">
-          <div className="grid grid-cols-[1.2fr_1.4fr_1.4fr_auto] gap-1.5 bg-[#12161d] border border-[#28313f] rounded p-2 items-center">
+          <div className="grid grid-cols-[1.2fr_1.4fr_1.4fr_auto] gap-1.5 bg-[#071120] border border-[#1b3456] rounded p-2 items-center">
             <input
               type="text"
               placeholder="Name (e.g. Width)"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              className="bg-[#0d1016] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+              className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white"
             />
             <div className="relative">
               <input
@@ -242,7 +242,7 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
                 placeholder="Formula (e.g. 2400 or Span/2)"
                 value={newExpr}
                 onChange={(e) => setNewExpr(e.target.value)}
-                className="w-full bg-[#0d1016] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-[#7dd3fc]"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-[#7dd3fc]"
               />
               {exprPreview && (
                 <span
@@ -259,7 +259,7 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
               placeholder="Description (optional)"
               value={newComment}
               onChange={(e) => setNewComment(e.target.value)}
-              className="bg-[#0d1016] border border-[#333c4d] rounded px-2 py-1 text-[#cbd5e1]"
+              className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-[#cbd5e1]"
             />
             <button
               type="button"
@@ -270,15 +270,15 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
             </button>
           </div>
 
-          <div className="max-h-64 overflow-y-auto cad-scroll border border-[#252d3a] rounded bg-[#0e1116]">
+          <div className="max-h-64 overflow-y-auto cad-scroll border border-[#1b3456] rounded bg-[#071120]">
             <table className="w-full border-collapse text-left text-[11px]">
-              <thead className="bg-[#151a23] text-[#94a3b8] sticky top-0">
+              <thead className="bg-[#081323] text-[#94a3b8] sticky top-0">
                 <tr>
-                  <th className="px-2.5 py-1.5 border-b border-[#252d3a]">Variable Name</th>
-                  <th className="px-2.5 py-1.5 border-b border-[#252d3a]">Expression</th>
-                  <th className="px-2.5 py-1.5 border-b border-[#252d3a] text-right">Value</th>
-                  <th className="px-2.5 py-1.5 border-b border-[#252d3a]">Comment</th>
-                  <th className="px-2 py-1.5 border-b border-[#252d3a] w-8"></th>
+                  <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Variable Name</th>
+                  <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Expression</th>
+                  <th className="px-2.5 py-1.5 border-b border-[#1b3456] text-right">Value</th>
+                  <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Comment</th>
+                  <th className="px-2 py-1.5 border-b border-[#1b3456] w-8"></th>
                 </tr>
               </thead>
               <tbody>
@@ -290,7 +290,7 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
                   </tr>
                 ) : (
                   params.map((p) => (
-                    <tr key={p.id} className="border-b border-[#1d2430] hover:bg-[#151b24]">
+                    <tr key={p.id} className="border-b border-[#132844] hover:bg-[#0a1728]">
                       <td className="px-2.5 py-1.5 font-mono-cad text-[#38bdf8] font-semibold">
                         {p.name}
                       </td>
@@ -308,7 +308,7 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
                               handleUpdateParamExpr(p, (e.target as HTMLInputElement).value.trim());
                             }
                           }}
-                          className="w-full bg-[#11151d] border border-[#2c3442] focus:border-[#38bdf8] rounded px-1.5 py-0.5 font-mono-cad text-white"
+                          className="w-full bg-[#071120] border border-[#1b3456] focus:border-[#38bdf8] rounded px-1.5 py-0.5 font-mono-cad text-white"
                         />
                       </td>
                       <td className="px-2.5 py-1.5 text-right font-mono-cad tabular-nums text-[#34d399]">
@@ -338,16 +338,16 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
 
       {/* Tab 2: Dimensional Constraints */}
       {activeTab === 'dimcons' && (
-        <div className="max-h-72 overflow-y-auto cad-scroll border border-[#252d3a] rounded bg-[#0e1116]">
+        <div className="max-h-72 overflow-y-auto cad-scroll border border-[#1b3456] rounded bg-[#071120]">
           <table className="w-full border-collapse text-left text-[11px]">
-            <thead className="bg-[#151a23] text-[#94a3b8] sticky top-0">
+            <thead className="bg-[#081323] text-[#94a3b8] sticky top-0">
               <tr>
-                <th className="px-2.5 py-1.5 border-b border-[#252d3a]">Constraint</th>
-                <th className="px-2.5 py-1.5 border-b border-[#252d3a]">Type</th>
-                <th className="px-2.5 py-1.5 border-b border-[#252d3a]">Formula / Value</th>
-                <th className="px-2.5 py-1.5 border-b border-[#252d3a] text-right">Solved</th>
-                <th className="px-2.5 py-1.5 border-b border-[#252d3a]">Target</th>
-                <th className="px-2 py-1.5 border-b border-[#252d3a] w-8"></th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Constraint</th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Type</th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Formula / Value</th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456] text-right">Solved</th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Target</th>
+                <th className="px-2 py-1.5 border-b border-[#1b3456] w-8"></th>
               </tr>
             </thead>
             <tbody>
@@ -359,7 +359,7 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
                 </tr>
               ) : (
                 dimCons.map((dc) => (
-                  <tr key={dc.id} className="border-b border-[#1d2430] hover:bg-[#151b24]">
+                  <tr key={dc.id} className="border-b border-[#132844] hover:bg-[#0a1728]">
                     <td className="px-2.5 py-1.5 font-mono-cad text-[#38bdf8] font-semibold">
                       <Lock size={10} className="inline mr-1 text-[#fbbf24]" />
                       {dc.name}
@@ -375,7 +375,7 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
                             handleUpdateDimConExpr(dc, (e.target as HTMLInputElement).value.trim());
                           }
                         }}
-                        className="w-full bg-[#11151d] border border-[#2c3442] focus:border-[#38bdf8] rounded px-1.5 py-0.5 font-mono-cad text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] focus:border-[#38bdf8] rounded px-1.5 py-0.5 font-mono-cad text-white"
                       />
                     </td>
                     <td className="px-2.5 py-1.5 text-right font-mono-cad tabular-nums text-[#34d399]">
@@ -403,14 +403,14 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
 
       {/* Tab 3: Geometric Constraints */}
       {activeTab === 'geomcons' && (
-        <div className="max-h-72 overflow-y-auto cad-scroll border border-[#252d3a] rounded bg-[#0e1116]">
+        <div className="max-h-72 overflow-y-auto cad-scroll border border-[#1b3456] rounded bg-[#071120]">
           <table className="w-full border-collapse text-left text-[11px]">
-            <thead className="bg-[#151a23] text-[#94a3b8] sticky top-0">
+            <thead className="bg-[#081323] text-[#94a3b8] sticky top-0">
               <tr>
-                <th className="px-2.5 py-1.5 border-b border-[#252d3a]">Rule</th>
-                <th className="px-2.5 py-1.5 border-b border-[#252d3a]">Entities</th>
-                <th className="px-2.5 py-1.5 border-b border-[#252d3a]">Status</th>
-                <th className="px-2 py-1.5 border-b border-[#252d3a] w-8"></th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Rule</th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Entities</th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Status</th>
+                <th className="px-2 py-1.5 border-b border-[#1b3456] w-8"></th>
               </tr>
             </thead>
             <tbody>
@@ -422,7 +422,7 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
                 </tr>
               ) : (
                 geomCons.map((gc) => (
-                  <tr key={gc.id} className="border-b border-[#1d2430] hover:bg-[#151b24]">
+                  <tr key={gc.id} className="border-b border-[#132844] hover:bg-[#0a1728]">
                     <td className="px-2.5 py-1.5 font-mono-cad uppercase text-[#7dd3fc] font-semibold">
                       {gc.type}
                     </td>
@@ -434,7 +434,7 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
                         className={`px-2 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 ${
                           gc.active
                             ? 'bg-[#10b981]/20 text-[#34d399]'
-                            : 'bg-[#334155]/40 text-[#94a3b8]'
+                            : 'bg-[#132844]/40 text-[#94a3b8]'
                         }`}
                       >
                         <Check size={10} /> {gc.active ? 'Active' : 'Suppressed'}
@@ -461,7 +461,7 @@ export const ParametersModal: React.FC<ParametersModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="px-4 py-1.5 rounded bg-[#2a313e] hover:bg-[#374152] text-white"
+          className="px-4 py-1.5 rounded bg-[#132844] hover:bg-[#132844] text-white"
         >
           Close
         </button>

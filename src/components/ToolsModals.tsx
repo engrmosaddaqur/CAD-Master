@@ -233,7 +233,7 @@ const SpellCheckModal: React.FC<ToolsModalRouterProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#071120] border border-[#1b3456] rounded p-2.5">
           <div className="flex items-center gap-2">
             <span className="text-[#94a3b8]">Where to check:</span>
             <select
@@ -242,7 +242,7 @@ const SpellCheckModal: React.FC<ToolsModalRouterProps> = ({
                 setScope(e.target.value as 'all' | 'selection');
                 setActiveIdx(0);
               }}
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+              className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
             >
               <option value="all">Entire active space ({getSpaceEnts(doc).length} objects)</option>
               <option value="selection" disabled={selectedIds.size === 0}>
@@ -256,14 +256,14 @@ const SpellCheckModal: React.FC<ToolsModalRouterProps> = ({
         </div>
 
         {issues.length === 0 ? (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-6 text-center space-y-2">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-6 text-center space-y-2">
             <CheckCircle2 size={24} className="mx-auto text-emerald-400" />
             <div className="text-white font-semibold">Spelling Check Complete</div>
             <div className="text-[#94a3b8]">No spelling issues detected in the checked annotations.</div>
           </div>
         ) : current ? (
           <div className="grid grid-cols-1 md:grid-cols-[1fr_200px] gap-3">
-            <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-2.5">
+            <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[#94a3b8]">
                   Not in dictionary ({safeIdx + 1}/{issues.length}) — {current.locationLabel}
@@ -271,12 +271,12 @@ const SpellCheckModal: React.FC<ToolsModalRouterProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectIds(new Set([current.entityId]))}
-                  className="px-2 py-0.5 rounded bg-[#1b2433] hover:bg-[#243044] text-[#7dd3fc] text-[10.5px]"
+                  className="px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] text-[#7dd3fc] text-[10.5px]"
                 >
                   Select Object
                 </button>
               </div>
-              <div className="bg-[#0e1116] border border-[#2a3240] rounded p-2">
+              <div className="bg-[#071120] border border-[#1b3456] rounded p-2">
                 <div className="text-amber-300 font-semibold text-sm">{current.word}</div>
                 <div className="text-[#94a3b8] text-[11px] mt-1 truncate">Context: {current.context}</div>
               </div>
@@ -287,13 +287,13 @@ const SpellCheckModal: React.FC<ToolsModalRouterProps> = ({
                   type="text"
                   value={suggestionValue}
                   onChange={(e) => setCustomFix(e.target.value)}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-1.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2.5 py-1.5 text-white"
                 />
               </label>
 
               <div className="space-y-1">
                 <span className="text-[#94a3b8]">Suggestions:</span>
-                <div className="max-h-28 overflow-y-auto cad-scroll bg-[#0e1116] border border-[#2a3240] rounded p-1.5 space-y-1">
+                <div className="max-h-28 overflow-y-auto cad-scroll bg-[#071120] border border-[#1b3456] rounded p-1.5 space-y-1">
                   {current.suggestions.length === 0 ? (
                     <div className="text-[#64748b] px-1 py-1">No automatic suggestions — enter correction above.</div>
                   ) : (
@@ -305,7 +305,7 @@ const SpellCheckModal: React.FC<ToolsModalRouterProps> = ({
                         className={`w-full text-left px-2 py-1 rounded ${
                           suggestionValue.toLowerCase() === sug.toLowerCase()
                             ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/50'
-                            : 'hover:bg-[#1a2230] text-[#cbd5e1]'
+                            : 'hover:bg-[#0a1728] text-[#cbd5e1]'
                         }`}
                       >
                         {sug}
@@ -339,7 +339,7 @@ const SpellCheckModal: React.FC<ToolsModalRouterProps> = ({
                   setCustomFix('');
                   setActiveIdx((i) => (i + 1 < issues.length ? i + 1 : 0));
                 }}
-                className="px-3 py-1.5 rounded bg-[#1e2634] hover:bg-[#2a3447] text-[#e2e8f0]"
+                className="px-3 py-1.5 rounded bg-[#0e2036] hover:bg-[#132844] text-[#e2e8f0]"
               >
                 Ignore Once
               </button>
@@ -349,7 +349,7 @@ const SpellCheckModal: React.FC<ToolsModalRouterProps> = ({
                   setIgnoreWords((prev) => [...prev, current.word]);
                   setCustomFix('');
                 }}
-                className="px-3 py-1.5 rounded bg-[#1e2634] hover:bg-[#2a3447] text-[#e2e8f0]"
+                className="px-3 py-1.5 rounded bg-[#0e2036] hover:bg-[#132844] text-[#e2e8f0]"
               >
                 Ignore All
               </button>
@@ -360,7 +360,7 @@ const SpellCheckModal: React.FC<ToolsModalRouterProps> = ({
                   setCustomFix('');
                   onNotify(`Added "${current.word}" to session dictionary.`, 'success');
                 }}
-                className="px-3 py-1.5 rounded bg-[#16202c] border border-[#2a3240] hover:border-[#475569] text-[#cbd5e1]"
+                className="px-3 py-1.5 rounded bg-[#0a1728] border border-[#1b3456] hover:border-[#2c5286] text-[#cbd5e1]"
               >
                 Add to Dictionary
               </button>
@@ -369,7 +369,7 @@ const SpellCheckModal: React.FC<ToolsModalRouterProps> = ({
         ) : null}
 
         <div className="flex justify-end">
-          <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">
+          <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">
             Close
           </button>
         </div>
@@ -432,7 +432,7 @@ const InquiryHubModal: React.FC<ToolsModalRouterProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap gap-1 border-b border-[#2a3240] pb-2">
+        <div className="flex flex-wrap gap-1 border-b border-[#1b3456] pb-2">
           {(
             [
               ['list', `LIST (${targetEnts.length})`],
@@ -447,7 +447,7 @@ const InquiryHubModal: React.FC<ToolsModalRouterProps> = ({
               type="button"
               onClick={() => setTab(id)}
               className={`px-3 py-1 rounded text-[11px] font-medium whitespace-nowrap ${
-                tab === id ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#12161c] text-[#94a3b8] hover:text-white'
+                tab === id ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#071120] text-[#94a3b8] hover:text-white'
               }`}
             >
               {label}
@@ -458,12 +458,12 @@ const InquiryHubModal: React.FC<ToolsModalRouterProps> = ({
         {tab === 'list' && (
           <div className="max-h-80 overflow-y-auto cad-scroll space-y-2">
             {listItems.length === 0 ? (
-              <div className="p-6 text-center text-[#94a3b8] bg-[#12161c] border border-[#2a3240] rounded">
+              <div className="p-6 text-center text-[#94a3b8] bg-[#071120] border border-[#1b3456] rounded">
                 No entities in current space.
               </div>
             ) : (
               listItems.map((item) => (
-                <div key={item.id} className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 space-y-1.5">
+                <div key={item.id} className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-1.5">
                   <div className="flex items-center justify-between text-white font-semibold">
                     <span>{item.type.toUpperCase()}</span>
                     <span className="text-[11px] text-[#7dd3fc] font-normal">
@@ -472,7 +472,7 @@ const InquiryHubModal: React.FC<ToolsModalRouterProps> = ({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 text-[11px]">
                     {item.details.map((d, i) => (
-                      <div key={i} className="flex justify-between gap-2 border-b border-[#1c222e] py-0.5">
+                      <div key={i} className="flex justify-between gap-2 border-b border-[#132844] py-0.5">
                         <span className="text-[#94a3b8]">{d.label}</span>
                         <span className="font-mono-cad text-[#e2e8f0] tabular-nums truncate">{d.value}</span>
                       </div>
@@ -485,7 +485,7 @@ const InquiryHubModal: React.FC<ToolsModalRouterProps> = ({
         )}
 
         {tab === 'massprop' && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-2">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-2">
             <div className="text-[#94a3b8]">
               Calculated across {massProps.regionCount} closed regions/shapes ({selectedIds.size > 0 ? 'Selection' : 'Entire Space'}).
             </div>
@@ -500,7 +500,7 @@ const InquiryHubModal: React.FC<ToolsModalRouterProps> = ({
                 ['Moment of Inertia Ix', `${massProps.momentIx.toExponential(3)}`],
                 ['Moment of Inertia Iy', `${massProps.momentIy.toExponential(3)}`],
               ].map(([lbl, val]) => (
-                <div key={lbl} className="bg-[#0e1116] border border-[#242c3a] rounded px-2.5 py-2 flex justify-between gap-2">
+                <div key={lbl} className="bg-[#071120] border border-[#1b3456] rounded px-2.5 py-2 flex justify-between gap-2">
                   <span className="text-[#94a3b8]">{lbl}</span>
                   <span className="font-mono-cad text-white tabular-nums">{val}</span>
                 </div>
@@ -510,7 +510,7 @@ const InquiryHubModal: React.FC<ToolsModalRouterProps> = ({
         )}
 
         {tab === 'time' && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-2">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-2">
             {[
               ['Current Local Time', new Date().toLocaleString()],
               ['Drawing Created', new Date(doc.metadata.createdAt).toLocaleString()],
@@ -518,7 +518,7 @@ const InquiryHubModal: React.FC<ToolsModalRouterProps> = ({
               ['Current Session Duration', `${elapsedMin} minute(s)`],
               ['Drawing Geometry Extents', bbox ? `(${bbox.minX.toFixed(1)}, ${bbox.minY.toFixed(1)}) to (${bbox.maxX.toFixed(1)}, ${bbox.maxY.toFixed(1)})` : 'Empty'],
             ].map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-2 border-b border-[#1f2633] py-1.5">
+              <div key={k} className="flex justify-between gap-2 border-b border-[#1b3456] py-1.5">
                 <span className="text-[#94a3b8]">{k}</span>
                 <span className="font-mono-cad text-white tabular-nums">{v}</span>
               </div>
@@ -527,9 +527,9 @@ const InquiryHubModal: React.FC<ToolsModalRouterProps> = ({
         )}
 
         {tab === 'status' && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-1.5">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-1.5">
             {statusLines.map((row) => (
-              <div key={row.label} className="flex flex-wrap justify-between gap-2 border-b border-[#1f2633] py-1.5">
+              <div key={row.label} className="flex flex-wrap justify-between gap-2 border-b border-[#1b3456] py-1.5">
                 <span className="text-[#94a3b8]">{row.label}</span>
                 <span className="font-mono-cad text-[#e2e8f0] tabular-nums">{row.value}</span>
               </div>
@@ -544,9 +544,9 @@ const InquiryHubModal: React.FC<ToolsModalRouterProps> = ({
               placeholder="Search system variable (e.g. LTSCALE, PICKFIRST, IMAGEFRAME, POLARANG)..."
               value={varQuery}
               onChange={(e) => setVarQuery(e.target.value)}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-1.5 text-white"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2.5 py-1.5 text-white"
             />
-            <div className="max-h-64 overflow-y-auto cad-scroll bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531]">
+            <div className="max-h-64 overflow-y-auto cad-scroll bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456]">
               {filteredVars.map((spec) => {
                 const curVal = spec.read(doc);
                 const isEditing = editingVar === spec.name;
@@ -563,7 +563,7 @@ const InquiryHubModal: React.FC<ToolsModalRouterProps> = ({
                             type="text"
                             value={editingVal}
                             onChange={(e) => setEditingVal(e.target.value)}
-                            className="w-24 bg-[#0e1116] border border-[#38bdf8] rounded px-1.5 py-0.5 font-mono-cad text-white"
+                            className="w-24 bg-[#071120] border border-[#38bdf8] rounded px-1.5 py-0.5 font-mono-cad text-white"
                           />
                           <button
                             type="button"
@@ -579,7 +579,7 @@ const InquiryHubModal: React.FC<ToolsModalRouterProps> = ({
                         </>
                       ) : (
                         <>
-                          <span className="font-mono-cad text-white bg-[#0e1116] border border-[#2a3240] rounded px-2 py-0.5 tabular-nums">
+                          <span className="font-mono-cad text-white bg-[#071120] border border-[#1b3456] rounded px-2 py-0.5 tabular-nums">
                             {curVal}
                           </span>
                           <button
@@ -588,7 +588,7 @@ const InquiryHubModal: React.FC<ToolsModalRouterProps> = ({
                               setEditingVar(spec.name);
                               setEditingVal(curVal);
                             }}
-                            className="px-2 py-0.5 rounded bg-[#1e2634] hover:bg-[#2a3447] text-[#cbd5e1]"
+                            className="px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1]"
                           >
                             Edit
                           </button>
@@ -662,7 +662,7 @@ const QuickCalcModal: React.FC<ToolsModalRouterProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 space-y-2">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-2">
           <div className="flex gap-1.5">
             <input
               type="text"
@@ -672,7 +672,7 @@ const QuickCalcModal: React.FC<ToolsModalRouterProps> = ({
                 if (e.key === 'Enter') commitEval();
               }}
               placeholder="Enter expression (e.g. hypot(3000, 4000))"
-              className="flex-1 bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-1.5 text-white font-mono-cad"
+              className="flex-1 bg-[#071120] border border-[#1b3456] rounded px-2.5 py-1.5 text-white font-mono-cad"
             />
             <button
               type="button"
@@ -697,7 +697,7 @@ const QuickCalcModal: React.FC<ToolsModalRouterProps> = ({
                   else void navigator.clipboard?.writeText(s);
                   onNotify(`Copied ${s} to clipboard / command prompt.`, 'success');
                 }}
-                className="px-2 py-0.5 rounded bg-[#1b2433] hover:bg-[#243044] text-[#cbd5e1] flex items-center gap-1"
+                className="px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] flex items-center gap-1"
               >
                 <ClipboardCopy size={11} /> Use Value
               </button>
@@ -712,7 +712,7 @@ const QuickCalcModal: React.FC<ToolsModalRouterProps> = ({
                   if (k === 'C') setExpr('');
                   else setExpr((prev) => prev + k);
                 }}
-                className="py-1.5 rounded bg-[#0e1116] hover:bg-[#1e2634] border border-[#2a3240] font-mono-cad text-[#e2e8f0]"
+                className="py-1.5 rounded bg-[#071120] hover:bg-[#0e2036] border border-[#1b3456] font-mono-cad text-[#e2e8f0]"
               >
                 {k}
               </button>
@@ -720,7 +720,7 @@ const QuickCalcModal: React.FC<ToolsModalRouterProps> = ({
           </div>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 space-y-2">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-2">
           <div className="font-semibold text-[#94a3b8] flex items-center gap-1.5">
             <Calculator size={12} /> Units Conversion (SI & FPS)
           </div>
@@ -729,12 +729,12 @@ const QuickCalcModal: React.FC<ToolsModalRouterProps> = ({
               type="number"
               value={convVal}
               onChange={(e) => setConvVal(e.target.value)}
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
+              className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
             />
             <select
               value={fromUnit}
               onChange={(e) => setFromUnit(e.target.value as UnitName)}
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+              className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
             >
               {UNIT_LIST.filter((u) => u.id !== 'unitless').map((u) => (
                 <option key={u.id} value={u.id}>{u.name} ({u.shortLabel})</option>
@@ -743,7 +743,7 @@ const QuickCalcModal: React.FC<ToolsModalRouterProps> = ({
             <select
               value={toUnit}
               onChange={(e) => setToUnit(e.target.value as UnitName)}
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+              className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
             >
               {UNIT_LIST.filter((u) => u.id !== 'unitless').map((u) => (
                 <option key={u.id} value={u.id}>{u.name} ({u.shortLabel})</option>
@@ -756,7 +756,7 @@ const QuickCalcModal: React.FC<ToolsModalRouterProps> = ({
         </div>
 
         {history.length > 0 && (
-          <div className="max-h-24 overflow-y-auto cad-scroll bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-1">
+          <div className="max-h-24 overflow-y-auto cad-scroll bg-[#071120] border border-[#1b3456] rounded p-2 space-y-1">
             {history.map((h, i) => (
               <div key={i} className="flex justify-between font-mono-cad text-[11px]">
                 <span className="text-[#94a3b8] truncate">{h.expr}</span>
@@ -829,11 +829,11 @@ const DataExtractionModal: React.FC<ToolsModalRouterProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2 bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+        <div className="flex flex-wrap items-center gap-2 bg-[#071120] border border-[#1b3456] rounded p-2.5">
           <select
             value={scope}
             onChange={(e) => setScope(e.target.value as 'all' | 'selection')}
-            className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+            className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
           >
             <option value="all">Include entire current space</option>
             <option value="selection" disabled={selectedIds.size === 0}>
@@ -853,23 +853,23 @@ const DataExtractionModal: React.FC<ToolsModalRouterProps> = ({
             placeholder="Filter rows..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="ml-auto bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+            className="ml-auto bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
           />
         </div>
 
-        <div className="max-h-64 overflow-auto cad-scroll bg-[#12161c] border border-[#2a3240] rounded">
+        <div className="max-h-64 overflow-auto cad-scroll bg-[#071120] border border-[#1b3456] rounded">
           <table className="w-full text-left border-collapse text-[11px]">
-            <thead className="bg-[#161c26] text-[#94a3b8] sticky top-0">
+            <thead className="bg-[#0a1728] text-[#94a3b8] sticky top-0">
               <tr>
-                <th className="px-2.5 py-1.5 border-b border-[#2a3240]">Qty</th>
-                <th className="px-2.5 py-1.5 border-b border-[#2a3240]">Type</th>
-                <th className="px-2.5 py-1.5 border-b border-[#2a3240]">Name / Text</th>
-                <th className="px-2.5 py-1.5 border-b border-[#2a3240]">Layer</th>
-                <th className="px-2.5 py-1.5 border-b border-[#2a3240] text-right">Length</th>
-                <th className="px-2.5 py-1.5 border-b border-[#2a3240] text-right">Area</th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Qty</th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Type</th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Name / Text</th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456]">Layer</th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456] text-right">Length</th>
+                <th className="px-2.5 py-1.5 border-b border-[#1b3456] text-right">Area</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1d2430] font-mono-cad tabular-nums">
+            <tbody className="divide-y divide-[#132844] font-mono-cad tabular-nums">
               {rows.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="p-5 text-center text-[#64748b] font-sans">
@@ -878,7 +878,7 @@ const DataExtractionModal: React.FC<ToolsModalRouterProps> = ({
                 </tr>
               ) : (
                 rows.map((r) => (
-                  <tr key={r.groupKey} className="hover:bg-[#19212e]">
+                  <tr key={r.groupKey} className="hover:bg-[#0a1728]">
                     <td className="px-2.5 py-1.5 text-[#38bdf8]">{r.count}</td>
                     <td className="px-2.5 py-1.5 text-white">{r.entityType}</td>
                     <td className="px-2.5 py-1.5 text-[#cbd5e1] max-w-[180px] truncate">{r.nameOrText}</td>
@@ -986,14 +986,14 @@ const DataLinkModal: React.FC<ToolsModalRouterProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 space-y-2">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Data link name"
-              className="flex-1 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+              className="flex-1 bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
             />
             <input
               ref={fileRef}
@@ -1011,7 +1011,7 @@ const DataLinkModal: React.FC<ToolsModalRouterProps> = ({
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="px-2.5 py-1 rounded bg-[#1b2433] hover:bg-[#243044] text-[#cbd5e1] flex items-center gap-1"
+              className="px-2.5 py-1 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] flex items-center gap-1"
             >
               <Upload size={12} /> Load .CSV/.TSV
             </button>
@@ -1027,11 +1027,11 @@ const DataLinkModal: React.FC<ToolsModalRouterProps> = ({
             rows={4}
             value={csvText}
             onChange={(e) => setCsvText(e.target.value)}
-            className="w-full bg-[#0e1116] border border-[#333c4d] rounded p-2 font-mono-cad text-[11px] text-[#e2e8f0]"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded p-2 font-mono-cad text-[11px] text-[#e2e8f0]"
           />
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-44 overflow-y-auto cad-scroll">
+        <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456] max-h-44 overflow-y-auto cad-scroll">
           {links.length === 0 ? (
             <div className="p-4 text-center text-[#64748b]">No data links created in this drawing yet.</div>
           ) : (
@@ -1102,7 +1102,7 @@ const ActionRecorderModal: React.FC<ToolsModalRouterProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#12161c] border border-[#2a3240] rounded p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#071120] border border-[#1b3456] rounded p-3">
           <div>
             <div className="text-white font-semibold">
               {actionRecording ? `Recording Active (${recordedSteps.length} step(s))` : 'Recorder Ready'}
@@ -1126,7 +1126,7 @@ const ActionRecorderModal: React.FC<ToolsModalRouterProps> = ({
                   type="text"
                   value={macroName}
                   onChange={(e) => setMacroName(e.target.value)}
-                  className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white w-36"
+                  className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white w-36"
                 />
                 <button
                   type="button"
@@ -1140,7 +1140,7 @@ const ActionRecorderModal: React.FC<ToolsModalRouterProps> = ({
           </div>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-56 overflow-y-auto cad-scroll">
+        <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456] max-h-56 overflow-y-auto cad-scroll">
           {macros.length === 0 ? (
             <div className="p-5 text-center text-[#64748b]">No saved Action Macros yet. Click Start Recording and run CAD commands.</div>
           ) : (
@@ -1250,7 +1250,7 @@ const AppLoadModal: React.FC<ToolsModalRouterProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#071120] border border-[#1b3456] rounded p-2.5">
           <input
             ref={fileRef}
             type="file"
@@ -1277,7 +1277,7 @@ const AppLoadModal: React.FC<ToolsModalRouterProps> = ({
                 key={sr.name}
                 type="button"
                 onClick={() => addApp(sr.name, sr.kind, sr.code)}
-                className="px-2.5 py-1 rounded bg-[#1b2433] hover:bg-[#243044] text-[#cbd5e1]"
+                className="px-2.5 py-1 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1]"
               >
                 + Load {sr.name}
               </button>
@@ -1285,7 +1285,7 @@ const AppLoadModal: React.FC<ToolsModalRouterProps> = ({
           </div>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-56 overflow-y-auto cad-scroll">
+        <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456] max-h-56 overflow-y-auto cad-scroll">
           {apps.length === 0 ? (
             <div className="p-5 text-center text-[#64748b]">No external applications loaded yet.</div>
           ) : (
@@ -1377,7 +1377,7 @@ const ScriptRunnerModal: React.FC<ToolsModalRouterProps> = ({
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="px-3 py-1 rounded bg-[#1b2433] hover:bg-[#243044] text-[#cbd5e1] flex items-center gap-1.5"
+            className="px-3 py-1 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] flex items-center gap-1.5"
           >
             <Upload size={12} /> Open .SCR File...
           </button>
@@ -1388,11 +1388,11 @@ const ScriptRunnerModal: React.FC<ToolsModalRouterProps> = ({
           rows={9}
           value={scriptText}
           onChange={(e) => setScriptText(e.target.value)}
-          className="w-full bg-[#0e1116] border border-[#333c4d] rounded p-2.5 font-mono-cad text-[#e2e8f0]"
+          className="w-full bg-[#071120] border border-[#1b3456] rounded p-2.5 font-mono-cad text-[#e2e8f0]"
         />
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">
             Cancel
           </button>
           <button
@@ -1444,7 +1444,7 @@ const MacroIdeModal: React.FC<ToolsModalRouterProps> = ({
             type="text"
             value={macroTitle}
             onChange={(e) => setMacroTitle(e.target.value)}
-            className="flex-1 bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-1.5 text-white"
+            className="flex-1 bg-[#071120] border border-[#1b3456] rounded px-2.5 py-1.5 text-white"
             placeholder="Macro name"
           />
           <button
@@ -1468,7 +1468,7 @@ const MacroIdeModal: React.FC<ToolsModalRouterProps> = ({
               );
               onNotify(`Saved macro "${macroTitle}".`, 'success');
             }}
-            className="px-3 py-1.5 rounded bg-[#1b2433] hover:bg-[#243044] text-[#7dd3fc]"
+            className="px-3 py-1.5 rounded bg-[#0e2036] hover:bg-[#132844] text-[#7dd3fc]"
           >
             Save Macro
           </button>
@@ -1485,11 +1485,11 @@ const MacroIdeModal: React.FC<ToolsModalRouterProps> = ({
           rows={7}
           value={macroBody}
           onChange={(e) => setMacroBody(e.target.value)}
-          className="w-full bg-[#0e1116] border border-[#333c4d] rounded p-2.5 font-mono-cad text-[#e2e8f0]"
+          className="w-full bg-[#071120] border border-[#1b3456] rounded p-2.5 font-mono-cad text-[#e2e8f0]"
         />
 
         {macros.length > 0 && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-32 overflow-y-auto cad-scroll">
+          <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456] max-h-32 overflow-y-auto cad-scroll">
             {macros.map((m) => (
               <div key={m.id} className="px-2.5 py-1.5 flex items-center justify-between gap-2">
                 <span className="text-white">{m.name}</span>
@@ -1500,7 +1500,7 @@ const MacroIdeModal: React.FC<ToolsModalRouterProps> = ({
                       setMacroTitle(m.name);
                       setMacroBody(m.code);
                     }}
-                    className="px-2 py-0.5 rounded bg-[#1b2433] text-[#cbd5e1]"
+                    className="px-2 py-0.5 rounded bg-[#0e2036] text-[#cbd5e1]"
                   >
                     Edit
                   </button>
@@ -1567,7 +1567,7 @@ const VisualLispModal: React.FC<ToolsModalRouterProps> = ({
           rows={7}
           value={code}
           onChange={(e) => setCode(e.target.value)}
-          className="w-full bg-[#0e1116] border border-[#333c4d] rounded p-2.5 font-mono-cad text-[#e2e8f0]"
+          className="w-full bg-[#071120] border border-[#1b3456] rounded p-2.5 font-mono-cad text-[#e2e8f0]"
         />
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] text-[#94a3b8]">
@@ -1582,7 +1582,7 @@ const VisualLispModal: React.FC<ToolsModalRouterProps> = ({
           </button>
         </div>
 
-        <div className="bg-[#0b0f14] border border-[#2a3240] rounded p-2.5 max-h-32 overflow-y-auto cad-scroll font-mono-cad text-[11px] space-y-0.5">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 max-h-32 overflow-y-auto cad-scroll font-mono-cad text-[11px] space-y-0.5">
           {output.length === 0 ? (
             <div className="text-[#64748b]">Console ready. Click Evaluate LISP to run.</div>
           ) : (
@@ -1664,7 +1664,7 @@ const UcsManagerModal: React.FC<ToolsModalRouterProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-white font-semibold flex items-center gap-1.5">
               <Compass size={13} className="text-[#38bdf8]" /> Current UCS: {doc.activeUcsName || 'World'}
@@ -1676,13 +1676,13 @@ const UcsManagerModal: React.FC<ToolsModalRouterProps> = ({
           <button
             type="button"
             onClick={() => activateUcs('World', { x: 0, y: 0 }, 0)}
-            className="px-3 py-1 rounded bg-[#1b2433] hover:bg-[#243044] text-[#7dd3fc]"
+            className="px-3 py-1 rounded bg-[#0e2036] hover:bg-[#132844] text-[#7dd3fc]"
           >
             Set Current: World (WCS)
           </button>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 space-y-2">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-2">
           <div className="text-[#94a3b8] font-semibold">Define / Save Named UCS</div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <input
@@ -1690,28 +1690,28 @@ const UcsManagerModal: React.FC<ToolsModalRouterProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="UCS Name"
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+              className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
             />
             <input
               type="number"
               value={ox}
               onChange={(e) => setOx(e.target.value)}
               placeholder="Origin X"
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
+              className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
             />
             <input
               type="number"
               value={oy}
               onChange={(e) => setOy(e.target.value)}
               placeholder="Origin Y"
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
+              className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
             />
             <input
               type="number"
               value={ang}
               onChange={(e) => setAng(e.target.value)}
               placeholder="Angle °"
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
+              className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
             />
           </div>
           <div className="flex justify-end">
@@ -1725,7 +1725,7 @@ const UcsManagerModal: React.FC<ToolsModalRouterProps> = ({
           </div>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-44 overflow-y-auto cad-scroll">
+        <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456] max-h-44 overflow-y-auto cad-scroll">
           <div className="px-3 py-2 flex items-center justify-between gap-2">
             <div>
               <div className="text-white font-semibold">World (WCS)</div>
@@ -1832,7 +1832,7 @@ const GeographicLocationModal: React.FC<ToolsModalRouterProps> = ({
               type="text"
               value={geo.locationLabel}
               onChange={(e) => setGeo({ ...geo, locationLabel: e.target.value })}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
             />
           </label>
           <label className="space-y-1">
@@ -1842,7 +1842,7 @@ const GeographicLocationModal: React.FC<ToolsModalRouterProps> = ({
               step="0.0001"
               value={geo.latitude}
               onChange={(e) => setGeo({ ...geo, latitude: Number(e.target.value) || 0 })}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
             />
           </label>
           <label className="space-y-1">
@@ -1852,7 +1852,7 @@ const GeographicLocationModal: React.FC<ToolsModalRouterProps> = ({
               step="0.0001"
               value={geo.longitude}
               onChange={(e) => setGeo({ ...geo, longitude: Number(e.target.value) || 0 })}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
             />
           </label>
           <label className="space-y-1">
@@ -1862,7 +1862,7 @@ const GeographicLocationModal: React.FC<ToolsModalRouterProps> = ({
               step="0.5"
               value={geo.elevation}
               onChange={(e) => setGeo({ ...geo, elevation: Number(e.target.value) || 0 })}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
             />
           </label>
           <label className="space-y-1">
@@ -1872,7 +1872,7 @@ const GeographicLocationModal: React.FC<ToolsModalRouterProps> = ({
               step="1"
               value={geo.northAngleDeg}
               onChange={(e) => setGeo({ ...geo, northAngleDeg: Number(e.target.value) || 0 })}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad tabular-nums"
             />
           </label>
           <label className="space-y-1 sm:col-span-2">
@@ -1880,7 +1880,7 @@ const GeographicLocationModal: React.FC<ToolsModalRouterProps> = ({
             <select
               value={geo.coordinateSystem}
               onChange={(e) => setGeo({ ...geo, coordinateSystem: e.target.value })}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
             >
               <option value="WGS84 (EPSG:4326)">WGS84 (EPSG:4326)</option>
               <option value="WGS84 / Pseudo-Mercator (EPSG:3857)">WGS84 / Pseudo-Mercator (EPSG:3857)</option>
@@ -1900,7 +1900,7 @@ const GeographicLocationModal: React.FC<ToolsModalRouterProps> = ({
             Remove Location
           </button>
           <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">
               Cancel
             </button>
             <button
@@ -1945,12 +1945,12 @@ const CadStandardsModal: React.FC<ToolsModalRouterProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="flex gap-1.5 border-b border-[#2a3240] pb-2">
+        <div className="flex gap-1.5 border-b border-[#1b3456] pb-2">
           <button
             type="button"
             onClick={() => setTab('check')}
             className={`px-3 py-1 rounded text-[11px] font-medium ${
-              tab === 'check' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#12161c] text-[#94a3b8]'
+              tab === 'check' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#071120] text-[#94a3b8]'
             }`}
           >
             Check Standards ({issues.length})
@@ -1959,7 +1959,7 @@ const CadStandardsModal: React.FC<ToolsModalRouterProps> = ({
             type="button"
             onClick={() => setTab('configure')}
             className={`px-3 py-1 rounded text-[11px] font-medium ${
-              tab === 'configure' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#12161c] text-[#94a3b8]'
+              tab === 'configure' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#071120] text-[#94a3b8]'
             }`}
           >
             Configure Standards...
@@ -1968,7 +1968,7 @@ const CadStandardsModal: React.FC<ToolsModalRouterProps> = ({
             type="button"
             onClick={() => setTab('translate')}
             className={`px-3 py-1 rounded text-[11px] font-medium ${
-              tab === 'translate' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#12161c] text-[#94a3b8]'
+              tab === 'translate' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#071120] text-[#94a3b8]'
             }`}
           >
             Layer Translator (LAYTRANS)
@@ -1977,7 +1977,7 @@ const CadStandardsModal: React.FC<ToolsModalRouterProps> = ({
 
         {tab === 'check' && (
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+            <div className="flex items-center justify-between bg-[#071120] border border-[#1b3456] rounded p-2.5">
               <span className="text-[#cbd5e1] flex items-center gap-1.5">
                 <ShieldCheck size={14} className={issues.length === 0 ? 'text-emerald-400' : 'text-amber-300'} />
                 {issues.length === 0
@@ -2003,7 +2003,7 @@ const CadStandardsModal: React.FC<ToolsModalRouterProps> = ({
                 </button>
               )}
             </div>
-            <div className="max-h-60 overflow-y-auto cad-scroll bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531]">
+            <div className="max-h-60 overflow-y-auto cad-scroll bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456]">
               {issues.map((iss) => (
                 <div key={iss.id} className="px-3 py-2 flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -2027,7 +2027,7 @@ const CadStandardsModal: React.FC<ToolsModalRouterProps> = ({
         )}
 
         {tab === 'configure' && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-2.5">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-2.5">
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
@@ -2083,7 +2083,7 @@ const CadStandardsModal: React.FC<ToolsModalRouterProps> = ({
                   type="text"
                   value={reqLayersText}
                   onChange={(e) => setReqLayersText(e.target.value)}
-                  className="flex-1 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  className="flex-1 bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                 />
                 <button
                   type="button"
@@ -2112,7 +2112,7 @@ const CadStandardsModal: React.FC<ToolsModalRouterProps> = ({
 
         {tab === 'translate' && (
           <div className="space-y-2.5">
-            <div className="max-h-60 overflow-y-auto cad-scroll bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531]">
+            <div className="max-h-60 overflow-y-auto cad-scroll bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456]">
               {doc.layers.map((srcLayer) => (
                 <div key={srcLayer.id} className="px-3 py-2 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -2122,7 +2122,7 @@ const CadStandardsModal: React.FC<ToolsModalRouterProps> = ({
                   <select
                     value={mapping[srcLayer.id] || srcLayer.id}
                     onChange={(e) => setMapping((prev) => ({ ...prev, [srcLayer.id]: e.target.value }))}
-                    className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                    className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                   >
                     {doc.layers.map((tgt) => (
                       <option key={tgt.id} value={tgt.id}>
@@ -2260,7 +2260,7 @@ const LayoutWizardModal: React.FC<ToolsModalRouterProps> = ({
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
             />
           </label>
           <label className="space-y-1">
@@ -2269,7 +2269,7 @@ const LayoutWizardModal: React.FC<ToolsModalRouterProps> = ({
               type="text"
               value={drawingTitle}
               onChange={(e) => setDrawingTitle(e.target.value)}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
             />
           </label>
           <label className="space-y-1">
@@ -2277,7 +2277,7 @@ const LayoutWizardModal: React.FC<ToolsModalRouterProps> = ({
             <select
               value={paperSize}
               onChange={(e) => setPaperSize(e.target.value as PaperSizeName)}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
             >
               {Object.keys(PAPER_DIMENSIONS_MM).map((sz) => (
                 <option key={sz} value={sz}>{sz}</option>
@@ -2289,7 +2289,7 @@ const LayoutWizardModal: React.FC<ToolsModalRouterProps> = ({
             <select
               value={orientation}
               onChange={(e) => setOrientation(e.target.value as 'landscape' | 'portrait')}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
             >
               <option value="landscape">Landscape</option>
               <option value="portrait">Portrait</option>
@@ -2300,7 +2300,7 @@ const LayoutWizardModal: React.FC<ToolsModalRouterProps> = ({
             <select
               value={vpScaleDenom}
               onChange={(e) => setVpScaleDenom(Number(e.target.value))}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
             >
               {[1, 5, 10, 20, 25, 50, 100, 200, 500].map((d) => (
                 <option key={d} value={d}>1:{d}</option>
@@ -2318,7 +2318,7 @@ const LayoutWizardModal: React.FC<ToolsModalRouterProps> = ({
         </div>
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">
             Cancel
           </button>
           <button
@@ -2374,7 +2374,7 @@ const DraftingSettingsModal: React.FC<ToolsModalRouterProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap gap-1 border-b border-[#2a3240] pb-2">
+        <div className="flex flex-wrap gap-1 border-b border-[#1b3456] pb-2">
           {(
             [
               ['osnap', 'Object Snap (F3)'],
@@ -2388,7 +2388,7 @@ const DraftingSettingsModal: React.FC<ToolsModalRouterProps> = ({
               type="button"
               onClick={() => setTab(id)}
               className={`px-3 py-1 rounded text-[11px] font-medium ${
-                tab === id ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#12161c] text-[#94a3b8]'
+                tab === id ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#071120] text-[#94a3b8]'
               }`}
             >
               {label}
@@ -2397,8 +2397,8 @@ const DraftingSettingsModal: React.FC<ToolsModalRouterProps> = ({
         </div>
 
         {tab === 'osnap' && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#232b38]">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#1b3456]">
               <label className="flex items-center gap-2 font-semibold text-white cursor-pointer">
                 <input
                   type="checkbox"
@@ -2436,7 +2436,7 @@ const DraftingSettingsModal: React.FC<ToolsModalRouterProps> = ({
         )}
 
         {tab === 'grid' && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 grid grid-cols-2 gap-3">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-3 grid grid-cols-2 gap-3">
             <label className="flex items-center gap-2 cursor-pointer text-white">
               <input
                 type="checkbox"
@@ -2460,7 +2460,7 @@ const DraftingSettingsModal: React.FC<ToolsModalRouterProps> = ({
                 min="1"
                 value={s.snapSpacing}
                 onChange={(e) => patchSettings({ snapSpacing: Math.max(1, Number(e.target.value) || 100) })}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
               />
             </label>
             <label className="space-y-1">
@@ -2470,14 +2470,14 @@ const DraftingSettingsModal: React.FC<ToolsModalRouterProps> = ({
                 min="1"
                 value={s.gridSpacing}
                 onChange={(e) => patchSettings({ gridSpacing: Math.max(1, Number(e.target.value) || 500) })}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
               />
             </label>
           </div>
         )}
 
         {tab === 'polar' && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-2.5">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-2.5">
             <div className="flex flex-wrap gap-4">
               <label className="flex items-center gap-2 cursor-pointer text-white">
                 <input
@@ -2501,7 +2501,7 @@ const DraftingSettingsModal: React.FC<ToolsModalRouterProps> = ({
               <select
                 value={s.polarAngle}
                 onChange={(e) => patchSettings({ polarAngle: Number(e.target.value) || 45 })}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
               >
                 {[5, 10, 15, 22.5, 30, 45, 90].map((a) => (
                   <option key={a} value={a}>{a}°</option>
@@ -2512,7 +2512,7 @@ const DraftingSettingsModal: React.FC<ToolsModalRouterProps> = ({
         )}
 
         {tab === 'dyn' && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-2">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-2">
             <label className="flex items-center gap-2 cursor-pointer text-white">
               <input
                 type="checkbox"
@@ -2579,18 +2579,18 @@ const AliasEditorModal: React.FC<ToolsModalRouterProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-[140px_1fr_auto] gap-2 bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-[140px_1fr_auto] gap-2 bg-[#071120] border border-[#1b3456] rounded p-2.5">
           <input
             type="text"
             placeholder="Alias (e.g. LL)"
             value={newAlias}
             onChange={(e) => setNewAlias(e.target.value.toUpperCase())}
-            className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+            className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
           />
           <select
             value={targetCmd}
             onChange={(e) => setTargetCmd(e.target.value as CadCommandId)}
-            className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+            className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
           >
             {COMMAND_REGISTRY.map((c) => (
               <option key={c.id} value={c.id}>{c.id} — {c.label}</option>
@@ -2615,7 +2615,7 @@ const AliasEditorModal: React.FC<ToolsModalRouterProps> = ({
         </div>
 
         {Object.keys(customAliases).length > 0 && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-1">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-2 space-y-1">
             <div className="text-[11px] font-semibold text-[#7dd3fc]">Custom PGP Aliases</div>
             {Object.entries(customAliases).map(([alias, cmd]) => (
               <div key={alias} className="flex items-center justify-between text-[11px] font-mono-cad">
@@ -2643,10 +2643,10 @@ const AliasEditorModal: React.FC<ToolsModalRouterProps> = ({
           placeholder="Search built-in command aliases..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-1 text-white"
+          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2.5 py-1 text-white"
         />
 
-        <div className="max-h-48 overflow-y-auto cad-scroll bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531]">
+        <div className="max-h-48 overflow-y-auto cad-scroll bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456]">
           {builtInFiltered.map((c) => (
             <div key={c.id} className="px-2.5 py-1.5 flex items-center justify-between text-[11px]">
               <span className="text-white">{c.label} <span className="text-[#64748b] font-mono-cad">({c.id})</span></span>

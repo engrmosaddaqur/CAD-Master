@@ -1615,6 +1615,13 @@ export interface BBox {
   maxY: number;
 }
 
+export interface PaperMargins {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export interface PageSetup {
   paperSize: PaperSizeName;
   orientation: 'landscape' | 'portrait';
@@ -1625,6 +1632,7 @@ export interface PageSetup {
   customScale: number; // paper mm per model unit (e.g. 0.01 for 1:100)
   colorMode: 'color' | 'monochrome';
   useLineweights: boolean;
+  margins?: PaperMargins;
   // Universal Plot / Page Setup properties
   savedSetupName?: string;
   plotterId?: PlotterId;

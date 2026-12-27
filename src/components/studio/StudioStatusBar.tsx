@@ -9,6 +9,7 @@ import {
   CmPolarIcon,
   CmSnapIcon,
 } from './StudioIcons';
+import { StudioTooltip } from './StudioTooltip';
 import type { DrawingDocument } from '../../engine/types';
 import type {
   StudioDockItemId,
@@ -35,6 +36,7 @@ interface StudioStatusBarProps {
   onToggleDockItem: (id: StudioDockItemId) => void;
   onApplyPreset: (preset: StudioLayoutPresetId) => void;
   onResetLayout: () => void;
+  onOpenLayouts?: () => void;
 }
 
 export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
@@ -55,9 +57,28 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
   onToggleDockItem,
   onApplyPreset,
   onResetLayout,
+  onOpenLayouts,
 }) => {
   const [panelsOpen, setPanelsOpen] = useState(false);
+  const [viewportMetrics, setViewportMetrics] = useState<{ w: number; h: number; dpr: number }>({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1440,
+    h: typeof window !== 'undefined' ? window.innerHeight : 900,
+    dpr: typeof window !== 'undefined' ? Number((window.devicePixelRatio || 1).toFixed(1)) : 1,
+  });
   const popRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => {
+      setViewportMetrics({
+        w: window.innerWidth,
+        h: window.innerHeight,
+        dpr: Number((window.devicePixelRatio || 1).toFixed(1)),
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     if (!panelsOpen) return;
@@ -198,16 +219,30 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
           </button>
         )}
 
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={onZoomExtents}
-          title="Fit drawing to view"
-          aria-label="Zoom extents"
-          className="w-5 h-5 rounded-sm flex items-center justify-center text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors shrink-0"
-        >
-          <CmFitViewIcon size={12} />
-        </button>
+        <StudioTooltip label="Zoom Extents" shortcut="ZE" placement="top">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onZoomExtents}
+            aria-label="Zoom extents"
+            className="w-5 h-5 rounded-sm flex items-center justify-center text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors shrink-0"
+          >
+            <CmFitViewIcon size={12} />
+          </button>
+        </StudioTooltip>
+
+        {onOpenLayouts && (
+          <StudioTooltip label="Manage Displays & Layouts" placement="top">
+            <button
+              type="button"
+              onClick={onOpenLayouts}
+              aria-label="Open Workspace Layouts and Display Recovery"
+              className="hidden 2xl:inline-flex items-center h-5 px-1.5 rounded-sm font-mono-cad text-[10px] tabular-nums text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] transition-colors whitespace-nowrap shrink-0"
+            >
+              {viewportMetrics.w}×{viewportMetrics.h} · {viewportMetrics.dpr}x
+            </button>
+          </StudioTooltip>
+        )}
 
         {/* Quick Panels & Layout Popover */}
         <div ref={popRef} className="relative shrink-0">

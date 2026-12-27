@@ -594,7 +594,7 @@ export const CadSystemModals: React.FC<CadSystemModalsProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-1.5 rounded bg-[#2a313e] text-white"
+                className="px-4 py-1.5 rounded bg-[#132844] text-white"
               >
                 OK
               </button>
@@ -628,7 +628,7 @@ export const CadSystemModals: React.FC<CadSystemModalsProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-1.5 rounded bg-[#2a313e] text-white"
+                className="px-4 py-1.5 rounded bg-[#132844] text-white"
               >
                 OK
               </button>
@@ -727,7 +727,7 @@ const TextStyleModal: React.FC<{
   return (
     <SysModalShell title="Text Style Manager (STYLE)" subtitle="Configure font, oblique angle, width factor, effects & annotative sizing" onClose={onClose}>
       <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 flex flex-col gap-2">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2 flex flex-col gap-2">
           <div className="text-[11px] font-semibold text-[#94a3b8] flex items-center gap-1.5">
             <Type size={12} /> Styles
           </div>
@@ -738,7 +738,7 @@ const TextStyleModal: React.FC<{
                 type="button"
                 onClick={() => setSelectedId(s.id)}
                 className={`w-full text-left px-2 py-1.5 rounded flex items-center justify-between text-[11px] ${
-                  s.id === activeStyle?.id ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'hover:bg-[#1e2430] text-[#cbd5e1]'
+                  s.id === activeStyle?.id ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'hover:bg-[#0e2036] text-[#cbd5e1]'
                 }`}
               >
                 <span className="truncate">{s.name}</span>
@@ -746,13 +746,13 @@ const TextStyleModal: React.FC<{
               </button>
             ))}
           </div>
-          <div className="flex gap-1 pt-1 border-t border-[#272f3d]">
+          <div className="flex gap-1 pt-1 border-t border-[#1b3456]">
             <input
               type="text"
               placeholder="New style..."
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              className="flex-1 min-w-0 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px]"
+              className="flex-1 min-w-0 bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-[11px]"
             />
             <button type="button" onClick={addStyle} className="px-2 py-1 rounded bg-[#38bdf8] text-[#0f172a] font-semibold">
               <Plus size={12} />
@@ -761,7 +761,7 @@ const TextStyleModal: React.FC<{
         </div>
 
         {activeStyle && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-3">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <div className="font-semibold text-white">{activeStyle.name}</div>
@@ -805,7 +805,7 @@ const TextStyleModal: React.FC<{
                 <select
                   value={activeStyle.fontFamily}
                   onChange={(e) => patchStyle({ fontFamily: e.target.value })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                 >
                   <option value="Inter, sans-serif">Inter (Modern CAD)</option>
                   <option value="'JetBrains Mono', monospace">JetBrains Mono (Technical)</option>
@@ -822,7 +822,7 @@ const TextStyleModal: React.FC<{
                   min="0"
                   value={activeStyle.height}
                   onChange={(e) => patchStyle({ height: Math.max(0, Number(e.target.value) || 0) })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
                 />
               </label>
               <label className="space-y-1">
@@ -834,7 +834,7 @@ const TextStyleModal: React.FC<{
                   max="5"
                   value={activeStyle.widthFactor}
                   onChange={(e) => patchStyle({ widthFactor: Math.max(0.1, Number(e.target.value) || 1) })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
                 />
               </label>
               <label className="space-y-1">
@@ -846,12 +846,12 @@ const TextStyleModal: React.FC<{
                   max="85"
                   value={activeStyle.obliqueAngle}
                   onChange={(e) => patchStyle({ obliqueAngle: Math.max(-85, Math.min(85, Number(e.target.value) || 0)) })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
                 />
               </label>
             </div>
 
-            <div className="border-t border-[#262d3b] pt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+            <div className="border-t border-[#1b3456] pt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input
                   type="checkbox"
@@ -895,7 +895,7 @@ const TextStyleModal: React.FC<{
                   min="0.5"
                   value={activeStyle.paperTextHeight ?? 2.5}
                   onChange={(e) => patchStyle({ paperTextHeight: Math.max(0.5, Number(e.target.value) || 2.5) })}
-                  className="w-40 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                  className="w-40 bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
                 />
               </label>
             )}
@@ -974,12 +974,12 @@ const LinetypeWeightModal: React.FC<{
       width="max-w-3xl"
       onClose={onClose}
     >
-      <div className="flex gap-1.5 mb-3 border-b border-[#2a3240] pb-2">
+      <div className="flex gap-1.5 mb-3 border-b border-[#1b3456] pb-2">
         <button
           type="button"
           onClick={() => setTab('ltype')}
           className={`px-3 py-1 rounded text-[11px] font-medium ${
-            tab === 'ltype' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#12161c] text-[#94a3b8] hover:text-white'
+            tab === 'ltype' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#071120] text-[#94a3b8] hover:text-white'
           }`}
         >
           Linetype Manager (LTYPE)
@@ -988,7 +988,7 @@ const LinetypeWeightModal: React.FC<{
           type="button"
           onClick={() => setTab('lweight')}
           className={`px-3 py-1 rounded text-[11px] font-medium ${
-            tab === 'lweight' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#12161c] text-[#94a3b8] hover:text-white'
+            tab === 'lweight' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#071120] text-[#94a3b8] hover:text-white'
           }`}
         >
           Lineweight Settings (LWEIGHT)
@@ -997,7 +997,7 @@ const LinetypeWeightModal: React.FC<{
 
       {tab === 'ltype' ? (
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3 bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+          <div className="grid grid-cols-2 gap-3 bg-[#071120] border border-[#1b3456] rounded p-2.5">
             <label className="space-y-1">
               <span className="text-[11px] text-[#94a3b8]">Global Scale Factor (LTSCALE)</span>
               <input
@@ -1011,7 +1011,7 @@ const LinetypeWeightModal: React.FC<{
                     settings: { ...prev.settings, ltscale: Math.max(0.05, Number(e.target.value) || 1) },
                   }), false)
                 }
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
               />
             </label>
             <label className="space-y-1">
@@ -1027,16 +1027,16 @@ const LinetypeWeightModal: React.FC<{
                     settings: { ...prev.settings, celtscale: Math.max(0.05, Number(e.target.value) || 1) },
                   }), false)
                 }
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
               />
             </label>
           </div>
 
-          <div className="bg-[#12161c] border border-[#2a3240] rounded overflow-hidden">
-            <div className="px-2.5 py-1.5 bg-[#161b24] border-b border-[#2a3240] text-[11px] font-semibold text-[#94a3b8]">
+          <div className="bg-[#071120] border border-[#1b3456] rounded overflow-hidden">
+            <div className="px-2.5 py-1.5 bg-[#0a1728] border-b border-[#1b3456] text-[11px] font-semibold text-[#94a3b8]">
               Loaded Drawing Linetypes ({defs.length})
             </div>
-            <div className="max-h-40 overflow-y-auto cad-scroll divide-y divide-[#1f2531]">
+            <div className="max-h-40 overflow-y-auto cad-scroll divide-y divide-[#1b3456]">
               {defs.map((lt) => (
                 <div key={lt.name} className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
                   <div className="min-w-0">
@@ -1053,7 +1053,7 @@ const LinetypeWeightModal: React.FC<{
             </div>
           </div>
 
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 space-y-2">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-2">
             <div className="text-[11px] font-semibold text-[#94a3b8]">Load from AutoCAD / ISO Catalog</div>
             <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto cad-scroll">
               {STANDARD_LINETYPE_CATALOG.map((cat) => {
@@ -1066,8 +1066,8 @@ const LinetypeWeightModal: React.FC<{
                     onClick={() => loadFromCatalog(cat)}
                     className={`px-2 py-1 rounded text-[10.5px] border ${
                       loaded
-                        ? 'bg-[#1a2230] border-[#2e3848] text-[#64748b]'
-                        : 'bg-[#172230] border-[#334155] hover:border-[#38bdf8] text-[#cbd5e1] hover:text-white'
+                        ? 'bg-[#0a1728] border-[#1b3456] text-[#64748b]'
+                        : 'bg-[#0a1728] border-[#1b3456] hover:border-[#38bdf8] text-[#cbd5e1] hover:text-white'
                     }`}
                   >
                     {loaded ? `✓ ${cat.name}` : `+ ${cat.name}`}
@@ -1077,7 +1077,7 @@ const LinetypeWeightModal: React.FC<{
             </div>
           </div>
 
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 space-y-2">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-2">
             <div className="text-[11px] font-semibold text-[#94a3b8]">Create Custom Linetype Pattern</div>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
               <input
@@ -1085,12 +1085,12 @@ const LinetypeWeightModal: React.FC<{
                 placeholder="Name (e.g. GAS_LINE)"
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
-                className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px]"
+                className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-[11px]"
               />
               <select
                 value={customBase}
                 onChange={(e) => setCustomBase(e.target.value as LinetypeName)}
-                className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px]"
+                className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-[11px]"
               >
                 <option value="Dashed">Dashed</option>
                 <option value="Center">Center</option>
@@ -1103,7 +1103,7 @@ const LinetypeWeightModal: React.FC<{
                 placeholder="Dashes (10, 4, 2, 4)"
                 value={customDashes}
                 onChange={(e) => setCustomDashes(e.target.value)}
-                className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px] font-mono-cad"
+                className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-[11px] font-mono-cad"
               />
               <button
                 type="button"
@@ -1118,13 +1118,13 @@ const LinetypeWeightModal: React.FC<{
               placeholder="Description"
               value={customDesc}
               onChange={(e) => setCustomDesc(e.target.value)}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px]"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-[11px]"
             />
           </div>
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#12161c] border border-[#2a3240] rounded p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#071120] border border-[#1b3456] rounded p-3">
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
@@ -1146,7 +1146,7 @@ const LinetypeWeightModal: React.FC<{
             </div>
           </div>
 
-          <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+          <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 bg-[#071120] border border-[#1b3456] rounded p-2.5">
             {LINEWEIGHT_LIST.map((lw) => {
               const active = Math.abs((doc.settings.lwDefault ?? 0.25) - lw) < 0.001;
               return (
@@ -1162,7 +1162,7 @@ const LinetypeWeightModal: React.FC<{
                   className={`px-2 py-1.5 rounded border text-left space-y-1 ${
                     active
                       ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-white'
-                      : 'bg-[#0e1116] border-[#29313f] text-[#cbd5e1] hover:border-[#475569]'
+                      : 'bg-[#071120] border-[#1b3456] text-[#cbd5e1] hover:border-[#2c5286]'
                   }`}
                 >
                   <div className="text-[10.5px] font-mono-cad">{lw.toFixed(2)} mm</div>
@@ -1246,20 +1246,20 @@ const LayerStatesModal: React.FC<{
   return (
     <SysModalShell title="Layer States Manager (LAYERSTATE)" subtitle="Snapshot and restore layer visibility, freeze, lock, color, and plot overrides" onClose={onClose}>
       <div className="space-y-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
           <input
             type="text"
             placeholder="State name (e.g. Print_Plan_Only)"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+            className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1"
           />
           <input
             type="text"
             placeholder="Description (optional)"
             value={desc}
             onChange={(e) => setDesc(e.target.value)}
-            className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+            className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1"
           />
           <button
             type="button"
@@ -1270,7 +1270,7 @@ const LayerStatesModal: React.FC<{
           </button>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-60 overflow-y-auto cad-scroll">
+        <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456] max-h-60 overflow-y-auto cad-scroll">
           {states.length === 0 ? (
             <div className="p-6 text-center text-[#64748b]">No layer state snapshots saved yet.</div>
           ) : (
@@ -1312,7 +1312,7 @@ const LayerStatesModal: React.FC<{
         </div>
       </div>
       <div className="mt-3 flex justify-end">
-        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] hover:bg-[#364052] text-white">
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] hover:bg-[#132844] text-white">
           Close
         </button>
       </div>
@@ -1376,30 +1376,30 @@ const AttDefModal: React.FC<{
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <label className="space-y-1">
             <span className="text-[#94a3b8]">Tag</span>
-            <input type="text" required value={tag} onChange={(e) => setTag(e.target.value)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad" />
+            <input type="text" required value={tag} onChange={(e) => setTag(e.target.value)} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad" />
           </label>
           <label className="space-y-1">
             <span className="text-[#94a3b8]">Prompt</span>
-            <input type="text" value={prompt} onChange={(e) => setPrompt(e.target.value)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white" />
+            <input type="text" value={prompt} onChange={(e) => setPrompt(e.target.value)} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white" />
           </label>
           <label className="space-y-1">
             <span className="text-[#94a3b8]">Default Value</span>
-            <input type="text" value={defaultValue} onChange={(e) => setDefaultValue(e.target.value)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white" />
+            <input type="text" value={defaultValue} onChange={(e) => setDefaultValue(e.target.value)} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white" />
           </label>
         </div>
 
         <div className="grid grid-cols-3 gap-2.5">
           <label className="space-y-1">
             <span className="text-[#94a3b8]">Text Height</span>
-            <input type="number" min="1" step="10" value={height} onChange={(e) => setHeight(Number(e.target.value) || 250)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad" />
+            <input type="number" min="1" step="10" value={height} onChange={(e) => setHeight(Number(e.target.value) || 250)} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad" />
           </label>
           <label className="space-y-1">
             <span className="text-[#94a3b8]">Rotation (°)</span>
-            <input type="number" step="15" value={rotation} onChange={(e) => setRotation(Number(e.target.value) || 0)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad" />
+            <input type="number" step="15" value={rotation} onChange={(e) => setRotation(Number(e.target.value) || 0)} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad" />
           </label>
           <label className="space-y-1">
             <span className="text-[#94a3b8]">Justification</span>
-            <select value={align} onChange={(e) => setAlign(e.target.value as 'left' | 'center' | 'right')} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white">
+            <select value={align} onChange={(e) => setAlign(e.target.value as 'left' | 'center' | 'right')} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white">
               <option value="left">Left</option>
               <option value="center">Center</option>
               <option value="right">Right</option>
@@ -1407,7 +1407,7 @@ const AttDefModal: React.FC<{
           </label>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#12161c] border border-[#2a3240] rounded p-2.5 text-[11px]">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#071120] border border-[#1b3456] rounded p-2.5 text-[11px]">
           <label className="flex items-center gap-1.5 cursor-pointer">
             <input type="checkbox" checked={invisible} onChange={(e) => setInvisible(e.target.checked)} />
             <span>Invisible</span>
@@ -1427,7 +1427,7 @@ const AttDefModal: React.FC<{
         </div>
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">Cancel</button>
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">Cancel</button>
           <button type="submit" className="px-4 py-1.5 rounded bg-[#38bdf8] text-[#0f172a] font-semibold">Create Attribute</button>
         </div>
       </form>
@@ -1512,7 +1512,7 @@ const EditAttributesModal: React.FC<{
   return (
     <SysModalShell title={`Enhanced Attribute Editor — ${blkRef.blockName}`} subtitle="Edit block attribute values, visibility, and text heights" onClose={onClose}>
       <div className="space-y-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-60 overflow-y-auto cad-scroll">
+        <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456] max-h-60 overflow-y-auto cad-scroll">
           {rows.length === 0 ? (
             <div className="p-4 text-center text-[#64748b]">No attributes on this block yet. Add one below.</div>
           ) : (
@@ -1526,7 +1526,7 @@ const EditAttributesModal: React.FC<{
                   type="text"
                   value={r.value}
                   onChange={(e) => setRows((prev) => prev.map((x, i) => (i === idx ? { ...x, value: e.target.value } : x)))}
-                  className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                 />
                 <input
                   type="number"
@@ -1535,12 +1535,12 @@ const EditAttributesModal: React.FC<{
                   value={r.height}
                   onChange={(e) => setRows((prev) => prev.map((x, i) => (i === idx ? { ...x, height: Math.max(1, Number(e.target.value) || 180) } : x)))}
                   title="Attribute Text Height"
-                  className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                  className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
                 />
                 <button
                   type="button"
                   onClick={() => setRows((prev) => prev.map((x, i) => (i === idx ? { ...x, visible: !x.visible } : x)))}
-                  className="p-1.5 rounded bg-[#1b222e] hover:bg-[#273142] text-[#cbd5e1]"
+                  className="p-1.5 rounded bg-[#0a1728] hover:bg-[#132844] text-[#cbd5e1]"
                   title={r.visible ? 'Visible' : 'Hidden'}
                 >
                   {r.visible ? <Eye size={13} className="text-[#38bdf8]" /> : <EyeOff size={13} className="text-[#64748b]" />}
@@ -1550,20 +1550,20 @@ const EditAttributesModal: React.FC<{
           )}
         </div>
 
-        <div className="flex gap-2 bg-[#12161c] border border-[#2a3240] rounded p-2">
+        <div className="flex gap-2 bg-[#071120] border border-[#1b3456] rounded p-2">
           <input
             type="text"
             placeholder="Add tag (e.g. MARK)"
             value={newTag}
             onChange={(e) => setNewTag(e.target.value)}
-            className="w-36 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+            className="w-36 bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
           />
           <input
             type="text"
             placeholder="Value"
             value={newVal}
             onChange={(e) => setNewVal(e.target.value)}
-            className="flex-1 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+            className="flex-1 bg-[#071120] border border-[#1b3456] rounded px-2 py-1"
           />
           <button
             type="button"
@@ -1577,14 +1577,14 @@ const EditAttributesModal: React.FC<{
               setNewTag('');
               setNewVal('');
             }}
-            className="px-3 py-1 rounded bg-[#223044] hover:bg-[#2c3f58] text-[#7dd3fc]"
+            className="px-3 py-1 rounded bg-[#132844] hover:bg-[#2c3f58] text-[#7dd3fc]"
           >
             Add Attribute
           </button>
         </div>
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">Cancel</button>
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">Cancel</button>
           <button type="button" onClick={applyChanges} className="px-4 py-1.5 rounded bg-[#38bdf8] text-[#0f172a] font-semibold">Apply</button>
         </div>
       </div>
@@ -1710,7 +1710,7 @@ const BlockEditorModal: React.FC<{
       onClose={onClose}
     >
       <div className="grid grid-cols-1 md:grid-cols-[225px_1fr] gap-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-1.5 max-h-80 overflow-y-auto cad-scroll">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2 space-y-1.5 max-h-80 overflow-y-auto cad-scroll">
           <div className="text-[11px] font-semibold text-[#94a3b8] flex items-center justify-between gap-1">
             <span className="flex items-center gap-1">
               <Box size={12} /> Blocks ({filteredNames.length})
@@ -1734,7 +1734,7 @@ const BlockEditorModal: React.FC<{
               </button>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-0.5 bg-[#0d1015] p-0.5 rounded border border-[#242c38]">
+          <div className="grid grid-cols-3 gap-0.5 bg-[#071120] p-0.5 rounded border border-[#1b3456]">
             {(['ALL', 'SI', 'FPS'] as const).map((uf) => (
               <button
                 key={uf}
@@ -1759,7 +1759,7 @@ const BlockEditorModal: React.FC<{
                   type="button"
                   onClick={() => setSelectedName(bn)}
                   className={`w-full text-left px-2 py-1.5 rounded flex items-center justify-between gap-1 text-[11px] ${
-                    bn === selectedName ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'hover:bg-[#1d2430] text-[#cbd5e1]'
+                    bn === selectedName ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'hover:bg-[#0e2036] text-[#cbd5e1]'
                   }`}
                 >
                   <span className="truncate">{bn}</span>
@@ -1773,7 +1773,7 @@ const BlockEditorModal: React.FC<{
         </div>
 
         {activeDef && activeUnitInfo ? (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-3">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <div className="font-semibold text-white">{activeDef.name}</div>
@@ -1806,7 +1806,7 @@ const BlockEditorModal: React.FC<{
                       insunits: UNIT_DEFINITIONS[defaultUnit].insunits,
                     });
                   }}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                 >
                   <option value="SI">SI (Metric)</option>
                   <option value="FPS">FPS (Imperial)</option>
@@ -1825,7 +1825,7 @@ const BlockEditorModal: React.FC<{
                       insunits: UNIT_DEFINITIONS[nextU]?.insunits ?? 0,
                     });
                   }}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                 >
                   <option value="mm">mm (Millimeters · SI)</option>
                   <option value="cm">cm (Centimeters · SI)</option>
@@ -1840,7 +1840,7 @@ const BlockEditorModal: React.FC<{
                   type="button"
                   onClick={() => handleConvertBlockUnits(doc.settings.units)}
                   disabled={activeUnitInfo.unit === doc.settings.units}
-                  className="w-full px-2 py-1 rounded bg-[#1b2430] hover:bg-[#253345] disabled:opacity-40 border border-[#334155] text-[#7dd3fc] text-[10.5px] whitespace-nowrap"
+                  className="w-full px-2 py-1 rounded bg-[#0a1728] hover:bg-[#132844] disabled:opacity-40 border border-[#1b3456] text-[#7dd3fc] text-[10.5px] whitespace-nowrap"
                   title="Scale block geometry cleanly into current drawing units"
                 >
                   Scale Geometry to {doc.settings.units}
@@ -1855,7 +1855,7 @@ const BlockEditorModal: React.FC<{
                   type="number"
                   value={activeDef.basePoint.x}
                   onChange={(e) => patchBlock({ basePoint: { ...activeDef.basePoint, x: Number(e.target.value) || 0 } })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
                 />
               </label>
               <label className="space-y-1">
@@ -1864,7 +1864,7 @@ const BlockEditorModal: React.FC<{
                   type="number"
                   value={activeDef.basePoint.y}
                   onChange={(e) => patchBlock({ basePoint: { ...activeDef.basePoint, y: Number(e.target.value) || 0 } })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
                 />
               </label>
               <label className="space-y-1">
@@ -1872,7 +1872,7 @@ const BlockEditorModal: React.FC<{
                 <select
                   value={activeDef.category || 'General'}
                   onChange={(e) => patchBlock({ category: e.target.value as BlockCategory })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                 >
                   {UNIVERSAL_BLOCK_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
@@ -1887,16 +1887,16 @@ const BlockEditorModal: React.FC<{
                   type="text"
                   value={activeDef.description || ''}
                   onChange={(e) => patchBlock({ description: e.target.value })}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1"
                 />
               </label>
             </div>
 
-            <div className="border-t border-[#262d3b] pt-2 space-y-2">
+            <div className="border-t border-[#1b3456] pt-2 space-y-2">
               <div className="text-[11px] font-semibold text-[#94a3b8]">Block Attribute Definitions</div>
               <div className="max-h-28 overflow-y-auto cad-scroll space-y-1">
                 {(activeDef.attributes || []).map((attr: BlockAttributeDef, idx: number) => (
-                  <div key={`${attr.tag}_${idx}`} className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-[#0e1116] border border-[#28313f] text-[11px]">
+                  <div key={`${attr.tag}_${idx}`} className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-[#071120] border border-[#1b3456] text-[11px]">
                     <span className="font-mono-cad text-[#38bdf8]">{attr.tag}</span>
                     <span className="text-[#94a3b8] truncate flex-1">{attr.prompt} ({attr.defaultValue})</span>
                     <button
@@ -1910,9 +1910,9 @@ const BlockEditorModal: React.FC<{
                 ))}
               </div>
               <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-1.5">
-                <input type="text" placeholder="TAG" value={newAttrTag} onChange={(e) => setNewAttrTag(e.target.value)} className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-[11px]" />
-                <input type="text" placeholder="Prompt" value={newAttrPrompt} onChange={(e) => setNewAttrPrompt(e.target.value)} className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px]" />
-                <input type="text" placeholder="Default" value={newAttrDefault} onChange={(e) => setNewAttrDefault(e.target.value)} className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px]" />
+                <input type="text" placeholder="TAG" value={newAttrTag} onChange={(e) => setNewAttrTag(e.target.value)} className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-[11px]" />
+                <input type="text" placeholder="Prompt" value={newAttrPrompt} onChange={(e) => setNewAttrPrompt(e.target.value)} className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-[11px]" />
+                <input type="text" placeholder="Default" value={newAttrDefault} onChange={(e) => setNewAttrDefault(e.target.value)} className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-[11px]" />
                 <button
                   type="button"
                   onClick={() => {
@@ -1930,7 +1930,7 @@ const BlockEditorModal: React.FC<{
                     setNewAttrPrompt('');
                     setNewAttrDefault('');
                   }}
-                  className="px-2.5 py-1 rounded bg-[#233246] hover:bg-[#2d415c] text-[#7dd3fc]"
+                  className="px-2.5 py-1 rounded bg-[#132844] hover:bg-[#2d415c] text-[#7dd3fc]"
                 >
                   Add
                 </button>
@@ -1938,7 +1938,7 @@ const BlockEditorModal: React.FC<{
             </div>
 
             {mode === 'bedit' && (
-              <div className="border-t border-[#262d3b] pt-2.5 space-y-2">
+              <div className="border-t border-[#1b3456] pt-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-[#94a3b8]">Dynamic Block Actions & Visibility States</span>
                   <div className="flex items-center gap-2 text-[10.5px]">
@@ -1956,7 +1956,7 @@ const BlockEditorModal: React.FC<{
                       className={`px-2 py-0.5 rounded border text-[10px] ${
                         (activeDef.dynamicParams || []).some((p) => p.kind === 'flip')
                           ? 'bg-[#0c293a] border-[#38bdf8] text-[#7dd3fc]'
-                          : 'bg-[#0e1116] border-[#333c4d] text-[#94a3b8]'
+                          : 'bg-[#071120] border-[#1b3456] text-[#94a3b8]'
                       }`}
                     >
                       + Flip Action
@@ -1975,7 +1975,7 @@ const BlockEditorModal: React.FC<{
                       className={`px-2 py-0.5 rounded border text-[10px] ${
                         (activeDef.dynamicParams || []).some((p) => p.kind === 'linear')
                           ? 'bg-[#0c293a] border-[#38bdf8] text-[#7dd3fc]'
-                          : 'bg-[#0e1116] border-[#333c4d] text-[#94a3b8]'
+                          : 'bg-[#071120] border-[#1b3456] text-[#94a3b8]'
                       }`}
                     >
                       + Stretch Action
@@ -1990,7 +1990,7 @@ const BlockEditorModal: React.FC<{
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] border ${
                         activeDef.activeVisibilityState === vs
                           ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-white'
-                          : 'bg-[#0e1116] border-[#2c3545] text-[#cbd5e1]'
+                          : 'bg-[#071120] border-[#1b3456] text-[#cbd5e1]'
                       }`}
                     >
                       <button
@@ -2023,7 +2023,7 @@ const BlockEditorModal: React.FC<{
                       value={newVisState}
                       onChange={(e) => setNewVisState(e.target.value)}
                       placeholder="New visibility state..."
-                      className="w-36 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-0.5 text-[10.5px]"
+                      className="w-36 bg-[#071120] border border-[#1b3456] rounded px-2 py-0.5 text-[10.5px]"
                     />
                     <button
                       type="button"
@@ -2037,7 +2037,7 @@ const BlockEditorModal: React.FC<{
                         });
                         setNewVisState('');
                       }}
-                      className="px-2 py-0.5 rounded bg-[#233246] hover:bg-[#2d415c] text-[#7dd3fc] text-[10.5px]"
+                      className="px-2 py-0.5 rounded bg-[#132844] hover:bg-[#2d415c] text-[#7dd3fc] text-[10.5px]"
                     >
                       + State
                     </button>
@@ -2045,7 +2045,7 @@ const BlockEditorModal: React.FC<{
                 </div>
 
                 {(activeDef.visibilityStates || []).length > 0 && activeDef.entities.length > 0 && (
-                  <div className="max-h-24 overflow-y-auto cad-scroll space-y-1 bg-[#0e1116] border border-[#232b38] rounded p-1.5">
+                  <div className="max-h-24 overflow-y-auto cad-scroll space-y-1 bg-[#071120] border border-[#1b3456] rounded p-1.5">
                     {activeDef.entities.slice(0, 18).map((be, idx) => (
                       <div key={be.id} className="flex items-center justify-between gap-2 text-[10.5px] px-1">
                         <span className="font-mono-cad text-[#cbd5e1] truncate">
@@ -2062,7 +2062,7 @@ const BlockEditorModal: React.FC<{
                               ),
                             });
                           }}
-                          className="bg-[#161c26] border border-[#2f394a] rounded px-1.5 py-0.5 text-[10px] text-[#7dd3fc]"
+                          className="bg-[#0a1728] border border-[#1b3456] rounded px-1.5 py-0.5 text-[10px] text-[#7dd3fc]"
                         >
                           <option value="__ALL__">Visible in ALL States</option>
                           {(activeDef.visibilityStates || []).map((vs) => (
@@ -2079,13 +2079,13 @@ const BlockEditorModal: React.FC<{
             )}
 
             {mode === 'wblock' && (
-              <div className="border-t border-[#262d3b] pt-2.5 flex items-center justify-between gap-2">
+              <div className="border-t border-[#1b3456] pt-2.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-[#94a3b8]">Export Format:</span>
                   <select
                     value={exportFormat}
                     onChange={(e) => setExportFormat(e.target.value as 'dwg' | 'dxf' | 'cadmaster')}
-                    className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                    className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                   >
                     <option value="dwg">AutoCAD Drawing (.dwg)</option>
                     <option value="dxf">AutoCAD DXF (.dxf)</option>
@@ -2103,7 +2103,7 @@ const BlockEditorModal: React.FC<{
             )}
           </div>
         ) : (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-4 flex flex-col justify-center items-center gap-2 text-[#94a3b8]">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-4 flex flex-col justify-center items-center gap-2 text-[#94a3b8]">
             <p>Select objects or create a block with BLOCK command first.</p>
             {mode === 'wblock' && selectedIds.size > 0 && (
               <button
@@ -2118,7 +2118,7 @@ const BlockEditorModal: React.FC<{
         )}
       </div>
       <div className="mt-3 flex justify-end">
-        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">Done</button>
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">Done</button>
       </div>
     </SysModalShell>
   );
@@ -2202,7 +2202,7 @@ const MLeaderStyleModal: React.FC<{
       onClose={onClose}
     >
       <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-2">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2 space-y-2">
           <div className="space-y-1 max-h-72 overflow-y-auto cad-scroll">
             {styles.map((s) => (
               <button
@@ -2210,7 +2210,7 @@ const MLeaderStyleModal: React.FC<{
                 type="button"
                 onClick={() => setSelectedId(s.id)}
                 className={`w-full text-left px-2 py-1.5 rounded flex items-center justify-between text-[11px] ${
-                  s.id === active?.id ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'hover:bg-[#1d2430] text-[#cbd5e1]'
+                  s.id === active?.id ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'hover:bg-[#0e2036] text-[#cbd5e1]'
                 }`}
               >
                 <span className="truncate">{s.name}</span>
@@ -2218,13 +2218,13 @@ const MLeaderStyleModal: React.FC<{
               </button>
             ))}
           </div>
-          <div className="flex gap-1 pt-1 border-t border-[#272f3d]">
+          <div className="flex gap-1 pt-1 border-t border-[#1b3456]">
             <input
               type="text"
               placeholder="New style..."
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              className="flex-1 min-w-0 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px]"
+              className="flex-1 min-w-0 bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-[11px]"
             />
             <button
               type="button"
@@ -2280,7 +2280,7 @@ const MLeaderStyleModal: React.FC<{
         </div>
 
         {active && previewOpts && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-3">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="font-semibold text-white">{active.name}</div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -2297,7 +2297,7 @@ const MLeaderStyleModal: React.FC<{
                 <button
                   type="button"
                   onClick={applyToExisting}
-                  className="px-2.5 py-1 rounded bg-[#1c2432] hover:bg-[#263144] border border-[#334155] text-[#e2e8f0] text-[11px] flex items-center gap-1"
+                  className="px-2.5 py-1 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#1b3456] text-[#e2e8f0] text-[11px] flex items-center gap-1"
                 >
                   <RefreshCw size={11} /> Apply to Existing
                 </button>
@@ -2323,7 +2323,7 @@ const MLeaderStyleModal: React.FC<{
               height={112}
             />
 
-            <div className="flex items-center gap-1 border-b border-[#263040] bg-[#0e1218] px-1 pt-1 rounded-t">
+            <div className="flex items-center gap-1 border-b border-[#1b3456] bg-[#071120] px-1 pt-1 rounded-t">
               {(
                 [
                   { id: 'format', label: 'Leader Format' },
@@ -2337,7 +2337,7 @@ const MLeaderStyleModal: React.FC<{
                   onClick={() => setActiveTab(tab.id)}
                   className={`px-3 py-1.5 text-[11px] font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                     activeTab === tab.id
-                      ? 'border-[#38bdf8] text-white bg-[#141a24]'
+                      ? 'border-[#38bdf8] text-white bg-[#081323]'
                       : 'border-transparent text-[#94a3b8] hover:text-white'
                   }`}
                 >
@@ -2353,7 +2353,7 @@ const MLeaderStyleModal: React.FC<{
                   <select
                     value={active.leaderType || 'straight'}
                     onChange={(e) => patch({ leaderType: e.target.value as LeaderLineType })}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                   >
                     <option value="straight">Straight</option>
                     <option value="spline">Spline</option>
@@ -2376,7 +2376,7 @@ const MLeaderStyleModal: React.FC<{
                     step="20"
                     value={active.arrowSize}
                     onChange={(e) => patch({ arrowSize: Math.max(0.05, Number(e.target.value) || 180) })}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
                   />
                 </label>
                 <label className="space-y-1">
@@ -2387,7 +2387,7 @@ const MLeaderStyleModal: React.FC<{
                     step="10"
                     value={active.breakSize ?? 0}
                     onChange={(e) => patch({ breakSize: Math.max(0, Number(e.target.value) || 0) })}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
                   />
                 </label>
                 <div className="space-y-1">
@@ -2397,7 +2397,7 @@ const MLeaderStyleModal: React.FC<{
                       type="color"
                       value={active.leaderColor.startsWith('#') ? active.leaderColor : '#38bdf8'}
                       onChange={(e) => patch({ leaderColor: e.target.value })}
-                      className="w-7 h-6 bg-[#0e1116] border border-[#333c4d] rounded p-0.5 cursor-pointer"
+                      className="w-7 h-6 bg-[#071120] border border-[#1b3456] rounded p-0.5 cursor-pointer"
                     />
                     <button
                       type="button"
@@ -2405,7 +2405,7 @@ const MLeaderStyleModal: React.FC<{
                       className={`px-2 py-1 rounded text-[10px] border ${
                         active.leaderColor === 'BYLAYER'
                           ? 'border-[#38bdf8] bg-[#38bdf8]/15 text-white'
-                          : 'border-[#333c4d] text-[#94a3b8]'
+                          : 'border-[#1b3456] text-[#94a3b8]'
                       }`}
                     >
                       ByLayer
@@ -2432,7 +2432,7 @@ const MLeaderStyleModal: React.FC<{
                   <select
                     value={active.maxPoints ?? 2}
                     onChange={(e) => patch({ maxPoints: Number(e.target.value) })}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                   >
                     <option value={2}>2 Points (Quick)</option>
                     <option value={3}>3 Points (Bend)</option>
@@ -2446,7 +2446,7 @@ const MLeaderStyleModal: React.FC<{
                     onChange={(e) =>
                       patch({ leaderAnglePreset: e.target.value === 'free' ? null : Number(e.target.value) })
                     }
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                   >
                     {LEADER_ANGLE_PRESETS.map((ang) => (
                       <option key={ang === null ? 'free' : ang} value={ang === null ? 'free' : String(ang)}>
@@ -2463,7 +2463,7 @@ const MLeaderStyleModal: React.FC<{
                     step="0.25"
                     value={active.overallScale ?? 1}
                     onChange={(e) => patch({ overallScale: Math.max(0.05, Number(e.target.value) || 1) })}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
                   />
                 </label>
                 <label className="space-y-1">
@@ -2475,7 +2475,7 @@ const MLeaderStyleModal: React.FC<{
                     disabled={active.hasDogleg === false}
                     value={active.doglegLength}
                     onChange={(e) => patch({ doglegLength: Math.max(0, Number(e.target.value) || 0) })}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums disabled:opacity-45"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums disabled:opacity-45"
                   />
                 </label>
                 <label className="space-y-1">
@@ -2486,7 +2486,7 @@ const MLeaderStyleModal: React.FC<{
                     step="25"
                     value={active.landingGap}
                     onChange={(e) => patch({ landingGap: Math.max(0, Number(e.target.value) || 0) })}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
                   />
                 </label>
                 <div className="flex flex-col justify-end gap-1.5 pb-0.5">
@@ -2518,7 +2518,7 @@ const MLeaderStyleModal: React.FC<{
                     <select
                       value={active.contentType}
                       onChange={(e) => patch({ contentType: e.target.value as MLeaderStyle['contentType'] })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                      className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                     >
                       <option value="mtext">MText</option>
                       <option value="block">Tag Bubble / Block</option>
@@ -2530,7 +2530,7 @@ const MLeaderStyleModal: React.FC<{
                     <select
                       value={active.textStyleId || doc.activeTextStyleId || 'txt_standard'}
                       onChange={(e) => patch({ textStyleId: e.target.value })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                      className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                     >
                       {textStyles.map((ts) => (
                         <option key={ts.id} value={ts.id}>
@@ -2547,7 +2547,7 @@ const MLeaderStyleModal: React.FC<{
                       step="20"
                       value={active.textHeight}
                       onChange={(e) => patch({ textHeight: Math.max(0.05, Number(e.target.value) || 200) })}
-                      className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                      className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
                     />
                   </label>
 
@@ -2558,7 +2558,7 @@ const MLeaderStyleModal: React.FC<{
                         <select
                           value={active.textAttachment || 'middle'}
                           onChange={(e) => patch({ textAttachment: e.target.value as LeaderAttachmentMode })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                         >
                           <option value="top">Middle of Top Line</option>
                           <option value="middle">Middle of Text</option>
@@ -2572,7 +2572,7 @@ const MLeaderStyleModal: React.FC<{
                         <select
                           value={active.textAlign || 'auto'}
                           onChange={(e) => patch({ textAlign: e.target.value as NonNullable<MLeaderStyle['textAlign']> })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                         >
                           <option value="auto">Auto</option>
                           <option value="left">Left</option>
@@ -2588,7 +2588,7 @@ const MLeaderStyleModal: React.FC<{
                             const fs = e.target.value as LeaderFrameStyle;
                             patch({ frameStyle: fs, boxed: fs !== 'none' });
                           }}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                         >
                           <option value="none">None</option>
                           <option value="rect">Rectangle</option>
@@ -2604,7 +2604,7 @@ const MLeaderStyleModal: React.FC<{
                           step="100"
                           value={active.textWidth ?? 0}
                           onChange={(e) => patch({ textWidth: Math.max(0, Number(e.target.value) || 0) })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
                         />
                       </label>
                       <label className="space-y-1">
@@ -2618,7 +2618,7 @@ const MLeaderStyleModal: React.FC<{
                           onChange={(e) =>
                             patch({ lineSpacingFactor: Math.max(0.8, Math.min(3, Number(e.target.value) || 1.25)) })
                           }
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
                         />
                       </label>
                       <label className="space-y-1">
@@ -2626,7 +2626,7 @@ const MLeaderStyleModal: React.FC<{
                         <select
                           value={String(active.textRotation ?? 0)}
                           onChange={(e) => patch({ textRotation: Number(e.target.value) || 0 })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
                         >
                           {LEADER_TEXT_ROTATION_PRESETS.map((ang) => (
                             <option key={ang} value={String(ang)}>
@@ -2645,7 +2645,7 @@ const MLeaderStyleModal: React.FC<{
                           value={active.defaultText || ''}
                           placeholder="DETAIL CALLOUT"
                           onChange={(e) => patch({ defaultText: e.target.value })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1"
                         />
                       </label>
                       <label className="space-y-1">
@@ -2655,7 +2655,7 @@ const MLeaderStyleModal: React.FC<{
                           value={active.textPrefix || ''}
                           placeholder="e.g. NOTE: "
                           onChange={(e) => patch({ textPrefix: e.target.value })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1"
                         />
                       </label>
                       <label className="space-y-1">
@@ -2665,7 +2665,7 @@ const MLeaderStyleModal: React.FC<{
                           value={active.textSuffix || ''}
                           placeholder="e.g.  (TYP.)"
                           onChange={(e) => patch({ textSuffix: e.target.value })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1"
                         />
                       </label>
                       <label className="space-y-1">
@@ -2673,7 +2673,7 @@ const MLeaderStyleModal: React.FC<{
                         <select
                           value={active.prefixSuffixMode || 'callout'}
                           onChange={(e) => patch({ prefixSuffixMode: e.target.value as LeaderPrefixSuffixMode })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                         >
                           <option value="callout">Whole Callout</option>
                           <option value="each_line">Every Line</option>
@@ -2689,7 +2689,7 @@ const MLeaderStyleModal: React.FC<{
                         <select
                           value={active.tagShape || 'circle'}
                           onChange={(e) => patch({ tagShape: e.target.value as LeaderTagShape })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                         >
                           <option value="circle">Circle Bubble</option>
                           <option value="hexagon">Hexagon Tag</option>
@@ -2708,7 +2708,7 @@ const MLeaderStyleModal: React.FC<{
                           step="20"
                           value={active.tagSize ?? Math.round(active.textHeight * 1.1)}
                           onChange={(e) => patch({ tagSize: Math.max(0.1, Number(e.target.value) || active.textHeight) })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
                         />
                       </label>
                       <label className="space-y-1">
@@ -2719,7 +2719,7 @@ const MLeaderStyleModal: React.FC<{
                           step="0.25"
                           value={active.blockScale ?? 1}
                           onChange={(e) => patch({ blockScale: Math.max(0.05, Number(e.target.value) || 1) })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
                         />
                       </label>
                       <label className="space-y-1">
@@ -2729,7 +2729,7 @@ const MLeaderStyleModal: React.FC<{
                           step="15"
                           value={active.blockRotation ?? 0}
                           onChange={(e) => patch({ blockRotation: Number(e.target.value) || 0 })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
                         />
                       </label>
                       <label className="space-y-1">
@@ -2739,7 +2739,7 @@ const MLeaderStyleModal: React.FC<{
                           value={active.defaultText || ''}
                           placeholder="A1"
                           onChange={(e) => patch({ defaultText: e.target.value })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1"
                         />
                       </label>
                       {active.tagShape === 'block' && (
@@ -2748,7 +2748,7 @@ const MLeaderStyleModal: React.FC<{
                           <select
                             value={active.blockName || ''}
                             onChange={(e) => patch({ blockName: e.target.value || undefined })}
-                            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                           >
                             <option value="">-- Select block --</option>
                             {blockNames.map((bn) => (
@@ -2764,7 +2764,7 @@ const MLeaderStyleModal: React.FC<{
                 </div>
 
                 {active.contentType !== 'none' && (
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2 border-t border-[#242c39]">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2 border-t border-[#1b3456]">
                     {active.contentType === 'mtext' && (
                       <label className="flex items-center gap-1.5 cursor-pointer">
                         <input
@@ -2809,7 +2809,7 @@ const MLeaderStyleModal: React.FC<{
                           type="button"
                           onClick={() => patch({ fontBold: !active.fontBold })}
                           className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
-                            active.fontBold ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
+                            active.fontBold ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#1b3456] text-[#94a3b8]'
                           }`}
                         >
                           B
@@ -2818,7 +2818,7 @@ const MLeaderStyleModal: React.FC<{
                           type="button"
                           onClick={() => patch({ fontItalic: !active.fontItalic })}
                           className={`px-1.5 py-0.5 rounded text-[10px] italic border ${
-                            active.fontItalic ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
+                            active.fontItalic ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#1b3456] text-[#94a3b8]'
                           }`}
                         >
                           I
@@ -2827,7 +2827,7 @@ const MLeaderStyleModal: React.FC<{
                           type="button"
                           onClick={() => patch({ fontUnderline: !active.fontUnderline })}
                           className={`px-1.5 py-0.5 rounded text-[10px] underline border ${
-                            active.fontUnderline ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
+                            active.fontUnderline ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#1b3456] text-[#94a3b8]'
                           }`}
                         >
                           U
@@ -2836,7 +2836,7 @@ const MLeaderStyleModal: React.FC<{
                           type="button"
                           onClick={() => patch({ fontStrikethrough: !active.fontStrikethrough })}
                           className={`px-1.5 py-0.5 rounded text-[10px] line-through border ${
-                            active.fontStrikethrough ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#333c4d] text-[#94a3b8]'
+                            active.fontStrikethrough ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white' : 'border-[#1b3456] text-[#94a3b8]'
                           }`}
                         >
                           S
@@ -2857,7 +2857,7 @@ const MLeaderStyleModal: React.FC<{
                         className={`px-1.5 py-0.5 rounded text-[10px] border ${
                           active.textColor === 'BYLAYER'
                             ? 'border-[#38bdf8] text-white'
-                            : 'border-[#333c4d] text-[#94a3b8]'
+                            : 'border-[#1b3456] text-[#94a3b8]'
                         }`}
                       >
                         ByLayer
@@ -3027,21 +3027,21 @@ const TableEditorModal: React.FC<{
       />
 
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-1.5 bg-[#12161c] border border-[#2a3240] rounded p-2">
-          <button type="button" onClick={addRow} className="px-2 py-1 rounded bg-[#1d2533] hover:bg-[#283346] text-[#cbd5e1]">+ Row</button>
-          <button type="button" onClick={deleteLastRow} className="px-2 py-1 rounded bg-[#1d2533] hover:bg-[#3a222a] text-[#fca5a5]">- Row</button>
-          <button type="button" onClick={addCol} className="px-2 py-1 rounded bg-[#1d2533] hover:bg-[#283346] text-[#cbd5e1]">+ Col</button>
-          <button type="button" onClick={deleteLastCol} className="px-2 py-1 rounded bg-[#1d2533] hover:bg-[#3a222a] text-[#fca5a5]">- Col</button>
+        <div className="flex flex-wrap items-center gap-1.5 bg-[#071120] border border-[#1b3456] rounded p-2">
+          <button type="button" onClick={addRow} className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1]">+ Row</button>
+          <button type="button" onClick={deleteLastRow} className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#3a222a] text-[#fca5a5]">- Row</button>
+          <button type="button" onClick={addCol} className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1]">+ Col</button>
+          <button type="button" onClick={deleteLastCol} className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#3a222a] text-[#fca5a5]">- Col</button>
           <span className="text-[#475569]">|</span>
-          <button type="button" onClick={mergeSelected} className="px-2 py-1 rounded bg-[#1d2533] hover:bg-[#283346] text-[#7dd3fc]">Merge Range ({r1 + 1}:{c1 + 1}–{r2 + 1}:{c2 + 1})</button>
-          <button type="button" onClick={unmergeAtSelection} className="px-2 py-1 rounded bg-[#1d2533] hover:bg-[#283346] text-[#cbd5e1]">Unmerge</button>
+          <button type="button" onClick={mergeSelected} className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#132844] text-[#7dd3fc]">Merge Range ({r1 + 1}:{c1 + 1}–{r2 + 1}:{c2 + 1})</button>
+          <button type="button" onClick={unmergeAtSelection} className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1]">Unmerge</button>
           <span className="text-[#475569]">|</span>
-          <button type="button" onClick={() => csvInputRef.current?.click()} className="px-2 py-1 rounded bg-[#1d2533] hover:bg-[#283346] text-[#cbd5e1] flex items-center gap-1"><Upload size={11} /> Import CSV</button>
-          <button type="button" onClick={() => void handleExportCsv()} className="px-2 py-1 rounded bg-[#1d2533] hover:bg-[#283346] text-[#cbd5e1] flex items-center gap-1"><Download size={11} /> Export CSV</button>
+          <button type="button" onClick={() => csvInputRef.current?.click()} className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] flex items-center gap-1"><Upload size={11} /> Import CSV</button>
+          <button type="button" onClick={() => void handleExportCsv()} className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] flex items-center gap-1"><Download size={11} /> Export CSV</button>
         </div>
 
         {/* Formatting Controls for Selected Cell + Table Style */}
-        <div className="flex flex-wrap items-center gap-3 bg-[#12161c] border border-[#2a3240] rounded p-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-3 bg-[#071120] border border-[#1b3456] rounded p-2 text-[11px]">
           <label className="flex items-center gap-1">
             <input type="checkbox" checked={Boolean(draft.titleRow)} onChange={(e) => setDraft({ ...draft, titleRow: e.target.checked })} />
             <span>Title Row</span>
@@ -3060,7 +3060,7 @@ const TableEditorModal: React.FC<{
                   cellAlignments: { ...(draft.cellAlignments || {}), [activeKey]: e.target.value as 'left' | 'center' | 'right' },
                 })
               }
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-1.5 py-0.5 text-white"
+              className="bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
             >
               <option value="left">Left</option>
               <option value="center">Center</option>
@@ -3107,13 +3107,13 @@ const TableEditorModal: React.FC<{
         </div>
 
         {/* Spreadsheet Grid */}
-        <div className="overflow-auto cad-scroll max-h-64 border border-[#2a3240] rounded bg-[#0e1116]">
+        <div className="overflow-auto cad-scroll max-h-64 border border-[#1b3456] rounded bg-[#071120]">
           <table className="border-collapse w-full text-[11px]">
             <thead>
-              <tr className="bg-[#161b24] text-[#94a3b8]">
-                <th className="border border-[#262e3c] px-2 py-1 w-10">#</th>
+              <tr className="bg-[#0a1728] text-[#94a3b8]">
+                <th className="border border-[#1b3456] px-2 py-1 w-10">#</th>
                 {Array.from({ length: draft.cols }, (_, ci) => (
-                  <th key={ci} className="border border-[#262e3c] px-1.5 py-1 min-w-[110px]">
+                  <th key={ci} className="border border-[#1b3456] px-1.5 py-1 min-w-[110px]">
                     <div className="flex items-center justify-between gap-1">
                       <span>C{ci + 1}</span>
                       <input
@@ -3127,7 +3127,7 @@ const TableEditorModal: React.FC<{
                           setDraft({ ...draft, colWidths: nextW });
                         }}
                         title="Column Width"
-                        className="w-14 bg-[#0e1116] border border-[#2f3848] rounded px-1 py-0.5 text-[10px] font-mono-cad text-right"
+                        className="w-14 bg-[#071120] border border-[#1b3456] rounded px-1 py-0.5 text-[10px] font-mono-cad text-right"
                       />
                     </div>
                   </th>
@@ -3137,7 +3137,7 @@ const TableEditorModal: React.FC<{
             <tbody>
               {draft.cells.map((row, ri) => (
                 <tr key={ri}>
-                  <td className="border border-[#262e3c] bg-[#141922] px-1.5 py-1 text-center font-mono-cad text-[#94a3b8]">
+                  <td className="border border-[#1b3456] bg-[#081323] px-1.5 py-1 text-center font-mono-cad text-[#94a3b8]">
                     <div>R{ri + 1}</div>
                   </td>
                   {row.map((val, ci) => {
@@ -3152,7 +3152,7 @@ const TableEditorModal: React.FC<{
                             setEndCell({ r: ri, c: ci });
                           }
                         }}
-                        className={`border border-[#262e3c] p-0.5 ${inSelection ? 'ring-1 ring-inset ring-[#38bdf8] bg-[#38bdf8]/10' : ''}`}
+                        className={`border border-[#1b3456] p-0.5 ${inSelection ? 'ring-1 ring-inset ring-[#38bdf8] bg-[#38bdf8]/10' : ''}`}
                       >
                         <input
                           type="text"
@@ -3180,7 +3180,7 @@ const TableEditorModal: React.FC<{
         <div className="flex items-center justify-between text-[10.5px] text-[#94a3b8]">
           <span>Tip: Hold Shift + Click a second cell to select a range for Merging.</span>
           <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">Cancel</button>
+            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">Cancel</button>
             <button type="button" onClick={handleSave} className="px-4 py-1.5 rounded bg-[#38bdf8] text-[#0f172a] font-semibold flex items-center gap-1">
               <Table size={12} /> Apply Table
             </button>
@@ -3254,7 +3254,7 @@ const GroupManagerModal: React.FC<{
   return (
     <SysModalShell title="Object Grouping Manager (GROUP)" subtitle="Create, select, toggle selectable / PICKSTYLE, and ungroup object collections" onClose={onClose}>
       <div className="space-y-3">
-        <div className="flex items-center justify-between bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+        <div className="flex items-center justify-between bg-[#071120] border border-[#1b3456] rounded p-2.5">
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
@@ -3271,13 +3271,13 @@ const GroupManagerModal: React.FC<{
           <span className="text-[11px] text-[#94a3b8]">Current selection: {selectedIds.size} object(s)</span>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
-          <input type="text" placeholder="Group name (*A1 if blank)" value={name} onChange={(e) => setName(e.target.value)} className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1" />
-          <input type="text" placeholder="Description" value={desc} onChange={(e) => setDesc(e.target.value)} className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1" />
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
+          <input type="text" placeholder="Group name (*A1 if blank)" value={name} onChange={(e) => setName(e.target.value)} className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1" />
+          <input type="text" placeholder="Description" value={desc} onChange={(e) => setDesc(e.target.value)} className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1" />
           <button type="button" onClick={handleCreateGroup} className="px-3 py-1 rounded bg-[#38bdf8] text-[#0f172a] font-semibold">Create Group</button>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-56 overflow-y-auto cad-scroll">
+        <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456] max-h-56 overflow-y-auto cad-scroll">
           {groups.length === 0 ? (
             <div className="p-5 text-center text-[#64748b]">No groups defined in this drawing.</div>
           ) : (
@@ -3294,7 +3294,7 @@ const GroupManagerModal: React.FC<{
                       onSelectIds(new Set(g.entityIds));
                       onNotify(`Selected group "${g.name}".`, 'success');
                     }}
-                    className="px-2 py-1 rounded bg-[#1d2736] hover:bg-[#273549] text-[#7dd3fc] text-[10.5px]"
+                    className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#132844] text-[#7dd3fc] text-[10.5px]"
                   >
                     Select
                   </button>
@@ -3302,7 +3302,7 @@ const GroupManagerModal: React.FC<{
                     type="button"
                     onClick={() => toggleSelectable(g)}
                     className={`px-2 py-1 rounded text-[10.5px] ${
-                      g.selectable ? 'bg-[#17362b] text-[#6ee7b7]' : 'bg-[#2a2f3a] text-[#94a3b8]'
+                      g.selectable ? 'bg-[#17362b] text-[#6ee7b7]' : 'bg-[#132844] text-[#94a3b8]'
                     }`}
                   >
                     {g.selectable ? 'Selectable' : 'Individual'}
@@ -3321,7 +3321,7 @@ const GroupManagerModal: React.FC<{
         </div>
       </div>
       <div className="mt-3 flex justify-end">
-        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">Close</button>
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">Close</button>
       </div>
     </SysModalShell>
   );
@@ -3490,7 +3490,7 @@ const XrefManagerModal: React.FC<{
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-3">
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-1 max-h-60 overflow-y-auto cad-scroll">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-2 space-y-1 max-h-60 overflow-y-auto cad-scroll">
             {xrefs.length === 0 ? (
               <div className="p-4 text-center text-[#64748b] text-[11px]">No XREFs or underlays attached yet.</div>
             ) : (
@@ -3500,7 +3500,7 @@ const XrefManagerModal: React.FC<{
                   type="button"
                   onClick={() => setSelectedId(x.id)}
                   className={`w-full text-left px-2 py-1.5 rounded flex items-center justify-between gap-2 text-[11px] ${
-                    x.id === active?.id ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'hover:bg-[#1d2430] text-[#cbd5e1]'
+                    x.id === active?.id ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'hover:bg-[#0e2036] text-[#cbd5e1]'
                   }`}
                 >
                   <span className="truncate flex items-center gap-1.5">
@@ -3519,7 +3519,7 @@ const XrefManagerModal: React.FC<{
           </div>
 
           {active && (
-            <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-2.5">
+            <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="font-semibold text-white">{active.fileName}</div>
@@ -3531,7 +3531,7 @@ const XrefManagerModal: React.FC<{
                   <button
                     type="button"
                     onClick={() => patchXref({ status: active.status === 'loaded' ? 'unloaded' : 'loaded' })}
-                    className="px-2 py-1 rounded bg-[#1d2636] hover:bg-[#273348] text-[#cbd5e1] text-[10.5px] flex items-center gap-1"
+                    className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] text-[10.5px] flex items-center gap-1"
                   >
                     <RefreshCw size={11} /> {active.status === 'loaded' ? 'Unload' : 'Reload'}
                   </button>
@@ -3561,34 +3561,34 @@ const XrefManagerModal: React.FC<{
               <div className="grid grid-cols-3 gap-2">
                 <label className="space-y-1">
                   <span className="text-[#94a3b8]">Origin X</span>
-                  <input type="number" value={active.position.x} onChange={(e) => patchXref({ position: { ...active.position, x: Number(e.target.value) || 0 } })} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
+                  <input type="number" value={active.position.x} onChange={(e) => patchXref({ position: { ...active.position, x: Number(e.target.value) || 0 } })} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad" />
                 </label>
                 <label className="space-y-1">
                   <span className="text-[#94a3b8]">Origin Y</span>
-                  <input type="number" value={active.position.y} onChange={(e) => patchXref({ position: { ...active.position, y: Number(e.target.value) || 0 } })} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
+                  <input type="number" value={active.position.y} onChange={(e) => patchXref({ position: { ...active.position, y: Number(e.target.value) || 0 } })} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad" />
                 </label>
                 <label className="space-y-1">
                   <span className="text-[#94a3b8]">Rotation (°)</span>
-                  <input type="number" value={active.rotation} onChange={(e) => patchXref({ rotation: Number(e.target.value) || 0 })} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
+                  <input type="number" value={active.rotation} onChange={(e) => patchXref({ rotation: Number(e.target.value) || 0 })} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad" />
                 </label>
                 <label className="space-y-1">
                   <span className="text-[#94a3b8]">Scale X</span>
-                  <input type="number" step="0.1" value={active.scaleX} onChange={(e) => patchXref({ scaleX: Number(e.target.value) || 1 })} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
+                  <input type="number" step="0.1" value={active.scaleX} onChange={(e) => patchXref({ scaleX: Number(e.target.value) || 1 })} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad" />
                 </label>
                 <label className="space-y-1">
                   <span className="text-[#94a3b8]">Scale Y</span>
-                  <input type="number" step="0.1" value={active.scaleY} onChange={(e) => patchXref({ scaleY: Number(e.target.value) || 1 })} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
+                  <input type="number" step="0.1" value={active.scaleY} onChange={(e) => patchXref({ scaleY: Number(e.target.value) || 1 })} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad" />
                 </label>
                 <label className="space-y-1">
                   <span className="text-[#94a3b8]">Ref Type</span>
-                  <select value={active.type} onChange={(e) => patchXref({ type: e.target.value as 'attach' | 'overlay' })} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white">
+                  <select value={active.type} onChange={(e) => patchXref({ type: e.target.value as 'attach' | 'overlay' })} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white">
                     <option value="attach">Attachment</option>
                     <option value="overlay">Overlay</option>
                   </select>
                 </label>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#262d3b]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#1b3456]">
                 <label className="flex items-center gap-2">
                   <span className="text-[#94a3b8]">XREF Fade ({active.fade}%):</span>
                   <input type="range" min="0" max="90" value={active.fade} onChange={(e) => patchXref({ fade: Number(e.target.value) })} />
@@ -3613,7 +3613,7 @@ const XrefManagerModal: React.FC<{
         </div>
       </div>
       <div className="mt-3 flex justify-end">
-        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">Close</button>
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">Close</button>
       </div>
     </SysModalShell>
   );
@@ -3640,12 +3640,12 @@ const VisualStyleAnnoModal: React.FC<{
 
   return (
     <SysModalShell title="Visual Styles & Annotation Scaling" subtitle="Control viewport rendering style and CANNOSCALE / ANNOALLVISIBLE settings" onClose={onClose}>
-      <div className="flex gap-1.5 mb-3 border-b border-[#2a3240] pb-2">
+      <div className="flex gap-1.5 mb-3 border-b border-[#1b3456] pb-2">
         <button
           type="button"
           onClick={() => setTab('visualstyles')}
           className={`px-3 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 ${
-            tab === 'visualstyles' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#12161c] text-[#94a3b8]'
+            tab === 'visualstyles' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#071120] text-[#94a3b8]'
           }`}
         >
           <Sliders size={12} /> Visual Styles
@@ -3654,7 +3654,7 @@ const VisualStyleAnnoModal: React.FC<{
           type="button"
           onClick={() => setTab('cannoscale')}
           className={`px-3 py-1 rounded text-[11px] font-medium ${
-            tab === 'cannoscale' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#12161c] text-[#94a3b8]'
+            tab === 'cannoscale' ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#071120] text-[#94a3b8]'
           }`}
         >
           Annotation Scale (CANNOSCALE)
@@ -3683,7 +3683,7 @@ const VisualStyleAnnoModal: React.FC<{
                   className={`p-2.5 rounded border text-left transition-colors ${
                     selected
                       ? 'bg-[#38bdf8]/15 border-[#38bdf8] text-white'
-                      : 'bg-[#12161c] border-[#2a3240] text-[#cbd5e1] hover:border-[#475569]'
+                      : 'bg-[#071120] border-[#1b3456] text-[#cbd5e1] hover:border-[#2c5286]'
                   }`}
                 >
                   <div className="font-semibold flex items-center justify-between">
@@ -3695,7 +3695,7 @@ const VisualStyleAnnoModal: React.FC<{
               );
             })}
           </div>
-          <label className="flex items-center justify-between bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+          <label className="flex items-center justify-between bg-[#071120] border border-[#1b3456] rounded p-2.5">
             <span className="text-[#cbd5e1]">
               Fill Opacity ({Math.round((doc.settings.visualStyleFillOpacity ?? 0.35) * 100)}%)
             </span>
@@ -3716,7 +3716,7 @@ const VisualStyleAnnoModal: React.FC<{
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 flex flex-wrap items-center justify-between gap-2">
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input
                 type="checkbox"
@@ -3769,7 +3769,7 @@ const VisualStyleAnnoModal: React.FC<{
                   className={`px-2 py-1.5 rounded border font-mono-cad text-center ${
                     isCurrent
                       ? 'bg-[#38bdf8] border-[#38bdf8] text-[#0f172a] font-semibold'
-                      : 'bg-[#12161c] border-[#2a3240] text-[#cbd5e1] hover:border-[#475569]'
+                      : 'bg-[#071120] border-[#1b3456] text-[#cbd5e1] hover:border-[#2c5286]'
                   }`}
                 >
                   {sc.name}
@@ -3778,10 +3778,10 @@ const VisualStyleAnnoModal: React.FC<{
             })}
           </div>
 
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 grid grid-cols-[1fr_70px_70px_auto] gap-2 items-center">
-            <input type="text" placeholder="Custom label (e.g. 1:25)" value={customScaleName} onChange={(e) => setCustomScaleName(e.target.value)} className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1" />
-            <input type="number" min="0.1" step="1" value={customPaperUnits} onChange={(e) => setCustomPaperUnits(Number(e.target.value) || 1)} title="Paper Units" className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
-            <input type="number" min="0.1" step="1" value={customDrawingUnits} onChange={(e) => setCustomDrawingUnits(Number(e.target.value) || 25)} title="Drawing Units" className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad" />
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 grid grid-cols-[1fr_70px_70px_auto] gap-2 items-center">
+            <input type="text" placeholder="Custom label (e.g. 1:25)" value={customScaleName} onChange={(e) => setCustomScaleName(e.target.value)} className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1" />
+            <input type="number" min="0.1" step="1" value={customPaperUnits} onChange={(e) => setCustomPaperUnits(Number(e.target.value) || 1)} title="Paper Units" className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad" />
+            <input type="number" min="0.1" step="1" value={customDrawingUnits} onChange={(e) => setCustomDrawingUnits(Number(e.target.value) || 25)} title="Drawing Units" className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad" />
             <button
               type="button"
               onClick={() => {
@@ -3805,7 +3805,7 @@ const VisualStyleAnnoModal: React.FC<{
         </div>
       )}
       <div className="mt-3 flex justify-end">
-        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">Done</button>
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">Done</button>
       </div>
     </SysModalShell>
   );
@@ -3878,13 +3878,13 @@ const NamedViewsModal: React.FC<{
   return (
     <SysModalShell title="Named Views Manager (VIEW)" subtitle="Save camera positions, zoom scales, rotation & visual styles for one-click navigation" onClose={onClose}>
       <div className="space-y-3">
-        <div className="flex gap-2 bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+        <div className="flex gap-2 bg-[#071120] border border-[#1b3456] rounded p-2.5">
           <input
             type="text"
             placeholder="View name (e.g. Staircase_Detail)"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="flex-1 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+            className="flex-1 bg-[#071120] border border-[#1b3456] rounded px-2 py-1"
           />
           <button
             type="button"
@@ -3895,7 +3895,7 @@ const NamedViewsModal: React.FC<{
           </button>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-60 overflow-y-auto cad-scroll">
+        <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456] max-h-60 overflow-y-auto cad-scroll">
           {views.length === 0 ? (
             <div className="p-5 text-center text-[#64748b]">No Named Views saved yet.</div>
           ) : (
@@ -3934,7 +3934,7 @@ const NamedViewsModal: React.FC<{
         </div>
       </div>
       <div className="mt-3 flex justify-end">
-        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">Close</button>
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">Close</button>
       </div>
     </SysModalShell>
   );
@@ -4087,7 +4087,7 @@ const PasteSpecialModal: React.FC<{
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-[#071120] border border-[#1b3456] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2">
           <div className="text-[11px] text-[#cbd5e1]">
             <span className="text-[#94a3b8]">CAD Buffer: </span>
             <span className="font-mono-cad text-[#38bdf8] font-semibold">{clipboard.length} object(s)</span>
@@ -4100,7 +4100,7 @@ const PasteSpecialModal: React.FC<{
           <button
             type="button"
             onClick={readSystemClipboard}
-            className="px-2.5 py-1 rounded bg-[#1b2433] hover:bg-[#243247] border border-[#334155] text-[#7dd3fc] text-[10.5px] font-medium"
+            className="px-2.5 py-1 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#1b3456] text-[#7dd3fc] text-[10.5px] font-medium"
           >
             Read System Clipboard
           </button>
@@ -4108,12 +4108,12 @@ const PasteSpecialModal: React.FC<{
 
         <div className="space-y-1">
           <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94a3b8]">As Format</div>
-          <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531]">
+          <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456]">
             {formatOptions.map((opt) => (
               <label
                 key={opt.id}
                 className={`flex items-start gap-2.5 px-3 py-1.5 cursor-pointer transition-colors ${
-                  format === opt.id ? 'bg-[#172638]' : 'hover:bg-[#181e27]'
+                  format === opt.id ? 'bg-[#0e2036]' : 'hover:bg-[#0a1728]'
                 } ${opt.disabled ? 'opacity-45 cursor-not-allowed' : ''}`}
               >
                 <input
@@ -4134,13 +4134,13 @@ const PasteSpecialModal: React.FC<{
         </div>
 
         {format === 'block' && (
-          <div className="flex items-center gap-2 bg-[#12161c] border border-[#2a3240] rounded px-3 py-2">
+          <div className="flex items-center gap-2 bg-[#071120] border border-[#1b3456] rounded px-3 py-2">
             <label className="text-[11px] text-[#94a3b8] w-24 shrink-0">Block Name</label>
             <input
               type="text"
               value={blockName}
               onChange={(e) => setBlockName(e.target.value)}
-              className="flex-1 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+              className="flex-1 bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
             />
           </div>
         )}
@@ -4165,19 +4165,19 @@ const PasteSpecialModal: React.FC<{
                     ? 'https://example.com/drawing-spec.pdf'
                     : 'Enter or Ctrl+V multiline text here...'
               }
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-1.5 text-[11px] font-mono-cad text-white focus:border-[#38bdf8] focus:outline-none"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2.5 py-1.5 text-[11px] font-mono-cad text-white focus:border-[#38bdf8] focus:outline-none"
             />
           </div>
         )}
 
         {format !== 'original' && format !== 'hyperlink' && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#071120] border border-[#1b3456] rounded p-2.5">
             <div className="col-span-2">
               <label className="block text-[10px] text-[#94a3b8] mb-0.5">Placement</label>
               <select
                 value={placement}
                 onChange={(e) => setPlacement(e.target.value as 'offset' | 'viewport_center' | 'custom')}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
               >
                 <option value="viewport_center">Current Viewport Center</option>
                 <option value="offset">Offset (+400, -400)</option>
@@ -4192,7 +4192,7 @@ const PasteSpecialModal: React.FC<{
                 min="0.01"
                 value={scale}
                 onChange={(e) => setScale(e.target.value)}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
               />
             </div>
             <div>
@@ -4202,7 +4202,7 @@ const PasteSpecialModal: React.FC<{
                 step="15"
                 value={rotationDeg}
                 onChange={(e) => setRotationDeg(e.target.value)}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
               />
             </div>
             {placement === 'custom' && (
@@ -4213,7 +4213,7 @@ const PasteSpecialModal: React.FC<{
                     type="number"
                     value={customX}
                     onChange={(e) => setCustomX(e.target.value)}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
                   />
                 </div>
                 <div className="col-span-2">
@@ -4222,7 +4222,7 @@ const PasteSpecialModal: React.FC<{
                     type="number"
                     value={customY}
                     onChange={(e) => setCustomY(e.target.value)}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
                   />
                 </div>
               </>
@@ -4232,7 +4232,7 @@ const PasteSpecialModal: React.FC<{
       </div>
 
       <div className="mt-3 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded bg-[#2a313e] text-white">
+        <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded bg-[#132844] text-white">
           Cancel
         </button>
         <button
@@ -4387,7 +4387,7 @@ const OleLinksModal: React.FC<{
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="flex border-b border-[#2a3240] gap-1">
+        <div className="flex border-b border-[#1b3456] gap-1">
           {[
             { id: 'ole' as const, label: `OLE Links (${oleLinks.length})` },
             { id: 'hyperlinks' as const, label: `Entity Hyperlinks (${linkedEntities.length})` },
@@ -4410,7 +4410,7 @@ const OleLinksModal: React.FC<{
 
         {tab === 'ole' && (
           <div className="space-y-2.5">
-            <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+            <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
               <div className="sm:col-span-3">
                 <label className="block text-[10px] text-[#94a3b8] mb-0.5">Link Name</label>
                 <input
@@ -4418,7 +4418,7 @@ const OleLinksModal: React.FC<{
                   placeholder="Schedule / Spec"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                 />
               </div>
               <div className="sm:col-span-4">
@@ -4428,7 +4428,7 @@ const OleLinksModal: React.FC<{
                   placeholder="https://... or /specs/schedule.xlsx"
                   value={newSource}
                   onChange={(e) => setNewSource(e.target.value)}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -4436,7 +4436,7 @@ const OleLinksModal: React.FC<{
                 <select
                   value={newType}
                   onChange={(e) => setNewType(e.target.value as OleLinkEntry['linkType'])}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-1.5 py-1 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-1 text-white"
                 >
                   <option value="document">Document</option>
                   <option value="spreadsheet">Spreadsheet</option>
@@ -4449,7 +4449,7 @@ const OleLinksModal: React.FC<{
                 <select
                   value={newMode}
                   onChange={(e) => setNewMode(e.target.value as OleLinkEntry['updateMode'])}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-1.5 py-1 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-1 text-white"
                 >
                   <option value="automatic">Automatic</option>
                   <option value="manual">Manual</option>
@@ -4467,7 +4467,7 @@ const OleLinksModal: React.FC<{
               </div>
             </div>
 
-            <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-60 overflow-y-auto cad-scroll">
+            <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456] max-h-60 overflow-y-auto cad-scroll">
               {oleLinks.length === 0 ? (
                 <div className="p-6 text-center text-[#64748b]">
                   No OLE links defined in this drawing yet. Add a document, spreadsheet, image, or copied drawing link above.
@@ -4490,7 +4490,7 @@ const OleLinksModal: React.FC<{
                       <button
                         type="button"
                         onClick={() => handleToggleUpdateMode(lnk.id)}
-                        className="px-2 py-1 rounded bg-[#1b2230] hover:bg-[#253042] text-[10px] text-[#cbd5e1] capitalize"
+                        className="px-2 py-1 rounded bg-[#0a1728] hover:bg-[#132844] text-[10px] text-[#cbd5e1] capitalize"
                         title="Toggle Automatic / Manual update"
                       >
                         {lnk.updateMode}
@@ -4498,7 +4498,7 @@ const OleLinksModal: React.FC<{
                       <button
                         type="button"
                         onClick={() => handleUpdateLink(lnk.id)}
-                        className="p-1.5 rounded bg-[#152836] hover:bg-[#1e3a4f] text-[#7dd3fc]"
+                        className="p-1.5 rounded bg-[#0e2036] hover:bg-[#1e3a4f] text-[#7dd3fc]"
                         title="Update Link Now"
                       >
                         <RefreshCw size={12} />
@@ -4506,7 +4506,7 @@ const OleLinksModal: React.FC<{
                       <button
                         type="button"
                         onClick={() => handleCopyOrJumpLink(lnk.source)}
-                        className="px-2 py-1 rounded bg-[#152836] hover:bg-[#1e3a4f] text-[#7dd3fc] text-[10px]"
+                        className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#1e3a4f] text-[#7dd3fc] text-[10px]"
                         title="Open / Copy Source"
                       >
                         Open
@@ -4530,7 +4530,7 @@ const OleLinksModal: React.FC<{
         {tab === 'hyperlinks' && (
           <div className="space-y-2.5">
             {copiedLink && (
-              <div className="bg-[#12161c] border border-[#2a3240] rounded px-3 py-2 flex items-center justify-between gap-2">
+              <div className="bg-[#071120] border border-[#1b3456] rounded px-3 py-2 flex items-center justify-between gap-2">
                 <div className="min-w-0 flex-1 text-[10.5px] font-mono-cad text-[#7dd3fc] truncate">
                   Buffered Link: {copiedLink}
                 </div>
@@ -4548,7 +4548,7 @@ const OleLinksModal: React.FC<{
                 )}
               </div>
             )}
-            <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-60 overflow-y-auto cad-scroll">
+            <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456] max-h-60 overflow-y-auto cad-scroll">
               {linkedEntities.length === 0 ? (
                 <div className="p-6 text-center text-[#64748b]">
                   No objects in the active space have hyperlinks attached. Use Edit → Paste as Hyperlink or the Properties palette to attach URLs.
@@ -4570,7 +4570,7 @@ const OleLinksModal: React.FC<{
                             false
                           );
                         }}
-                        className="mt-1 w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-0.5 text-[10.5px] font-mono-cad text-[#7dd3fc]"
+                        className="mt-1 w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-0.5 text-[10.5px] font-mono-cad text-[#7dd3fc]"
                       />
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
@@ -4580,7 +4580,7 @@ const OleLinksModal: React.FC<{
                           onSelectIds(new Set([ent.id]));
                           onClose();
                         }}
-                        className="px-2 py-1 rounded bg-[#152836] hover:bg-[#1e3a4f] text-[#7dd3fc] text-[10px]"
+                        className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#1e3a4f] text-[#7dd3fc] text-[10px]"
                       >
                         Select
                       </button>
@@ -4606,7 +4606,7 @@ const OleLinksModal: React.FC<{
         )}
 
         {tab === 'xrefs' && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-60 overflow-y-auto cad-scroll">
+          <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456] max-h-60 overflow-y-auto cad-scroll">
             {xrefs.length === 0 ? (
               <div className="p-6 text-center text-[#64748b]">
                 No External References (XREFs) attached. Use Insert → External References (XREF) to attach drawings.
@@ -4635,7 +4635,7 @@ const OleLinksModal: React.FC<{
                         true
                       );
                     }}
-                    className="px-2.5 py-1 rounded bg-[#1b2230] hover:bg-[#253042] text-[10.5px] text-[#cbd5e1]"
+                    className="px-2.5 py-1 rounded bg-[#0a1728] hover:bg-[#132844] text-[10.5px] text-[#cbd5e1]"
                   >
                     {xr.status === 'loaded' ? 'Unload' : 'Reload'}
                   </button>
@@ -4646,7 +4646,7 @@ const OleLinksModal: React.FC<{
         )}
       </div>
       <div className="mt-3 flex justify-end">
-        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">
           Close
         </button>
       </div>
@@ -4769,7 +4769,7 @@ const FieldModal: React.FC<{
                       : CAD_FIELD_CATALOG.find((f) => f.category === nextCat);
                   if (first) setSelectedKey(first.key);
                 }}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1.5 text-white"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1.5 text-white"
               >
                 <option value="All">All</option>
                 <option value="Document">Document</option>
@@ -4779,7 +4779,7 @@ const FieldModal: React.FC<{
               </select>
             </label>
 
-            <div className="bg-[#12161c] border border-[#2a3240] rounded p-1.5 max-h-56 overflow-y-auto cad-scroll space-y-0.5">
+            <div className="bg-[#071120] border border-[#1b3456] rounded p-1.5 max-h-56 overflow-y-auto cad-scroll space-y-0.5">
               {filteredFields.map((f) => (
                 <button
                   key={f.key}
@@ -4788,7 +4788,7 @@ const FieldModal: React.FC<{
                   className={`w-full text-left px-2 py-1.5 rounded text-[11px] truncate ${
                     f.key === activeField.key
                       ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60'
-                      : 'text-[#cbd5e1] hover:bg-[#1d2430]'
+                      : 'text-[#cbd5e1] hover:bg-[#0e2036]'
                   }`}
                 >
                   {f.label}
@@ -4797,7 +4797,7 @@ const FieldModal: React.FC<{
             </div>
           </div>
 
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-3">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-3">
             <div>
               <div className="text-[11px] text-[#94a3b8] mb-0.5">Field Description</div>
               <div className="text-[11.5px] text-[#e2e8f0]">{activeField.description}</div>
@@ -4809,7 +4809,7 @@ const FieldModal: React.FC<{
                 <select
                   value={formatCase}
                   onChange={(e) => setFormatCase(e.target.value as CadFieldFormat)}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                 >
                   <option value="as_is">(none / As Defined)</option>
                   <option value="upper">Uppercase</option>
@@ -4826,14 +4826,14 @@ const FieldModal: React.FC<{
                   disabled={Boolean(selectedTextEntity)}
                   value={textHeight}
                   onChange={(e) => setTextHeight(Math.max(10, Number(e.target.value) || 180))}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums disabled:opacity-50"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums disabled:opacity-50"
                 />
               </label>
             </div>
 
             <div>
               <div className="text-[11px] text-[#94a3b8] mb-1">Evaluated Field Expression</div>
-              <div className="bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-2 font-mono-cad text-[#7dd3fc] text-[11px] break-all">
+              <div className="bg-[#071120] border border-[#1b3456] rounded px-2.5 py-2 font-mono-cad text-[#7dd3fc] text-[11px] break-all">
                 {previewValue}
               </div>
               <div className="mt-1 text-[10px] font-mono-cad text-[#64748b] truncate">
@@ -4850,7 +4850,7 @@ const FieldModal: React.FC<{
         </div>
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">
             Cancel
           </button>
           <button
@@ -4928,7 +4928,7 @@ const HyperlinkModal: React.FC<{
             type="text"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-1.5 text-white"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2.5 py-1.5 text-white"
           />
         </label>
 
@@ -4940,12 +4940,12 @@ const HyperlinkModal: React.FC<{
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://example.com/spec.pdf or cadmaster://view?..."
-            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-1.5 text-[#7dd3fc] font-mono-cad"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2.5 py-1.5 text-[#7dd3fc] font-mono-cad"
           />
         </label>
 
         {namedViews.length > 0 && (
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-1">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-2 space-y-1">
             <div className="text-[10.5px] text-[#94a3b8]">Link to Named View in this Drawing:</div>
             <div className="flex flex-wrap gap-1">
               {namedViews.slice(0, 6).map((v) => (
@@ -4957,7 +4957,7 @@ const HyperlinkModal: React.FC<{
                       `cadmaster://view?name=${encodeURIComponent(v.name)}&x=${v.center.x.toFixed(1)}&y=${v.center.y.toFixed(1)}&zoom=${v.zoom.toFixed(4)}`
                     )
                   }
-                  className="px-2 py-0.5 rounded bg-[#1b2432] hover:bg-[#263449] text-[10.5px] text-[#cbd5e1]"
+                  className="px-2 py-0.5 rounded bg-[#0a1728] hover:bg-[#132844] text-[10.5px] text-[#cbd5e1]"
                 >
                   {v.name}
                 </button>
@@ -4979,7 +4979,7 @@ const HyperlinkModal: React.FC<{
             )}
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">
               Cancel
             </button>
             <button

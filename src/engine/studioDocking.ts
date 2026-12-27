@@ -17,6 +17,14 @@ export type StudioDockItemId =
   | 'tb_layers'
   | 'tb_blocks'
   | 'tb_view'
+  | 'tb_zoom'
+  | 'tb_ucs'
+  | 'tb_visual'
+  | 'tb_draworder'
+  | 'tb_styles'
+  | 'tb_layout'
+  | 'tb_constraints'
+  | 'tb_selection'
   | 'tb_inquiry'
   | 'tb_solid3d'
   | 'tb_engineering'
@@ -242,12 +250,108 @@ export const STUDIO_DOCK_CATALOG: StudioDockItemMeta[] = [
   },
   {
     id: 'tb_view',
-    title: 'View & Navigation Toolbar',
+    title: 'View & Projection Toolbar',
     shortTitle: 'View',
     kind: 'toolbar',
-    description: 'Pan, zoom extents/window/in/out, previous/next views, 3D orbit, viewports, model/paper space, and regen',
+    description: 'Orthographic views (Top/Bottom/Front/Back/Left/Right), Isometric views, 3D Orbit, Camera, Named Views, and Regen',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 480,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_zoom',
+    title: 'Zoom & Navigation Toolbar',
+    shortTitle: 'Zoom',
+    kind: 'toolbar',
+    description: 'Pan, Zoom Window, Extents, All, Center, Scale, Object, In, Out, Previous, Next, and Redraw',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 420,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_ucs',
+    title: 'Coordinate System (UCS) Toolbar',
+    shortTitle: 'UCS',
+    kind: 'toolbar',
+    description: 'World UCS, Origin pick, Rotate Z ±90°, UCS Manager, UCS Icon visibility/origin, and Geographic Location',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 320,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_visual',
+    title: 'Visual Styles Toolbar',
+    shortTitle: 'Visual',
+    kind: 'toolbar',
+    description: '2D/3D Wireframe, Hidden, Conceptual, Realistic, Shaded, Shaded with Edges, X-Ray, Sketchy, Hide, Render, ViewCube & NavBar',
     allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
     defaultWidth: 400,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_draworder',
+    title: 'Draw Order Toolbar',
+    shortTitle: 'Order',
+    kind: 'toolbar',
+    description: 'Bring to Front, Send to Back, Above/Under, Text to Front, Hatch to Back, and Wipeout to Back',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 260,
+    defaultHeight: 40,
+    minWidth: 140,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_styles',
+    title: 'Styles & Standards Toolbar',
+    shortTitle: 'Styles',
+    kind: 'toolbar',
+    description: 'Text, Dimension, Multileader, Table, Point, Multiline styles, Linetype, Lineweight, Scale List, and Standards',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 420,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_layout',
+    title: 'Layouts & Sheets Toolbar',
+    shortTitle: 'Layout',
+    kind: 'toolbar',
+    description: 'New Layout, Page Setup, Model/Paper Space, Viewports, North Arrow, Scale Bar, Legend, and Batch Publish',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 400,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_constraints',
+    title: 'Parametric Constraints Toolbar',
+    shortTitle: 'Parametric',
+    kind: 'toolbar',
+    description: 'Parameters, Auto-Constrain, geometric constraints (Parallel/Perp/Tangent/Equal/Fix), and dimensional constraints',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 440,
+    defaultHeight: 40,
+    minWidth: 160,
+    minHeight: 36,
+  },
+  {
+    id: 'tb_selection',
+    title: 'Selection Tools Toolbar',
+    shortTitle: 'Selection',
+    kind: 'toolbar',
+    description: 'Select All, Deselect, Invert, Previous, Similar, Fence, WPolygon, CPolygon, Lasso, QSelect, Filter, and Isolate',
+    allowedDocks: ['top', 'bottom', 'left', 'right', 'float'],
+    defaultWidth: 420,
     defaultHeight: 40,
     minWidth: 160,
     minHeight: 36,
@@ -614,7 +718,95 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
       collapsed: false,
       floatX: 460,
       floatY: 148,
-      width: 380,
+      width: 480,
+      height: 42,
+      zIndex: 27,
+    },
+    tb_zoom: {
+      visible: false,
+      dock: 'right',
+      order: 1,
+      collapsed: false,
+      floatX: 460,
+      floatY: 196,
+      width: 420,
+      height: 42,
+      zIndex: 27,
+    },
+    tb_ucs: {
+      visible: false,
+      dock: 'top',
+      order: 7,
+      collapsed: false,
+      floatX: 460,
+      floatY: 244,
+      width: 320,
+      height: 42,
+      zIndex: 27,
+    },
+    tb_visual: {
+      visible: false,
+      dock: 'top',
+      order: 8,
+      collapsed: false,
+      floatX: 460,
+      floatY: 292,
+      width: 400,
+      height: 42,
+      zIndex: 27,
+    },
+    tb_draworder: {
+      visible: false,
+      dock: 'left',
+      order: 3,
+      collapsed: false,
+      floatX: 120,
+      floatY: 320,
+      width: 260,
+      height: 42,
+      zIndex: 27,
+    },
+    tb_styles: {
+      visible: false,
+      dock: 'top',
+      order: 9,
+      collapsed: false,
+      floatX: 120,
+      floatY: 368,
+      width: 420,
+      height: 42,
+      zIndex: 27,
+    },
+    tb_layout: {
+      visible: false,
+      dock: 'bottom',
+      order: 2,
+      collapsed: false,
+      floatX: 120,
+      floatY: 416,
+      width: 400,
+      height: 42,
+      zIndex: 27,
+    },
+    tb_constraints: {
+      visible: false,
+      dock: 'top',
+      order: 10,
+      collapsed: false,
+      floatX: 120,
+      floatY: 464,
+      width: 440,
+      height: 42,
+      zIndex: 27,
+    },
+    tb_selection: {
+      visible: false,
+      dock: 'bottom',
+      order: 3,
+      collapsed: false,
+      floatX: 120,
+      floatY: 512,
+      width: 420,
       height: 42,
       zIndex: 27,
     },
@@ -887,6 +1079,14 @@ export function createDefaultDockLayout(preset: StudioLayoutPresetId = 'default'
     baseItems.tb_layers.visible = false;
     baseItems.tb_blocks.visible = false;
     baseItems.tb_view.visible = false;
+    baseItems.tb_zoom.visible = false;
+    baseItems.tb_ucs.visible = false;
+    baseItems.tb_visual.visible = false;
+    baseItems.tb_draworder.visible = false;
+    baseItems.tb_styles.visible = false;
+    baseItems.tb_layout.visible = false;
+    baseItems.tb_constraints.visible = false;
+    baseItems.tb_selection.visible = false;
     baseItems.tb_inquiry.visible = false;
     baseItems.tb_solid3d.visible = false;
     baseItems.tb_engineering.visible = false;

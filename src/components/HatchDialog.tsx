@@ -299,7 +299,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
           No Hatch entity is currently selected. Select a hatch on canvas or run HATCHEDIT and click any hatch pattern.
         </p>
         <div className="flex justify-end">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-white">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-white">
             Close
           </button>
         </div>
@@ -383,7 +383,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
       bodyClassName="p-3.5 text-xs space-y-3"
     >
       {/* Top Mode Switcher + Search + Category Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#12161c] border border-[#2a3240] rounded p-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#071120] border border-[#1b3456] rounded p-2">
         <div className="flex items-center gap-1">
           {(
             [
@@ -414,7 +414,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
               className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
                 tab.active
                   ? 'bg-[#38bdf8] text-[#0f172a] font-semibold'
-                  : 'bg-[#1c232e] text-[#cbd5e1] hover:bg-[#263040]'
+                  : 'bg-[#0a1728] text-[#cbd5e1] hover:bg-[#132844]'
               }`}
             >
               {tab.label}
@@ -427,7 +427,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
             <select
               value=""
               onChange={(e) => handleInheritFromExisting(e.target.value)}
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px] text-[#7dd3fc]"
+              className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-[11px] text-[#7dd3fc]"
             >
               <option value="" disabled>
                 Inherit Properties...
@@ -446,7 +446,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search 52+ patterns..."
-              className="bg-[#0e1116] border border-[#333c4d] rounded pl-6 pr-2 py-1 text-[11px] text-white w-44"
+              className="bg-[#071120] border border-[#1b3456] rounded pl-6 pr-2 py-1 text-[11px] text-white w-44"
             />
           </div>
         </div>
@@ -455,7 +455,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
       {/* Main Split Workspace: Left Swatch Gallery / Gradient Picker, Right Properties + Live Preview */}
       <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] gap-3">
         {/* LEFT COLUMN: Category Tabs & Swatch Grid OR Gradient Designer */}
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 space-y-2.5 flex flex-col">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-2.5 flex flex-col">
           <div className="flex flex-wrap gap-1">
             {HATCH_CATEGORIES.map((cat) => (
               <button
@@ -465,7 +465,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                 className={`px-2 py-0.5 rounded text-[10.5px] border ${
                   category === cat
                     ? 'bg-[#1d334a] border-[#38bdf8] text-[#7dd3fc] font-semibold'
-                    : 'bg-[#0e1116] border-[#262e3c] text-[#94a3b8] hover:text-white'
+                    : 'bg-[#071120] border-[#1b3456] text-[#94a3b8] hover:text-white'
                 }`}
               >
                 {cat}
@@ -489,10 +489,10 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                   className={`group flex flex-col items-center p-1.5 rounded border text-center transition-colors ${
                     selected
                       ? 'bg-[#0f293d] border-[#38bdf8] text-white'
-                      : 'bg-[#0b0e13] border-[#252d3a] text-[#cbd5e1] hover:border-[#475569]'
+                      : 'bg-[#040b15] border-[#1b3456] text-[#cbd5e1] hover:border-[#2c5286]'
                   }`}
                 >
-                  <div className="w-11 h-11 rounded-xs overflow-hidden bg-[#07090d] border border-[#1e2633] flex items-center justify-center mb-1">
+                  <div className="w-11 h-11 rounded-xs overflow-hidden bg-[#040b15] border border-[#1b3456] flex items-center justify-center mb-1">
                     {item.id === 'SOLID' ? (
                       <div className="w-full h-full opacity-80" style={{ backgroundColor: previewStroke }} />
                     ) : item.id === 'GRADIENT' ? (
@@ -523,7 +523,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
             })}
           </div>
 
-          <div className="text-[11px] text-[#94a3b8] bg-[#0d1117] border border-[#222a36] rounded px-2.5 py-1.5 flex items-center justify-between gap-2">
+          <div className="text-[11px] text-[#94a3b8] bg-[#071120] border border-[#1b3456] rounded px-2.5 py-1.5 flex items-center justify-between gap-2">
             <span className="truncate">
               <strong className="text-[#7dd3fc] font-mono-cad">{activeMeta.label}</strong> — {activeMeta.description}
             </span>
@@ -534,7 +534,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
 
           {/* Gradient Controls (shown prominently whenever GRADIENT is active) */}
           {isGradient && (
-            <div className="bg-[#0d1117] border border-[#2d3a4f] rounded p-2.5 space-y-2.5">
+            <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-[#7dd3fc] flex items-center gap-1.5">
                   <Sparkles size={12} /> Gradient Color & Shape
@@ -560,7 +560,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                <label className="flex items-center justify-between bg-[#141922] border border-[#2a3342] rounded px-2 py-1">
+                <label className="flex items-center justify-between bg-[#081323] border border-[#1b3456] rounded px-2 py-1">
                   <span className="text-[#94a3b8]">Color 1</span>
                   <div className="flex items-center gap-1.5">
                     <input
@@ -573,7 +573,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                   </div>
                 </label>
                 {gradientOneColor ? (
-                  <label className="flex flex-col justify-center bg-[#141922] border border-[#2a3342] rounded px-2 py-1">
+                  <label className="flex flex-col justify-center bg-[#081323] border border-[#1b3456] rounded px-2 py-1">
                     <div className="flex justify-between text-[10px] text-[#94a3b8]">
                       <span>Shade / Tint</span>
                       <span className="font-mono-cad text-white">{gradientTint}%</span>
@@ -587,7 +587,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                     />
                   </label>
                 ) : (
-                  <label className="flex items-center justify-between bg-[#141922] border border-[#2a3342] rounded px-2 py-1">
+                  <label className="flex items-center justify-between bg-[#081323] border border-[#1b3456] rounded px-2 py-1">
                     <span className="text-[#94a3b8]">Color 2</span>
                     <div className="flex items-center gap-1.5">
                       <input
@@ -611,7 +611,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                     className={`p-1 rounded border flex flex-col items-center gap-1 ${
                       gradientType === gp.id
                         ? 'border-[#38bdf8] bg-[#13293d] text-white'
-                        : 'border-[#252d3a] bg-[#11151d] text-[#94a3b8]'
+                        : 'border-[#1b3456] bg-[#071120] text-[#94a3b8]'
                     }`}
                   >
                     <div className="w-full h-6 rounded-xs overflow-hidden">
@@ -648,7 +648,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                       className={`px-1.5 py-0.5 rounded font-mono-cad text-[10px] border ${
                         gradientAngle === a
                           ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                          : 'bg-[#171d27] border-[#2c3545] text-[#cbd5e1]'
+                          : 'bg-[#0a1728] border-[#1b3456] text-[#cbd5e1]'
                       }`}
                     >
                       {a}°
@@ -663,8 +663,8 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
         {/* RIGHT COLUMN: Live Preview + Angle/Scale/Origin/Islands/Transparency */}
         <div className="space-y-2.5">
           {/* Live Interactive Preview Tile */}
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 flex items-center gap-3">
-            <div className="w-24 h-24 rounded border border-[#334155] bg-[#070a0f] relative overflow-hidden shrink-0">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 flex items-center gap-3">
+            <div className="w-24 h-24 rounded border border-[#1b3456] bg-[#040b15] relative overflow-hidden shrink-0">
               {backgroundColor && (
                 <div
                   className="absolute inset-0 opacity-35"
@@ -702,7 +702,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
 
               {/* Island detection preview cutout */}
               {hatchStyle !== 2 && (
-                <div className="absolute inset-[26px] border border-[#38bdf8]/70 bg-[#070a0f] flex items-center justify-center">
+                <div className="absolute inset-[26px] border border-[#38bdf8]/70 bg-[#040b15] flex items-center justify-center">
                   {hatchStyle === 0 && (
                     <div
                       className="w-5 h-5 border border-[#38bdf8]/60"
@@ -737,7 +737,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                       if (isUser) setCustomSpacing(v);
                       else setScale(v);
                     }}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums disabled:opacity-45"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums disabled:opacity-45"
                   />
                 </label>
                 <label className="space-y-0.5">
@@ -752,7 +752,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                       if (isGradient) setGradientAngle(a);
                       else setAngle(a);
                     }}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums disabled:opacity-45"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums disabled:opacity-45"
                   />
                 </label>
               </div>
@@ -772,7 +772,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                     type="button"
                     disabled={isSolid}
                     onClick={() => (isGradient ? setGradientAngle(a) : setAngle(a))}
-                    className="px-1.5 py-0.5 rounded bg-[#1c232e] hover:bg-[#273140] text-[10px] font-mono-cad text-[#cbd5e1] disabled:opacity-40"
+                    className="px-1.5 py-0.5 rounded bg-[#0a1728] hover:bg-[#132844] text-[10px] font-mono-cad text-[#cbd5e1] disabled:opacity-40"
                   >
                     {a}°
                   </button>
@@ -782,7 +782,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
           </div>
 
           {/* Color, Background Fill & Transparency */}
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 space-y-2">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-2">
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">
                 <span className="text-[10.5px] text-[#94a3b8]">Hatch Color</span>
@@ -792,7 +792,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                     onChange={(e) => {
                       if (e.target.value !== 'CUSTOM') setColor(e.target.value);
                     }}
-                    className="flex-1 bg-[#0e1116] border border-[#333c4d] rounded px-1.5 py-1 text-white text-[11px]"
+                    className="flex-1 bg-[#071120] border border-[#1b3456] rounded px-1.5 py-1 text-white text-[11px]"
                   >
                     <option value="BYLAYER">ByLayer</option>
                     <option value="BYBLOCK">ByBlock</option>
@@ -829,7 +829,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                     <button
                       type="button"
                       onClick={() => setBackgroundColor('')}
-                      className="px-1.5 py-0.5 rounded bg-[#232a36] text-[#cbd5e1] text-[10px]"
+                      className="px-1.5 py-0.5 rounded bg-[#0e2036] text-[#cbd5e1] text-[10px]"
                     >
                       Clear
                     </button>
@@ -854,7 +854,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
           </div>
 
           {/* Origin, Island Detection & Boundary Options */}
-          <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 space-y-2">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-2">
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">
                 <span className="text-[10.5px] text-[#94a3b8] flex items-center gap-1">
@@ -863,7 +863,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                 <select
                   value={hatchStyle}
                   onChange={(e) => setHatchStyle(Number(e.target.value) as 0 | 1 | 2)}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                 >
                   <option value={0}>0 — Normal (Alternating)</option>
                   <option value={1}>1 — Outer Island Only</option>
@@ -876,7 +876,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                 <select
                   value={originMode}
                   onChange={(e) => setOriginMode(e.target.value as HatchOriginMode)}
-                  className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                 >
                   {ORIGIN_MODE_LABELS.map((om) => (
                     <option key={om.id} value={om.id}>
@@ -896,7 +896,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                     step="50"
                     value={originX}
                     onChange={(e) => setOriginX(Number(e.target.value) || 0)}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
                   />
                 </label>
                 <label className="space-y-0.5">
@@ -906,7 +906,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                     step="50"
                     value={originY}
                     onChange={(e) => setOriginY(Number(e.target.value) || 0)}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
                   />
                 </label>
                 <label className="space-y-0.5">
@@ -917,7 +917,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                     step="0.5"
                     value={gapTolerance}
                     onChange={(e) => setGapTolerance(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
                   />
                 </label>
               </div>
@@ -954,7 +954,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
       </div>
 
       {/* Footer Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#262e3c]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#1b3456]">
         <div>
           {mode === 'edit' && srcHatch && onRecreateBoundary && (
             <button
@@ -963,7 +963,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                 onRecreateBoundary(srcHatch);
                 onClose();
               }}
-              className="px-3 py-1.5 rounded bg-[#1c2635] hover:bg-[#253449] border border-[#3b4c68] text-[#7dd3fc] flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#3b4c68] text-[#7dd3fc] flex items-center gap-1.5"
             >
               <Shapes size={12} /> Recreate Boundary Polyline
             </button>
@@ -973,7 +973,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]"
+            className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]"
           >
             Cancel
           </button>
@@ -991,7 +991,7 @@ export const HatchDialog: React.FC<HatchDialogProps> = ({
                 <button
                   type="button"
                   onClick={handleApplySelectedBoundaries}
-                  className="px-3 py-1.5 rounded bg-[#1c2b3d] hover:bg-[#243952] border border-[#38bdf8]/50 text-[#7dd3fc] font-medium flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded bg-[#0e2036] hover:bg-[#243952] border border-[#38bdf8]/50 text-[#7dd3fc] font-medium flex items-center gap-1.5"
                 >
                   <Copy size={12} /> Apply to Selected ({selectedIds.size})
                 </button>

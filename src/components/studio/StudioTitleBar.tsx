@@ -6,6 +6,8 @@ import {
   CmChevronDownIcon,
   CmCloseIcon,
   CmCommandKeyIcon,
+  CmExitFullscreenIcon,
+  CmFullscreenIcon,
   CmLayoutResetIcon,
   CmMoonIcon,
   CmNewFileIcon,
@@ -22,6 +24,10 @@ import {
   CmWinMaxIcon,
   CmWinMinIcon,
 } from './StudioIcons';
+import {
+  captureCurrentWindowBounds,
+  savePersistedWindowBounds,
+} from '../../engine/windowState';
 import type { StudioDrawingTab, StudioWorkspaceId } from './StudioHeader';
 import {
   DEFAULT_MODEL_WORKSPACE_BG,
@@ -105,6 +111,7 @@ export const StudioTitleBar: React.FC<StudioTitleBarProps> = ({
   const [wsOpen, setWsOpen] = useState(false);
   const [qatMenuOpen, setQatMenuOpen] = useState(false);
   const [qatConfig, setQatConfig] = useState<QatConfigState>(() => loadQatConfig());
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const themeRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<HTMLDivElement | null>(null);
   const qatRef = useRef<HTMLDivElement | null>(null);
@@ -117,6 +124,41 @@ export const StudioTitleBar: React.FC<StudioTitleBarProps> = ({
   useEffect(() => {
     saveQatConfig(qatConfig);
   }, [qatConfig]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const syncFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const persistBounds = () => savePersistedWindowBounds(captureCurrentWindowBounds());
+    let resizeTimer: number | null = null;
+    const onResize = () => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(persistBounds, 180);
+    };
+    syncFullscreen();
+    persistBounds();
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('beforeunload', persistBounds);
+    return () => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('beforeunload', persistBounds);
+    };
+  }, []);
+
+  const toggleBrowserFullscreen = async () => {
+    if (typeof document === 'undefined') return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (document.documentElement?.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Browser or sandboxed iframe may block fullscreen; ignore gracefully.
+    }
+  };
 
   useEffect(() => {
     if (!themeOpen && !wsOpen && !qatMenuOpen) return;
@@ -469,8 +511,8 @@ export const StudioTitleBar: React.FC<StudioTitleBarProps> = ({
           )}
         </div>
 
-        {/* Native Electron Desktop Window Controls */}
-        {hasNativeControls && (
+        {/* Native Electron Desktop Window Controls or Web Fullscreen Control */}
+        {hasNativeControls ? (
           <div className="flex items-center gap-0.5 pl-1 ml-0.5 border-l border-[var(--cm-border)]">
             <button
               type="button"
@@ -495,6 +537,23 @@ export const StudioTitleBar: React.FC<StudioTitleBarProps> = ({
               className="w-7 h-6 rounded flex items-center justify-center text-[var(--cm-text-muted)] hover:text-white hover:bg-[#dc2626]"
             >
               <CmCloseIcon size={11} />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center pl-1 ml-0.5 border-l border-[var(--cm-border)]">
+            <button
+              type="button"
+              onClick={() => void toggleBrowserFullscreen()}
+              title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+              aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+              aria-pressed={isFullscreen}
+              className={`w-7 h-6 rounded flex items-center justify-center transition-colors ${
+                isFullscreen
+                  ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)]'
+                  : 'text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+              }`}
+            >
+              {isFullscreen ? <CmExitFullscreenIcon size={12} /> : <CmFullscreenIcon size={12} />}
             </button>
           </div>
         )}

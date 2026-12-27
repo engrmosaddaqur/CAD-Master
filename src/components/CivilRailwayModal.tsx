@@ -195,7 +195,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
       bodyClassName="p-3.5 text-xs space-y-3"
     >
       {/* Workbench Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-[#252d3a] pb-2">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-[#1b3456] pb-2">
         {(
           [
             { id: 'cogo' as const, label: '1. Survey / COGO Import' },
@@ -210,7 +210,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
             className={`px-3 py-1 rounded text-[11px] font-medium whitespace-nowrap ${
               tab === t.id
                 ? 'bg-[#38bdf8]/20 text-[#7dd3fc] border border-[#38bdf8]/60'
-                : 'bg-[#171c24] text-[#94a3b8] border border-[#2c3442] hover:text-white'
+                : 'bg-[#0a1728] text-[#94a3b8] border border-[#1b3456] hover:text-white'
             }`}
           >
             {t.label}
@@ -227,7 +227,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
               <select
                 value={cogoFormat}
                 onChange={(e) => setCogoFormat(e.target.value as 'PNEZD' | 'PENZD')}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
               >
                 <option value="PNEZD">PNEZD (Pt, N, E, Z, Code)</option>
                 <option value="PENZD">PENZD (Pt, E, N, Z, Code)</option>
@@ -240,7 +240,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                 step="0.1"
                 value={cogoScale}
                 onChange={(e) => setCogoScale(Math.max(0.001, Number(e.target.value) || 1))}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
               />
             </label>
             <label className="space-y-1">
@@ -251,11 +251,11 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                 step="0.5"
                 value={cogoTextHeight}
                 onChange={(e) => setCogoTextHeight(Math.max(0.2, Number(e.target.value) || 2))}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
               />
             </label>
             <label className="space-y-1 flex flex-col justify-end">
-              <span className="px-2.5 py-1.5 rounded bg-[#182230] hover:bg-[#223045] border border-[#334155] text-[#7dd3fc] text-center cursor-pointer flex items-center justify-center gap-1">
+              <span className="px-2.5 py-1.5 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[#7dd3fc] text-center cursor-pointer flex items-center justify-center gap-1">
                 <Upload size={12} /> Load CSV/TXT
                 <input
                   type="file"
@@ -274,7 +274,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
             rows={7}
             value={cogoText}
             onChange={(e) => setCogoText(e.target.value)}
-            className="w-full bg-[#0d1016] border border-[#2c3442] rounded p-2.5 font-mono-cad text-[11px] text-[#e2e8f0]"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded p-2.5 font-mono-cad text-[11px] text-[#e2e8f0]"
           />
 
           <div className="flex items-center justify-between">
@@ -302,7 +302,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                 type="text"
                 value={alignName}
                 onChange={(e) => setAlignName(e.target.value)}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
               />
             </label>
             <label className="space-y-1">
@@ -311,7 +311,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                 type="number"
                 value={startChainage}
                 onChange={(e) => setStartChainage(Number(e.target.value) || 0)}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
               />
             </label>
             <label className="space-y-1">
@@ -321,7 +321,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                 min="5"
                 value={stationInterval}
                 onChange={(e) => setStationInterval(Math.max(5, Number(e.target.value) || 100))}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
               />
             </label>
             <label className="space-y-1">
@@ -331,7 +331,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                 min="20"
                 value={designSpeedKmh}
                 onChange={(e) => setDesignSpeedKmh(Math.max(20, Number(e.target.value) || 120))}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
               />
             </label>
             <label className="space-y-1">
@@ -339,7 +339,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
               <select
                 value={String(gaugeMm)}
                 onChange={(e) => setGaugeMm(Number(e.target.value))}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
               >
                 <option value="1676">1676 BG (India/Pak/BD)</option>
                 <option value="1435">1435 Std UIC</option>
@@ -349,21 +349,21 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
             </label>
           </div>
 
-          <div className="max-h-52 overflow-y-auto cad-scroll border border-[#252d3a] rounded bg-[#0e1116]">
+          <div className="max-h-52 overflow-y-auto cad-scroll border border-[#1b3456] rounded bg-[#071120]">
             <table className="w-full border-collapse text-left text-[11px]">
-              <thead className="bg-[#151a23] text-[#94a3b8] sticky top-0">
+              <thead className="bg-[#081323] text-[#94a3b8] sticky top-0">
                 <tr>
-                  <th className="px-2 py-1 border-b border-[#252d3a]">PI #</th>
-                  <th className="px-2 py-1 border-b border-[#252d3a]">Easting / X</th>
-                  <th className="px-2 py-1 border-b border-[#252d3a]">Northing / Y</th>
-                  <th className="px-2 py-1 border-b border-[#252d3a]">Radius R</th>
-                  <th className="px-2 py-1 border-b border-[#252d3a]">Euler Spiral Ls</th>
-                  <th className="px-2 py-1 border-b border-[#252d3a] w-8"></th>
+                  <th className="px-2 py-1 border-b border-[#1b3456]">PI #</th>
+                  <th className="px-2 py-1 border-b border-[#1b3456]">Easting / X</th>
+                  <th className="px-2 py-1 border-b border-[#1b3456]">Northing / Y</th>
+                  <th className="px-2 py-1 border-b border-[#1b3456]">Radius R</th>
+                  <th className="px-2 py-1 border-b border-[#1b3456]">Euler Spiral Ls</th>
+                  <th className="px-2 py-1 border-b border-[#1b3456] w-8"></th>
                 </tr>
               </thead>
               <tbody>
                 {pis.map((pi, idx) => (
-                  <tr key={idx} className="border-b border-[#1d2430]">
+                  <tr key={idx} className="border-b border-[#132844]">
                     <td className="px-2 py-1 font-mono-cad text-[#38bdf8]">PI-{idx + 1}</td>
                     <td className="px-1.5 py-1">
                       <input
@@ -372,7 +372,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                         onChange={(e) =>
                           setPis((prev) => prev.map((p, i) => (i === idx ? { ...p, x: Number(e.target.value) || 0 } : p)))
                         }
-                        className="w-full bg-[#11151d] border border-[#2c3442] rounded px-1.5 py-0.5 font-mono-cad"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 font-mono-cad"
                       />
                     </td>
                     <td className="px-1.5 py-1">
@@ -382,7 +382,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                         onChange={(e) =>
                           setPis((prev) => prev.map((p, i) => (i === idx ? { ...p, y: Number(e.target.value) || 0 } : p)))
                         }
-                        className="w-full bg-[#11151d] border border-[#2c3442] rounded px-1.5 py-0.5 font-mono-cad"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 font-mono-cad"
                       />
                     </td>
                     <td className="px-1.5 py-1">
@@ -393,7 +393,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                         onChange={(e) =>
                           setPis((prev) => prev.map((p, i) => (i === idx ? { ...p, radius: Math.max(0, Number(e.target.value) || 0) } : p)))
                         }
-                        className="w-full bg-[#11151d] border border-[#2c3442] rounded px-1.5 py-0.5 font-mono-cad disabled:opacity-40"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 font-mono-cad disabled:opacity-40"
                       />
                     </td>
                     <td className="px-1.5 py-1">
@@ -404,7 +404,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                         onChange={(e) =>
                           setPis((prev) => prev.map((p, i) => (i === idx ? { ...p, spiralLength: Math.max(0, Number(e.target.value) || 0) } : p)))
                         }
-                        className="w-full bg-[#11151d] border border-[#2c3442] rounded px-1.5 py-0.5 font-mono-cad disabled:opacity-40"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 font-mono-cad disabled:opacity-40"
                       />
                     </td>
                     <td className="px-1.5 py-1 text-center">
@@ -432,7 +432,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                   const last = pis[pis.length - 1] || { x: 0, y: 0, radius: 0, spiralLength: 0 };
                   setPis((prev) => [...prev, { x: last.x + 600, y: last.y, radius: 0, spiralLength: 0 }]);
                 }}
-                className="px-2.5 py-1 rounded bg-[#182230] hover:bg-[#233246] border border-[#334155] text-[#7dd3fc] flex items-center gap-1"
+                className="px-2.5 py-1 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[#7dd3fc] flex items-center gap-1"
               >
                 <Plus size={12} /> Add PI Node
               </button>
@@ -452,7 +452,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                   max="200"
                   value={maxCantMm}
                   onChange={(e) => setMaxCantMm(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-16 bg-[#0e1116] border border-[#333c4d] rounded px-1.5 py-0.5 font-mono-cad"
+                  className="w-16 bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 font-mono-cad"
                 />
               </label>
             </div>
@@ -479,7 +479,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                 step="0.5"
                 value={roadbedWidth}
                 onChange={(e) => setRoadbedWidth(Math.max(2, Number(e.target.value) || 12))}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
               />
             </label>
             <label className="space-y-1">
@@ -490,7 +490,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                 step="0.25"
                 value={sideSlope}
                 onChange={(e) => setSideSlope(Math.max(0.25, Number(e.target.value) || 1.5))}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
               />
             </label>
             <label className="space-y-1">
@@ -501,27 +501,27 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                 max="20"
                 value={vExaggeration}
                 onChange={(e) => setVExaggeration(Math.max(1, Number(e.target.value) || 5))}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
               />
             </label>
           </div>
 
-          <div className="max-h-52 overflow-y-auto cad-scroll border border-[#252d3a] rounded bg-[#0e1116]">
+          <div className="max-h-52 overflow-y-auto cad-scroll border border-[#1b3456] rounded bg-[#071120]">
             <table className="w-full border-collapse text-left text-[11px]">
-              <thead className="bg-[#151a23] text-[#94a3b8] sticky top-0">
+              <thead className="bg-[#081323] text-[#94a3b8] sticky top-0">
                 <tr>
-                  <th className="px-2 py-1 border-b border-[#252d3a]">Chainage (m)</th>
-                  <th className="px-2 py-1 border-b border-[#252d3a]">NGL Ground (m)</th>
-                  <th className="px-2 py-1 border-b border-[#252d3a]">Formation Grade (m)</th>
-                  <th className="px-2 py-1 border-b border-[#252d3a] text-right">Diff (m)</th>
-                  <th className="px-2 py-1 border-b border-[#252d3a] w-8"></th>
+                  <th className="px-2 py-1 border-b border-[#1b3456]">Chainage (m)</th>
+                  <th className="px-2 py-1 border-b border-[#1b3456]">NGL Ground (m)</th>
+                  <th className="px-2 py-1 border-b border-[#1b3456]">Formation Grade (m)</th>
+                  <th className="px-2 py-1 border-b border-[#1b3456] text-right">Diff (m)</th>
+                  <th className="px-2 py-1 border-b border-[#1b3456] w-8"></th>
                 </tr>
               </thead>
               <tbody>
                 {stations.map((st, idx) => {
                   const diff = st.designElev - st.existingElev;
                   return (
-                    <tr key={idx} className="border-b border-[#1d2430]">
+                    <tr key={idx} className="border-b border-[#132844]">
                       <td className="px-1.5 py-1">
                         <input
                           type="number"
@@ -531,7 +531,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                               prev.map((s, i) => (i === idx ? { ...s, chainage: Number(e.target.value) || 0 } : s))
                             )
                           }
-                          className="w-full bg-[#11151d] border border-[#2c3442] rounded px-1.5 py-0.5 font-mono-cad"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 font-mono-cad"
                         />
                       </td>
                       <td className="px-1.5 py-1">
@@ -544,7 +544,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                               prev.map((s, i) => (i === idx ? { ...s, existingElev: Number(e.target.value) || 0 } : s))
                             )
                           }
-                          className="w-full bg-[#11151d] border border-[#2c3442] rounded px-1.5 py-0.5 font-mono-cad"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 font-mono-cad"
                         />
                       </td>
                       <td className="px-1.5 py-1">
@@ -557,7 +557,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                               prev.map((s, i) => (i === idx ? { ...s, designElev: Number(e.target.value) || 0 } : s))
                             )
                           }
-                          className="w-full bg-[#11151d] border border-[#2c3442] rounded px-1.5 py-0.5 font-mono-cad"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 font-mono-cad"
                         />
                       </td>
                       <td
@@ -604,7 +604,7 @@ export const CivilRailwayModal: React.FC<CivilRailwayModalProps> = ({
                     },
                   ]);
                 }}
-                className="px-2.5 py-1 rounded bg-[#182230] hover:bg-[#233246] border border-[#334155] text-[#7dd3fc] flex items-center gap-1"
+                className="px-2.5 py-1 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[#7dd3fc] flex items-center gap-1"
               >
                 <Plus size={12} /> Add Station
               </button>

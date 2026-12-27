@@ -247,13 +247,13 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
       bodyClassName="p-3.5 text-xs space-y-3"
     >
       {/* Target Layout Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#161a22] border border-[#2f3644] rounded p-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#081323] border border-[#1b3456] rounded p-2">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-[11px] font-semibold text-[#94a3b8]">Target Layout:</span>
           <select
             value={targetLayout?.id || ''}
             onChange={(e) => setTargetLayoutId(e.target.value)}
-            className="bg-[#11141a] border border-[#384152] rounded px-2 py-1 text-white font-medium"
+            className="bg-[#071120] border border-[#23416b] rounded px-2 py-1 text-white font-medium"
           >
             {paperLayouts.map((lay) => (
               <option key={lay.id} value={lay.id}>
@@ -264,7 +264,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
           <button
             type="button"
             onClick={handleAddSingleViewportAtNextSlot}
-            className="px-2 py-1 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3a4558] text-[#e2e8f0] font-medium flex items-center gap-1 transition-colors"
+            className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#23416b] text-[#e2e8f0] font-medium flex items-center gap-1 transition-colors"
           >
             <Plus size={12} />
             Quick +1 Viewport
@@ -278,7 +278,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
               onClose();
               onStartCornerDraw();
             }}
-            className="px-2 py-1 rounded bg-[#1d2836] hover:bg-[#38bdf8]/20 border border-[#38bdf8]/50 text-[#7dd3fc] font-medium flex items-center gap-1"
+            className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#38bdf8]/20 border border-[#38bdf8]/50 text-[#7dd3fc] font-medium flex items-center gap-1"
           >
             <Maximize2 size={11} />
             Draw Custom VP on Sheet (2 Corners)
@@ -294,7 +294,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
               max={30}
               value={gapMm}
               onChange={(e) => setGapMm(Math.max(0, Math.min(30, Number(e.target.value) || 0)))}
-              className="w-12 bg-[#11141a] border border-[#384152] rounded px-1.5 py-0.5 text-white tabular-nums"
+              className="w-12 bg-[#071120] border border-[#23416b] rounded px-1.5 py-0.5 text-white tabular-nums"
             />
           </label>
           <label className="flex items-center gap-1.5 text-[#cbd5e1] cursor-pointer">
@@ -311,7 +311,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
 
       {/* Main Split: Presets + Live Preview (Left) | Individual Viewport Scales (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-        <div className="lg:col-span-5 space-y-2.5 bg-[#161a22] border border-[#2f3644] rounded p-2.5">
+        <div className="lg:col-span-5 space-y-2.5 bg-[#081323] border border-[#1b3456] rounded p-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94a3b8] flex items-center gap-1.5">
               <Columns size={12} className="text-[#38bdf8]" />
@@ -330,7 +330,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                   className={`px-2 py-1.5 rounded border text-left transition-colors ${
                     active
                       ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-white'
-                      : 'bg-[#12161d] border-[#2d3544] text-[#cbd5e1] hover:border-[#49566e]'
+                      : 'bg-[#071120] border-[#1b3456] text-[#cbd5e1] hover:border-[#49566e]'
                   }`}
                 >
                   <div className="font-semibold text-[11px] flex items-center justify-between">
@@ -345,7 +345,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
           </div>
 
           {preset === 'custom_grid' && (
-            <div className="flex items-center gap-3 bg-[#11141a] border border-[#303848] rounded px-2.5 py-1.5">
+            <div className="flex items-center gap-3 bg-[#071120] border border-[#1b3456] rounded px-2.5 py-1.5">
               <Grid size={13} className="text-[#38bdf8]" />
               <label className="flex items-center gap-1.5 text-[11px]">
                 <span className="text-[#94a3b8]">Rows:</span>
@@ -355,7 +355,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                   max={4}
                   value={gridRows}
                   onChange={(e) => setGridRows(Math.max(1, Math.min(4, Number(e.target.value) || 1)))}
-                  className="w-12 bg-[#1a1f28] border border-[#3a4458] rounded px-1.5 py-0.5 text-white tabular-nums"
+                  className="w-12 bg-[#0a1728] border border-[#23416b] rounded px-1.5 py-0.5 text-white tabular-nums"
                 />
               </label>
               <label className="flex items-center gap-1.5 text-[11px]">
@@ -366,17 +366,17 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                   max={4}
                   value={gridCols}
                   onChange={(e) => setGridCols(Math.max(1, Math.min(4, Number(e.target.value) || 1)))}
-                  className="w-12 bg-[#1a1f28] border border-[#3a4458] rounded px-1.5 py-0.5 text-white tabular-nums"
+                  className="w-12 bg-[#0a1728] border border-[#23416b] rounded px-1.5 py-0.5 text-white tabular-nums"
                 />
               </label>
             </div>
           )}
 
           {/* Live Sheet Wireframe Preview */}
-          <div className="bg-[#0e1218] border border-[#2a313f] rounded p-2.5 flex flex-col items-center gap-1.5">
+          <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 flex flex-col items-center gap-1.5">
             <svg
               viewBox={`0 0 ${previewDims.sw} ${previewDims.sh}`}
-              className="w-full max-h-40 bg-[#f8fafc] rounded-xs border border-[#334155]"
+              className="w-full max-h-40 bg-[#f8fafc] rounded-xs border border-[#1b3456]"
             >
               <rect
                 x={8}
@@ -445,7 +445,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
         </div>
 
         {/* Right: Individual Scale per New Viewport */}
-        <div className="lg:col-span-7 flex flex-col justify-between bg-[#161a22] border border-[#2f3644] rounded p-2.5 space-y-2">
+        <div className="lg:col-span-7 flex flex-col justify-between bg-[#081323] border border-[#1b3456] rounded p-2.5 space-y-2">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94a3b8]">
@@ -461,7 +461,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                 return (
                   <div
                     key={i}
-                    className="grid grid-cols-12 items-center gap-1.5 bg-[#11151c] border border-[#2a3140] rounded px-2 py-1.5"
+                    className="grid grid-cols-12 items-center gap-1.5 bg-[#071120] border border-[#1b3456] rounded px-2 py-1.5"
                   >
                     <div className="col-span-4 flex items-center gap-1.5">
                       <span className="w-5 h-5 rounded bg-[#38bdf8]/15 border border-[#38bdf8]/40 text-[#38bdf8] text-[10px] font-bold flex items-center justify-center shrink-0">
@@ -472,7 +472,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                         value={slot.name}
                         onChange={(e) => updateSlot(i, { name: e.target.value })}
                         placeholder={`VP ${i + 1}`}
-                        className="w-full min-w-0 bg-[#181d27] border border-[#333c4e] rounded px-1.5 py-0.5 text-white text-[11px]"
+                        className="w-full min-w-0 bg-[#0a1728] border border-[#1b3456] rounded px-1.5 py-0.5 text-white text-[11px]"
                       />
                     </div>
 
@@ -489,7 +489,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                             });
                           }
                         }}
-                        className="w-full bg-[#181d27] border border-[#333c4e] rounded px-1 py-0.5 text-white text-[11px] tabular-nums"
+                        className="w-full bg-[#0a1728] border border-[#1b3456] rounded px-1 py-0.5 text-white text-[11px] tabular-nums"
                       >
                         <option value="auto">Auto Fit</option>
                         {!isStdScale && !slot.autoFit && (
@@ -525,7 +525,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                           }
                         }}
                         title="Type custom scale like 1:75 or 1:250 and press Enter"
-                        className="w-full bg-[#181d27] border border-[#333c4e] rounded px-1.5 py-0.5 text-[#7dd3fc] font-mono-cad text-[10.5px] tabular-nums"
+                        className="w-full bg-[#0a1728] border border-[#1b3456] rounded px-1.5 py-0.5 text-[#7dd3fc] font-mono-cad text-[10.5px] tabular-nums"
                       />
                     </div>
 
@@ -535,7 +535,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                         onChange={(e) =>
                           updateSlot(i, { visualStyle: e.target.value as VisualStyleId })
                         }
-                        className="w-full bg-[#181d27] border border-[#333c4e] rounded px-1 py-0.5 text-[#cbd5e1] text-[10px]"
+                        className="w-full bg-[#0a1728] border border-[#1b3456] rounded px-1 py-0.5 text-[#cbd5e1] text-[10px]"
                       >
                         <option value="2d_wireframe">Wireframe</option>
                         <option value="shaded_fills">Shaded</option>
@@ -552,7 +552,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                         className={`p-1 rounded border ${
                           slot.locked
                             ? 'bg-[#f59e0b]/20 border-[#f59e0b]/50 text-[#fbbf24]'
-                            : 'bg-[#181d27] border-[#333c4e] text-[#94a3b8]'
+                            : 'bg-[#0a1728] border-[#1b3456] text-[#94a3b8]'
                         }`}
                       >
                         {slot.locked ? <Lock size={11} /> : <Unlock size={11} />}
@@ -564,11 +564,11 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#29303e]">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1b3456]">
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 rounded bg-[#232935] hover:bg-[#31394a] border border-[#3a4354] text-[#cbd5e1]"
+              className="px-3 py-1.5 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[#cbd5e1]"
             >
               Cancel
             </button>
@@ -586,11 +586,11 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
 
       {/* Existing Viewports on Target Layout (Live Individual Scale Editor) */}
       {targetLayout && targetLayout.viewports.length > 0 && (
-        <div className="bg-[#161a22] border border-[#2f3644] rounded p-2.5 space-y-1.5">
+        <div className="bg-[#081323] border border-[#1b3456] rounded p-2.5 space-y-1.5">
           <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94a3b8]">
             Existing Viewports on "{targetLayout.name}" ({targetLayout.viewports.length})
           </div>
-          <div className="max-h-36 overflow-y-auto cad-scroll divide-y divide-[#252b36]">
+          <div className="max-h-36 overflow-y-auto cad-scroll divide-y divide-[#1b3456]">
             {targetLayout.viewports.map((vp, idx) => (
               <div key={vp.id} className="flex flex-wrap items-center justify-between gap-2 py-1 text-[11px]">
                 <div className="flex items-center gap-2 min-w-0">
@@ -599,7 +599,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                     type="text"
                     value={vp.name || `Viewport ${idx + 1}`}
                     onChange={(e) => updateExistingVp(vp.id, { name: e.target.value })}
-                    className="w-36 bg-[#11141a] border border-[#303848] rounded px-1.5 py-0.5 text-white text-[11px]"
+                    className="w-36 bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white text-[11px]"
                   />
                   <span className="text-[10px] text-[#64748b] tabular-nums">
                     {vp.width.toFixed(0)}×{vp.height.toFixed(0)}mm
@@ -618,7 +618,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                         });
                       }
                     }}
-                    className="bg-[#11141a] border border-[#303848] rounded px-1.5 py-0.5 text-[#38bdf8] tabular-nums text-[11px]"
+                    className="bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-[#38bdf8] tabular-nums text-[11px]"
                   >
                     {!VIEWPORT_SCALE_OPTIONS.some((o) => Math.abs(o.modelScale - vp.modelScale) < 1e-6) && (
                       <option value={String(vp.modelScale)}>
@@ -638,7 +638,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                     className={`p-1 rounded border ${
                       vp.locked
                         ? 'bg-[#f59e0b]/20 border-[#f59e0b]/50 text-[#fbbf24]'
-                        : 'bg-[#1a1f28] border-[#333c4d] text-[#94a3b8]'
+                        : 'bg-[#0a1728] border-[#1b3456] text-[#94a3b8]'
                     }`}
                   >
                     {vp.locked ? <Lock size={11} /> : <Unlock size={11} />}
@@ -652,7 +652,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                       onClose();
                       onEnterMspace(vp.id);
                     }}
-                    className="px-2 py-0.5 rounded bg-[#212936] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#354052] text-[#cbd5e1] text-[10px]"
+                    className="px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#1b3456] text-[#cbd5e1] text-[10px]"
                   >
                     MSPACE
                   </button>
@@ -660,7 +660,7 @@ export const MultiViewportModal: React.FC<MultiViewportModalProps> = ({
                     type="button"
                     onClick={() => deleteExistingVp(vp.id)}
                     title="Delete Viewport"
-                    className="p-1 rounded bg-[#2a2225] hover:bg-[#ef4444]/25 border border-[#3f2f34] text-[#f87171]"
+                    className="p-1 rounded bg-[#0e2036] hover:bg-[#ef4444]/25 border border-[#3f2f34] text-[#f87171]"
                   >
                     <Trash2 size={11} />
                   </button>

@@ -77,8 +77,8 @@ export const ViewportScaleDropdown: React.FC<ViewportScaleDropdownProps> = ({
             ? `Viewport is locked at ${currentLabel} (open menu to inspect or configure scales)`
             : `Select or manage viewport scale (${currentLabel})`
         }
-        className={`flex-1 min-w-0 flex items-center justify-between gap-1.5 bg-[#13161c] hover:bg-[#191e27] border ${
-          open ? 'border-[#38bdf8]' : 'border-[#343b48] hover:border-[#4b5568]'
+        className={`flex-1 min-w-0 flex items-center justify-between gap-1.5 bg-[#071120] hover:bg-[#0a1728] border ${
+          open ? 'border-[#38bdf8]' : 'border-[#1b3456] hover:border-[#2c5286]'
         } rounded px-2 ${compact ? 'py-0.5 text-[10.5px]' : 'py-1 text-[11px]'} text-white transition-colors`}
       >
         <span className="flex items-center gap-1.5 min-w-0">
@@ -106,7 +106,7 @@ export const ViewportScaleDropdown: React.FC<ViewportScaleDropdownProps> = ({
         }}
         title="Open Custom Scale Configuration Dialog"
         aria-label="Configure Custom Viewport Scales"
-        className="px-1.5 py-1 rounded bg-[#1d232d] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#343b48] text-[#cbd5e1] transition-colors shrink-0 flex items-center justify-center"
+        className="px-1.5 py-1 rounded bg-[#0a1728] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#1b3456] text-[#cbd5e1] transition-colors shrink-0 flex items-center justify-center"
       >
         <SlidersHorizontal size={12} />
       </button>
@@ -122,7 +122,7 @@ export const ViewportScaleDropdown: React.FC<ViewportScaleDropdownProps> = ({
         minWidth={256}
         className="w-64"
       >
-        <div className="px-2.5 py-1.5 border-b border-[#2b3240] flex items-center justify-between gap-2 bg-[#141820]">
+        <div className="px-2.5 py-1.5 border-b border-[#1b3456] flex items-center justify-between gap-2 bg-[#081323]">
           <span className="text-[10px] font-semibold uppercase tracking-wide text-[#94a3b8] truncate">
             VP Scale · {viewport.name || 'Viewport'}
           </span>
@@ -154,7 +154,7 @@ export const ViewportScaleDropdown: React.FC<ViewportScaleDropdownProps> = ({
                 className={`w-full px-2.5 py-1.5 text-left text-[11px] flex items-center justify-between gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                   isSelected
                     ? 'bg-[#38bdf8]/15 text-[#7dd3fc] font-semibold'
-                    : 'text-[#e2e8f0] hover:bg-[#273041]'
+                    : 'text-[#e2e8f0] hover:bg-[#132844]'
                 }`}
               >
                 <span className="flex items-center gap-1.5 min-w-0">
@@ -174,7 +174,7 @@ export const ViewportScaleDropdown: React.FC<ViewportScaleDropdownProps> = ({
           })}
         </div>
 
-        <div className="p-2 border-t border-[#2b3240] bg-[#141820] space-y-1.5">
+        <div className="p-2 border-t border-[#1b3456] bg-[#081323] space-y-1.5">
           <div className="flex items-center gap-1">
             <input
               type="text"
@@ -191,8 +191,8 @@ export const ViewportScaleDropdown: React.FC<ViewportScaleDropdownProps> = ({
                 }
               }}
               placeholder="Custom: 1:75 or 1/50xp"
-              className={`flex-1 min-w-0 px-2 py-1 rounded bg-[#0f1319] border ${
-                quickError ? 'border-[#ef4444]' : 'border-[#343b48]'
+              className={`flex-1 min-w-0 px-2 py-1 rounded bg-[#071120] border ${
+                quickError ? 'border-[#ef4444]' : 'border-[#1b3456]'
               } text-[10.5px] font-mono-cad text-white focus:outline-none focus:border-[#38bdf8] disabled:opacity-50`}
             />
             <button
@@ -219,7 +219,7 @@ export const ViewportScaleDropdown: React.FC<ViewportScaleDropdownProps> = ({
                   onFitExtents();
                   setOpen(false);
                 }}
-                className="flex-1 py-1 px-2 rounded bg-[#212834] hover:bg-[#2c3546] text-[#cbd5e1] text-[10.5px] font-medium flex items-center justify-center gap-1 border border-[#343d4d] disabled:opacity-45"
+                className="flex-1 py-1 px-2 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] text-[10.5px] font-medium flex items-center justify-center gap-1 border border-[#1b3456] disabled:opacity-45"
               >
                 <Maximize2 size={10} /> Fit Model
               </button>
@@ -230,7 +230,7 @@ export const ViewportScaleDropdown: React.FC<ViewportScaleDropdownProps> = ({
                 setOpen(false);
                 onOpenConfigDialog();
               }}
-              className="flex-1 py-1 px-2 rounded bg-[#212834] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#7dd3fc] text-[10.5px] font-medium flex items-center justify-center gap-1 border border-[#38bdf8]/40 transition-colors"
+              className="flex-1 py-1 px-2 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#7dd3fc] text-[10.5px] font-medium flex items-center justify-center gap-1 border border-[#38bdf8]/40 transition-colors"
             >
               <SlidersHorizontal size={10} /> Custom Scales...
             </button>
@@ -368,7 +368,7 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
           <button
             type="button"
             onClick={() => onUpdateScaleList(VIEWPORT_SCALE_OPTIONS)}
-            className="px-2.5 py-1.5 rounded bg-[#222834] hover:bg-[#2d3646] text-[#cbd5e1] text-xs border border-[#384152] flex items-center gap-1.5 transition-colors"
+            className="px-2.5 py-1.5 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] text-xs border border-[#23416b] flex items-center gap-1.5 transition-colors"
           >
             <RotateCcw size={12} /> Reset Defaults
           </button>
@@ -386,7 +386,7 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 rounded bg-[#2a313e] hover:bg-[#374151] text-white text-xs font-medium border border-[#3c4658]"
+              className="px-3.5 py-1.5 rounded bg-[#132844] hover:bg-[#132844] text-white text-xs font-medium border border-[#23416b]"
             >
               Close
             </button>
@@ -396,7 +396,7 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
     >
       <div className="space-y-3 text-xs text-[#e2e8f0]">
         {viewport && (
-          <div className="bg-[#151820] border border-[#2d3442] rounded p-3 space-y-2.5">
+          <div className="bg-[#081323] border border-[#1b3456] rounded p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <div className="text-[11px] font-semibold text-[#7dd3fc] uppercase tracking-wide">
@@ -413,7 +413,7 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
                   className={`px-2 py-1 rounded border text-[11px] font-medium flex items-center gap-1 ${
                     viewport.locked
                       ? 'bg-[#f59e0b]/20 border-[#f59e0b]/50 text-[#fbbf24] hover:bg-[#f59e0b]/30'
-                      : 'bg-[#1d2430] border-[#364052] text-[#cbd5e1] hover:text-white'
+                      : 'bg-[#0e2036] border-[#1b3456] text-[#cbd5e1] hover:text-white'
                   }`}
                 >
                   {viewport.locked ? <Lock size={11} /> : <Unlock size={11} />}
@@ -433,7 +433,7 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
                     if (e.key === 'Enter') handleApplyToViewport();
                   }}
                   placeholder="1:75 or 1/50xp"
-                  className="w-full px-2 py-1 rounded bg-[#0f1318] border border-[#343b48] text-[#38bdf8] font-mono-cad focus:outline-none focus:border-[#38bdf8]"
+                  className="w-full px-2 py-1 rounded bg-[#071120] border border-[#1b3456] text-[#38bdf8] font-mono-cad focus:outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -447,7 +447,7 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
                   onChange={(e) =>
                     handlePaperOrDrawingChange(Math.max(0.001, Number(e.target.value) || 1), drawingUnits)
                   }
-                  className="w-full px-2 py-1 rounded bg-[#0f1318] border border-[#343b48] text-white font-mono-cad tabular-nums focus:outline-none focus:border-[#38bdf8]"
+                  className="w-full px-2 py-1 rounded bg-[#071120] border border-[#1b3456] text-white font-mono-cad tabular-nums focus:outline-none focus:border-[#38bdf8]"
                 />
               </label>
 
@@ -461,12 +461,12 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
                   onChange={(e) =>
                     handlePaperOrDrawingChange(paperUnits, Math.max(0.001, Number(e.target.value) || 1))
                   }
-                  className="w-full px-2 py-1 rounded bg-[#0f1318] border border-[#343b48] text-white font-mono-cad tabular-nums focus:outline-none focus:border-[#38bdf8]"
+                  className="w-full px-2 py-1 rounded bg-[#071120] border border-[#1b3456] text-white font-mono-cad tabular-nums focus:outline-none focus:border-[#38bdf8]"
                 />
               </label>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#262d3a] text-[10.5px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#1b3456] text-[10.5px]">
               <div className="text-[#94a3b8] font-mono-cad tabular-nums">
                 1000 model units = <span className="text-white font-semibold">{(1000 * computedScale).toFixed(2)} mm</span> on sheet · Anno 1:{computedRatio}
               </div>
@@ -490,14 +490,14 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
         )}
 
         {/* Saved Custom & Standard Scale Presets */}
-        <div className="bg-[#151820] border border-[#2d3442] rounded p-3 space-y-2.5">
+        <div className="bg-[#081323] border border-[#1b3456] rounded p-3 space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-[#94a3b8] uppercase tracking-wide">
               Drawing Viewport Scale List ({scaleList.length})
             </span>
           </div>
 
-          <div className="max-h-48 overflow-y-auto cad-scroll border border-[#252c38] rounded divide-y divide-[#222834] bg-[#101319]">
+          <div className="max-h-48 overflow-y-auto cad-scroll border border-[#1b3456] rounded divide-y divide-[#1b3456] bg-[#071120]">
             {scaleList.map((sc) => {
               const isCurrent = viewport
                 ? Math.abs(viewport.modelScale - sc.modelScale) < 1e-6
@@ -506,7 +506,7 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
                 <div
                   key={`${sc.label}_${sc.modelScale}`}
                   className={`px-2.5 py-1.5 flex items-center justify-between gap-2 ${
-                    isCurrent ? 'bg-[#38bdf8]/12' : 'hover:bg-[#1a202b]'
+                    isCurrent ? 'bg-[#38bdf8]/12' : 'hover:bg-[#0a1728]'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
@@ -532,7 +532,7 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
                             syncAnno ? Math.max(0.01, Math.round(sc.ratio * 100) / 100) : undefined
                           );
                         }}
-                        className="px-2 py-0.5 rounded bg-[#222a38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] text-[10px] font-medium border border-[#343e50] disabled:opacity-40"
+                        className="px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] text-[10px] font-medium border border-[#1b3456] disabled:opacity-40"
                       >
                         {isCurrent ? 'Active' : 'Apply'}
                       </button>
@@ -552,7 +552,7 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
                           )
                         }
                         title={`Remove ${sc.label}`}
-                        className="p-1 rounded text-[#94a3b8] hover:text-[#f87171] hover:bg-[#2a1f24]"
+                        className="p-1 rounded text-[#94a3b8] hover:text-[#f87171] hover:bg-[#0a1728]"
                       >
                         <Trash2 size={11} />
                       </button>
@@ -563,7 +563,7 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
             })}
           </div>
 
-          <div className="pt-1 border-t border-[#262d3a] space-y-1.5">
+          <div className="pt-1 border-t border-[#1b3456] space-y-1.5">
             <div className="text-[10.5px] font-semibold text-[#94a3b8]">Add Custom Viewport Scale Preset</div>
             <div className="grid grid-cols-[1fr_76px_76px_auto] gap-1.5 items-center">
               <input
@@ -571,7 +571,7 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
                 value={newScaleName}
                 onChange={(e) => setNewScaleName(e.target.value)}
                 placeholder="Name (e.g. 1:75 or Site Plan)"
-                className="px-2 py-1 rounded bg-[#0f1318] border border-[#343b48] text-white text-[11px] focus:outline-none focus:border-[#38bdf8]"
+                className="px-2 py-1 rounded bg-[#071120] border border-[#1b3456] text-white text-[11px] focus:outline-none focus:border-[#38bdf8]"
               />
               <input
                 type="number"
@@ -580,7 +580,7 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
                 value={newPaperUnits}
                 onChange={(e) => setNewPaperUnits(Math.max(0.01, Number(e.target.value) || 1))}
                 title="Paper units (mm)"
-                className="px-2 py-1 rounded bg-[#0f1318] border border-[#343b48] text-white font-mono-cad text-[11px] tabular-nums"
+                className="px-2 py-1 rounded bg-[#071120] border border-[#1b3456] text-white font-mono-cad text-[11px] tabular-nums"
               />
               <input
                 type="number"
@@ -589,7 +589,7 @@ export const ViewportScaleConfigModal: React.FC<ViewportScaleConfigModalProps> =
                 value={newDrawingUnits}
                 onChange={(e) => setNewDrawingUnits(Math.max(0.01, Number(e.target.value) || 75))}
                 title="Drawing units (model)"
-                className="px-2 py-1 rounded bg-[#0f1318] border border-[#343b48] text-white font-mono-cad text-[11px] tabular-nums"
+                className="px-2 py-1 rounded bg-[#071120] border border-[#1b3456] text-white font-mono-cad text-[11px] tabular-nums"
               />
               <button
                 type="button"

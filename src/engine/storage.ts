@@ -7,6 +7,84 @@ const WORKSPACE_STATE_KEY = 'cadmaster_workspace_state_v1';
 const MAX_RECENT = 10;
 const MAX_LOCALSTORAGE_CHARS = 2_200_000;
 
+const DEFAULT_A3_MARGINS = { left: 20, top: 10, right: 10, bottom: 10 } as const;
+const DEFAULT_A3_VP_RECT = { x: 20, y: 10, width: 390, height: 277 } as const;
+
+export function migrateLegacyDefaultLayouts(doc: DrawingDocument): DrawingDocument {
+  if (!doc || !Array.isArray(doc.layouts)) return doc;
+  let changed = false;
+  const nextLayouts = doc.layouts.map((lay) => {
+    if (lay.isModel) return lay;
+    const isDefaultLay =
+      lay.id === 'layout1' ||
+      lay.id === 'layout2' ||
+      lay.name.toLowerCase() === 'layout1' ||
+      lay.name.toLowerCase() === 'layout2';
+    if (!isDefaultLay) return lay;
+    if (lay.pageSetup?.margins) return lay;
+
+    const isLegacyPaper =
+      lay.paperSize !== 'A3' ||
+      lay.orientation !== 'landscape' ||
+      lay.showTitleBlock !== false ||
+      !lay.pageSetup?.margins;
+    if (!isLegacyPaper) return lay;
+
+    changed = true;
+    const nextViewports =
+      lay.viewports && lay.viewports.length === 1
+        ? [
+            {
+              ...lay.viewports[0],
+              x: DEFAULT_A3_VP_RECT.x,
+              y: DEFAULT_A3_VP_RECT.y,
+              width: DEFAULT_A3_VP_RECT.width,
+              height: DEFAULT_A3_VP_RECT.height,
+              showBorder: true,
+            },
+          ]
+        : lay.viewports && lay.viewports.length === 0
+          ? [
+              {
+                id: lay.id === 'layout2' ? 'vp_detail_1' : 'vp_main_1',
+                x: DEFAULT_A3_VP_RECT.x,
+                y: DEFAULT_A3_VP_RECT.y,
+                width: DEFAULT_A3_VP_RECT.width,
+                height: DEFAULT_A3_VP_RECT.height,
+                modelCenter: { x: 6000, y: 4000 },
+                modelScale: 0.02,
+                showBorder: true,
+              },
+            ]
+          : lay.viewports;
+
+    return {
+      ...lay,
+      paperSize: 'A3' as const,
+      orientation: 'landscape' as const,
+      showTitleBlock: false,
+      pageSetup: {
+        paperSize: 'A3' as const,
+        orientation: 'landscape' as const,
+        plotArea: lay.pageSetup?.plotArea || ('layout' as const),
+        scaleMode: lay.pageSetup?.scaleMode || ('fit' as const),
+        customScale: lay.pageSetup?.customScale || 1,
+        colorMode: lay.pageSetup?.colorMode || ('color' as const),
+        useLineweights: lay.pageSetup?.useLineweights !== false,
+        ...lay.pageSetup,
+        margins: { ...DEFAULT_A3_MARGINS },
+      },
+      titleBlock: {
+        ...lay.titleBlock,
+        scaleLabel:
+          lay.titleBlock?.scaleLabel === '1:25 @ A4' ? '1:50 @ A3' : lay.titleBlock?.scaleLabel || '1:50 @ A3',
+      },
+      viewports: nextViewports,
+    };
+  });
+  return changed ? { ...doc, layouts: nextLayouts } : doc;
+}
+
 export function getDocumentComplexityScore(doc: DrawingDocument): number {
   let score = doc.entities.length;
   const blockKeys = Object.keys(doc.blocks || {});
@@ -141,7 +219,7 @@ export function loadAutoRecoverySnapshot(): DrawingDocument | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as DrawingDocument;
     if (!parsed || !Array.isArray(parsed.entities)) return null;
-    return parsed;
+    return migrateLegacyDefaultLayouts(parsed);
   } catch {
     return null;
   }
@@ -228,7 +306,7 @@ export function loadRecentFile(filename: string): DrawingDocument | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as DrawingDocument;
     if (!parsed || !Array.isArray(parsed.entities)) return null;
-    return parsed;
+    return migrateLegacyDefaultLayouts(parsed);
   } catch {
     return null;
   }
@@ -294,7 +372,9 @@ export function loadWorkspaceState(): PersistedWorkspaceState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PersistedWorkspaceState;
     if (!parsed || !Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return null;
-    const validTabs = parsed.tabs.filter((t) => t && t.doc && Array.isArray(t.doc.entities));
+    const validTabs = parsed.tabs
+      .filter((t) => t && t.doc && Array.isArray(t.doc.entities))
+      .map((t) => ({ ...t, doc: migrateLegacyDefaultLayouts(t.doc) }));
     if (validTabs.length === 0) return null;
     return {
       activeTabId: validTabs.some((t) => t.id === parsed.activeTabId) ? parsed.activeTabId : validTabs[0].id,

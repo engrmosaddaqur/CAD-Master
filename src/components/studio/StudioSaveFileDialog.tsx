@@ -1077,7 +1077,7 @@ export const StudioSaveFileDialog: React.FC<StudioSaveFileDialogProps> = ({
                 </span>
               </div>
               <div className="flex-1 min-h-0 overflow-y-auto cad-scroll p-3 space-y-3">
-                <div className="aspect-[4/3] w-full rounded-lg border border-[var(--cm-border)] bg-[#0b111a] overflow-hidden flex items-center justify-center">
+                <div className="aspect-[4/3] w-full rounded-lg border border-[var(--cm-border)] bg-[#071120] overflow-hidden flex items-center justify-center">
                   {previewUrl ? (
                     <img
                       src={previewUrl}

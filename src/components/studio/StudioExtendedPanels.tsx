@@ -95,7 +95,7 @@ const PanelSection: React.FC<{
 }> = ({ title, badge, defaultOpen = true, children }) => {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="rounded-md border border-[var(--cm-border)]/80 bg-[var(--cm-surface-muted)]/35 overflow-hidden">
+    <div className="rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] overflow-hidden">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -117,7 +117,7 @@ const PanelSection: React.FC<{
         </span>
       </button>
       {open && (
-        <div className="p-2 border-t border-[var(--cm-border)]/60 bg-[var(--cm-surface-solid)]/55 space-y-2">
+        <div className="p-2 border-t border-[var(--cm-border)] bg-[var(--cm-surface-solid)] space-y-2">
           {children}
         </div>
       )}
@@ -380,7 +380,7 @@ export const StudioGroupsPanelBody: React.FC<StudioPanelContextProps> = ({
               return (
                 <div
                   key={grp.id}
-                  className="p-1.5 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-solid)]/80 space-y-1"
+                  className="p-1.5 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-solid)] space-y-1"
                 >
                   <div className="flex items-center gap-1.5">
                     {editingId === grp.id ? (
@@ -602,7 +602,7 @@ export const StudioXrefsPanelBody: React.FC<StudioPanelContextProps> = ({
         ) : (
           <div className="space-y-2 max-h-[340px] overflow-y-auto pr-0.5">
             {xrefs.map((xr) => (
-              <div key={xr.id} className="p-1.5 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-solid)]/80 space-y-1.5">
+              <div key={xr.id} className="p-1.5 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-solid)] space-y-1.5">
                 <div className="flex items-center justify-between gap-1">
                   <div className="min-w-0">
                     <div className="text-[11px] font-semibold text-[var(--cm-text)] truncate">{xr.name}</div>
@@ -946,7 +946,7 @@ export const StudioTextStylePanelBody: React.FC<StudioPanelContextProps> = ({
             </label>
           </div>
 
-          <div className="h-12 rounded border border-[var(--cm-border)] bg-[#0b1120] flex items-center justify-center overflow-hidden px-2">
+          <div className="h-12 rounded border border-[var(--cm-border)] bg-[#071120] flex items-center justify-center overflow-hidden px-2">
             <span
               style={{
                 fontFamily: activeStyle.fontFamily,
@@ -1130,7 +1130,7 @@ export const StudioDimStylePanelBody: React.FC<StudioPanelContextProps> = ({
 
       {activeStyle && (
         <>
-          <div className="h-14 rounded border border-[var(--cm-border)] bg-[#0b1120] flex items-center justify-center">
+          <div className="h-14 rounded border border-[var(--cm-border)] bg-[#071120] flex items-center justify-center">
             <svg width="210" height="44" viewBox="0 0 210 44">
               <line x1="25" y1="36" x2="25" y2="10" stroke="#64748b" strokeWidth="1" />
               <line x1="185" y1="36" x2="185" y2="10" stroke="#64748b" strokeWidth="1" />
@@ -1462,10 +1462,10 @@ export const StudioHatchPanelBody: React.FC<StudioPanelContextProps> = ({
                 className={`p-0.5 rounded border text-center transition ${
                   pattern === p.id
                     ? 'border-[var(--cm-cyan)] bg-[var(--cm-accent-soft)]'
-                    : 'border-[var(--cm-border)] bg-[#0b1120] hover:border-[var(--cm-border-strong)]'
+                    : 'border-[var(--cm-border)] bg-[#071120] hover:border-[var(--cm-border-strong)]'
                 }`}
               >
-                <div className="h-6 rounded-sm overflow-hidden flex items-center justify-center bg-[#0b1120]">
+                <div className="h-6 rounded-sm overflow-hidden flex items-center justify-center bg-[#071120]">
                   {p.id === 'SOLID' ? (
                     <div className="w-full h-full bg-[var(--cm-cyan)]/75" />
                   ) : p.id === 'GRADIENT' ? (
@@ -1898,18 +1898,24 @@ export const StudioPrintManagerPanelBody: React.FC<StudioPanelContextProps> = ({
       viewports: [
         {
           id: createId('vp'),
-          x: 15,
-          y: 15,
+          x: 20,
+          y: 10,
           width: 390,
-          height: 245,
+          height: 277,
           modelCenter: getSafeWorldCenter(doc),
           modelScale: 0.01,
           showBorder: true,
           on: true,
         },
       ],
-      showTitleBlock: true,
-      pageSetup: { ...setup, paperSize: 'A3', orientation: 'landscape' },
+      showTitleBlock: false,
+      pageSetup: {
+        ...setup,
+        paperSize: 'A3',
+        orientation: 'landscape',
+        plotArea: 'layout',
+        margins: { left: 20, top: 10, right: 10, bottom: 10 },
+      },
     };
     onUpdateDocument((prev) => ({ ...prev, layouts: [...prev.layouts, newLayout] }), true);
     onSwitchLayout(id);
@@ -2556,7 +2562,7 @@ export const StudioCivil3DEngineeringPanelBody: React.FC<StudioPanelContextProps
               {alignments.map((al) => {
                 const curves = computeCurveDataTable(al);
                 return (
-                  <div key={al.id} className="p-1.5 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-solid)]/80 space-y-1">
+                  <div key={al.id} className="p-1.5 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-solid)] space-y-1">
                     <div className="flex items-center justify-between gap-1 text-[11px] font-semibold">
                       <span className="truncate">{al.name}</span>
                       <span className="font-mono-cad text-[9.5px] text-[var(--cm-cyan)]">
@@ -2619,7 +2625,7 @@ export const StudioCivil3DEngineeringPanelBody: React.FC<StudioPanelContextProps
           ) : (
             <div className="space-y-1.5 max-h-60 overflow-y-auto">
               {profiles.map((pf) => (
-                <div key={pf.id} className="p-1.5 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-solid)]/80 space-y-1">
+                <div key={pf.id} className="p-1.5 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-solid)] space-y-1">
                   <div className="flex items-center justify-between text-[11px] font-semibold">
                     <span className="truncate">{pf.name}</span>
                     <span className="font-mono-cad text-[9.5px] text-[var(--cm-text-subtle)]">{pf.pvis.length} PVIs</span>
@@ -2687,7 +2693,7 @@ export const StudioCivil3DEngineeringPanelBody: React.FC<StudioPanelContextProps
           </div>
           <div className="max-h-40 overflow-y-auto space-y-0.5 text-[9.5px] font-mono-cad">
             {cogoPoints.slice(0, 30).map((p) => (
-              <div key={p.id} className="flex items-center justify-between px-1.5 py-0.5 rounded bg-[var(--cm-surface-solid)]/60">
+              <div key={p.id} className="flex items-center justify-between px-1.5 py-0.5 rounded bg-[var(--cm-surface-solid)]">
                 <span className="text-[var(--cm-cyan)]">#{p.pointNumber}</span>
                 <span>({p.easting}, {p.northing})</span>
                 <span className="text-[#34d399]">Z={p.elevation}</span>
@@ -3043,7 +3049,7 @@ export const StudioAttributesPanelBody: React.FC<StudioPanelContextProps> = ({
                 ])
               );
               return (
-                <div key={br.id} className="p-1.5 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-solid)]/80 space-y-1">
+                <div key={br.id} className="p-1.5 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-solid)] space-y-1">
                   <div className="text-[10.5px] font-semibold text-[var(--cm-cyan)]">{br.blockName}</div>
                   {allKeys.map((k) => (
                     <FieldRow key={k} label={k}>
@@ -3308,7 +3314,7 @@ export const StudioDynamicBlocksPanelBody: React.FC<StudioPanelContextProps> = (
             {dynamicBlocks.map((b) => (
               <div
                 key={b.name}
-                className="flex items-center justify-between gap-2 px-1.5 py-1 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-solid)]/80 text-[11px]"
+                className="flex items-center justify-between gap-2 px-1.5 py-1 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-solid)] text-[11px]"
               >
                 <div className="min-w-0">
                   <div className="font-semibold truncate">{b.name}</div>

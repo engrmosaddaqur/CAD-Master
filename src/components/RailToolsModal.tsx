@@ -103,14 +103,14 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
       minWidth={400}
       minHeight={250}
     >
-      <div className="p-3 space-y-3 text-xs text-[#e2e8f0] bg-[#181d26] h-full overflow-y-auto">
+      <div className="p-3 space-y-3 text-xs text-[#e2e8f0] bg-[#0a1728] h-full overflow-y-auto">
         {alignments.length > 0 && (
           <div className="flex items-center gap-2">
             <label className="text-[11px] text-[#94a3b8] whitespace-nowrap">Active Alignment:</label>
             <select
               value={activeAln?.id || ''}
               onChange={(e) => setSelectedAlnId(e.target.value)}
-              className="flex-1 px-2 py-1 rounded bg-[#11151d] border border-[#334155] text-xs"
+              className="flex-1 px-2 py-1 rounded bg-[#071120] border border-[#1b3456] text-xs"
             >
               {alignments.map((al) => (
                 <option key={al.id} value={al.id}>
@@ -124,7 +124,7 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
         {mode === 'regression' && (
           <div className="space-y-2.5">
             {regression ? (
-              <div className="grid grid-cols-2 gap-2 p-2.5 rounded border border-[#2f3949] bg-[#1f2634] font-mono-cad text-[11px]">
+              <div className="grid grid-cols-2 gap-2 p-2.5 rounded border border-[#1b3456] bg-[#0e2036] font-mono-cad text-[11px]">
                 <div>Source: <b className="text-sky-300">{regression.source === 'cogo' ? 'COGO Survey Points' : 'Alignment PIs'}</b></div>
                 <div>Points Analyzed: <b>{regression.pointCount}</b></div>
                 <div>Best-Fit Bearing: <b>{regression.bearingDeg.toFixed(2)}°</b></div>
@@ -164,7 +164,7 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
                   className={`p-2 rounded border text-left transition-colors ${
                     activeAln?.gaugeMm === preset.gaugeMm
                       ? 'border-sky-500 bg-sky-950/40 text-sky-200'
-                      : 'border-[#334155] bg-[#1f2634] hover:border-slate-400'
+                      : 'border-[#1b3456] bg-[#0e2036] hover:border-slate-400'
                   }`}
                 >
                   <div className="font-semibold text-[11px]">{preset.shortLabel}</div>
@@ -189,7 +189,7 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
                   downloadCsv('rail-lines.csv', exportRailLinesCsv(doc, activeAln?.id));
                   setStatusMsg('Exported rail-lines.csv.');
                 }}
-                className="flex items-center gap-1 px-3 py-1.5 rounded bg-[#334155] hover:bg-[#475569] text-white text-[11px]"
+                className="flex items-center gap-1 px-3 py-1.5 rounded bg-[#132844] hover:bg-[#1a3558] text-white text-[11px]"
               >
                 <Download className="w-3.5 h-3.5" /> Export CSV
               </button>
@@ -205,7 +205,7 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
                 <select
                   value={platSide}
                   onChange={(e) => setPlatSide(e.target.value as 'left' | 'right')}
-                  className="w-full px-2 py-1 rounded bg-[#11151d] border border-[#334155]"
+                  className="w-full px-2 py-1 rounded bg-[#071120] border border-[#1b3456]"
                 >
                   <option value="left">Left of Track CL</option>
                   <option value="right">Right of Track CL</option>
@@ -218,7 +218,7 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
                   step={0.01}
                   value={platOffsetM}
                   onChange={(e) => setPlatOffsetM(Number(e.target.value) || 1.67)}
-                  className="w-full px-2 py-1 rounded bg-[#11151d] border border-[#334155]"
+                  className="w-full px-2 py-1 rounded bg-[#071120] border border-[#1b3456]"
                 />
               </label>
               <label className="space-y-1">
@@ -228,7 +228,7 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
                   step={10}
                   value={platStartM}
                   onChange={(e) => setPlatStartM(Number(e.target.value) || 0)}
-                  className="w-full px-2 py-1 rounded bg-[#11151d] border border-[#334155]"
+                  className="w-full px-2 py-1 rounded bg-[#071120] border border-[#1b3456]"
                 />
               </label>
               <label className="space-y-1">
@@ -238,7 +238,7 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
                   step={10}
                   value={platLengthM}
                   onChange={(e) => setPlatLengthM(Number(e.target.value) || 100)}
-                  className="w-full px-2 py-1 rounded bg-[#11151d] border border-[#334155]"
+                  className="w-full px-2 py-1 rounded bg-[#071120] border border-[#1b3456]"
                 />
               </label>
             </div>
@@ -272,7 +272,7 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
                   );
                   setStatusMsg('Exported platform-edge.csv.');
                 }}
-                className="flex items-center gap-1 px-3 py-1.5 rounded bg-[#334155] hover:bg-[#475569] text-white text-[11px]"
+                className="flex items-center gap-1 px-3 py-1.5 rounded bg-[#132844] hover:bg-[#1a3558] text-white text-[11px]"
               >
                 <Download className="w-3.5 h-3.5" /> Export CSV
               </button>
@@ -287,9 +287,9 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
                 No curved PIs found. Create an alignment with curve radius &gt; 0 to inspect Cant calculations.
               </div>
             ) : (
-              <div className="overflow-x-auto rounded border border-[#2f3949]">
+              <div className="overflow-x-auto rounded border border-[#1b3456]">
                 <table className="w-full text-left text-[11px]">
-                  <thead className="bg-[#11151d] text-[#94a3b8]">
+                  <thead className="bg-[#071120] text-[#94a3b8]">
                     <tr>
                       <th className="px-2 py-1.5">PI</th>
                       <th className="px-2 py-1.5">Radius (m)</th>
@@ -303,7 +303,7 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
                   </thead>
                   <tbody>
                     {cantRows.map((row) => (
-                      <tr key={row.curveIndex} className="border-t border-[#283040] bg-[#1f2634]">
+                      <tr key={row.curveIndex} className="border-t border-[#1b3456] bg-[#0e2036]">
                         <td className="px-2 py-1">PI {row.curveIndex}</td>
                         <td className="px-2 py-1 font-mono-cad">{row.radiusM.toFixed(1)}</td>
                         <td className="px-2 py-1 font-mono-cad">{row.speedKmh}</td>
@@ -345,7 +345,7 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
                 <select
                   value={turnoutHand}
                   onChange={(e) => setTurnoutHand(e.target.value as 'left' | 'right')}
-                  className="px-2 py-0.5 rounded bg-[#11151d] border border-[#334155]"
+                  className="px-2 py-0.5 rounded bg-[#071120] border border-[#1b3456]"
                 >
                   <option value="left">Left Hand</option>
                   <option value="right">Right Hand</option>
@@ -358,13 +358,13 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
                   step={0.05}
                   value={crossoverSpacing}
                   onChange={(e) => setCrossoverSpacing(Number(e.target.value) || 4.725)}
-                  className="w-20 px-2 py-0.5 rounded bg-[#11151d] border border-[#334155]"
+                  className="w-20 px-2 py-0.5 rounded bg-[#071120] border border-[#1b3456]"
                 />
               </label>
             </div>
-            <div className="overflow-x-auto rounded border border-[#2f3949]">
+            <div className="overflow-x-auto rounded border border-[#1b3456]">
               <table className="w-full text-left text-[11px]">
-                <thead className="bg-[#11151d] text-[#94a3b8]">
+                <thead className="bg-[#071120] text-[#94a3b8]">
                   <tr>
                     <th className="px-2 py-1.5">Turnout</th>
                     <th className="px-2 py-1.5">Gauge</th>
@@ -377,7 +377,7 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
                 </thead>
                 <tbody>
                   {TURNOUT_CATALOG.map((spec) => (
-                    <tr key={spec.id} className="border-t border-[#283040] bg-[#1f2634]">
+                    <tr key={spec.id} className="border-t border-[#1b3456] bg-[#0e2036]">
                       <td className="px-2 py-1 font-medium">{spec.name}</td>
                       <td className="px-2 py-1 font-mono-cad">{spec.gaugeMm}</td>
                       <td className="px-2 py-1 font-mono-cad">{spec.crossingRatio}</td>
@@ -407,7 +407,7 @@ export const RailToolsModal: React.FC<RailToolsModalProps> = ({
                             );
                             setStatusMsg(`Inserted ${spec.crossingRatio} Crossover.`);
                           }}
-                          className="px-2 py-0.5 rounded bg-[#334155] hover:bg-[#475569] text-white text-[10px]"
+                          className="px-2 py-0.5 rounded bg-[#132844] hover:bg-[#1a3558] text-white text-[10px]"
                         >
                           Crossover
                         </button>

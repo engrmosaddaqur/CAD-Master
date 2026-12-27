@@ -9,7 +9,7 @@
     /* CAD MASTER Studio — Light Theme (Precision Daylight Blueprint) */
     --cm-bg: #eef2f7;
     --cm-canvas-bg: #f8fafc;
-    --cm-surface: rgba(255, 255, 255, 0.94);
+    --cm-surface: #ffffff;
     --cm-surface-solid: #ffffff;
     --cm-surface-muted: #f2f6fb;
     --cm-surface-hover: #e5edf7;
@@ -35,7 +35,7 @@
     /* CAD MASTER Studio — Dark Theme (Deep Navy Blueprint) */
     --cm-bg: #040b15;
     --cm-canvas-bg: #02060c;
-    --cm-surface: rgba(9, 21, 37, 0.95);
+    --cm-surface: #0a1728;
     --cm-surface-solid: #0a1728;
     --cm-surface-muted: #071120;
     --cm-surface-hover: #132844;
@@ -95,11 +95,9 @@
 }
 
 .cm-surface {
-  background-color: var(--cm-surface);
+  background-color: var(--cm-surface-solid);
   border: 1px solid var(--cm-border);
   box-shadow: var(--cm-shadow);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .cm-surface-solid {

@@ -117,6 +117,7 @@ interface LaneSharedProps {
   activeAutoHide?: ActiveAutoHideState | null;
   selectedRightPanelId?: StudioDockItemId | null;
   rightAutoHideMode?: boolean;
+  panelsOnly?: boolean;
 }
 
 function computeStripSelection(
@@ -363,7 +364,7 @@ const AutoHideEdgeStrip: React.FC<{
         isVertical
           ? 'flex-col w-7 h-full py-1.5 gap-1 items-center overflow-y-auto no-scrollbar'
           : 'flex-row h-7 w-full px-2 gap-1 items-center overflow-x-auto no-scrollbar'
-      } ${borderCls} border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/95 z-30 select-none`}
+      } ${borderCls} border-[var(--cm-border)] bg-[var(--cm-surface-muted)] z-30 select-none`}
     >
       {ids.map((id) => {
         const meta = STUDIO_DOCK_META_MAP[id];
@@ -466,7 +467,7 @@ export const StudioTopDockLane: React.FC<LaneSharedProps> = ({
       {topSlots.length > 0 && (
         <div
           style={hasExpandedTopPanel ? { height: layout.topRailHeight } : undefined}
-          className={`flex flex-wrap items-stretch gap-1.5 px-2 py-1 bg-[var(--cm-surface-muted)]/60 border-b border-[var(--cm-border)] ${
+          className={`flex flex-wrap items-stretch gap-1.5 px-2 py-1 bg-[var(--cm-surface-muted)] border-b border-[var(--cm-border)] ${
             hasExpandedTopPanel ? 'overflow-hidden' : 'items-center'
           }`}
         >
@@ -582,8 +583,9 @@ export const StudioLeftDockLane: React.FC<LaneSharedProps> = ({
   activeAutoHide,
   selectedRightPanelId,
   rightAutoHideMode,
+  panelsOnly = false,
 }) => {
-  const leftToolbars = getPinnedItemsInDockZone(layout, 'left', 'toolbar');
+  const leftToolbars = panelsOnly ? [] : getPinnedItemsInDockZone(layout, 'left', 'toolbar');
   const stripState = getPanelStripState(layout);
   const isStripLeft = stripState.dock === 'left';
   const isLinkedLeft = getPanelStripLinkedSide(stripState) === 'left';
@@ -806,7 +808,7 @@ export const StudioLeftDockLane: React.FC<LaneSharedProps> = ({
                 title={`${tabMeta.title} — hover to preview or click to expand`}
                 className={`cad-tab-reveal absolute top-0 bottom-0 left-0 w-6 flex flex-col items-center pt-3 border-r border-[var(--cm-border)] select-none cursor-pointer z-30 transition-colors duration-200 ${
                   isTabActive
-                    ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)]'
+                    ? 'bg-[var(--cm-surface-hover)] text-[var(--cm-cyan)]'
                     : 'bg-[var(--cm-surface-solid)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
                 }`}
               >
@@ -928,10 +930,11 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
   activeAutoHide,
   selectedRightPanelId,
   rightAutoHideMode,
+  panelsOnly = false,
 }) => {
   const isStripRight = getPanelStripState(layout).dock === 'right';
   const rightSlots = getPinnedSlotsInDockZone(layout, 'right', ['panel', 'palette']).slice(0, 1);
-  const rightToolbars = getPinnedItemsInDockZone(layout, 'right', 'toolbar');
+  const rightToolbars = panelsOnly ? [] : getPinnedItemsInDockZone(layout, 'right', 'toolbar');
   const rightAutoHideIds = getAutoHideItemsInDockZone(layout, 'right');
 
   const lastRightIdRef = useRef<StudioDockItemId | null>(selectedRightPanelId ?? null);
@@ -1115,7 +1118,7 @@ export const StudioRightDockLane: React.FC<LaneSharedProps> = ({
               title={`${tabMeta.title} — hover to preview or click to expand`}
               className={`cad-tab-reveal absolute top-0 bottom-0 right-0 w-6 flex flex-col items-center pt-3 border-l border-[var(--cm-border)] select-none cursor-pointer z-30 transition-colors duration-200 ${
                 isTabActive
-                  ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)]'
+                  ? 'bg-[var(--cm-surface-hover)] text-[var(--cm-cyan)]'
                   : 'bg-[var(--cm-surface-solid)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
               }`}
             >
@@ -1269,7 +1272,7 @@ export const StudioBottomDockLane: React.FC<LaneSharedProps> = ({
       )}
 
       {bottomToolbars.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 bg-[var(--cm-surface-muted)]/50 border-b border-[var(--cm-border)]">
+        <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 bg-[var(--cm-surface-muted)] border-b border-[var(--cm-border)]">
           {bottomToolbars.map((id) => {
             const tbIdx = bottomTbExcl.indexOf(id);
             const showBefore = bottomTbInsertAt !== null && tbIdx === bottomTbInsertAt;
@@ -1372,7 +1375,8 @@ const AutoHideSlideDrawer: React.FC<{
   handlers: StudioDockHandlers;
   activeAutoHide: ActiveAutoHideState;
   isExiting?: boolean;
-}> = ({ layout, toolbarActions, panelCtx, handlers, activeAutoHide, isExiting = false }) => {
+  panelsOnly?: boolean;
+}> = ({ layout, toolbarActions, panelCtx, handlers, activeAutoHide, isExiting = false, panelsOnly = false }) => {
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const state = layout.items[activeAutoHide.id];
   const meta = STUDIO_DOCK_META_MAP[activeAutoHide.id];
@@ -1414,7 +1418,7 @@ const AutoHideSlideDrawer: React.FC<{
   }
 
   const leftToolbarCount =
-    side === 'left' ? getPinnedItemsInDockZone(layout, 'left', 'toolbar').length : 0;
+    side === 'left' && !panelsOnly ? getPinnedItemsInDockZone(layout, 'left', 'toolbar').length : 0;
   const isStripLeft = getPanelStripState(layout).dock === 'left';
   let leftOffset =
     side === 'left'
@@ -1423,7 +1427,7 @@ const AutoHideSlideDrawer: React.FC<{
   // Right overlay sits deterministically flush left of the 40px strip + 24px vertical active tab (64px)
   // so hovering/expanding never triggers getBoundingClientRect() jitter.
   const rightToolbarCount =
-    side === 'right' ? getPinnedItemsInDockZone(layout, 'right', 'toolbar').length : 0;
+    side === 'right' && !panelsOnly ? getPinnedItemsInDockZone(layout, 'right', 'toolbar').length : 0;
   const isStripRight = getPanelStripState(layout).dock === 'right';
   const rightOffset =
     side === 'right'
@@ -1556,8 +1560,11 @@ export const StudioFloatingLayer: React.FC<
   activeAutoHide,
   selectedRightPanelId,
   rightAutoHideMode,
+  panelsOnly = false,
 }) => {
-  const floatSlots = getFloatingSlots(layout);
+  const floatSlots = panelsOnly
+    ? getFloatingSlots(layout).filter((slot) => !isStudioToolbarId(slot.activeId))
+    : getFloatingSlots(layout);
   const groupCandidates = getGroupTargetCandidates(layout);
   const dragMeta = activeDrag ? STUDIO_DOCK_META_MAP[activeDrag.itemId] : null;
   const isStripFloating = getPanelStripState(layout).dock === 'float';
@@ -1569,14 +1576,14 @@ export const StudioFloatingLayer: React.FC<
     `w-9 h-9 rounded-md flex items-center justify-center border transition-all ${
       isTarget(zone)
         ? 'bg-[var(--cm-accent)] border-[var(--cm-cyan)] text-[var(--cm-accent-fg)] scale-110 shadow-[0_0_16px_rgba(56,189,248,0.55)]'
-        : 'bg-[var(--cm-surface-solid)]/92 border-[var(--cm-border-strong)] text-[var(--cm-text-muted)] shadow-md'
+        : 'bg-[var(--cm-surface-solid)] border-[var(--cm-border-strong)] text-[var(--cm-text-muted)] shadow-md'
     }`;
 
   const edgeTabClass = (zone: StudioDockZone, posClass: string) =>
     `absolute ${posClass} w-8 h-8 rounded-md flex items-center justify-center border transition-all ${
       isTarget(zone)
         ? 'bg-[var(--cm-accent)] border-[var(--cm-cyan)] text-[var(--cm-accent-fg)] scale-110 shadow-[0_0_14px_rgba(56,189,248,0.55)]'
-        : 'bg-[var(--cm-surface-solid)]/88 border-[var(--cm-border-strong)] text-[var(--cm-text-subtle)]'
+        : 'bg-[var(--cm-surface-solid)] border-[var(--cm-border-strong)] text-[var(--cm-text-subtle)]'
     }`;
 
   const previewStyle = (): React.CSSProperties | null => {
@@ -1669,6 +1676,7 @@ export const StudioFloatingLayer: React.FC<
           handlers={handlers}
           activeAutoHide={renderedAutoHide}
           isExiting={autoHideExiting}
+          panelsOnly={panelsOnly}
         />
       )}
 
@@ -1706,7 +1714,7 @@ export const StudioFloatingLayer: React.FC<
       })}
 
       {/* 4-Side Drag-and-Drop Docking Overlay (full-screen when dragging toolbars) */}
-      {activeDrag && dragMeta && (
+      {activeDrag && dragMeta && !(panelsOnly && dragMeta.kind === 'toolbar') && (
         <div
           className={`pointer-events-none ${
             dragMeta.kind === 'toolbar' ? 'fixed inset-0 z-[185]' : 'absolute inset-0 z-[115]'
@@ -1788,7 +1796,7 @@ export const StudioFloatingLayer: React.FC<
             )}
           </div>
 
-          <div className="absolute left-1/2 top-14 -translate-x-1/2 px-3 py-1 rounded-md bg-[var(--cm-surface-solid)]/95 border border-[var(--cm-border-strong)] shadow-lg text-[11px] font-medium text-[var(--cm-text)] whitespace-nowrap">
+          <div className="absolute left-1/2 top-14 -translate-x-1/2 px-3 py-1 rounded-md bg-[var(--cm-surface-solid)] border border-[var(--cm-border-strong)] shadow-lg text-[11px] font-medium text-[var(--cm-text)] whitespace-nowrap">
             {activeDrag.title} —{' '}
             <span className="text-[var(--cm-cyan)] font-semibold">
               {dragBannerLabel}
@@ -1804,7 +1812,7 @@ export const StudioFloatingLayer: React.FC<
             left: activeDrag.pointerX + 12,
             top: activeDrag.pointerY + 12,
           }}
-          className="pointer-events-none fixed z-[200] h-8 px-2.5 rounded-md border border-[var(--cm-cyan)] bg-[var(--cm-surface-solid)]/92 shadow-xl flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--cm-text)] whitespace-nowrap"
+          className="pointer-events-none fixed z-[200] h-8 px-2.5 rounded-md border border-[var(--cm-cyan)] bg-[var(--cm-surface-solid)] shadow-xl flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--cm-text)] whitespace-nowrap"
         >
           <CmGripLineIcon size={14} orientation="vertical" className="text-[var(--cm-cyan)]" />
           <span>{activeDrag.title}</span>
@@ -1849,7 +1857,7 @@ export const StudioFloatingLayer: React.FC<
                 className={`fixed ${posCls} w-8 h-8 rounded-md flex items-center justify-center border transition-all ${
                   active
                     ? 'bg-[var(--cm-accent)] border-[var(--cm-cyan)] text-[var(--cm-accent-fg)] scale-110 shadow-[0_0_14px_rgba(56,189,248,0.55)]'
-                    : 'bg-[var(--cm-surface-solid)]/88 border-[var(--cm-border-strong)] text-[var(--cm-text-subtle)]'
+                    : 'bg-[var(--cm-surface-solid)] border-[var(--cm-border-strong)] text-[var(--cm-text-subtle)]'
                 }`}
               >
                 {zone === 'left' ? <CmDockLeftIcon size={15} /> : <CmDockRightIcon size={15} />}
@@ -1877,7 +1885,7 @@ export const StudioFloatingLayer: React.FC<
                     className={`w-9 h-9 rounded-md flex items-center justify-center border transition-all ${
                       active
                         ? 'bg-[var(--cm-accent)] border-[var(--cm-cyan)] text-[var(--cm-accent-fg)] scale-110 shadow-[0_0_16px_rgba(56,189,248,0.55)]'
-                        : 'bg-[var(--cm-surface-solid)]/92 border-[var(--cm-border-strong)] text-[var(--cm-text-muted)] shadow-md'
+                        : 'bg-[var(--cm-surface-solid)] border-[var(--cm-border-strong)] text-[var(--cm-text-muted)] shadow-md'
                     }`}
                   >
                     {entry.icon}
@@ -1887,7 +1895,7 @@ export const StudioFloatingLayer: React.FC<
             })}
           </div>
 
-          <div className="fixed left-1/2 top-14 -translate-x-1/2 px-3 py-1 rounded-md bg-[var(--cm-surface-solid)]/95 border border-[var(--cm-border-strong)] shadow-lg text-[11px] font-medium text-[var(--cm-text)] whitespace-nowrap">
+          <div className="fixed left-1/2 top-14 -translate-x-1/2 px-3 py-1 rounded-md bg-[var(--cm-surface-solid)] border border-[var(--cm-border-strong)] shadow-lg text-[11px] font-medium text-[var(--cm-text)] whitespace-nowrap">
             Panels Strip —{' '}
             <span className="text-[var(--cm-cyan)] font-semibold">
               {activePanelStripDrag.targetDock === 'float'
@@ -1902,7 +1910,7 @@ export const StudioFloatingLayer: React.FC<
                 left: activePanelStripDrag.pointerX + 12,
                 top: activePanelStripDrag.pointerY + 12,
               }}
-              className="pointer-events-none fixed z-[200] h-8 px-2.5 rounded-md border border-[var(--cm-cyan)] bg-[var(--cm-surface-solid)]/92 shadow-xl flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--cm-text)] whitespace-nowrap"
+              className="pointer-events-none fixed z-[200] h-8 px-2.5 rounded-md border border-[var(--cm-cyan)] bg-[var(--cm-surface-solid)] shadow-xl flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--cm-text)] whitespace-nowrap"
             >
               <CmGripLineIcon size={14} orientation="vertical" className="text-[var(--cm-cyan)]" />
               <span>Panels Strip</span>

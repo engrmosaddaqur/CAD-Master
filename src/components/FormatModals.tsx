@@ -142,7 +142,7 @@ const ColorModal: React.FC<FormatModalProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2 bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+        <div className="flex flex-wrap items-center gap-2 bg-[#071120] border border-[#1b3456] rounded p-2.5">
           {(['BYLAYER', 'BYBLOCK'] as const).map((token) => (
             <button
               key={token}
@@ -151,7 +151,7 @@ const ColorModal: React.FC<FormatModalProps> = ({
               className={`px-3 py-1 rounded font-mono-cad text-[11px] border ${
                 color === token
                   ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-white font-semibold'
-                  : 'bg-[#0e1116] border-[#333c4d] text-[#cbd5e1]'
+                  : 'bg-[#071120] border-[#1b3456] text-[#cbd5e1]'
               }`}
             >
               {token}
@@ -163,13 +163,13 @@ const ColorModal: React.FC<FormatModalProps> = ({
               type="color"
               value={customHex}
               onChange={(e) => setColor(e.target.value)}
-              className="w-8 h-6 bg-transparent border border-[#333c4d] rounded cursor-pointer"
+              className="w-8 h-6 bg-transparent border border-[#1b3456] rounded cursor-pointer"
             />
             <span className="font-mono-cad text-[11px] text-[#7dd3fc] w-20 text-right truncate">{color}</span>
           </div>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 space-y-2">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-2">
           <div className="text-[11px] text-[#94a3b8]">Standard AutoCAD Index Colors (ACI 1–9)</div>
           <div className="grid grid-cols-9 gap-1.5">
             {ACI_PRIMARY_COLORS.map((c) => (
@@ -181,7 +181,7 @@ const ColorModal: React.FC<FormatModalProps> = ({
                 className={`h-7 rounded border flex items-center justify-center font-mono-cad text-[10px] ${
                   color.toLowerCase() === c.hex.toLowerCase()
                     ? 'border-white ring-2 ring-[#38bdf8]'
-                    : 'border-[#333c4d]'
+                    : 'border-[#1b3456]'
                 }`}
                 style={{ backgroundColor: c.hex, color: c.index === 2 || c.index === 7 || c.index === 9 ? '#0f172a' : '#fff' }}
               >
@@ -201,7 +201,7 @@ const ColorModal: React.FC<FormatModalProps> = ({
                 className={`h-5 rounded border ${
                   color.toLowerCase() === hex.toLowerCase()
                     ? 'border-white ring-1 ring-[#38bdf8]'
-                    : 'border-[#252d3b]'
+                    : 'border-[#1b3456]'
                 }`}
                 style={{ backgroundColor: hex }}
               />
@@ -221,7 +221,7 @@ const ColorModal: React.FC<FormatModalProps> = ({
         )}
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">
             Cancel
           </button>
           <button
@@ -280,7 +280,7 @@ const TransparencyModal: React.FC<FormatModalProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-2.5">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[#94a3b8]">Transparency Level</span>
             <span className="font-mono-cad tabular-nums text-[#7dd3fc] font-semibold">{val}%</span>
@@ -303,7 +303,7 @@ const TransparencyModal: React.FC<FormatModalProps> = ({
                 className={`px-2.5 py-1 rounded font-mono-cad tabular-nums text-[11px] border ${
                   val === preset
                     ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-white'
-                    : 'bg-[#0e1116] border-[#333c4d] text-[#cbd5e1]'
+                    : 'bg-[#071120] border-[#1b3456] text-[#cbd5e1]'
                 }`}
               >
                 {preset === 0 ? '0% (ByLayer)' : `${preset}%`}
@@ -324,7 +324,7 @@ const TransparencyModal: React.FC<FormatModalProps> = ({
         )}
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">
             Cancel
           </button>
           <button type="button" onClick={apply} className="px-4 py-1.5 rounded bg-[#38bdf8] text-[#0b1018] font-semibold">
@@ -411,7 +411,7 @@ const ScaleListEditModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotif
     >
       <div className="space-y-3">
         <div className="grid grid-cols-[1fr_140px] gap-3">
-          <div className="bg-[#12161c] border border-[#2a3240] rounded max-h-60 overflow-y-auto cad-scroll divide-y divide-[#1f2531]">
+          <div className="bg-[#071120] border border-[#1b3456] rounded max-h-60 overflow-y-auto cad-scroll divide-y divide-[#1b3456]">
             {scaleList.map((sc) => {
               const isSelected = sc.name === selectedName;
               const isCurrent = doc.settings.annoScale === sc.name;
@@ -422,7 +422,7 @@ const ScaleListEditModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotif
                   onClick={() => setSelectedName(sc.name)}
                   onDoubleClick={() => setCurrent(sc)}
                   className={`w-full px-3 py-1.5 text-left flex items-center justify-between text-[11px] ${
-                    isSelected ? 'bg-[#38bdf8]/20 text-white' : 'text-[#cbd5e1] hover:bg-[#1a2230]'
+                    isSelected ? 'bg-[#38bdf8]/20 text-white' : 'text-[#cbd5e1] hover:bg-[#0a1728]'
                   }`}
                 >
                   <span className="font-mono-cad tabular-nums">
@@ -458,14 +458,14 @@ const ScaleListEditModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotif
             <button
               type="button"
               onClick={resetDefaults}
-              className="w-full py-1.5 rounded bg-[#1d2533] hover:bg-[#283346] text-[#cbd5e1] text-[11px] flex items-center justify-center gap-1"
+              className="w-full py-1.5 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] text-[11px] flex items-center justify-center gap-1"
             >
               <RotateCcw size={11} /> Reset
             </button>
           </div>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 grid grid-cols-[1fr_76px_76px_auto] gap-2 items-end">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 grid grid-cols-[1fr_76px_76px_auto] gap-2 items-end">
           <label className="space-y-1">
             <span className="text-[10px] text-[#94a3b8]">Name in Scale List</span>
             <input
@@ -473,7 +473,7 @@ const ScaleListEditModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotif
               placeholder="e.g. 1:25"
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
             />
           </label>
           <label className="space-y-1">
@@ -484,7 +484,7 @@ const ScaleListEditModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotif
               step="1"
               value={paperUnits}
               onChange={(e) => setPaperUnits(Number(e.target.value) || 1)}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
             />
           </label>
           <label className="space-y-1">
@@ -495,20 +495,20 @@ const ScaleListEditModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotif
               step="1"
               value={drawingUnits}
               onChange={(e) => setDrawingUnits(Number(e.target.value) || 25)}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
             />
           </label>
           <button
             type="button"
             onClick={addScale}
-            className="px-3 py-1 rounded bg-[#1d283a] hover:bg-[#293952] text-[#7dd3fc] font-semibold flex items-center gap-1"
+            className="px-3 py-1 rounded bg-[#0e2036] hover:bg-[#293952] text-[#7dd3fc] font-semibold flex items-center gap-1"
           >
             <Plus size={12} /> Add
           </button>
         </div>
 
         <div className="flex justify-end">
-          <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">
+          <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">
             OK
           </button>
         </div>
@@ -569,7 +569,7 @@ const TableStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
       onClose={onClose}
     >
       <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-2">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2 space-y-2">
           <div className="space-y-1 max-h-52 overflow-y-auto cad-scroll">
             {styles.map((s) => (
               <button
@@ -577,7 +577,7 @@ const TableStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
                 type="button"
                 onClick={() => setSelectedId(s.id)}
                 className={`w-full text-left px-2 py-1.5 rounded flex items-center justify-between text-[11px] ${
-                  s.id === cur.id ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'text-[#cbd5e1] hover:bg-[#1d2430]'
+                  s.id === cur.id ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'text-[#cbd5e1] hover:bg-[#0e2036]'
                 }`}
               >
                 <span className="truncate">{s.name}</span>
@@ -585,13 +585,13 @@ const TableStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
               </button>
             ))}
           </div>
-          <div className="flex gap-1 pt-2 border-t border-[#262d3b]">
+          <div className="flex gap-1 pt-2 border-t border-[#1b3456]">
             <input
               type="text"
               placeholder="New style..."
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px]"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-[11px]"
             />
             <button type="button" onClick={addStyle} className="px-2 py-1 rounded bg-[#38bdf8] text-[#0b1018]">
               <Plus size={12} />
@@ -610,20 +610,20 @@ const TableStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
               );
               onNotify(`Active Table Style: "${cur.name}".`, 'success');
             }}
-            className="w-full py-1.5 rounded bg-[#1d283a] hover:bg-[#293952] text-[#7dd3fc] text-[11px] font-medium"
+            className="w-full py-1.5 rounded bg-[#0e2036] hover:bg-[#293952] text-[#7dd3fc] text-[11px] font-medium"
           >
             Set Current
           </button>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-2.5">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-2.5">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             <label className="space-y-1">
               <span className="text-[#94a3b8]">Table Direction</span>
               <select
                 value={cur.flowDirection}
                 onChange={(e) => patchStyle({ flowDirection: e.target.value as 'down' | 'up' })}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
               >
                 <option value="down">Down (Top to Bottom)</option>
                 <option value="up">Up (Bottom to Top)</option>
@@ -637,7 +637,7 @@ const TableStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
                 step="10"
                 value={cur.textHeight}
                 onChange={(e) => patchStyle({ textHeight: Math.max(10, Number(e.target.value) || 160) })}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
               />
             </label>
             <label className="space-y-1">
@@ -648,7 +648,7 @@ const TableStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
                 step="20"
                 value={cur.rowHeight}
                 onChange={(e) => patchStyle({ rowHeight: Math.max(50, Number(e.target.value) || 460) })}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
               />
             </label>
             <label className="space-y-1">
@@ -659,7 +659,7 @@ const TableStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
                 step="100"
                 value={cur.colWidth}
                 onChange={(e) => patchStyle({ colWidth: Math.max(200, Number(e.target.value) || 1800) })}
-                className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
               />
             </label>
             <label className="space-y-1">
@@ -668,7 +668,7 @@ const TableStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
                 type="color"
                 value={cur.titleFill}
                 onChange={(e) => patchStyle({ titleFill: e.target.value })}
-                className="w-full h-7 bg-[#0e1116] border border-[#333c4d] rounded px-1"
+                className="w-full h-7 bg-[#071120] border border-[#1b3456] rounded px-1"
               />
             </label>
             <label className="space-y-1">
@@ -677,7 +677,7 @@ const TableStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
                 type="color"
                 value={cur.headerFill}
                 onChange={(e) => patchStyle({ headerFill: e.target.value })}
-                className="w-full h-7 bg-[#0e1116] border border-[#333c4d] rounded px-1"
+                className="w-full h-7 bg-[#071120] border border-[#1b3456] rounded px-1"
               />
             </label>
           </div>
@@ -694,7 +694,7 @@ const TableStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
           </div>
 
           {/* Live Table Style Preview */}
-          <div className="bg-[#0b0e14] border border-[#252d3a] rounded p-2">
+          <div className="bg-[#040b15] border border-[#1b3456] rounded p-2">
             <table className="w-full border-collapse text-[10.5px]" style={{ borderColor: cur.borderColor, color: cur.textColor }}>
               {cur.titleRow && (
                 <thead>
@@ -724,7 +724,7 @@ const TableStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
         </div>
       </div>
       <div className="mt-3 flex justify-end">
-        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">
           Close
         </button>
       </div>
@@ -747,7 +747,7 @@ const PlotStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onOpenPageS
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-[#94a3b8]">Drawing Plot Style Mode:</span>
           <div className="flex gap-1.5">
             {(['CTB', 'STB'] as const).map((m) => (
@@ -767,7 +767,7 @@ const PlotStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onOpenPageS
                 className={`px-3 py-1 rounded text-[11px] font-medium border ${
                   mode === m
                     ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-white'
-                    : 'bg-[#0e1116] border-[#333c4d] text-[#cbd5e1]'
+                    : 'bg-[#071120] border-[#1b3456] text-[#cbd5e1]'
                 }`}
               >
                 {m === 'CTB' ? 'Color-Dependent (CTB)' : 'Named (STB)'}
@@ -776,7 +776,7 @@ const PlotStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onOpenPageS
           </div>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded divide-y divide-[#1f2531] max-h-60 overflow-y-auto cad-scroll">
+        <div className="bg-[#071120] border border-[#1b3456] rounded divide-y divide-[#1b3456] max-h-60 overflow-y-auto cad-scroll">
           {PLOT_STYLE_TABLE_CATALOG.map((tbl) => {
             const selected = activeTable === tbl.id || activeTable === tbl.label;
             return (
@@ -802,7 +802,7 @@ const PlotStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onOpenPageS
                   onNotify(`Active Plot Style Table set to ${tbl.label}.`, 'success');
                 }}
                 className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 ${
-                  selected ? 'bg-[#38bdf8]/15 text-white' : 'hover:bg-[#1a2230] text-[#cbd5e1]'
+                  selected ? 'bg-[#38bdf8]/15 text-white' : 'hover:bg-[#0a1728] text-[#cbd5e1]'
                 }`}
               >
                 <div className="min-w-0">
@@ -823,14 +823,14 @@ const PlotStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onOpenPageS
                 onClose();
                 onOpenPageSetup();
               }}
-              className="px-3 py-1.5 rounded bg-[#1d283a] hover:bg-[#293952] text-[#7dd3fc] text-[11px] flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded bg-[#0e2036] hover:bg-[#293952] text-[#7dd3fc] text-[11px] flex items-center gap-1.5"
             >
               <Sliders size={12} /> Open Page Setup Manager...
             </button>
           ) : (
             <span />
           )}
-          <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">
+          <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">
             Close
           </button>
         </div>
@@ -896,7 +896,7 @@ const PointStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="grid grid-cols-5 gap-1.5 bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+        <div className="grid grid-cols-5 gap-1.5 bg-[#071120] border border-[#1b3456] rounded p-2.5">
           {POINT_STYLE_MODES.map((m) => (
             <button
               key={m.pdmode}
@@ -906,7 +906,7 @@ const PointStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
               className={`flex flex-col items-center justify-center py-1.5 rounded border ${
                 pdmode === m.pdmode
                   ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-white'
-                  : 'bg-[#0e1116] border-[#262e3d] text-[#94a3b8] hover:border-[#475569]'
+                  : 'bg-[#071120] border-[#1b3456] text-[#94a3b8] hover:border-[#2c5286]'
               }`}
             >
               <PointGlyphSvg pdmode={m.pdmode} />
@@ -915,7 +915,7 @@ const PointStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
           ))}
         </div>
 
-        <div className="flex items-center justify-between gap-3 bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+        <div className="flex items-center justify-between gap-3 bg-[#071120] border border-[#1b3456] rounded p-2.5">
           <label className="flex items-center gap-2">
             <span className="text-[#94a3b8]">Point Size (PDSIZE):</span>
             <input
@@ -925,14 +925,14 @@ const PointStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, 
               step="1"
               value={pdsize}
               onChange={(e) => setPdsize(Number(e.target.value) || 6)}
-              className="w-20 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums"
+              className="w-20 bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums"
             />
           </label>
           <span className="text-[11px] font-mono-cad tabular-nums text-[#7dd3fc]">PDMODE: {pdmode}</span>
         </div>
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">
             Cancel
           </button>
           <button type="button" onClick={apply} className="px-4 py-1.5 rounded bg-[#38bdf8] text-[#0b1018] font-semibold">
@@ -998,7 +998,7 @@ const MultilineStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNoti
       onClose={onClose}
     >
       <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-3">
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2 space-y-2">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2 space-y-2">
           <div className="space-y-1 max-h-52 overflow-y-auto cad-scroll">
             {styles.map((s) => (
               <button
@@ -1006,7 +1006,7 @@ const MultilineStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNoti
                 type="button"
                 onClick={() => setSelectedId(s.id)}
                 className={`w-full text-left px-2 py-1.5 rounded flex items-center justify-between text-[11px] ${
-                  s.id === cur.id ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'text-[#cbd5e1] hover:bg-[#1d2430]'
+                  s.id === cur.id ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'text-[#cbd5e1] hover:bg-[#0e2036]'
                 }`}
               >
                 <span className="truncate">{s.name}</span>
@@ -1014,13 +1014,13 @@ const MultilineStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNoti
               </button>
             ))}
           </div>
-          <div className="flex gap-1 pt-2 border-t border-[#262d3b]">
+          <div className="flex gap-1 pt-2 border-t border-[#1b3456]">
             <input
               type="text"
               placeholder="New ML style..."
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-[11px]"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-[11px]"
             />
             <button type="button" onClick={addStyle} className="px-2 py-1 rounded bg-[#38bdf8] text-[#0b1018]">
               <Plus size={12} />
@@ -1039,15 +1039,15 @@ const MultilineStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNoti
               );
               onNotify(`Active Multiline Style: "${cur.name}".`, 'success');
             }}
-            className="w-full py-1.5 rounded bg-[#1d283a] hover:bg-[#293952] text-[#7dd3fc] text-[11px] font-medium"
+            className="w-full py-1.5 rounded bg-[#0e2036] hover:bg-[#293952] text-[#7dd3fc] text-[11px] font-medium"
           >
             Set Current
           </button>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-3 space-y-2.5">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-3 space-y-2.5">
           {/* SVG Preview */}
-          <div className="bg-[#0b0e14] border border-[#252d3a] rounded p-2">
+          <div className="bg-[#040b15] border border-[#1b3456] rounded p-2">
             <svg width="100%" height="74" viewBox="0 0 360 74">
               {cur.elements.map((el, idx) => {
                 const y = 37 - (el.offset / maxOff) * 24;
@@ -1104,7 +1104,7 @@ const MultilineStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNoti
                   elements: [...cur.elements, { offset: 0, color: '#38bdf8', linetype: 'Continuous' }],
                 })
               }
-              className="ml-auto px-2.5 py-1 rounded bg-[#1d283a] text-[#7dd3fc] flex items-center gap-1"
+              className="ml-auto px-2.5 py-1 rounded bg-[#0e2036] text-[#7dd3fc] flex items-center gap-1"
             >
               <Plus size={11} /> Add Element
             </button>
@@ -1112,7 +1112,7 @@ const MultilineStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNoti
 
           <div className="space-y-1.5 max-h-36 overflow-y-auto cad-scroll">
             {cur.elements.map((el, i) => (
-              <div key={i} className="grid grid-cols-[90px_1fr_110px_auto] gap-2 items-center bg-[#0e1116] border border-[#252d3a] rounded p-1.5">
+              <div key={i} className="grid grid-cols-[90px_1fr_110px_auto] gap-2 items-center bg-[#071120] border border-[#1b3456] rounded p-1.5">
                 <input
                   type="number"
                   step="10"
@@ -1123,7 +1123,7 @@ const MultilineStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNoti
                     );
                     patchCur({ elements: next });
                   }}
-                  className="bg-[#141922] border border-[#333c4d] rounded px-1.5 py-0.5 font-mono-cad tabular-nums"
+                  className="bg-[#081323] border border-[#1b3456] rounded px-1.5 py-0.5 font-mono-cad tabular-nums"
                 />
                 <input
                   type="text"
@@ -1134,7 +1134,7 @@ const MultilineStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNoti
                     );
                     patchCur({ elements: next });
                   }}
-                  className="bg-[#141922] border border-[#333c4d] rounded px-1.5 py-0.5 font-mono-cad"
+                  className="bg-[#081323] border border-[#1b3456] rounded px-1.5 py-0.5 font-mono-cad"
                 />
                 <select
                   value={el.linetype}
@@ -1144,7 +1144,7 @@ const MultilineStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNoti
                     );
                     patchCur({ elements: next });
                   }}
-                  className="bg-[#141922] border border-[#333c4d] rounded px-1.5 py-0.5 text-white"
+                  className="bg-[#081323] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 >
                   <option value="Continuous">Continuous</option>
                   <option value="Dashed">Dashed</option>
@@ -1166,7 +1166,7 @@ const MultilineStyleModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNoti
         </div>
       </div>
       <div className="mt-3 flex justify-end">
-        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">
           Close
         </button>
       </div>
@@ -1212,7 +1212,7 @@ const ThicknessModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, o
             step="50"
             value={thickness}
             onChange={(e) => setThickness(Number(e.target.value) || 0)}
-            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2.5 py-1.5 font-mono-cad tabular-nums text-white"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2.5 py-1.5 font-mono-cad tabular-nums text-white"
           />
         </label>
         <div className="flex flex-wrap gap-1.5">
@@ -1221,14 +1221,14 @@ const ThicknessModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, o
               key={v}
               type="button"
               onClick={() => setThickness(v)}
-              className="px-2 py-1 rounded bg-[#141922] border border-[#2d3646] hover:border-[#38bdf8] font-mono-cad tabular-nums text-[11px]"
+              className="px-2 py-1 rounded bg-[#081323] border border-[#1b3456] hover:border-[#38bdf8] font-mono-cad tabular-nums text-[11px]"
             >
               {v}
             </button>
           ))}
         </div>
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">
             Cancel
           </button>
           <button type="button" onClick={apply} className="px-4 py-1.5 rounded bg-[#38bdf8] text-[#0b1018] font-semibold">
@@ -1299,26 +1299,26 @@ const DrawingLimitsModal: React.FC<FormatModalProps> = ({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="grid grid-cols-2 gap-2.5 bg-[#12161c] border border-[#2a3240] rounded p-2.5">
+        <div className="grid grid-cols-2 gap-2.5 bg-[#071120] border border-[#1b3456] rounded p-2.5">
           <label className="space-y-1">
             <span className="text-[11px] text-[#94a3b8]">Lower-Left X</span>
-            <input type="number" value={minX} onChange={(e) => setMinX(Number(e.target.value) || 0)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums" />
+            <input type="number" value={minX} onChange={(e) => setMinX(Number(e.target.value) || 0)} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums" />
           </label>
           <label className="space-y-1">
             <span className="text-[11px] text-[#94a3b8]">Lower-Left Y</span>
-            <input type="number" value={minY} onChange={(e) => setMinY(Number(e.target.value) || 0)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums" />
+            <input type="number" value={minY} onChange={(e) => setMinY(Number(e.target.value) || 0)} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums" />
           </label>
           <label className="space-y-1">
             <span className="text-[11px] text-[#94a3b8]">Upper-Right X</span>
-            <input type="number" value={maxX} onChange={(e) => setMaxX(Number(e.target.value) || 42000)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums" />
+            <input type="number" value={maxX} onChange={(e) => setMaxX(Number(e.target.value) || 42000)} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums" />
           </label>
           <label className="space-y-1">
             <span className="text-[11px] text-[#94a3b8]">Upper-Right Y</span>
-            <input type="number" value={maxY} onChange={(e) => setMaxY(Number(e.target.value) || 29700)} className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad tabular-nums" />
+            <input type="number" value={maxY} onChange={(e) => setMaxY(Number(e.target.value) || 29700)} className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad tabular-nums" />
           </label>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 space-y-1.5">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-1.5">
           <div className="text-[11px] text-[#94a3b8]">Quick Sheet / Site Presets</div>
           <div className="flex flex-wrap gap-1.5">
             {STANDARD_LIMITS_PRESETS.map((p) => (
@@ -1331,7 +1331,7 @@ const DrawingLimitsModal: React.FC<FormatModalProps> = ({
                   setMaxX(p.width);
                   setMaxY(p.height);
                 }}
-                className="px-2 py-1 rounded bg-[#0e1116] border border-[#2e3848] hover:border-[#38bdf8] text-[10.5px] text-[#cbd5e1]"
+                className="px-2 py-1 rounded bg-[#071120] border border-[#1b3456] hover:border-[#38bdf8] text-[10.5px] text-[#cbd5e1]"
               >
                 {p.label}
               </button>
@@ -1351,10 +1351,10 @@ const DrawingLimitsModal: React.FC<FormatModalProps> = ({
         </div>
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">
             Cancel
           </button>
-          <button type="button" onClick={() => apply(true)} className="px-3 py-1.5 rounded bg-[#1d283a] hover:bg-[#293952] text-[#7dd3fc] font-medium">
+          <button type="button" onClick={() => apply(true)} className="px-3 py-1.5 rounded bg-[#0e2036] hover:bg-[#293952] text-[#7dd3fc] font-medium">
             Apply &amp; Zoom Limits
           </button>
           <button type="button" onClick={() => apply(false)} className="px-4 py-1.5 rounded bg-[#38bdf8] text-[#0b1018] font-semibold">
@@ -1421,14 +1421,14 @@ const RenameModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, onCl
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="space-y-1">
             <div className="text-[11px] text-[#94a3b8]">Named Objects</div>
-            <div className="bg-[#12161c] border border-[#2a3240] rounded p-1 max-h-52 overflow-y-auto cad-scroll space-y-0.5">
+            <div className="bg-[#071120] border border-[#1b3456] rounded p-1 max-h-52 overflow-y-auto cad-scroll space-y-0.5">
               {RENAME_CATEGORIES.map((cat) => (
                 <button
                   key={cat}
                   type="button"
                   onClick={() => selectCategory(cat)}
                   className={`w-full text-left px-2.5 py-1 rounded text-[11px] ${
-                    category === cat ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'text-[#cbd5e1] hover:bg-[#1d2430]'
+                    category === cat ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'text-[#cbd5e1] hover:bg-[#0e2036]'
                   }`}
                 >
                   {cat}
@@ -1439,7 +1439,7 @@ const RenameModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, onCl
 
           <div className="space-y-1">
             <div className="text-[11px] text-[#94a3b8]">Items ({items.length})</div>
-            <div className="bg-[#12161c] border border-[#2a3240] rounded p-1 max-h-52 overflow-y-auto cad-scroll space-y-0.5">
+            <div className="bg-[#071120] border border-[#1b3456] rounded p-1 max-h-52 overflow-y-auto cad-scroll space-y-0.5">
               {items.length === 0 ? (
                 <div className="p-4 text-center text-[#64748b] text-[11px]">No items in {category}.</div>
               ) : (
@@ -1452,7 +1452,7 @@ const RenameModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, onCl
                       setNewName(it.name);
                     }}
                     className={`w-full text-left px-2.5 py-1 rounded flex items-center justify-between text-[11px] ${
-                      it.key === activeItem?.key ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'text-[#cbd5e1] hover:bg-[#1d2430]'
+                      it.key === activeItem?.key ? 'bg-[#38bdf8]/20 text-white border border-[#38bdf8]/60' : 'text-[#cbd5e1] hover:bg-[#0e2036]'
                     }`}
                   >
                     <span className="truncate">{it.name}</span>
@@ -1464,14 +1464,14 @@ const RenameModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, onCl
           </div>
         </div>
 
-        <div className="bg-[#12161c] border border-[#2a3240] rounded p-2.5 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
+        <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
           <label className="space-y-1">
             <span className="text-[10.5px] text-[#94a3b8]">Old Name</span>
             <input
               type="text"
               readOnly
               value={activeItem?.name || ''}
-              className="w-full bg-[#0b0e14] border border-[#2a3240] rounded px-2 py-1 text-[#94a3b8]"
+              className="w-full bg-[#040b15] border border-[#1b3456] rounded px-2 py-1 text-[#94a3b8]"
             />
           </label>
           <label className="space-y-1">
@@ -1481,7 +1481,7 @@ const RenameModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, onCl
               value={newName}
               disabled={!activeItem || activeItem.locked}
               onChange={(e) => setNewName(e.target.value)}
-              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white disabled:opacity-50"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white disabled:opacity-50"
             />
           </label>
           <button
@@ -1495,7 +1495,7 @@ const RenameModal: React.FC<FormatModalProps> = ({ doc, onUpdate, onNotify, onCl
         </div>
 
         <div className="flex justify-end">
-          <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">
+          <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">
             OK
           </button>
         </div>

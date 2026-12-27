@@ -281,12 +281,12 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
           onCancel();
         }
       }}
-      className="absolute z-30 rounded-md border border-[#38bdf8] bg-[#141922]/96 backdrop-blur-xs shadow-[0_14px_38px_rgba(0,0,0,0.68)] text-[#e2e8f0] text-[11px] overflow-hidden cad-anim-toast"
+      className="absolute z-30 rounded-md border border-[#38bdf8] bg-[#081323]/96 backdrop-blur-xs shadow-[0_14px_38px_rgba(0,0,0,0.68)] text-[#e2e8f0] text-[11px] overflow-hidden cad-anim-toast"
     >
       {/* Contextual Spot Formatting Toolbar */}
       <div
         onPointerDown={startDrag}
-        className="flex flex-wrap items-center gap-1 px-2 py-1 bg-[#0f131a] border-b border-[#283244] cursor-move select-none"
+        className="flex flex-wrap items-center gap-1 px-2 py-1 bg-[#071120] border-b border-[#1b3456] cursor-move select-none"
       >
         <GripVertical size={11} className="text-[#475569] shrink-0" />
         <span className="text-[9.5px] font-mono-cad font-semibold tracking-wider text-[#38bdf8] mr-0.5">
@@ -302,7 +302,7 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
               step={10}
               value={height}
               onChange={(e) => setHeight(Math.max(0.01, Number(e.target.value) || 1))}
-              className="w-12 bg-[#1a212e] border border-[#334055] rounded-xs px-1 py-[1px] text-[10px] font-mono-cad text-white tabular-nums focus:outline-none focus:border-[#38bdf8]"
+              className="w-12 bg-[#0a1728] border border-[#1b3456] rounded-xs px-1 py-[1px] text-[10px] font-mono-cad text-white tabular-nums focus:outline-none focus:border-[#38bdf8]"
             />
           </label>
         )}
@@ -315,13 +315,13 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
               step={15}
               value={Number(rotation.toFixed(2))}
               onChange={(e) => setRotation(Number(e.target.value) || 0)}
-              className="w-11 bg-[#1a212e] border border-[#334055] rounded-xs px-1 py-[1px] text-[10px] font-mono-cad text-white tabular-nums focus:outline-none focus:border-[#38bdf8]"
+              className="w-11 bg-[#0a1728] border border-[#1b3456] rounded-xs px-1 py-[1px] text-[10px] font-mono-cad text-white tabular-nums focus:outline-none focus:border-[#38bdf8]"
             />
           </label>
         )}
 
         {!isDim && (
-          <div className="inline-flex rounded-xs border border-[#334055] overflow-hidden">
+          <div className="inline-flex rounded-xs border border-[#1b3456] overflow-hidden">
             {(
               [
                 { v: 'left' as const, icon: <AlignLeft size={10} /> },
@@ -335,7 +335,7 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
                 title={`Align ${opt.v}`}
                 onClick={() => setAlign(opt.v)}
                 className={`p-1 ${
-                  align === opt.v ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#1a212e] text-[#94a3b8] hover:text-white'
+                  align === opt.v ? 'bg-[#38bdf8] text-[#0f172a]' : 'bg-[#0a1728] text-[#94a3b8] hover:text-white'
                 }`}
               >
                 {opt.icon}
@@ -350,14 +350,14 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
               type="color"
               value={color.startsWith('#') ? color : '#f8fafc'}
               onChange={(e) => setColor(e.target.value)}
-              className="w-4.5 h-4.5 rounded-xs border border-[#334055] bg-transparent cursor-pointer p-0"
+              className="w-4.5 h-4.5 rounded-xs border border-[#1b3456] bg-transparent cursor-pointer p-0"
             />
             {color !== 'BYLAYER' && (
               <button
                 type="button"
                 onClick={() => setColor('BYLAYER')}
                 title="Reset color to ByLayer"
-                className="px-1 py-[1px] text-[9px] rounded-xs border border-[#334055] text-[#94a3b8] hover:text-white"
+                className="px-1 py-[1px] text-[9px] rounded-xs border border-[#1b3456] text-[#94a3b8] hover:text-white"
               >
                 ByL
               </button>
@@ -372,7 +372,7 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
             setText(upper ? text.toLowerCase() : text.toUpperCase());
           }}
           title="Toggle UPPERCASE / lowercase"
-          className="px-1 py-[1px] text-[9.5px] font-mono-cad rounded-xs border border-[#334055] bg-[#1a212e] text-[#cbd5e1] hover:text-white"
+          className="px-1 py-[1px] text-[9.5px] font-mono-cad rounded-xs border border-[#1b3456] bg-[#0a1728] text-[#cbd5e1] hover:text-white"
         >
           Aa
         </button>
@@ -384,7 +384,7 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
           className={`px-1 py-[1px] text-[9.5px] font-mono-cad rounded-xs border ${
             showSymbols
               ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-              : 'border-[#334055] bg-[#1a212e] text-[#cbd5e1] hover:text-white'
+              : 'border-[#1b3456] bg-[#0a1728] text-[#cbd5e1] hover:text-white'
           }`}
         >
           Ø±
@@ -395,7 +395,7 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
           onClick={onCancel}
           aria-label="Cancel spot text edit"
           title="Cancel (Esc)"
-          className="ml-auto p-0.5 rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#2a3342]"
+          className="ml-auto p-0.5 rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#132844]"
         >
           <X size={12} />
         </button>
@@ -403,12 +403,12 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
 
       {/* Text Style Row (for text / mtext / attdef) */}
       {!isDim && !isLeader && doc.textStyles.length > 0 && (
-        <div className="flex items-center gap-1.5 px-2 py-1 bg-[#121720] border-b border-[#222a38] text-[10px]">
+        <div className="flex items-center gap-1.5 px-2 py-1 bg-[#081323] border-b border-[#1b3456] text-[10px]">
           <span className="text-[#64748b] shrink-0">Style</span>
           <select
             value={styleId}
             onChange={(e) => setStyleId(e.target.value)}
-            className="flex-1 min-w-0 bg-[#1a212e] border border-[#334055] rounded-xs px-1.5 py-[1px] text-[10px] text-white focus:outline-none focus:border-[#38bdf8]"
+            className="flex-1 min-w-0 bg-[#0a1728] border border-[#1b3456] rounded-xs px-1.5 py-[1px] text-[10px] text-white focus:outline-none focus:border-[#38bdf8]"
           >
             {doc.textStyles.map((st) => (
               <option key={st.id} value={st.id}>
@@ -421,14 +421,14 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
 
       {/* Optional CAD Symbols Strip */}
       {showSymbols && (
-        <div className="flex flex-wrap gap-1 px-2 py-1 bg-[#10151e] border-b border-[#222a38]">
+        <div className="flex flex-wrap gap-1 px-2 py-1 bg-[#071120] border-b border-[#1b3456]">
           {SPOT_SYMBOLS.map((sym) => (
             <button
               key={sym}
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertToken(sym)}
-              className="px-1.5 py-[1px] rounded-xs bg-[#1c2433] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#2f3b50] font-mono-cad text-[10px] text-[#e2e8f0]"
+              className="px-1.5 py-[1px] rounded-xs bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#1b3456] font-mono-cad text-[10px] text-[#e2e8f0]"
             >
               {sym}
             </button>
@@ -446,7 +446,7 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
                 type="text"
                 value={tag}
                 onChange={(e) => setTag(e.target.value.toUpperCase().replace(/\s+/g, '_'))}
-                className="w-full bg-[#0c1017] border border-[#334055] focus:border-[#38bdf8] rounded-xs px-1.5 py-1 font-mono-cad text-[11px] text-white outline-none"
+                className="w-full bg-[#071120] border border-[#1b3456] focus:border-[#38bdf8] rounded-xs px-1.5 py-1 font-mono-cad text-[11px] text-white outline-none"
               />
             </label>
             <label className="space-y-0.5">
@@ -455,7 +455,7 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
                 type="text"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                className="w-full bg-[#0c1017] border border-[#334055] focus:border-[#38bdf8] rounded-xs px-1.5 py-1 text-[11px] text-white outline-none"
+                className="w-full bg-[#071120] border border-[#1b3456] focus:border-[#38bdf8] rounded-xs px-1.5 py-1 text-[11px] text-white outline-none"
               />
             </label>
           </div>
@@ -475,7 +475,7 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
             }}
             placeholder="Type text..."
             style={{ textAlign: align }}
-            className="w-full bg-[#0b0f16] border border-[#334155] focus:border-[#38bdf8] rounded-xs px-2 py-1.5 font-mono-cad text-[12px] text-white outline-none resize-y min-h-[54px]"
+            className="w-full bg-[#071120] border border-[#1b3456] focus:border-[#38bdf8] rounded-xs px-2 py-1.5 font-mono-cad text-[12px] text-white outline-none resize-y min-h-[54px]"
           />
         ) : (
           <input
@@ -496,7 +496,7 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
                   ? 'Default attribute value'
                   : 'Enter text...'
             }
-            className="w-full bg-[#0b0f16] border border-[#334155] focus:border-[#38bdf8] rounded-xs px-2 py-1.5 font-mono-cad text-[12px] text-white outline-none"
+            className="w-full bg-[#071120] border border-[#1b3456] focus:border-[#38bdf8] rounded-xs px-2 py-1.5 font-mono-cad text-[12px] text-white outline-none"
           />
         )}
 
@@ -513,7 +513,7 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
                 key={chip.label}
                 type="button"
                 onClick={() => setText(chip.val)}
-                className="px-1.5 py-[1px] rounded-xs bg-[#1d2533] hover:bg-[#2a3548] border border-[#334055] font-mono-cad text-[9.5px] text-[#cbd5e1] hover:text-white"
+                className="px-1.5 py-[1px] rounded-xs bg-[#0e2036] hover:bg-[#132844] border border-[#1b3456] font-mono-cad text-[9.5px] text-[#cbd5e1] hover:text-white"
               >
                 {chip.label}
               </button>
@@ -523,13 +523,13 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
       </div>
 
       {/* Footer Actions */}
-      <div className="flex items-center justify-between gap-2 px-2 py-1 bg-[#0f131a] border-t border-[#283244]">
+      <div className="flex items-center justify-between gap-2 px-2 py-1 bg-[#071120] border-t border-[#1b3456]">
         <div className="flex items-center gap-1.5">
           {isLeader && onOpenFullLeaderEditor ? (
             <button
               type="button"
               onClick={() => onOpenFullLeaderEditor(entity, text)}
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded-xs border border-[#334055] bg-[#1a212e] hover:bg-[#263042] text-[10px] text-[#7dd3fc]"
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded-xs border border-[#1b3456] bg-[#0a1728] hover:bg-[#132844] text-[10px] text-[#7dd3fc]"
             >
               <ExternalLink size={10} />
               <span>Full Editor</span>
@@ -544,7 +544,7 @@ export const SpotTextEditor: React.FC<SpotTextEditorProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="px-2 py-0.5 rounded-xs bg-[#222936] hover:bg-[#2d3647] text-[#cbd5e1] text-[10.5px]"
+            className="px-2 py-0.5 rounded-xs bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] text-[10.5px]"
           >
             Cancel
           </button>
@@ -975,7 +975,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
                 patchSingle((e) => (e.type === 'text' || e.type === 'mtext' ? { ...e, rotation: rot } : e))
               }
             />
-            <div className="inline-flex rounded-xs border border-[#334055] overflow-hidden">
+            <div className="inline-flex rounded-xs border border-[#1b3456] overflow-hidden">
               {(['left', 'center', 'right'] as const).map((al) => (
                 <button
                   key={al}
@@ -987,7 +987,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
                   className={`px-1 py-[2px] text-[9.5px] uppercase ${
                     single.align === al
                       ? 'bg-[#38bdf8] text-[#0f172a] font-semibold'
-                      : 'bg-[#1a212e] text-[#94a3b8] hover:text-white'
+                      : 'bg-[#0a1728] text-[#94a3b8] hover:text-white'
                   }`}
                 >
                   {al[0]}
@@ -1046,7 +1046,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
                   ent.type === 'leader' ? { ...ent, leaderType: e.target.value as LeaderLineType } : ent
                 )
               }
-              className="bg-[#1a212e] border border-[#334055] rounded-xs px-1 py-[2px] text-[10px] text-white"
+              className="bg-[#0a1728] border border-[#1b3456] rounded-xs px-1 py-[2px] text-[10px] text-white"
             >
               <option value="straight">Straight</option>
               <option value="spline">Spline</option>
@@ -1062,7 +1062,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
                   ent.type === 'leader' ? { ...ent, frameStyle: fs, boxed: fs !== 'none' } : ent
                 );
               }}
-              className="bg-[#1a212e] border border-[#334055] rounded-xs px-1 py-[2px] text-[10px] text-white"
+              className="bg-[#0a1728] border border-[#1b3456] rounded-xs px-1 py-[2px] text-[10px] text-white"
             >
               <option value="none">No Frame</option>
               <option value="rect">Rect</option>
@@ -1106,7 +1106,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
               onChange={(e) =>
                 patchSingle((ent) => (ent.type === 'dimension' ? { ...ent, styleId: e.target.value } : ent))
               }
-              className="bg-[#1a212e] border border-[#334055] rounded-xs px-1 py-[2px] text-[10px] text-white max-w-[110px]"
+              className="bg-[#0a1728] border border-[#1b3456] rounded-xs px-1 py-[2px] text-[10px] text-white max-w-[110px]"
             >
               {doc.dimStyles.map((ds) => (
                 <option key={ds.id} value={ds.id}>
@@ -1139,7 +1139,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
                     : ent
                 )
               }
-              className="bg-[#1a212e] border border-[#334055] rounded-xs px-1 py-[2px] text-[10px] text-white max-w-[115px]"
+              className="bg-[#0a1728] border border-[#1b3456] rounded-xs px-1 py-[2px] text-[10px] text-white max-w-[115px]"
             >
               {HATCH_CATEGORIES.filter((c) => c !== 'All').map((cat) => (
                 <optgroup key={cat} label={cat}>
@@ -1305,12 +1305,12 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
-      className="absolute z-20 rounded-md border border-[#3a4559] bg-[#141922]/94 backdrop-blur-xs shadow-[0_10px_28px_rgba(0,0,0,0.58)] text-[#e2e8f0] text-[10.5px] select-none overflow-hidden cad-anim-toast"
+      className="absolute z-20 rounded-md border border-[#23416b] bg-[#081323]/94 backdrop-blur-xs shadow-[0_10px_28px_rgba(0,0,0,0.58)] text-[#e2e8f0] text-[10.5px] select-none overflow-hidden cad-anim-toast"
     >
       {/* Row 1: Type, Layer, Color, Linetype, Common Transform Actions */}
       <div
         onPointerDown={startDrag}
-        className="flex items-center gap-1 px-1.5 py-1 bg-[#0f131a] cursor-move"
+        className="flex items-center gap-1 px-1.5 py-1 bg-[#071120] cursor-move"
       >
         <GripVertical size={11} className="text-[#475569] shrink-0" />
         <span className="font-mono-cad text-[9.5px] font-semibold tracking-wider text-[#38bdf8] whitespace-nowrap pr-0.5">
@@ -1322,7 +1322,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
           </span>
         )}
 
-        <div className="flex items-center gap-1 bg-[#1a212e] border border-[#303a4d] rounded-xs px-1 py-[1px]">
+        <div className="flex items-center gap-1 bg-[#0a1728] border border-[#1b3456] rounded-xs px-1 py-[1px]">
           <span
             className="w-2 h-2 rounded-[1px] shrink-0 border border-white/25"
             style={{ backgroundColor: activeLayerColor }}
@@ -1338,9 +1338,9 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
             }}
             className="bg-transparent text-[10px] text-white max-w-[78px] focus:outline-none"
           >
-            {commonLayerId === '__MIXED__' && <option value="__MIXED__" className="bg-[#181d26]">*Varies*</option>}
+            {commonLayerId === '__MIXED__' && <option value="__MIXED__" className="bg-[#0a1728]">*Varies*</option>}
             {doc.layers.map((l) => (
-              <option key={l.id} value={l.id} className="bg-[#181d26] text-white">
+              <option key={l.id} value={l.id} className="bg-[#0a1728] text-white">
                 {l.name}
               </option>
             ))}
@@ -1353,7 +1353,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
             disabled={allLocked}
             value={commonColor.startsWith('#') ? commonColor : activeLayerColor}
             onChange={(e) => onPatchEntities(ids, (ent) => ({ ...ent, color: e.target.value }))}
-            className="w-4.5 h-4.5 rounded-xs border border-[#303a4d] bg-transparent cursor-pointer p-0 disabled:opacity-40"
+            className="w-4.5 h-4.5 rounded-xs border border-[#1b3456] bg-transparent cursor-pointer p-0 disabled:opacity-40"
           />
           {commonColor !== 'BYLAYER' && (
             <button
@@ -1361,7 +1361,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
               disabled={allLocked}
               onClick={() => onPatchEntities(ids, (ent) => ({ ...ent, color: 'BYLAYER' }))}
               title="Set color to ByLayer"
-              className="px-1 py-[1px] rounded-xs border border-[#303a4d] text-[9px] text-[#94a3b8] hover:text-white"
+              className="px-1 py-[1px] rounded-xs border border-[#1b3456] text-[9px] text-[#94a3b8] hover:text-white"
             >
               ByL
             </button>
@@ -1380,7 +1380,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
               linetype: e.target.value as LinetypeName | 'BYLAYER',
             }));
           }}
-          className="hidden sm:block bg-[#1a212e] border border-[#303a4d] rounded-xs px-1 py-[1px] text-[10px] text-[#dce3ed] max-w-[74px] focus:outline-none"
+          className="hidden sm:block bg-[#0a1728] border border-[#1b3456] rounded-xs px-1 py-[1px] text-[10px] text-[#dce3ed] max-w-[74px] focus:outline-none"
         >
           {commonLinetype === '__MIXED__' && <option value="__MIXED__">*Varies*</option>}
           {QUICK_LINETYPES.map((lt) => (
@@ -1390,7 +1390,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
           ))}
         </select>
 
-        <div className="w-px h-3.5 bg-[#2a3342] mx-0.5 shrink-0" />
+        <div className="w-px h-3.5 bg-[#132844] mx-0.5 shrink-0" />
 
         <SpotIconBtn icon={<Move size={11} />} title="Move (M)" disabled={allLocked} onClick={() => onRunCommand('MOVE')} />
         <SpotIconBtn icon={<Copy size={11} />} title="Copy (CO)" onClick={() => onRunCommand('COPY')} />
@@ -1401,7 +1401,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
         <SpotIconBtn icon={<Sliders size={11} />} title="Properties Palette (PR)" onClick={onOpenPropertiesPanel} />
         <SpotIconBtn icon={<Trash2 size={11} />} title="Erase (Del)" danger disabled={allLocked} onClick={onDeleteSelected} />
 
-        <div className="w-px h-3.5 bg-[#2a3342] mx-0.5 shrink-0" />
+        <div className="w-px h-3.5 bg-[#132844] mx-0.5 shrink-0" />
         <SpotIconBtn
           icon={folded ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
           title={folded ? 'Expand spot controls' : 'Collapse spot controls'}
@@ -1412,7 +1412,7 @@ export const SpotObjectEditor: React.FC<SpotObjectEditorProps> = ({
 
       {/* Row 2: Entity-Specific Spot Controls */}
       {!folded && (
-        <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 border-t border-[#242c3b] bg-[#161c26]">
+        <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 border-t border-[#1b3456] bg-[#0a1728]">
           {renderSpecificControls()}
         </div>
       )}
@@ -1476,7 +1476,7 @@ const SpotNum: React.FC<{
             e.currentTarget.blur();
           }
         }}
-        className={`${widthClass} bg-[#0d1118] border border-[#334055] focus:border-[#38bdf8] rounded-xs px-1 py-[1px] font-mono-cad tabular-nums text-[10px] text-white outline-none disabled:opacity-45`}
+        className={`${widthClass} bg-[#071120] border border-[#1b3456] focus:border-[#38bdf8] rounded-xs px-1 py-[1px] font-mono-cad tabular-nums text-[10px] text-white outline-none disabled:opacity-45`}
       />
     </label>
   );
@@ -1500,7 +1500,7 @@ const SpotBtn: React.FC<{
     className={`inline-flex items-center gap-1 px-1.5 py-[2px] rounded-xs border text-[10px] whitespace-nowrap transition-colors disabled:opacity-40 disabled:pointer-events-none ${
       accent
         ? 'bg-[#38bdf8]/20 hover:bg-[#38bdf8] border-[#38bdf8]/70 text-[#7dd3fc] hover:text-[#0f172a] font-medium'
-        : 'bg-[#1d2533] hover:bg-[#2a3447] border-[#334055] text-[#dce3ed] hover:text-white'
+        : 'bg-[#0e2036] hover:bg-[#132844] border-[#1b3456] text-[#dce3ed] hover:text-white'
     }`}
   >
     {icon}
@@ -1528,7 +1528,7 @@ const SpotIconBtn: React.FC<{
     className={`p-1 rounded-xs transition-colors disabled:opacity-35 disabled:pointer-events-none ${
       danger
         ? 'text-[#f87171] hover:bg-[#dc2626]/25 hover:text-white'
-        : 'text-[#cbd5e1] hover:bg-[#2a3342] hover:text-white'
+        : 'text-[#cbd5e1] hover:bg-[#132844] hover:text-white'
     }`}
   >
     {icon}

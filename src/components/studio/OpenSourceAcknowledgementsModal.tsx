@@ -79,9 +79,9 @@ export const OpenSourceAcknowledgementsModal: React.FC<OpenSourceAcknowledgement
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl max-h-[84vh] flex flex-col rounded-xl border border-[var(--cm-border-strong,#334155)] bg-[var(--cm-surface-solid,#0f1622)] text-[var(--cm-text,#e2e8f0)] shadow-2xl overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[84vh] flex flex-col rounded-xl border border-[var(--cm-border-strong,#1b3456)] bg-[var(--cm-surface-solid,#071120)] text-[var(--cm-text,#e2e8f0)] shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-3.5 flex items-center justify-between border-b border-[var(--cm-border,#1e293b)] shrink-0">
+        <div className="px-5 py-3.5 flex items-center justify-between border-b border-[var(--cm-border,#1b3456)] shrink-0">
           <div className="min-w-0">
             <h2 className="text-[14px] font-semibold tracking-tight">
               Open Source Acknowledgements
@@ -94,7 +94,7 @@ export const OpenSourceAcknowledgementsModal: React.FC<OpenSourceAcknowledgement
             type="button"
             onClick={onClose}
             aria-label="Close acknowledgements"
-            className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--cm-text-muted,#94a3b8)] hover:text-[var(--cm-text,#f8fafc)] hover:bg-[var(--cm-surface-hover,#1e293b)] transition-colors shrink-0"
+            className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--cm-text-muted,#94a3b8)] hover:text-[var(--cm-text,#f8fafc)] hover:bg-[var(--cm-surface-hover,#0e2036)] transition-colors shrink-0"
           >
             <CmCloseIcon size={14} />
           </button>
@@ -113,7 +113,7 @@ export const OpenSourceAcknowledgementsModal: React.FC<OpenSourceAcknowledgement
               </span>
             </div>
 
-            <div className="rounded-lg border border-[var(--cm-border,#1e293b)] divide-y divide-[var(--cm-border,#1e293b)] overflow-hidden">
+            <div className="rounded-lg border border-[var(--cm-border,#1b3456)] divide-y divide-[var(--cm-border,#1b3456)] overflow-hidden">
               {DWG_CREDITS.map((credit) => (
                 <div key={credit.name} className="px-3.5 py-2.5 space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -122,7 +122,7 @@ export const OpenSourceAcknowledgementsModal: React.FC<OpenSourceAcknowledgement
                         href={credit.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-[12.5px] font-semibold text-[var(--cm-text,#f8fafc)] hover:text-[var(--cm-accent,#2dd4bf)] underline decoration-[var(--cm-border-strong,#334155)] underline-offset-2 transition-colors"
+                        className="text-[12.5px] font-semibold text-[var(--cm-text,#f8fafc)] hover:text-[var(--cm-accent,#2dd4bf)] underline decoration-[var(--cm-border-strong,#1b3456)] underline-offset-2 transition-colors"
                       >
                         {credit.name}
                       </a>
@@ -155,7 +155,7 @@ export const OpenSourceAcknowledgementsModal: React.FC<OpenSourceAcknowledgement
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--cm-text-muted,#94a3b8)]">
               Core Platform &amp; Typography
             </h3>
-            <div className="rounded-lg border border-[var(--cm-border,#1e293b)] divide-y divide-[var(--cm-border,#1e293b)] overflow-hidden">
+            <div className="rounded-lg border border-[var(--cm-border,#1b3456)] divide-y divide-[var(--cm-border,#1b3456)] overflow-hidden">
               {PLATFORM_CREDITS.map((credit) => (
                 <div
                   key={credit.name}
@@ -191,7 +191,7 @@ export const OpenSourceAcknowledgementsModal: React.FC<OpenSourceAcknowledgement
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 flex items-center justify-between gap-3 border-t border-[var(--cm-border,#1e293b)] bg-[var(--cm-surface,#0a0f18)] shrink-0">
+        <div className="px-5 py-3 flex items-center justify-between gap-3 border-t border-[var(--cm-border,#1b3456)] bg-[var(--cm-surface,#071120)] shrink-0">
           <span className="text-[11px] text-[var(--cm-text-subtle,#64748b)]">
             Full notices available in THIRD_PARTY_NOTICES.md
           </span>

@@ -17,8 +17,8 @@ import {
   isStudioToolbarId,
 } from '../src/components/studio/StudioDockToolbars';
 
-test('All 12 universal CAD toolbars exist, dock to all 4 sides + float, and default core set is visible', () => {
-  assert.equal(UNIVERSAL_TOOLBAR_IDS.length, 12);
+test('All 20 universal CAD toolbars exist, dock to all 4 sides + float, and default core set is visible', () => {
+  assert.equal(UNIVERSAL_TOOLBAR_IDS.length, 20);
   for (const id of UNIVERSAL_TOOLBAR_IDS) {
     assert.equal(isStudioToolbarId(id), true, `${id} should be recognized as a toolbar`);
     const meta = STUDIO_DOCK_META_MAP[id];
@@ -155,15 +155,23 @@ test('loadStudioDockLayout upgrades legacy saved layouts missing new universal t
   }
 });
 
-test('Studio universal toolbars and dynamic engine have zero lucide-react imports and expose menu entries', () => {
+test('Studio universal toolbars, context menu, and dynamic engine have zero lucide-react imports and expose menu entries', () => {
   const tbSrc = readFileSync(resolve(process.cwd(), 'src/components/studio/StudioDockToolbars.tsx'), 'utf8');
   const dynSrc = readFileSync(resolve(process.cwd(), 'src/engine/dynamicToolbar.ts'), 'utf8');
   const menuSrc = readFileSync(resolve(process.cwd(), 'src/components/studio/StudioMenuBar.tsx'), 'utf8');
+  const ctxSrc = readFileSync(resolve(process.cwd(), 'src/components/studio/StudioContextMenu.tsx'), 'utf8');
+  const cmdBarSrc = readFileSync(resolve(process.cwd(), 'src/components/studio/StudioCommandBar.tsx'), 'utf8');
+  const dockPanelsSrc = readFileSync(resolve(process.cwd(), 'src/components/studio/StudioDockPanels.tsx'), 'utf8');
 
   assert.equal(tbSrc.includes('lucide-react'), false);
   assert.equal(dynSrc.includes('lucide-react'), false);
+  assert.equal(ctxSrc.includes('lucide-react'), false);
   assert.equal(tbSrc.includes('data-dynamic-toolbar-context'), true);
   assert.equal(menuSrc.includes('buildToolbarsChildren'), true);
   assert.equal(menuSrc.includes("id: 'w-toolbars'"), true);
   assert.equal(menuSrc.includes("id: 't-toolbars'"), true);
+  assert.equal(ctxSrc.includes('StudioToolbarContextMenu'), true);
+  assert.equal(ctxSrc.includes('StudioUniversalContextExtras'), true);
+  assert.equal(cmdBarSrc.includes("e.code === 'Space'"), true);
+  assert.equal(dockPanelsSrc.includes("e.code === 'Space'"), true);
 });

@@ -282,6 +282,15 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
         aria-label={meta.title}
         data-dock-item-id={meta.id}
         data-dock-zone={state.dock}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          window.dispatchEvent(
+            new CustomEvent('cm-toolbar-context-menu', {
+              detail: { x: e.clientX, y: e.clientY, toolbarId: meta.id },
+            })
+          );
+        }}
         className={`flex items-center gap-1 px-1.5 h-9 rounded-lg border border-[var(--cm-border)] bg-[var(--cm-surface-solid)] shrink-0 transition-opacity ${
           isBeingDragged ? 'opacity-40 ring-1 ring-[var(--cm-accent)]' : ''
         } ${className}`}
@@ -309,7 +318,6 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
         )}
 
         <div className="flex items-center gap-0.5 pl-1 border-l border-[var(--cm-border)] ml-0.5">
-          {dockMenu(true)}
           <button
             type="button"
             onClick={() => onToggleCollapse(meta.id)}
@@ -342,6 +350,15 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
         aria-label={meta.title}
         data-dock-item-id={meta.id}
         data-dock-zone={state.dock}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          window.dispatchEvent(
+            new CustomEvent('cm-toolbar-context-menu', {
+              detail: { x: e.clientX, y: e.clientY, toolbarId: meta.id },
+            })
+          );
+        }}
         className={`flex flex-col items-center gap-1 py-1.5 px-1 border-r border-[var(--cm-border)] bg-[var(--cm-surface-solid)] h-full overflow-y-auto no-scrollbar shrink-0 transition-opacity ${
           isBeingDragged ? 'opacity-40 ring-1 ring-[var(--cm-accent)]' : ''
         } ${className}`}
@@ -372,7 +389,6 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
 
         <div className="w-5 h-px bg-[var(--cm-border)] mt-auto" />
         <div className="flex flex-col items-center gap-0.5">
-          {dockMenu(state.dock === 'right')}
           <button
             type="button"
             onClick={() => onClose(meta.id)}
@@ -474,6 +490,19 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
       data-tab-group-id={tabGroupId || ''}
       style={floatingStyle}
       onMouseDown={() => onFocus?.(meta.id, groupIds)}
+      onContextMenu={
+        meta.kind === 'toolbar'
+          ? (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              window.dispatchEvent(
+                new CustomEvent('cm-toolbar-context-menu', {
+                  detail: { x: e.clientX, y: e.clientY, toolbarId: meta.id },
+                })
+              );
+            }
+          : undefined
+      }
       className={`flex flex-col overflow-hidden bg-[var(--cm-surface-solid)] text-[var(--cm-text)] transition-opacity ${
         isFloating
           ? `${isFloatingToolbar ? 'fixed' : 'absolute'} rounded-xl border border-[var(--cm-border-strong)] shadow-[var(--cm-shadow)]`
@@ -513,10 +542,10 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
                 : 'Drag to dock, reorder, or drop onto another panel header to tab · Double-click to float'
         }
         className={`h-9 flex items-center justify-between gap-1 border-b border-[var(--cm-border)] select-none shrink-0 ${
-          isTabGroup ? 'pl-1.5 pr-1.5 bg-[var(--cm-surface-muted)]/95' : 'px-2.5 bg-[var(--cm-surface-muted)]/85'
+          isTabGroup ? 'pl-1.5 pr-1.5 bg-[var(--cm-surface-muted)]' : 'px-2.5 bg-[var(--cm-surface-muted)]'
         } ${
           isTabDropTarget
-            ? 'bg-[var(--cm-accent-soft)]/70'
+            ? 'bg-[var(--cm-surface-hover)]'
             : ''
         } ${locked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}`}
       >
@@ -583,7 +612,7 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
                     className={`group/tab relative flex items-center gap-1 px-2 h-full rounded-t-md text-[11px] whitespace-nowrap shrink-0 transition-all cursor-grab active:cursor-grabbing ${
                       isActive
                         ? 'bg-[var(--cm-surface-solid)] text-[var(--cm-text)] font-semibold border border-b-0 border-[var(--cm-border)] shadow-[inset_0_2px_0_var(--cm-cyan)]'
-                        : 'text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]/80 border border-transparent'
+                        : 'text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] border border-transparent'
                     } ${isThisTabDragging ? 'opacity-40' : ''}`}
                   >
                     <span className="truncate max-w-[100px]">{tab.shortTitle}</span>
@@ -616,7 +645,7 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
           </div>
         ) : (
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded bg-[var(--cm-surface-solid)]/90 border border-[var(--cm-border)]/70 text-[12px] font-semibold tracking-tight text-[var(--cm-text)] truncate">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded bg-[var(--cm-surface-solid)] border border-[var(--cm-border)] text-[12px] font-semibold tracking-tight text-[var(--cm-text)] truncate">
               {meta.shortTitle}
             </span>
             {isTabDropTarget && (
@@ -675,7 +704,7 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
               {state.autoHide ? <CmPinOffIcon size={13} /> : <CmPinIcon size={13} />}
             </button>
           )}
-          {dockMenu(true)}
+          {meta.kind !== 'toolbar' && dockMenu(true)}
           {!isAutoHideDrawer && state.dock !== 'right' && (
             <button
               type="button"

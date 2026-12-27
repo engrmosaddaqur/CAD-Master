@@ -510,12 +510,12 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
 
   return (
     <div
-      className="flex h-full min-h-0 bg-[#2d323b] text-[#e2e8f0] select-none border-r border-[#454d5c]"
+      className="flex h-full min-h-0 bg-[#132844] text-[#e2e8f0] select-none border-r border-[#23416b]"
       style={{ fontSize: '11px' }}
     >
       {/* Far-left vertical docked auto-hide strip (hidden by default; toggled via General menu) */}
       {showLeftStrip && !compact && (
-        <div className="w-[20px] shrink-0 bg-[#23272f] border-r border-[#3c4352] flex flex-col items-center py-2 gap-3 overflow-hidden">
+        <div className="w-[20px] shrink-0 bg-[#0e2036] border-r border-[#23416b] flex flex-col items-center py-2 gap-3 overflow-hidden">
           {LEFT_EDGE_TABS.map((item) => (
             <button
               key={item.id}
@@ -537,7 +537,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
       {/* Main Toolspace body */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Header */}
-        <div className="h-[24px] px-2 bg-[#23272f] border-b border-[#3f4654] flex items-center justify-between gap-1 shrink-0">
+        <div className="h-[24px] px-2 bg-[#0e2036] border-b border-[#23416b] flex items-center justify-between gap-1 shrink-0">
           <span className="text-[10.5px] font-semibold tracking-[0.06em] text-[#e5eaf2] uppercase truncate">
             TOOLSPACE
           </span>
@@ -546,7 +546,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
               type="button"
               onClick={() => onRequestView3dPreset?.('sw_iso')}
               title="Open 3D Orbit View (SW Isometric)"
-              className="p-0.5 rounded hover:bg-[#3a4252] text-[#cbd5e1] hover:text-white"
+              className="p-0.5 rounded hover:bg-[#132844] text-[#cbd5e1] hover:text-white"
             >
               <RefreshCw size={11} />
             </button>
@@ -554,7 +554,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
               type="button"
               onClick={() => setShowDataShortcuts((v) => !v)}
               title={showDataShortcuts ? 'Hide Data Shortcuts' : 'Show Data Shortcuts'}
-              className={`p-0.5 rounded hover:bg-[#3a4252] ${showDataShortcuts ? 'text-[#38bdf8]' : 'text-[#94a3b8]'}`}
+              className={`p-0.5 rounded hover:bg-[#132844] ${showDataShortcuts ? 'text-[#38bdf8]' : 'text-[#94a3b8]'}`}
             >
               <Database size={11} />
             </button>
@@ -562,7 +562,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
               type="button"
               onClick={() => setActiveTab('toolbox')}
               title="Civil 3D Quick Toolbox"
-              className="p-0.5 rounded hover:bg-[#3a4252] text-[#cbd5e1] hover:text-white"
+              className="p-0.5 rounded hover:bg-[#132844] text-[#cbd5e1] hover:text-white"
             >
               <HelpCircle size={11} />
             </button>
@@ -581,12 +581,12 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
 
         {/* View dropdown */}
         {activeTab === 'prospector' && (
-          <div className="px-1.5 py-1 bg-[#2b303a] border-b border-[#3e4654] shrink-0 space-y-1">
+          <div className="px-1.5 py-1 bg-[#132844] border-b border-[#23416b] shrink-0 space-y-1">
             <select
               value={viewMode}
               onChange={(e) => setViewMode(e.target.value as 'active' | 'master')}
               aria-label="Toolspace View Mode"
-              className="w-full h-[21px] px-1.5 bg-[#363c48] border border-[#525b6d] rounded-xs text-[11px] text-[#f1f5f9] focus:outline-none focus:border-[#38bdf8]"
+              className="w-full h-[21px] px-1.5 bg-[#132844] border border-[#2c5286] rounded-xs text-[11px] text-[#f1f5f9] focus:outline-none focus:border-[#38bdf8]"
             >
               <option value="active">Active Drawing View</option>
               <option value="master">Master View</option>
@@ -607,7 +607,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                     key={tab}
                     type="button"
                     onClick={() => onOpenCivilStudio(tab)}
-                    className="px-1 py-0.5 rounded-xs bg-[#212836] hover:bg-[#1d4ed8] border border-[#3e4654] text-[9.5px] font-medium text-[#dbeafe] transition-colors truncate"
+                    className="px-1 py-0.5 rounded-xs bg-[#0e2036] hover:bg-[#1d4ed8] border border-[#23416b] text-[9.5px] font-medium text-[#dbeafe] transition-colors truncate"
                   >
                     {label}
                   </button>
@@ -615,7 +615,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
               </div>
             )}
             {viewMode === 'master' && (
-              <div className="grid grid-cols-3 gap-1 text-[9.5px] font-mono-cad text-[#cbd5e1] bg-[#1c212b] border border-[#343c4b] rounded-xs px-1.5 py-1 tabular-nums">
+              <div className="grid grid-cols-3 gap-1 text-[9.5px] font-mono-cad text-[#cbd5e1] bg-[#0a1728] border border-[#1b3456] rounded-xs px-1.5 py-1 tabular-nums">
                 <div>Pts: {cogoPoints.length}</div>
                 <div>Aln: {alignments.length}</div>
                 <div>3D: {solids.length}</div>
@@ -625,13 +625,13 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
         )}
 
         {/* Active vertical tab content */}
-        <div className="flex-1 min-h-0 overflow-y-auto cad-scroll bg-[#1c212b] text-[#e2e8f0]">
+        <div className="flex-1 min-h-0 overflow-y-auto cad-scroll bg-[#0a1728] text-[#e2e8f0]">
           {activeTab === 'prospector' && (
             <div className="py-1 font-sans text-[11px] leading-[19px]">
               {/* Drawing root */}
               <div
                 onClick={() => toggleNode('drawing_root')}
-                className="flex items-center gap-1 px-1.5 hover:bg-[#263244] cursor-pointer font-semibold text-white"
+                className="flex items-center gap-1 px-1.5 hover:bg-[#132844] cursor-pointer font-semibold text-white"
               >
                 {renderExpandGlyph(expanded.drawing_root)}
                 <FileText size={12} className="text-[#38bdf8] shrink-0" />
@@ -639,7 +639,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
               </div>
 
               {expanded.drawing_root && (
-                <div className="pl-3.5 border-l border-dotted border-[#475569]/70 ml-2.5">
+                <div className="pl-3.5 border-l border-dotted border-[#2c5286]/70 ml-2.5">
                   {drawingNodes.map((node) => {
                     const isOpen = isNodeOpen(node);
                     return (
@@ -651,7 +651,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                           }}
                           onDoubleClick={node.onDoubleClick}
                           title={node.title}
-                          className="flex items-center gap-1 px-1 py-[0.5px] hover:bg-[#263244] text-[#dce3ed] hover:text-white cursor-pointer"
+                          className="flex items-center gap-1 px-1 py-[0.5px] hover:bg-[#132844] text-[#dce3ed] hover:text-white cursor-pointer"
                         >
                           {renderExpandGlyph(isOpen, Boolean(node.expandable))}
                           {node.icon}
@@ -665,7 +665,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
 
                         {/* Surfaces */}
                         {node.id === 'surfaces' && isOpen && (
-                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#141820] border border-[#2f3745] text-[10.5px] space-y-1.5">
+                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#081323] border border-[#1b3456] text-[10.5px] space-y-1.5">
                             <div className="flex items-center justify-between gap-1">
                               <span className="font-semibold text-emerald-400">EG-TIN Surface</span>
                               <button
@@ -674,7 +674,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                                 className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold ${
                                   civilCfg.showTerrainSurface
                                     ? 'bg-emerald-600 text-white'
-                                    : 'bg-[#2a3140] text-[#94a3b8]'
+                                    : 'bg-[#132844] text-[#94a3b8]'
                                 }`}
                               >
                                 {civilCfg.showTerrainSurface ? 'On' : 'Off'}
@@ -685,7 +685,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                               onChange={(e) =>
                                 patchCivil({ surfaceStyle: e.target.value as Civil3DWorldSettings['surfaceStyle'] })
                               }
-                              className="w-full px-1 py-0.5 bg-[#0f131a] border border-[#3a4252] text-[#e2e8f0] rounded-xs text-[10px]"
+                              className="w-full px-1 py-0.5 bg-[#071120] border border-[#23416b] text-[#e2e8f0] rounded-xs text-[10px]"
                             >
                               <option value="shaded_contours">Shaded + Contours</option>
                               <option value="triangles">TIN Triangles</option>
@@ -722,14 +722,14 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                             </div>
                             {terrainStats ? (
                               <>
-                                <div className="grid grid-cols-2 gap-x-1 text-[9.5px] text-[#cbd5e1] tabular-nums bg-[#0f131a] border border-[#262d3b] rounded-xs px-1.5 py-1">
+                                <div className="grid grid-cols-2 gap-x-1 text-[9.5px] text-[#cbd5e1] tabular-nums bg-[#071120] border border-[#1b3456] rounded-xs px-1.5 py-1">
                                   <span>Tri: {terrainStats.triangleCount}</span>
                                   <span>Pts: {terrainStats.pointCount}</span>
                                   <span>Min: {terrainStats.minElev.toFixed(1)}</span>
                                   <span>Max: {terrainStats.maxElev.toFixed(1)}</span>
                                 </div>
                                 {volumeReport && (
-                                  <div className="grid grid-cols-2 gap-x-1 text-[9.5px] tabular-nums bg-[#0f131a] border border-[#262d3b] rounded-xs px-1.5 py-1">
+                                  <div className="grid grid-cols-2 gap-x-1 text-[9.5px] tabular-nums bg-[#071120] border border-[#1b3456] rounded-xs px-1.5 py-1">
                                     <span className="text-rose-300">Cut: {volumeReport.cutVolume.toFixed(0)}</span>
                                     <span className="text-sky-300">Fill: {volumeReport.fillVolume.toFixed(0)}</span>
                                     <span className="col-span-2 text-amber-300">
@@ -748,7 +748,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => onRequestView3dPreset?.('top')}
-                                    className="py-0.5 rounded bg-[#252c38] hover:bg-[#3a4252] border border-[#3a4252] text-[#e2e8f0] text-[9.5px]"
+                                    className="py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[#e2e8f0] text-[9.5px]"
                                   >
                                     Top 2D
                                   </button>
@@ -768,14 +768,14 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
 
                         {/* Points */}
                         {node.id === 'points' && isOpen && (
-                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#141820] border border-[#2f3745] text-[10px] space-y-1.5">
+                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#081323] border border-[#1b3456] text-[10px] space-y-1.5">
                             <div className="flex items-center justify-between gap-1">
                               <span className="text-[#cbd5e1]">{cogoPoints.length} COGO pt(s)</span>
                               <button
                                 type="button"
                                 onClick={() => patchCivil({ showCogoStakes3d: !civilCfg.showCogoStakes3d })}
                                 className={`px-1.5 py-0.5 rounded text-[9.5px] ${
-                                  civilCfg.showCogoStakes3d ? 'bg-[#0284c7] text-white' : 'bg-[#2a3140] text-[#94a3b8]'
+                                  civilCfg.showCogoStakes3d ? 'bg-[#0284c7] text-white' : 'bg-[#132844] text-[#94a3b8]'
                                 }`}
                               >
                                 Stakes {civilCfg.showCogoStakes3d ? 'On' : 'Off'}
@@ -785,7 +785,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setShowAddPoint((v) => !v)}
-                                className="py-0.5 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0b1018] border border-[#3a4252] text-[#e2e8f0] text-[9.5px] flex items-center justify-center gap-0.5"
+                                className="py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0b1018] border border-[#23416b] text-[#e2e8f0] text-[9.5px] flex items-center justify-center gap-0.5"
                               >
                                 <Plus size={10} /> Add Pt
                               </button>
@@ -798,7 +798,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                               </button>
                             </div>
                             {showAddPoint && (
-                              <form onSubmit={handleAddSinglePoint} className="p-1.5 rounded bg-[#0f131a] border border-[#334155] space-y-1">
+                              <form onSubmit={handleAddSinglePoint} className="p-1.5 rounded bg-[#071120] border border-[#1b3456] space-y-1">
                                 <div className="grid grid-cols-3 gap-1">
                                   <input
                                     type="number"
@@ -807,7 +807,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                                     onChange={(e) => setNewPtE(e.target.value)}
                                     placeholder="E"
                                     aria-label="Easting"
-                                    className="px-1 py-0.5 bg-[#1a202c] border border-[#3a4252] rounded-xs text-[9.5px] font-mono-cad"
+                                    className="px-1 py-0.5 bg-[#0a1728] border border-[#23416b] rounded-xs text-[9.5px] font-mono-cad"
                                   />
                                   <input
                                     type="number"
@@ -816,7 +816,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                                     onChange={(e) => setNewPtN(e.target.value)}
                                     placeholder="N"
                                     aria-label="Northing"
-                                    className="px-1 py-0.5 bg-[#1a202c] border border-[#3a4252] rounded-xs text-[9.5px] font-mono-cad"
+                                    className="px-1 py-0.5 bg-[#0a1728] border border-[#23416b] rounded-xs text-[9.5px] font-mono-cad"
                                   />
                                   <input
                                     type="number"
@@ -825,7 +825,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                                     onChange={(e) => setNewPtZ(e.target.value)}
                                     placeholder="Z"
                                     aria-label="Elevation"
-                                    className="px-1 py-0.5 bg-[#1a202c] border border-[#3a4252] rounded-xs text-[9.5px] font-mono-cad"
+                                    className="px-1 py-0.5 bg-[#0a1728] border border-[#23416b] rounded-xs text-[9.5px] font-mono-cad"
                                   />
                                 </div>
                                 <div className="flex gap-1">
@@ -835,7 +835,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                                     onChange={(e) => setNewPtCode(e.target.value)}
                                     placeholder="Code"
                                     aria-label="Point Code"
-                                    className="flex-1 min-w-0 px-1 py-0.5 bg-[#1a202c] border border-[#3a4252] rounded-xs text-[9.5px]"
+                                    className="flex-1 min-w-0 px-1 py-0.5 bg-[#0a1728] border border-[#23416b] rounded-xs text-[9.5px]"
                                   />
                                   <button
                                     type="submit"
@@ -853,13 +853,13 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                                   value={pointFilter}
                                   onChange={(e) => setPointFilter(e.target.value)}
                                   placeholder="Filter by # or code..."
-                                  className="w-full px-1.5 py-0.5 bg-[#0f131a] border border-[#334155] rounded-xs text-[9.5px]"
+                                  className="w-full px-1.5 py-0.5 bg-[#071120] border border-[#1b3456] rounded-xs text-[9.5px]"
                                 />
                                 <div className="max-h-24 overflow-y-auto cad-scroll space-y-0.5 font-mono-cad text-[9px] tabular-nums">
                                   {filteredPoints.map((pt) => (
                                     <div
                                       key={pt.id}
-                                      className="flex items-center justify-between px-1 py-[1px] rounded bg-[#0f131a] text-[#cbd5e1]"
+                                      className="flex items-center justify-between px-1 py-[1px] rounded bg-[#071120] text-[#cbd5e1]"
                                     >
                                       <span className="text-sky-300">#{pt.pointNumber}</span>
                                       <span>{pt.elevation.toFixed(1)}m</span>
@@ -870,7 +870,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                                 <button
                                   type="button"
                                   onClick={handleExportCsv}
-                                  className="w-full py-0.5 rounded bg-[#252c38] hover:bg-[#3a4252] border border-[#3a4252] text-[#e2e8f0] text-[9.5px] flex items-center justify-center gap-1"
+                                  className="w-full py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[#e2e8f0] text-[9.5px] flex items-center justify-center gap-1"
                                 >
                                   <Download size={10} /> Export CSV
                                 </button>
@@ -881,7 +881,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
 
                         {/* Point Groups */}
                         {node.id === 'point_groups' && isOpen && (
-                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#141820] border border-[#2f3745] text-[9.5px] space-y-1">
+                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#081323] border border-[#1b3456] text-[9.5px] space-y-1">
                             {pointGroups.map((g) => (
                               <div
                                 key={g.code}
@@ -889,7 +889,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                                   setPointFilter(g.code);
                                   setExpanded((prev) => ({ ...prev, points: true }));
                                 }}
-                                className="flex items-center justify-between px-1.5 py-0.5 rounded bg-[#0f131a] hover:bg-[#222c3c] border border-[#262d3b] cursor-pointer"
+                                className="flex items-center justify-between px-1.5 py-0.5 rounded bg-[#071120] hover:bg-[#0e2036] border border-[#1b3456] cursor-pointer"
                               >
                                 <span className="font-semibold text-sky-300">{g.code}</span>
                                 <span className="font-mono-cad text-[#cbd5e1] tabular-nums">
@@ -902,7 +902,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
 
                         {/* Alignments */}
                         {node.id === 'alignments' && isOpen && (
-                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#141820] border border-[#2f3745] text-[10px] space-y-1">
+                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#081323] border border-[#1b3456] text-[10px] space-y-1">
                             {alignments.map((al, idx) => (
                               <div
                                 key={al.id}
@@ -913,7 +913,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                                 className={`px-1.5 py-1 rounded cursor-pointer border space-y-0.5 ${
                                   idx === selectedAlignmentIdx
                                     ? 'bg-[#38bdf8]/18 border-[#38bdf8]/60 text-white'
-                                    : 'bg-[#0f131a] border-[#262d3b] text-[#cbd5e1] hover:border-[#475569]'
+                                    : 'bg-[#071120] border-[#1b3456] text-[#cbd5e1] hover:border-[#2c5286]'
                                 }`}
                               >
                                 <div className="flex items-center justify-between gap-1">
@@ -941,7 +941,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onRunCommand?.('CIVILALIGNMENT')}
-                                className="py-0.5 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0b1018] border border-[#3a4252] text-[#e2e8f0] text-[9.5px]"
+                                className="py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0b1018] border border-[#23416b] text-[#e2e8f0] text-[9.5px]"
                               >
                                 + Alignment
                               </button>
@@ -958,20 +958,20 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
 
                         {/* Corridors */}
                         {node.id === 'corridors' && isOpen && (
-                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#141820] border border-[#2f3745] text-[10px] space-y-1.5">
+                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#081323] border border-[#1b3456] text-[10px] space-y-1.5">
                             <div className="flex items-center justify-between">
                               <span className="text-[#cbd5e1]">3D Corridor Mesh</span>
                               <button
                                 type="button"
                                 onClick={() => patchCivil({ showCorridor3d: !civilCfg.showCorridor3d })}
                                 className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold ${
-                                  civilCfg.showCorridor3d ? 'bg-emerald-600 text-white' : 'bg-[#2a3140] text-[#94a3b8]'
+                                  civilCfg.showCorridor3d ? 'bg-emerald-600 text-white' : 'bg-[#132844] text-[#94a3b8]'
                                 }`}
                               >
                                 {civilCfg.showCorridor3d ? 'On' : 'Off'}
                               </button>
                             </div>
-                            <div className="grid grid-cols-2 gap-x-1 text-[9.5px] font-mono-cad text-[#cbd5e1] bg-[#0f131a] border border-[#262d3b] rounded-xs px-1.5 py-1 tabular-nums">
+                            <div className="grid grid-cols-2 gap-x-1 text-[9.5px] font-mono-cad text-[#cbd5e1] bg-[#071120] border border-[#1b3456] rounded-xs px-1.5 py-1 tabular-nums">
                               <span>W: {civilCfg.corridorWidth.toFixed(1)}m</span>
                               <span>D: {civilCfg.roadbedDepth.toFixed(1)}m</span>
                               <span>Cut: {civilCfg.cutSlopeRatio}:1</span>
@@ -981,7 +981,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setActiveTab('settings')}
-                                className="py-0.5 rounded bg-[#252c38] hover:bg-[#3a4252] border border-[#3a4252] text-[#e2e8f0] text-[9.5px]"
+                                className="py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[#e2e8f0] text-[9.5px]"
                               >
                                 Assembly
                               </button>
@@ -998,7 +998,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
 
                         {/* Pipe Networks */}
                         {node.id === 'pipe_networks' && isOpen && (
-                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#141820] border border-[#2f3745] text-[10px] space-y-1">
+                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#081323] border border-[#1b3456] text-[10px] space-y-1">
                             {pipeSolids.length === 0 ? (
                               <div className="text-[9.5px] text-[#94a3b8]">No pipes added yet.</div>
                             ) : (
@@ -1009,7 +1009,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                                     onSelectSolidIds?.(new Set([s.id]));
                                     onOpenPanelTab?.('properties');
                                   }}
-                                  className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-[#0f131a] border border-[#262d3b] hover:border-[#38bdf8] cursor-pointer text-[9.5px]"
+                                  className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-[#071120] border border-[#1b3456] hover:border-[#38bdf8] cursor-pointer text-[9.5px]"
                                 >
                                   <span className="truncate">{s.name}</span>
                                   <button
@@ -1037,7 +1037,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
 
                         {/* Bridges / 3D Solids */}
                         {node.id === 'bridges' && isOpen && (
-                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#141820] border border-[#2f3745] text-[10px] space-y-1">
+                          <div className="ml-4 my-1 mr-1.5 p-1.5 rounded bg-[#081323] border border-[#1b3456] text-[10px] space-y-1">
                             {solids.length === 0 ? (
                               <div className="text-[9.5px] text-[#94a3b8]">No 3D bridge/solid elements.</div>
                             ) : (
@@ -1048,7 +1048,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                                     onSelectSolidIds?.(new Set([s.id]));
                                     onOpenPanelTab?.('properties');
                                   }}
-                                  className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-[#0f131a] border border-[#262d3b] hover:border-[#38bdf8] cursor-pointer text-[9.5px] text-[#e2e8f0]"
+                                  className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-[#071120] border border-[#1b3456] hover:border-[#38bdf8] cursor-pointer text-[9.5px] text-[#e2e8f0]"
                                 >
                                   <span className={`truncate flex-1 ${s.visible === false ? 'opacity-45 line-through' : ''}`}>
                                     {s.name}
@@ -1081,7 +1081,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                             <button
                               type="button"
                               onClick={() => onRunCommand?.('BOX')}
-                              className="w-full py-0.5 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0b1018] border border-[#3a4252] text-[#e2e8f0] text-[9.5px]"
+                              className="w-full py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0b1018] border border-[#23416b] text-[#e2e8f0] text-[9.5px]"
                             >
                               + Add Pier Box Solid
                             </button>
@@ -1098,19 +1098,19 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                 <div className="mt-1">
                   <div
                     onClick={() => toggleNode('data_shortcuts')}
-                    className="flex items-center gap-1 px-1.5 hover:bg-[#263244] cursor-pointer font-semibold text-white"
+                    className="flex items-center gap-1 px-1.5 hover:bg-[#132844] cursor-pointer font-semibold text-white"
                   >
                     {renderExpandGlyph(expanded.data_shortcuts)}
                     <Database size={12} className="text-[#94a3b8] shrink-0" />
                     <span className="truncate">Data Shortcuts []</span>
                   </div>
                   {expanded.data_shortcuts && (
-                    <div className="pl-3.5 border-l border-dotted border-[#475569]/70 ml-2.5">
+                    <div className="pl-3.5 border-l border-dotted border-[#2c5286]/70 ml-2.5">
                       {shortcutNodes.map((n) => (
                         <div
                           key={n.id}
                           onClick={n.onClick}
-                          className="flex items-center gap-1 px-1 py-[0.5px] hover:bg-[#263244] cursor-pointer text-[#cbd5e1] hover:text-white"
+                          className="flex items-center gap-1 px-1 py-[0.5px] hover:bg-[#132844] cursor-pointer text-[#cbd5e1] hover:text-white"
                         >
                           <span className="w-[10px] shrink-0" />
                           {n.icon}
@@ -1130,7 +1130,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
           )}
 
           {activeTab === 'settings' && (
-            <div className="p-2 bg-[#1c212b] text-[#e2e8f0] h-full space-y-2 text-[11px]">
+            <div className="p-2 bg-[#0a1728] text-[#e2e8f0] h-full space-y-2 text-[11px]">
               <div className="flex items-center justify-between gap-1">
                 <div className="flex items-center gap-1.5 text-[#38bdf8] font-semibold">
                   <Settings size={13} />
@@ -1140,7 +1140,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                   type="button"
                   onClick={() => patchCivil({ ...DEFAULT_CIVIL3D_WORLD_SETTINGS }, true)}
                   title="Reset Civil 3D defaults"
-                  className="p-1 rounded bg-[#252c38] hover:bg-[#3a4252] border border-[#3a4252] text-[#cbd5e1]"
+                  className="p-1 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[#cbd5e1]"
                 >
                   <RotateCcw size={10} />
                 </button>
@@ -1156,7 +1156,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                   onChange={(e) =>
                     patchCivil({ verticalExaggeration: Math.max(0.5, Math.min(12, Number(e.target.value) || 2)) }, false)
                   }
-                  className="w-20 px-1.5 py-0.5 rounded bg-[#12161d] border border-[#3a4252] text-right font-mono-cad"
+                  className="w-20 px-1.5 py-0.5 rounded bg-[#071120] border border-[#23416b] text-right font-mono-cad"
                 />
               </label>
               <label className="flex items-center justify-between gap-2">
@@ -1169,7 +1169,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                   onChange={(e) =>
                     patchCivil({ contourInterval: Math.max(0.25, Number(e.target.value) || 2) }, false)
                   }
-                  className="w-20 px-1.5 py-0.5 rounded bg-[#12161d] border border-[#3a4252] text-right font-mono-cad"
+                  className="w-20 px-1.5 py-0.5 rounded bg-[#071120] border border-[#23416b] text-right font-mono-cad"
                 />
               </label>
               <label className="flex items-center justify-between gap-2">
@@ -1180,7 +1180,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                   min={2}
                   step={0.5}
                   onChange={(e) => patchCivil({ corridorWidth: Math.max(2, Number(e.target.value) || 2) }, true)}
-                  className="w-20 px-1.5 py-0.5 rounded bg-[#12161d] border border-[#3a4252] text-right font-mono-cad"
+                  className="w-20 px-1.5 py-0.5 rounded bg-[#071120] border border-[#23416b] text-right font-mono-cad"
                 />
               </label>
               <label className="flex items-center justify-between gap-2">
@@ -1191,7 +1191,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                   min={0.3}
                   step={0.1}
                   onChange={(e) => patchCivil({ roadbedDepth: Math.max(0.3, Number(e.target.value) || 0.3) }, true)}
-                  className="w-20 px-1.5 py-0.5 rounded bg-[#12161d] border border-[#3a4252] text-right font-mono-cad"
+                  className="w-20 px-1.5 py-0.5 rounded bg-[#071120] border border-[#23416b] text-right font-mono-cad"
                 />
               </label>
               <label className="flex items-center justify-between gap-2">
@@ -1202,7 +1202,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                   min={0.25}
                   step={0.25}
                   onChange={(e) => patchCivil({ cutSlopeRatio: Math.max(0.25, Number(e.target.value) || 0.25) }, true)}
-                  className="w-20 px-1.5 py-0.5 rounded bg-[#12161d] border border-[#3a4252] text-right font-mono-cad"
+                  className="w-20 px-1.5 py-0.5 rounded bg-[#071120] border border-[#23416b] text-right font-mono-cad"
                 />
               </label>
               <label className="flex items-center justify-between gap-2">
@@ -1213,7 +1213,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                   min={0.25}
                   step={0.25}
                   onChange={(e) => patchCivil({ fillSlopeRatio: Math.max(0.25, Number(e.target.value) || 0.25) }, true)}
-                  className="w-20 px-1.5 py-0.5 rounded bg-[#12161d] border border-[#3a4252] text-right font-mono-cad"
+                  className="w-20 px-1.5 py-0.5 rounded bg-[#071120] border border-[#23416b] text-right font-mono-cad"
                 />
               </label>
               <label className="flex items-center justify-between gap-2">
@@ -1223,21 +1223,21 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                   value={civilCfg.designDatumElev}
                   step={0.5}
                   onChange={(e) => patchCivil({ designDatumElev: Number(e.target.value) || 0 }, true)}
-                  className="w-20 px-1.5 py-0.5 rounded bg-[#12161d] border border-[#3a4252] text-right font-mono-cad"
+                  className="w-20 px-1.5 py-0.5 rounded bg-[#071120] border border-[#23416b] text-right font-mono-cad"
                 />
               </label>
-              <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-[#2e3543]">
+              <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-[#1b3456]">
                 <button
                   type="button"
                   onClick={() => onRunCommand?.('GEOGRAPHICLOCATION')}
-                  className="py-1 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0b1018] border border-[#3a4252] text-[10.5px]"
+                  className="py-1 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0b1018] border border-[#23416b] text-[10.5px]"
                 >
                   Geolocation
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenUnits?.()}
-                  className="py-1 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0b1018] border border-[#3a4252] text-[10.5px]"
+                  className="py-1 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0b1018] border border-[#23416b] text-[10.5px]"
                 >
                   Units
                 </button>
@@ -1246,12 +1246,12 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
           )}
 
           {activeTab === 'survey' && (
-            <div className="p-2 bg-[#1c212b] text-[#e2e8f0] h-full space-y-2 text-[11px]">
+            <div className="p-2 bg-[#0a1728] text-[#e2e8f0] h-full space-y-2 text-[11px]">
               <div className="flex items-center gap-1.5 text-emerald-400 font-semibold">
                 <Ruler size={13} />
                 <span>Survey Database &amp; Points</span>
               </div>
-              <div className="p-2 rounded bg-[#12161d] border border-[#2f3645] space-y-1 text-[10.5px]">
+              <div className="p-2 rounded bg-[#071120] border border-[#1b3456] space-y-1 text-[10.5px]">
                 <div className="flex justify-between">
                   <span className="text-[#94a3b8]">COGO Points</span>
                   <span className="font-mono-cad tabular-nums">{cogoPoints.length}</span>
@@ -1272,7 +1272,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                 </div>
               </div>
               {pointGroups.length > 0 && (
-                <div className="p-2 rounded bg-[#12161d] border border-[#2f3645] space-y-1 text-[10px]">
+                <div className="p-2 rounded bg-[#071120] border border-[#1b3456] space-y-1 text-[10px]">
                   <div className="text-[#94a3b8] font-semibold">Point Groups</div>
                   {pointGroups.map((g) => (
                     <div key={g.code} className="flex justify-between font-mono-cad tabular-nums">
@@ -1295,14 +1295,14 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                 type="button"
                 onClick={handleExportCsv}
                 disabled={cogoPoints.length === 0}
-                className="w-full py-1.5 rounded bg-[#252c38] hover:bg-[#3a4252] border border-[#3c4556] text-[11px] disabled:opacity-40"
+                className="w-full py-1.5 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[11px] disabled:opacity-40"
               >
                 Export COGO Points CSV
               </button>
               <button
                 type="button"
                 onClick={() => onRunCommand?.('TIN_SURFACE')}
-                className="w-full py-1.5 rounded bg-[#252c38] hover:bg-[#3a4252] border border-[#3c4556] text-[11px]"
+                className="w-full py-1.5 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[11px]"
               >
                 Toggle TIN Surface Mesh
               </button>
@@ -1319,7 +1319,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => setConfirmClearPoints(false)}
-                      className="flex-1 py-1 rounded bg-[#252c38] border border-[#3c4556] text-[10.5px]"
+                      className="flex-1 py-1 rounded bg-[#0e2036] border border-[#23416b] text-[10.5px]"
                     >
                       Cancel
                     </button>
@@ -1328,7 +1328,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmClearPoints(true)}
-                    className="w-full py-1 rounded bg-[#252c38] hover:bg-rose-500/25 border border-[#3c4556] text-rose-300 text-[10.5px]"
+                    className="w-full py-1 rounded bg-[#0e2036] hover:bg-rose-500/25 border border-[#23416b] text-rose-300 text-[10.5px]"
                   >
                     Clear All Survey Points
                   </button>
@@ -1338,7 +1338,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
           )}
 
           {activeTab === 'toolbox' && (
-            <div className="p-2 bg-[#1c212b] text-[#e2e8f0] h-full space-y-1.5 text-[11px]">
+            <div className="p-2 bg-[#0a1728] text-[#e2e8f0] h-full space-y-1.5 text-[11px]">
               <div className="flex items-center gap-1.5 text-amber-300 font-semibold pb-1">
                 <Wrench size={13} />
                 <span>Civil 3D Toolbox</span>
@@ -1347,7 +1347,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => onRequestView3dPreset?.('top')}
-                  className="py-1 rounded bg-[#252c38] hover:bg-[#3a4252] border border-[#3c4556] text-[10px]"
+                  className="py-1 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[10px]"
                 >
                   Top 2D View
                 </button>
@@ -1374,7 +1374,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                   key={item.cmd}
                   type="button"
                   onClick={() => onRunCommand?.(item.cmd)}
-                  className="w-full flex items-center justify-between px-2 py-1.5 rounded bg-[#141820] hover:bg-[#252d3c] border border-[#2f3645] text-left text-[10.5px]"
+                  className="w-full flex items-center justify-between px-2 py-1.5 rounded bg-[#081323] hover:bg-[#0e2036] border border-[#1b3456] text-left text-[10.5px]"
                 >
                   <span className="truncate">{item.label}</span>
                   <ChevronRight size={11} className="text-[#94a3b8] shrink-0" />
@@ -1389,7 +1389,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                 <FileText size={11} className="text-[#38bdf8] shrink-0" />
               </button>
               {showReportPreview && (
-                <div className="p-1.5 rounded bg-[#0f131a] border border-[#334155] space-y-1.5">
+                <div className="p-1.5 rounded bg-[#071120] border border-[#1b3456] space-y-1.5">
                   <pre className="text-[9px] font-mono-cad text-[#cbd5e1] whitespace-pre-wrap max-h-40 overflow-y-auto cad-scroll leading-[13px]">
                     {engineeringReport}
                   </pre>
@@ -1397,7 +1397,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
                     <button
                       type="button"
                       onClick={handleCopyReport}
-                      className="py-0.5 rounded bg-[#252c38] hover:bg-[#3a4252] border border-[#3a4252] text-[9.5px] flex items-center justify-center gap-1"
+                      className="py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[9.5px] flex items-center justify-center gap-1"
                     >
                       {copiedReport ? <Check size={10} className="text-emerald-400" /> : <Copy size={10} />}
                       {copiedReport ? 'Copied' : 'Copy'}
@@ -1418,7 +1418,7 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
       </div>
 
       {/* Right-edge vertical rotated tabs inside Toolspace (Prospector / Settings / Survey / Toolbox) */}
-      <div className="w-[22px] shrink-0 bg-[#23272f] border-l border-[#3e4554] flex flex-col items-stretch py-1 gap-1">
+      <div className="w-[22px] shrink-0 bg-[#0e2036] border-l border-[#23416b] flex flex-col items-stretch py-1 gap-1">
         {verticalTabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -1429,8 +1429,8 @@ export const Civil3DToolspace: React.FC<Civil3DToolspaceProps> = ({
               title={tab.label}
               className={`flex-1 flex items-center justify-center py-2 text-[10px] font-medium transition-colors border-l-2 ${
                 isActive
-                  ? 'bg-[#363d4b] border-[#38bdf8] text-white'
-                  : 'border-transparent text-[#b4becc] hover:bg-[#2c313b] hover:text-white'
+                  ? 'bg-[#132844] border-[#38bdf8] text-white'
+                  : 'border-transparent text-[#b4becc] hover:bg-[#132844] hover:text-white'
               }`}
               style={{ writingMode: 'vertical-rl' }}
             >
@@ -1452,7 +1452,7 @@ export const Civil3DRightEdgeStrip: React.FC<Civil3DRightEdgeStripProps> = ({
   onOpenPanelTab,
   onOpenQuickCalc,
 }) => (
-  <div className="w-[22px] shrink-0 bg-[#23272f] border-l border-[#3e4554] flex flex-col items-center py-3 gap-5 select-none">
+  <div className="w-[22px] shrink-0 bg-[#0e2036] border-l border-[#23416b] flex flex-col items-center py-3 gap-5 select-none">
     <button
       type="button"
       onClick={() => (onOpenQuickCalc ? onOpenQuickCalc() : onOpenPanelTab('properties'))}

@@ -214,8 +214,8 @@ const renderMenuIcon = (item: MenuItemDef, isLightMenu: boolean) => {
       <span
         className={`w-4 h-4 rounded-xs flex items-center justify-center shrink-0 border ${
           isLightMenu
-            ? 'bg-[#1e2633] border-[#334155]'
-            : 'bg-[#11151d] border-[#334155]/70'
+            ? 'bg-[#0e2036] border-[#1b3456]'
+            : 'bg-[#071120] border-[#1b3456]/70'
         }`}
       >
         {item.icon}
@@ -1874,23 +1874,23 @@ export const TopChrome: React.FC<TopChromeProps> = ({
 
     const menuSurfaceCls = isLightMenu
       ? 'bg-[#ffffff] border-[#cbd5e1] shadow-[0_12px_30px_rgba(15,23,42,0.22)] text-[#0f172a]'
-      : 'bg-[#1a1f28] border-[#3e485b] shadow-[0_14px_38px_rgba(0,0,0,0.62)] text-[#e2e8f0]';
-    const dividerCls = isLightMenu ? 'border-[#e2e8f0]' : 'border-[#2d3544]';
+      : 'bg-[#0a1728] border-[#23416b] shadow-[0_14px_38px_rgba(0,0,0,0.62)] text-[#e2e8f0]';
+    const dividerCls = isLightMenu ? 'border-[#e2e8f0]' : 'border-[#1b3456]';
     const itemActiveCls = isLightMenu
       ? 'bg-[#bfdbfe] text-[#0f172a]'
       : 'bg-[#38bdf8]/20 text-white';
     const itemIdleCls = isLightMenu
       ? 'text-[#0f172a] hover:bg-[#dbeafe] hover:text-[#0f172a]'
-      : 'text-[#e2e8f0] hover:bg-[#2a3342] hover:text-white';
+      : 'text-[#e2e8f0] hover:bg-[#132844] hover:text-white';
     const iconCls = isLightMenu ? 'text-[#0f172a]' : 'text-[#f1f5f9]';
     const chevronCls = isLightMenu ? 'text-[#334155]' : 'text-[#cbd5e1]';
     const shortcutCls = isLightMenu ? 'text-[#475569]' : 'text-[#94a3b8]';
     const phoneSub1Cls = isLightMenu
       ? 'bg-[#f1f5f9] border-y border-[#cbd5e1]'
-      : 'bg-[#161b23] border-y border-[#2d3544]';
+      : 'bg-[#0a1728] border-y border-[#1b3456]';
     const phoneSub2Cls = isLightMenu
       ? 'bg-[#e2e8f0] border-y border-[#cbd5e1]'
-      : 'bg-[#12161d] border-y border-[#2a3240]';
+      : 'bg-[#071120] border-y border-[#1b3456]';
 
     return (
       <div
@@ -2108,7 +2108,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
       className={`flex flex-nowrap items-center justify-between gap-x-2 px-1.5 border-b shrink-0 overflow-x-auto no-scrollbar ${
         isLightMenu
           ? 'bg-[#eef2f6] border-[#cbd5e1]'
-          : 'bg-[#20242c] border-[#303643]'
+          : 'bg-[#0e2036] border-[#1b3456]'
       } ${compactPhone ? 'h-[28px] text-[11.5px]' : 'h-[23px] text-[11.5px]'}`}
     >
       <div className="flex flex-nowrap items-center gap-0.5 min-w-0">
@@ -2140,8 +2140,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                     ? 'bg-[#bfdbfe] border-[#60a5fa] text-[#0f172a]'
                     : 'border-transparent text-[#0f172a] hover:bg-[#dbeafe] hover:border-[#93c5fd] hover:text-[#0f172a]'
                   : isOpen
-                    ? 'bg-[#364153] border-[#52627c] text-white'
-                    : 'border-transparent text-[#e2e8f0] hover:bg-[#2d3340] hover:border-[#424b5e] hover:text-white'
+                    ? 'bg-[#132844] border-[#52627c] text-white'
+                    : 'border-transparent text-[#e2e8f0] hover:bg-[#132844] hover:border-[#23416b] hover:text-white'
               }`}
             >
               {menuName}
@@ -2169,8 +2169,8 @@ export const TopChrome: React.FC<TopChromeProps> = ({
 
   if (isPhone) {
     return (
-      <div className="bg-[#1b1f27] border-b border-[#343b48] select-none shrink-0 relative" ref={menuRef}>
-        <header className="flex items-center justify-between gap-2 px-2.5 h-10 bg-[#171a21] border-b border-[#2c323e]">
+      <div className="bg-[#0a1728] border-b border-[#1b3456] select-none shrink-0 relative" ref={menuRef}>
+        <header className="flex items-center justify-between gap-2 px-2.5 h-10 bg-[#081323] border-b border-[#1b3456]">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -2180,7 +2180,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                 setPhoneMenuOpen((v) => !v);
               }}
               title="Quick Actions & Workspace"
-              className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded bg-[#242934] text-[#e2e8f0]"
+              className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded bg-[#0e2036] text-[#e2e8f0]"
             >
               <Menu size={16} />
             </button>
@@ -2204,7 +2204,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               className={`min-h-[30px] px-2 flex items-center gap-1 rounded text-[11px] font-semibold border ${
                 workspaceMode === 'fastview'
                   ? 'bg-[#22c55e]/20 border-[#22c55e] text-[#4ade80]'
-                  : 'bg-[#242934] border-[#384152] text-[#38bdf8]'
+                  : 'bg-[#0e2036] border-[#23416b] text-[#38bdf8]'
               }`}
             >
               <CadToolIcon command={workspaceMode === 'fastview' ? 'ZOOM_WINDOW' : 'TEXTEDIT'} size={13} />
@@ -2216,7 +2216,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               onClick={() => onEditAction('undo')}
               disabled={!canUndo}
               title="Undo"
-              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded bg-[#242934] disabled:opacity-35 text-[#e2e8f0]"
+              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded bg-[#0e2036] disabled:opacity-35 text-[#e2e8f0]"
             >
               <CadToolIcon command="UNDO" size={14} />
             </button>
@@ -2226,7 +2226,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               onClick={() => onEditAction('redo')}
               disabled={!canRedo}
               title="Redo"
-              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded bg-[#242934] disabled:opacity-35 text-[#e2e8f0]"
+              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded bg-[#0e2036] disabled:opacity-35 text-[#e2e8f0]"
             >
               <CadToolIcon command="REDO" size={14} />
             </button>
@@ -2235,7 +2235,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onFileAction('save')}
               title="Save"
-              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded bg-[#242934] text-[#38bdf8]"
+              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded bg-[#0e2036] text-[#38bdf8]"
             >
               <CadToolIcon command="SAVE" size={14} />
             </button>
@@ -2244,7 +2244,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onChangePlatformMode(platformMode === 'desktop' ? 'auto' : 'desktop')}
               title="Switch to Desktop Classic Workspace"
-              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded bg-[#242934] text-[#cbd5e1]"
+              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded bg-[#0e2036] text-[#cbd5e1]"
             >
               <Monitor size={14} />
             </button>
@@ -2255,7 +2255,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
         {renderMenuDropdown()}
 
         {phoneMenuOpen && (
-          <div className="fixed left-2 top-11 z-50 w-64 max-h-[78vh] overflow-y-auto cad-scroll bg-[#1e232d] border border-[#3c4556] rounded shadow-2xl py-1 text-xs cad-anim-menu">
+          <div className="fixed left-2 top-11 z-50 w-64 max-h-[78vh] overflow-y-auto cad-scroll bg-[#0a1728] border border-[#23416b] rounded shadow-2xl py-1 text-xs cad-anim-menu">
             {[
               { label: 'New Drawing', action: () => onFileAction('new_dwg') },
               { label: 'New from Template...', action: () => onFileAction('templates') },
@@ -2295,7 +2295,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
                   setPhoneMenuOpen(false);
                   item.action();
                 }}
-                className="w-full px-3 py-2 text-left text-[#e2e8f0] hover:bg-[#2f3848] hover:text-[#38bdf8]"
+                className="w-full px-3 py-2 text-left text-[#e2e8f0] hover:bg-[#132844] hover:text-[#38bdf8]"
               >
                 {item.label}
               </button>
@@ -2326,9 +2326,9 @@ export const TopChrome: React.FC<TopChromeProps> = ({
   };
 
   return (
-    <div className="bg-[#20242c] border-b border-[#1c2026] select-none shrink-0" ref={menuRef}>
+    <div className="bg-[#0e2036] border-b border-[#132844] select-none shrink-0" ref={menuRef}>
       {/* A. AutoCAD 2018 Title Bar + Quick Access Toolbar (QAT) + Workspace Switcher + Command Search */}
-      <div className="flex items-center justify-between gap-2 px-2 h-8 bg-[#181b22] border-b border-[#2a303b] text-xs">
+      <div className="flex items-center justify-between gap-2 px-2 h-8 bg-[#0a1728] border-b border-[#1b3456] text-xs">
         {/* Left: Emblem + QAT Icons + Workspace Switcher */}
         <div className="flex items-center gap-1.5 min-w-0 shrink-0">
           <button
@@ -2341,117 +2341,16 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             <CadBrandLogo size={22} />
           </button>
 
-          <div className="hidden md:flex items-center gap-0.5 pl-1 border-l border-[#2e3542]">
+          <div className="hidden md:flex items-center gap-0.5 pl-1 border-l border-[#1b3456]">
             <QatBtn icon={<CadToolIcon command="NEW" size={14} />} title="New Drawing (Ctrl+N)" onClick={() => onFileAction('new_dwg')} />
             <QatBtn icon={<CadToolIcon command="OPEN" size={14} />} title="Open (Ctrl+O)" onClick={() => onFileAction('open')} />
             <QatBtn icon={<CadToolIcon command="SAVE" size={14} />} title="Save (Ctrl+S)" onClick={() => onFileAction('save')} />
             <QatBtn icon={<CadToolIcon command="SAVEAS" size={14} />} title="Save As (Ctrl+Shift+S)" onClick={() => onFileAction('saveas')} />
             <QatBtn icon={<CadToolIcon command="PRINT" size={14} />} title="Plot / Vector PDF (Ctrl+P)" onClick={() => onFileAction('print')} />
-            <div className="w-px h-3.5 bg-[#323947] mx-0.5" />
+            <div className="w-px h-3.5 bg-[#132844] mx-0.5" />
             <QatBtn icon={<CadToolIcon command="UNDO" size={14} />} title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => onEditAction('undo')} />
             <QatBtn icon={<CadToolIcon command="REDO" size={14} />} title="Redo (Ctrl+Y)" disabled={!canRedo} onClick={() => onEditAction('redo')} />
           </div>
-
-          <button
-            ref={wsBtnRef}
-            type="button"
-            data-workspace-switcher="qat"
-            aria-haspopup="menu"
-            aria-expanded={wsDropdownOpen}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setOpenMenu(null);
-              setWsDropdownOpen((v) => !v);
-            }}
-            title="Workspace Switching (Drafting & Annotation, CAD Classic, 3D Modeling, 3D World, or Custom)"
-            className={`h-5.5 px-2 rounded-xs border text-[11px] flex items-center gap-1.5 max-w-[195px] transition-colors ${
-              wsDropdownOpen
-                ? 'bg-[#2e3747] border-[#38bdf8] text-white'
-                : 'bg-[#242a35] border-[#394252] text-[#e2e8f0] hover:border-[#4c586d] hover:text-white'
-            }`}
-          >
-            <Settings size={11} className="text-[#94a3b8] shrink-0" />
-            <span className="truncate">{activeWsLabel}</span>
-            <ChevronDown size={11} className={`text-[#94a3b8] shrink-0 transition-transform duration-150 ${wsDropdownOpen ? 'rotate-180' : ''}`} />
-          </button>
-
-          <PortalDropdown
-            open={wsDropdownOpen}
-            anchorEl={wsBtnRef.current}
-            placement="bottom-start"
-            minWidth={236}
-            maxHeight={420}
-            onClose={() => setWsDropdownOpen(false)}
-          >
-            <DropdownSection label="Workspaces" />
-            {wsList.map((ws) => {
-              const isActive = workspaceMode === 'edit' && resolvedActiveWsId === ws.id;
-              const hint = ws.builtIn
-                ? ws.basePreset === 'world3d'
-                  ? 'Civil 3D'
-                  : ws.basePreset === 'modeling3d'
-                    ? '3D'
-                    : ws.basePreset === 'classic'
-                      ? 'Classic'
-                      : 'Ribbon'
-                : 'Custom';
-              return (
-                <DropdownItem
-                  key={ws.id}
-                  label={ws.name}
-                  hint={hint}
-                  checked={isActive}
-                  onClick={() => {
-                    onSetWorkspaceMode?.('edit');
-                    if (onSelectWorkspaceProfile) {
-                      onSelectWorkspaceProfile(ws.id);
-                    } else {
-                      onChangeWorkspacePreset?.(ws.basePreset);
-                    }
-                    setWsDropdownOpen(false);
-                  }}
-                />
-              );
-            })}
-            <DropdownDivider />
-            <DropdownItem
-              icon={<CadToolIcon command="WSSAVE" size={12} />}
-              label="Save Current As..."
-              onClick={() => {
-                setWsDropdownOpen(false);
-                if (onOpenWorkspaceSaveAs) onOpenWorkspaceSaveAs();
-                else onExecuteCommand('WSSAVE');
-              }}
-            />
-            <DropdownItem
-              icon={<CadToolIcon command="WSSETTINGS" size={12} />}
-              label="Workspace Settings..."
-              onClick={() => {
-                setWsDropdownOpen(false);
-                if (onOpenWorkspaceSettings) onOpenWorkspaceSettings();
-                else onExecuteCommand('WSSETTINGS');
-              }}
-            />
-            <DropdownItem
-              icon={<CadToolIcon command="CUI" size={12} />}
-              label="Customize..."
-              onClick={() => {
-                setWsDropdownOpen(false);
-                if (onCustomizeToolbar) onCustomizeToolbar('draw');
-                else onOpenModal('toolbar_customize');
-              }}
-            />
-            <DropdownDivider />
-            <DropdownItem
-              label="DWG FastView (Inspect)"
-              checked={workspaceMode === 'fastview'}
-              onClick={() => {
-                onSetWorkspaceMode?.('fastview');
-                setWsDropdownOpen(false);
-              }}
-            />
-          </PortalDropdown>
         </div>
 
         {/* Center: Active Drawing Filename */}
@@ -2467,84 +2366,9 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           </span>
         </div>
 
-        {/* Right: Command / Tool Search + Device Mode + Options + Guide + Window Controls */}
+        {/* Right: Device Mode + Window Controls */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {/* AutoCAD 2018-style InfoCenter / Command Search */}
-          <div ref={searchWrapRef} className="relative hidden lg:block">
-            <div className="flex items-center bg-[#252b35] border border-[#3a4252] focus-within:border-[#38bdf8] rounded-xs px-1.5 h-5.5 w-44 xl:w-52">
-              <Search size={11} className="text-[#94a3b8] mr-1.5 shrink-0" />
-              <input
-                type="text"
-                value={toolSearch}
-                onFocus={() => setToolSearchFocused(true)}
-                onChange={(e) => {
-                  setToolSearch(e.target.value);
-                  setToolSearchFocused(true);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowDown' && searchResults.length > 0) {
-                    e.preventDefault();
-                    setToolSearchIdx((i) => (i + 1) % searchResults.length);
-                  } else if (e.key === 'ArrowUp' && searchResults.length > 0) {
-                    e.preventDefault();
-                    setToolSearchIdx((i) => (i - 1 + searchResults.length) % searchResults.length);
-                  } else if (e.key === 'Enter' && searchResults.length > 0) {
-                    e.preventDefault();
-                    const picked = searchResults[Math.min(toolSearchIdx, searchResults.length - 1)];
-                    if (picked) runToolSearch(picked.id);
-                  } else if (e.key === 'Escape') {
-                    setToolSearch('');
-                    setToolSearchFocused(false);
-                    (e.currentTarget as HTMLInputElement).blur();
-                  }
-                }}
-                placeholder="Type a command or tool..."
-                className="w-full bg-transparent text-[11px] text-white placeholder-[#7d889c] focus:outline-none"
-              />
-            </div>
-
-            {toolSearchFocused && searchResults.length > 0 && (
-              <div
-                className={`absolute right-0 top-full mt-1 z-50 w-64 border rounded-xs py-1 cad-anim-menu ${
-                  isLightMenu
-                    ? 'bg-[#ffffff] border-[#cbd5e1] shadow-[0_12px_30px_rgba(15,23,42,0.22)] text-[#0f172a]'
-                    : 'bg-[#1a1f28] border-[#3e485b] shadow-[0_14px_38px_rgba(0,0,0,0.62)] text-[#e2e8f0]'
-                }`}
-              >
-                {searchResults.map((cmd, idx) => (
-                  <button
-                    key={cmd.id}
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => runToolSearch(cmd.id)}
-                    className={`w-full px-2.5 py-1 text-left text-[11px] flex items-center justify-between gap-2 ${
-                      isLightMenu
-                        ? idx === toolSearchIdx
-                          ? 'bg-[#bfdbfe] text-[#0f172a]'
-                          : 'hover:bg-[#dbeafe]'
-                        : idx === toolSearchIdx
-                          ? 'bg-[#38bdf8]/20 text-white'
-                          : 'hover:bg-[#2a3342]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 truncate">
-                      <span className={`font-semibold ${isLightMenu ? 'text-[#0369a1]' : 'text-[#38bdf8]'}`}>
-                        {cmd.id}
-                      </span>
-                      <span className={`truncate ${isLightMenu ? 'text-[#1e293b]' : 'text-[#e2e8f0]'}`}>
-                        {cmd.label}
-                      </span>
-                    </span>
-                    <span className={`text-[10px] font-mono-cad shrink-0 ${isLightMenu ? 'text-[#475569]' : 'text-[#94a3b8]'}`}>
-                      {cmd.aliases[0]}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="hidden sm:flex items-center bg-[#20252f] border border-[#323947] rounded-xs p-0.5 gap-0.5">
+          <div className="hidden sm:flex items-center bg-[#0e2036] border border-[#1b3456] rounded-xs p-0.5 gap-0.5">
             {(
               [
                 { mode: 'desktop' as const, icon: <Monitor size={11} />, label: 'Desktop' },
@@ -2572,33 +2396,12 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             })}
           </div>
 
-          <QatBtn
-            icon={<CadToolIcon command="LAYER" size={14} />}
-            title="Layer Properties Manager (LA)"
-            onClick={() => onTogglePanelTab('layers')}
-          />
-          <QatBtn
-            icon={<CadToolIcon command="PROPERTIES" size={14} />}
-            title="Properties Palette (PR / Ctrl+1)"
-            onClick={() => onTogglePanelTab('properties')}
-          />
-          <QatBtn
-            icon={<CadToolIcon command="OPTIONS" size={14} />}
-            title="Options (OP)"
-            onClick={() => onOpenModal('settings')}
-          />
-          <QatBtn
-            icon={<CadToolIcon command="UI_GUIDE" size={14} />}
-            title="CAD Tool & Command Guide (F1)"
-            onClick={() => onOpenModal('tool_guide')}
-          />
-
-          <div className="flex items-center gap-0.5 pl-0.5 border-l border-[#2c3340]">
+          <div className="flex items-center gap-0.5 pl-0.5 border-l border-[#1b3456]">
             <button
               type="button"
               onClick={() => handleWindowControl('minimize')}
               title="Minimize"
-              className="w-6 h-5 flex items-center justify-center rounded-xs hover:bg-[#2c3340] text-[#94a3b8]"
+              className="w-6 h-5 flex items-center justify-center rounded-xs hover:bg-[#132844] text-[#94a3b8]"
             >
               <Minus size={12} />
             </button>
@@ -2606,7 +2409,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               type="button"
               onClick={() => handleWindowControl('maximize')}
               title="Maximize / Fullscreen"
-              className="w-6 h-5 flex items-center justify-center rounded-xs hover:bg-[#2c3340] text-[#94a3b8]"
+              className="w-6 h-5 flex items-center justify-center rounded-xs hover:bg-[#132844] text-[#94a3b8]"
             >
               <Square size={10} />
             </button>
@@ -2678,19 +2481,19 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           selectedPolylineId={selectedPolylineId}
         />
       ) : !cleanScreen ? (
-        <div className="flex flex-wrap items-center gap-1 px-2 py-1 bg-[#262b34] border-b border-[#1c2026]">
+        <div className="flex flex-wrap items-center gap-1 px-2 py-1 bg-[#0e2036] border-b border-[#132844]">
           <StdBtn icon={<CadToolIcon command="NEW" size={15} />} title="New Drawing (Ctrl+N)" onClick={() => onFileAction('new_dwg')} />
           <StdBtn icon={<CadToolIcon command="OPEN" size={15} />} title="Open (.dwg, .dxf, .svg, .pdf)" onClick={() => onFileAction('open')} />
           <StdBtn icon={<CadToolIcon command="SAVE" size={15} />} title="Save Drawing (Ctrl+S)" onClick={() => onFileAction('save')} />
           <StdBtn icon={<CadToolIcon command="SAVEAS" size={15} />} title="Save As..." onClick={() => onFileAction('saveas')} />
           <StdBtn icon={<CadToolIcon command="PRINT" size={15} />} title="Plot / Vector PDF (Ctrl+P)" onClick={() => onFileAction('print')} />
 
-          <div className="w-px h-4 bg-[#394150] mx-1 shrink-0" />
+          <div className="w-px h-4 bg-[#132844] mx-1 shrink-0" />
 
           <StdBtn icon={<CadToolIcon command="UNDO" size={15} />} title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => onEditAction('undo')} />
           <StdBtn icon={<CadToolIcon command="REDO" size={15} />} title="Redo (Ctrl+Y)" disabled={!canRedo} onClick={() => onEditAction('redo')} />
 
-          <div className="w-px h-4 bg-[#394150] mx-1 shrink-0" />
+          <div className="w-px h-4 bg-[#132844] mx-1 shrink-0" />
 
           <StdBtn icon={<CadToolIcon command="PAN" size={15} />} title="Pan (P)" active={activeCommand === 'PAN'} onClick={() => onExecuteCommand('PAN')} />
           <StdBtn icon={<CadToolIcon command="ZOOM_IN" size={15} />} title="Zoom In" onClick={() => onExecuteCommand('ZOOM_IN')} />
@@ -2699,7 +2502,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           <StdBtn icon={<CadToolIcon command="ZOOM_WINDOW" size={15} />} title="Zoom Window (ZW)" active={activeCommand === 'ZOOM_WINDOW'} onClick={() => onExecuteCommand('ZOOM_WINDOW')} />
           <StdBtn icon={<CadToolIcon command="VPORTS" size={15} />} title="Multi-Viewport Builder (VPORTS)" onClick={() => (onOpenMultiViewport ? onOpenMultiViewport() : onExecuteCommand('VPORTS'))} />
 
-          <div className="w-px h-4 bg-[#394150] mx-1 shrink-0" />
+          <div className="w-px h-4 bg-[#132844] mx-1 shrink-0" />
 
           <button
             type="button"
@@ -2712,7 +2515,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             className={`flex items-center gap-1 px-2 py-0.5 rounded-xs text-[11px] border transition-colors whitespace-nowrap shrink-0 ${
               multiSelectMode
                 ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8] font-semibold'
-                : 'bg-[#1a1f28] border-[#343b48] text-[#cbd5e1] hover:text-white'
+                : 'bg-[#0a1728] border-[#1b3456] text-[#cbd5e1] hover:text-white'
             }`}
           >
             <CadToolIcon command="SELECTALL" size={13} />
@@ -2724,9 +2527,9 @@ export const TopChrome: React.FC<TopChromeProps> = ({
           <StdBtn icon={<CadToolIcon command="FIND" size={15} />} title="Find Text (Ctrl+F)" onClick={onOpenFind} />
           <StdBtn icon={<CadToolIcon command="UI_BG_THEME" size={15} />} title="Cycle Background Theme" onClick={onCycleBgColor} />
 
-          <div className="w-px h-4 bg-[#394150] mx-1 shrink-0" />
+          <div className="w-px h-4 bg-[#132844] mx-1 shrink-0" />
 
-          <div className="flex items-center gap-1.5 bg-[#181c24] border border-[#363e4d] rounded-xs px-2 py-0.5 shrink-0">
+          <div className="flex items-center gap-1.5 bg-[#0a1728] border border-[#1b3456] rounded-xs px-2 py-0.5 shrink-0">
             <span
               className="w-2.5 h-2.5 rounded-xs shrink-0"
               style={{ backgroundColor: activeLayer?.color || '#ffffff' }}
@@ -2738,7 +2541,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
               className="bg-transparent text-[11px] text-[#e2e8f0] focus:outline-none max-w-[130px]"
             >
               {doc.layers.map((l) => (
-                <option key={l.id} value={l.id} className="bg-[#1b1f27] text-white">
+                <option key={l.id} value={l.id} className="bg-[#0a1728] text-white">
                   {l.name}
                 </option>
               ))}
@@ -2754,7 +2557,7 @@ export const TopChrome: React.FC<TopChromeProps> = ({
             className={`px-2 py-0.5 rounded-xs text-[11px] border transition-colors whitespace-nowrap shrink-0 ${
               showRightPanels
                 ? 'bg-[#38bdf8]/15 border-[#38bdf8]/50 text-[#38bdf8]'
-                : 'bg-[#1a1f28] border-[#343b48] text-[#94a3b8]'
+                : 'bg-[#0a1728] border-[#1b3456] text-[#94a3b8]'
             }`}
           >
             Palettes
@@ -2780,7 +2583,7 @@ const QatBtn: React.FC<{
     }}
     disabled={disabled}
     title={title}
-    className="w-6 h-5.5 flex items-center justify-center rounded-xs border border-transparent hover:bg-[#2a313e] hover:border-[#3c4556] text-[#cbd5e1] hover:text-white disabled:opacity-35 disabled:pointer-events-none shrink-0"
+    className="w-6 h-5.5 flex items-center justify-center rounded-xs border border-transparent hover:bg-[#132844] hover:border-[#23416b] text-[#cbd5e1] hover:text-white disabled:opacity-35 disabled:pointer-events-none shrink-0"
   >
     {icon}
   </button>
@@ -2805,7 +2608,7 @@ const StdBtn: React.FC<{
     className={`w-6 h-6 flex items-center justify-center rounded-xs border transition-colors shrink-0 ${
       active
         ? 'bg-[#38bdf8]/25 border-[#38bdf8] text-[#38bdf8]'
-        : 'border-transparent hover:bg-[#343c4b] hover:border-[#495469] text-[#cbd5e1]'
+        : 'border-transparent hover:bg-[#132844] hover:border-[#2c5286] text-[#cbd5e1]'
     } disabled:opacity-35 disabled:pointer-events-none`}
   >
     {icon}

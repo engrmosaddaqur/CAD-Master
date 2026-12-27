@@ -164,7 +164,7 @@ export const NavigationOverlay: React.FC<NavigationOverlayProps> = ({
           {visibleNavBar && (
             <div
               onMouseDown={(e) => e.stopPropagation()}
-              className="pointer-events-auto flex flex-col gap-0.5 rounded-[3px] border border-[#2f3644]/95 bg-[#1a1f28]/92 p-1 shadow-lg"
+              className="pointer-events-auto flex flex-col gap-0.5 rounded-[3px] border border-[#1b3456]/95 bg-[#0a1728]/92 p-1 shadow-lg"
             >
               <button
                 type="button"
@@ -173,7 +173,7 @@ export const NavigationOverlay: React.FC<NavigationOverlayProps> = ({
                 className={`p-1.5 rounded-[2px] transition-colors ${
                   activeCommand === 'PAN'
                     ? 'bg-[#38bdf8] text-[#0f172a]'
-                    : 'text-[#cbd5e1] hover:bg-[#232b38] hover:text-white'
+                    : 'text-[#cbd5e1] hover:bg-[#0e2036] hover:text-white'
                 }`}
               >
                 <Hand size={13} />
@@ -182,7 +182,7 @@ export const NavigationOverlay: React.FC<NavigationOverlayProps> = ({
                 type="button"
                 onClick={() => onRunCommand('ZOOM_EXTENTS')}
                 title="Zoom Extents (ZE)"
-                className="p-1.5 rounded-[2px] text-[#cbd5e1] hover:bg-[#232b38] hover:text-white transition-colors"
+                className="p-1.5 rounded-[2px] text-[#cbd5e1] hover:bg-[#0e2036] hover:text-white transition-colors"
               >
                 <Maximize2 size={13} />
               </button>
@@ -193,7 +193,7 @@ export const NavigationOverlay: React.FC<NavigationOverlayProps> = ({
                 className={`p-1.5 rounded-[2px] transition-colors ${
                   activeCommand === 'ZOOM_WINDOW'
                     ? 'bg-[#38bdf8] text-[#0f172a]'
-                    : 'text-[#cbd5e1] hover:bg-[#232b38] hover:text-white'
+                    : 'text-[#cbd5e1] hover:bg-[#0e2036] hover:text-white'
                 }`}
               >
                 <Search size={13} />
@@ -202,11 +202,11 @@ export const NavigationOverlay: React.FC<NavigationOverlayProps> = ({
                 type="button"
                 onClick={() => onRunCommand('3DORBIT')}
                 title="3D Orbit (Switch to 3D Modeling Viewport)"
-                className="p-1.5 rounded-[2px] text-[#cbd5e1] hover:bg-[#232b38] hover:text-[#38bdf8] transition-colors"
+                className="p-1.5 rounded-[2px] text-[#cbd5e1] hover:bg-[#0e2036] hover:text-[#38bdf8] transition-colors"
               >
                 <Box size={13} />
               </button>
-              <div className="h-px bg-[#2c3442] my-0.5" />
+              <div className="h-px bg-[#132844] my-0.5" />
               <button
                 type="button"
                 disabled={!canViewPrev}
@@ -214,7 +214,7 @@ export const NavigationOverlay: React.FC<NavigationOverlayProps> = ({
                 title="Zoom / View Previous"
                 className={`p-1.5 rounded-[2px] transition-colors ${
                   canViewPrev
-                    ? 'text-[#cbd5e1] hover:bg-[#232b38] hover:text-white'
+                    ? 'text-[#cbd5e1] hover:bg-[#0e2036] hover:text-white'
                     : 'text-[#475569] cursor-not-allowed'
                 }`}
               >
@@ -227,18 +227,18 @@ export const NavigationOverlay: React.FC<NavigationOverlayProps> = ({
                 title="Zoom / View Next"
                 className={`p-1.5 rounded-[2px] transition-colors ${
                   canViewNext
-                    ? 'text-[#cbd5e1] hover:bg-[#232b38] hover:text-white'
+                    ? 'text-[#cbd5e1] hover:bg-[#0e2036] hover:text-white'
                     : 'text-[#475569] cursor-not-allowed'
                 }`}
               >
                 <ChevronRight size={13} />
               </button>
-              <div className="h-px bg-[#2c3442] my-0.5" />
+              <div className="h-px bg-[#132844] my-0.5" />
               <button
                 type="button"
                 onClick={onOpenNamedViews}
                 title="Named Views Manager (VIEW)"
-                className="p-1.5 rounded-[2px] text-[#cbd5e1] hover:bg-[#232b38] hover:text-white transition-colors"
+                className="p-1.5 rounded-[2px] text-[#cbd5e1] hover:bg-[#0e2036] hover:text-white transition-colors"
               >
                 <Bookmark size={13} />
               </button>

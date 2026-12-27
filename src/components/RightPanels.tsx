@@ -270,7 +270,7 @@ const BlockPreviewThumb: React.FC<{ block: BlockDefinition }> = ({ block }) => {
       width={34}
       height={34}
       viewBox={`${vbX} ${minY - pad} ${vbW} ${vbH}`}
-      className="shrink-0 rounded bg-[#0f1318] border border-[#2a3240]"
+      className="shrink-0 rounded bg-[#071120] border border-[#1b3456]"
       aria-hidden="true"
     >
       {block.entities.map((e, i) => {
@@ -733,14 +733,14 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
       <div
         ref={rootRef}
         data-palette-collapsed="true"
-        className={`flex flex-col items-center h-full w-full bg-[#1d2129] text-xs text-[#d6dbe4] select-none ${
-          dockSide === 'left' ? 'border-r border-[#343b48]' : 'border-l border-[#343b48]'
+        className={`flex flex-col items-center h-full w-full bg-[#0a1728] text-xs text-[#d6dbe4] select-none ${
+          dockSide === 'left' ? 'border-r border-[#1b3456]' : 'border-l border-[#1b3456]'
         }`}
       >
         <div
           onPointerDown={startPanelTitleDrag}
           title={locked ? 'Palette locked (LOCKUI)' : 'Drag palette dock · Click arrow to expand'}
-          className={`w-full h-6 flex items-center justify-center bg-[#171a21] border-b border-[#313846] shrink-0 ${
+          className={`w-full h-6 flex items-center justify-center bg-[#081323] border-b border-[#1b3456] shrink-0 ${
             locked ? 'cursor-default' : onStartDragPanel ? 'cursor-grab active:cursor-grabbing' : ''
           }`}
         >
@@ -758,7 +758,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             title={`Expand ${paletteFullTitle} Palette`}
             aria-label="Expand Palette"
             aria-expanded={false}
-            className="w-full h-7 flex items-center justify-center border-b border-[#2b3240] text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#252b37] transition-colors shrink-0"
+            className="w-full h-7 flex items-center justify-center border-b border-[#1b3456] text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#0e2036] transition-colors shrink-0"
           >
             <ExpandIcon size={13} />
           </button>
@@ -780,7 +780,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 className={`w-7 h-7 flex items-center justify-center rounded-xs border transition-colors shrink-0 ${
                   isActive
                     ? 'bg-[#38bdf8]/25 border-[#38bdf8] text-[#38bdf8]'
-                    : 'border-transparent text-[#94a3b8] hover:text-white hover:bg-[#2a313f]'
+                    : 'border-transparent text-[#94a3b8] hover:text-white hover:bg-[#132844]'
                 }`}
               >
                 {t.icon}
@@ -795,7 +795,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             onClick={onClose}
             title="Close Palette"
             aria-label="Close Palette"
-            className="w-full h-6 flex items-center justify-center border-t border-[#2b3240] text-[#64748b] hover:text-[#fca5a5] hover:bg-[#3a2026] shrink-0"
+            className="w-full h-6 flex items-center justify-center border-t border-[#1b3456] text-[#64748b] hover:text-[#fca5a5] hover:bg-[#3a2026] shrink-0"
           >
             <X size={11} />
           </button>
@@ -817,12 +817,12 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
     <div
       ref={rootRef}
       data-palette-collapsed={collapsed ? 'true' : 'false'}
-      className={`flex flex-col ${collapsed && dockSide === 'floating' ? 'h-auto' : 'h-full'} bg-[#22262f] text-xs text-[#d6dbe4] select-none ${
+      className={`flex flex-col ${collapsed && dockSide === 'floating' ? 'h-auto' : 'h-full'} bg-[#0e2036] text-xs text-[#d6dbe4] select-none ${
         dockSide === 'left'
-          ? 'border-r border-[#343b48]'
+          ? 'border-r border-[#1b3456]'
           : dockSide === 'floating'
-            ? 'border border-[#4b5568] rounded shadow-2xl'
-            : 'border-l border-[#343b48]'
+            ? 'border border-[#2c5286] rounded shadow-2xl'
+            : 'border-l border-[#1b3456]'
       }`}
     >
       {/* AutoCAD-style Draggable Palette Title Bar */}
@@ -834,7 +834,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             ? 'Palette locked (LOCKUI) · Double-click to collapse/expand'
             : 'Drag to dock Left, Right, or Float · Double-click to collapse/expand'
         }
-        className={`flex items-center justify-between gap-1.5 px-2 h-6 bg-[#171a21] border-b border-[#313846] shrink-0 ${
+        className={`flex items-center justify-between gap-1.5 px-2 h-6 bg-[#081323] border-b border-[#1b3456] shrink-0 ${
           locked ? 'cursor-default' : onStartDragPanel ? 'cursor-grab active:cursor-grabbing' : ''
         }`}
       >
@@ -859,7 +859,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               onClick={onOpenUiManager}
               title="UI Architecture & Visibility Controls (UIMANAGER)"
               aria-label="UI Architecture & Visibility Controls"
-              className="p-0.5 rounded text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#2a313e]"
+              className="p-0.5 rounded text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#132844]"
             >
               <SlidersHorizontal size={11} />
             </button>
@@ -872,7 +872,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               title={collapsed ? 'Expand Palette' : 'Collapse Palette'}
               aria-label={collapsed ? 'Expand Palette' : 'Collapse Palette'}
               aria-expanded={!collapsed}
-              className="p-0.5 rounded text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#2a313e]"
+              className="p-0.5 rounded text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#132844]"
             >
               <CollapsePaletteIcon size={11} />
             </button>
@@ -887,8 +887,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 aria-label="Dock Palette Left"
                 className={`p-0.5 rounded transition-colors ${
                   dockSide === 'left'
-                    ? 'text-[#38bdf8] bg-[#2a3342]'
-                    : 'text-[#94a3b8] hover:text-white hover:bg-[#2a313e]'
+                    ? 'text-[#38bdf8] bg-[#132844]'
+                    : 'text-[#94a3b8] hover:text-white hover:bg-[#132844]'
                 }`}
               >
                 <PanelLeft size={11} />
@@ -901,8 +901,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 aria-label="Float Palette"
                 className={`p-0.5 rounded transition-colors ${
                   dockSide === 'floating'
-                    ? 'text-[#38bdf8] bg-[#2a3342]'
-                    : 'text-[#94a3b8] hover:text-white hover:bg-[#2a313e]'
+                    ? 'text-[#38bdf8] bg-[#132844]'
+                    : 'text-[#94a3b8] hover:text-white hover:bg-[#132844]'
                 }`}
               >
                 <ExternalLink size={11} />
@@ -915,8 +915,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 aria-label="Dock Palette Right"
                 className={`p-0.5 rounded transition-colors ${
                   dockSide === 'right'
-                    ? 'text-[#38bdf8] bg-[#2a3342]'
-                    : 'text-[#94a3b8] hover:text-white hover:bg-[#2a313e]'
+                    ? 'text-[#38bdf8] bg-[#132844]'
+                    : 'text-[#94a3b8] hover:text-white hover:bg-[#132844]'
                 }`}
               >
                 <PanelRight size={11} />
@@ -942,7 +942,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
         <>
 
       {/* Docking Panel Tab Strip (Drag-to-Reorder) */}
-      <div className="grid grid-cols-4 border-b border-[#343b48] bg-[#1b1e25] shrink-0">
+      <div className="grid grid-cols-4 border-b border-[#1b3456] bg-[#0a1728] shrink-0">
         {tabs.map((t) => {
           const isDragOver = dragOverTabId === t.id && draggingTabId !== t.id;
           return (
@@ -985,8 +985,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 isDragOver
                   ? 'bg-[#38bdf8]/20 text-white border-[#38bdf8] ring-1 ring-inset ring-[#38bdf8]'
                   : activeTab === t.id
-                    ? 'bg-[#252a35] text-[#38bdf8] border-[#38bdf8]'
-                    : 'text-[#94a3b8] border-transparent hover:text-[#e2e8f0] hover:bg-[#22262f]'
+                    ? 'bg-[#0e2036] text-[#38bdf8] border-[#38bdf8]'
+                    : 'text-[#94a3b8] border-transparent hover:text-[#e2e8f0] hover:bg-[#0e2036]'
               }`}
             >
               {t.icon}
@@ -1033,12 +1033,12 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 onChange={(e) => setNewLayerName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleAddLayer()}
                 placeholder="New layer name..."
-                className="flex-1 min-w-0 bg-[#15181e] border border-[#363d4a] rounded px-2 py-1 text-xs text-white placeholder-[#64748b] focus:outline-none focus:border-[#38bdf8]"
+                className="flex-1 min-w-0 bg-[#081323] border border-[#1b3456] rounded px-2 py-1 text-xs text-white placeholder-[#64748b] focus:outline-none focus:border-[#38bdf8]"
               />
               <button
                 onClick={handleAddLayer}
                 title="Create New Layer"
-                className="px-2 py-1 bg-[#2c3442] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3e4756] rounded text-xs font-medium flex items-center gap-1 transition-colors"
+                className="px-2 py-1 bg-[#132844] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#23416b] rounded text-xs font-medium flex items-center gap-1 transition-colors"
               >
                 <Plus size={13} />
                 Add
@@ -1046,12 +1046,12 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             </div>
 
             {/* Active Layer Color & Opacity Controls */}
-            <div className="rounded border border-[#323a48] bg-[#1a1f27] p-2 space-y-2">
+            <div className="rounded border border-[#1b3456] bg-[#0a1728] p-2 space-y-2">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="text-[11px] font-semibold text-[#e2e8f0]">
                   Active Layer Appearance
                 </span>
-                <div className="flex items-center rounded border border-[#323a48] bg-[#13161c] p-0.5 text-[10px]">
+                <div className="flex items-center rounded border border-[#1b3456] bg-[#071120] p-0.5 text-[10px]">
                   <button
                     type="button"
                     onClick={() => setTransparencyScope('active')}
@@ -1094,7 +1094,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           className={`w-3 h-3 rounded-xs border transition-transform ${
                             activeHex === presetColor.toLowerCase()
                               ? 'border-white scale-110'
-                              : 'border-[#475569] hover:scale-110'
+                              : 'border-[#2c5286] hover:scale-110'
                           }`}
                           style={{ backgroundColor: presetColor }}
                         />
@@ -1102,10 +1102,10 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     </div>
                     <label
                       title={`Click to pick color for layer ${currentActiveLayer.name}`}
-                      className="relative flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-[#3e4756] bg-[#12151b] hover:border-[#38bdf8] cursor-pointer transition-colors"
+                      className="relative flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-[#23416b] bg-[#071120] hover:border-[#38bdf8] cursor-pointer transition-colors"
                     >
                       <span
-                        className="w-3.5 h-3.5 rounded-xs border border-[#475569] shrink-0"
+                        className="w-3.5 h-3.5 rounded-xs border border-[#2c5286] shrink-0"
                         style={{ backgroundColor: activeHex }}
                       />
                       <span className="text-[10px] font-mono text-[#e2e8f0] uppercase">
@@ -1134,7 +1134,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 <div className="flex items-center gap-2">
                   <div
                     title={`Opacity preview: ${currentOpacityPct}%`}
-                    className="w-5 h-5 rounded-xs border border-[#475569] shrink-0 relative overflow-hidden"
+                    className="w-5 h-5 rounded-xs border border-[#2c5286] shrink-0 relative overflow-hidden"
                     style={{
                       backgroundImage:
                         'linear-gradient(45deg, #334155 25%, transparent 25%), linear-gradient(-45deg, #334155 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #334155 75%), linear-gradient(-45deg, transparent 75%, #334155 75%)',
@@ -1167,7 +1167,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     }}
                     className="flex-1 min-w-0 accent-[#38bdf8] cursor-pointer h-1.5"
                   />
-                  <div className="flex items-center gap-0.5 bg-[#12151b] border border-[#343c4a] rounded px-1.5 py-0.5 w-14 shrink-0">
+                  <div className="flex items-center gap-0.5 bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 w-14 shrink-0">
                     <input
                       type="number"
                       aria-label="Active Layer Opacity Percentage"
@@ -1196,7 +1196,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           targetTransparency === transpVal &&
                           (transparencyScope === 'active' || !allMixedTransparency)
                             ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#7dd3fc]'
-                            : 'bg-[#141820] border-[#2e3542] text-[#94a3b8] hover:text-white hover:border-[#475569]'
+                            : 'bg-[#081323] border-[#1b3456] text-[#94a3b8] hover:text-white hover:border-[#2c5286]'
                         }`}
                       >
                         {opacityPreset}%
@@ -1209,7 +1209,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     type="button"
                     onClick={() => updateAllLayersTransparency(0, true)}
                     title="Reset all layers to 100% opacity (0% transparency)"
-                    className="px-1.5 py-0.5 rounded-xs text-[10px] border border-[#3e4756] bg-[#242a35] hover:bg-[#333c4b] text-[#cbd5e1] shrink-0"
+                    className="px-1.5 py-0.5 rounded-xs text-[10px] border border-[#23416b] bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] shrink-0"
                   >
                     Reset All
                   </button>
@@ -1225,7 +1225,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     type="button"
                     onClick={() => onOpenSystemModal('layerstate')}
                     title="Layer States Manager (LAYERSTATE)"
-                    className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#364154] text-[#7dd3fc] font-medium"
+                    className="px-1.5 py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#1b3456] text-[#7dd3fc] font-medium"
                   >
                     States...
                   </button>
@@ -1244,7 +1244,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       );
                     }}
                     title="Isolate layers of selected objects"
-                    className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#364154] text-[#cbd5e1]"
+                    className="px-1.5 py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#1b3456] text-[#cbd5e1]"
                   >
                     Isolate
                   </button>
@@ -1261,7 +1261,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     )
                   }
                   title="Show & Thaw all layers"
-                  className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#364154] text-[#cbd5e1]"
+                  className="px-1.5 py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#1b3456] text-[#cbd5e1]"
                 >
                   All On
                 </button>
@@ -1294,7 +1294,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 value={layerFilter}
                 onChange={(e) => setLayerFilter(e.target.value)}
                 placeholder="Search layers..."
-                className="w-full bg-[#15181e] border border-[#313846] rounded pl-6 pr-2 py-0.5 text-[11px] text-white placeholder-[#64748b]"
+                className="w-full bg-[#081323] border border-[#1b3456] rounded pl-6 pr-2 py-0.5 text-[11px] text-white placeholder-[#64748b]"
               />
             </div>
 
@@ -1309,7 +1309,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 return (
                   <>
                     {vpFreezeTarget && (
-                      <div className="flex items-center justify-between px-2 py-1 rounded bg-[#151b26] border border-[#2b394e] text-[10px] text-[#7dd3fc]">
+                      <div className="flex items-center justify-between px-2 py-1 rounded bg-[#0a1728] border border-[#1b3456] text-[10px] text-[#7dd3fc]">
                         <span>VP Freeze Target:</span>
                         <span className="font-semibold truncate max-w-[140px]">
                           {vpFreezeTarget.name || 'Viewport'}
@@ -1330,10 +1330,10 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     key={layer.id}
                     className={`rounded border p-1.5 transition-colors ${
                       isCurrent
-                        ? 'bg-[#2a313d] border-[#38bdf8]/70'
+                        ? 'bg-[#132844] border-[#38bdf8]/70'
                         : layer.locked
-                          ? 'bg-[#1c2028] border-[#f59e0b]/45 hover:border-[#f59e0b]/70'
-                          : 'bg-[#1c2028] border-[#2e3440] hover:border-[#434c5e]'
+                          ? 'bg-[#0a1728] border-[#f59e0b]/45 hover:border-[#f59e0b]/70'
+                          : 'bg-[#0a1728] border-[#1b3456] hover:border-[#23416b]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
@@ -1350,7 +1350,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                             className={`w-3.5 h-3.5 rounded-sm flex items-center justify-center border ${
                               isCurrent
                                 ? 'bg-[#38bdf8] border-[#38bdf8] text-[#0f172a]'
-                                : 'border-[#475569] text-transparent'
+                                : 'border-[#2c5286] text-transparent'
                             }`}
                           >
                             <Check size={10} strokeWidth={3} />
@@ -1358,7 +1358,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         </button>
                         <label
                           title={`Change ${layer.name} layer color (${layerHex})`}
-                          className="relative w-4 h-4 rounded-sm border border-[#475569] hover:border-[#38bdf8] cursor-pointer shrink-0 overflow-hidden transition-colors"
+                          className="relative w-4 h-4 rounded-sm border border-[#2c5286] hover:border-[#38bdf8] cursor-pointer shrink-0 overflow-hidden transition-colors"
                           style={{ backgroundColor: layerHex }}
                         >
                           <input
@@ -1397,7 +1397,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                                 }
                               }}
                               onClick={(e) => e.stopPropagation()}
-                              className="bg-[#111318] border border-[#38bdf8] px-1 py-0.5 text-xs text-white rounded w-24"
+                              className="bg-[#071120] border border-[#38bdf8] px-1 py-0.5 text-xs text-white rounded w-24"
                             />
                           ) : (
                             <span
@@ -1421,7 +1421,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         <button
                           onClick={() => updateLayer(layer.id, { visible: !layer.visible })}
                           title={layer.visible ? 'Turn Layer Off' : 'Turn Layer On'}
-                          className={`p-1 rounded hover:bg-[#333b49] ${
+                          className={`p-1 rounded hover:bg-[#132844] ${
                             layer.visible ? 'text-[#facc15]' : 'text-[#475569]'
                           }`}
                         >
@@ -1430,7 +1430,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         <button
                           onClick={() => updateLayer(layer.id, { frozen: !layer.frozen })}
                           title={layer.frozen ? 'Thaw Layer' : 'Freeze Layer'}
-                          className={`p-1 rounded hover:bg-[#333b49] ${
+                          className={`p-1 rounded hover:bg-[#132844] ${
                             layer.frozen ? 'text-[#38bdf8]' : 'text-[#64748b]'
                           }`}
                         >
@@ -1456,7 +1456,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                             className={`px-1 py-0.5 rounded border text-[9.5px] font-semibold flex items-center gap-0.5 transition-colors ${
                               isVpFrozen
                                 ? 'bg-[#38bdf8]/20 border-[#38bdf8]/70 text-[#7dd3fc]'
-                                : 'bg-[#171b22] border-[#2f3644] text-[#64748b] hover:text-[#e2e8f0] hover:bg-[#333b49]'
+                                : 'bg-[#0a1728] border-[#1b3456] text-[#64748b] hover:text-[#e2e8f0] hover:bg-[#132844]'
                             }`}
                           >
                             <Snowflake size={10} />
@@ -1476,7 +1476,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[10px] font-medium transition-colors ${
                             layer.locked
                               ? 'bg-[#f59e0b]/20 border-[#f59e0b]/60 text-[#fbbf24] hover:bg-[#f59e0b]/30'
-                              : 'bg-[#171b22] border-[#2f3644] text-[#94a3b8] hover:text-[#e2e8f0] hover:bg-[#333b49]'
+                              : 'bg-[#0a1728] border-[#1b3456] text-[#94a3b8] hover:text-[#e2e8f0] hover:bg-[#132844]'
                           }`}
                         >
                           {layer.locked ? <Lock size={11} /> : <Unlock size={11} />}
@@ -1486,7 +1486,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           type="button"
                           onClick={() => updateLayer(layer.id, { plot: layer.plot === false ? true : false })}
                           title={layer.plot === false ? 'Do Not Plot (click to enable plotting/PDF)' : 'Plot Enabled (click to make non-plotting Defpoints)'}
-                          className={`p-1 rounded hover:bg-[#333b49] ${
+                          className={`p-1 rounded hover:bg-[#132844] ${
                             layer.plot === false ? 'text-[#f87171] line-through' : 'text-[#4ade80]'
                           }`}
                         >
@@ -1505,14 +1505,14 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     </div>
 
                     {/* Layer Linetype & Lineweight row */}
-                    <div className="grid grid-cols-2 gap-1 mt-1.5 pt-1.5 border-t border-[#2c3340] text-[10px]">
+                    <div className="grid grid-cols-2 gap-1 mt-1.5 pt-1.5 border-t border-[#1b3456] text-[10px]">
                       <select
                         value={layer.linetype}
                         onChange={(e) =>
                           updateLayer(layer.id, { linetype: e.target.value as LinetypeName })
                         }
                         title="Layer Linetype"
-                        className="bg-[#15181e] border border-[#313846] rounded px-1 py-0.5 text-[#cbd5e1]"
+                        className="bg-[#081323] border border-[#1b3456] rounded px-1 py-0.5 text-[#cbd5e1]"
                       >
                         {LINETYPES.map((lt) => (
                           <option key={lt} value={lt}>
@@ -1526,7 +1526,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           updateLayer(layer.id, { lineweight: parseFloat(e.target.value) })
                         }
                         title="Layer Lineweight (mm)"
-                        className="bg-[#15181e] border border-[#313846] rounded px-1 py-0.5 text-[#cbd5e1] tabular-nums"
+                        className="bg-[#081323] border border-[#1b3456] rounded px-1 py-0.5 text-[#cbd5e1] tabular-nums"
                       >
                         {LINEWEIGHTS.map((lw) => (
                           <option key={lw} value={lw}>
@@ -1561,7 +1561,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         title={`Adjust ${layer.name} layer transparency globally`}
                         className="flex-1 min-w-0 accent-[#38bdf8] cursor-pointer h-1"
                       />
-                      <div className="flex items-center gap-0.5 bg-[#15181e] border border-[#313846] rounded px-1 w-12 shrink-0">
+                      <div className="flex items-center gap-0.5 bg-[#081323] border border-[#1b3456] rounded px-1 w-12 shrink-0">
                         <input
                           type="number"
                           min={0}
@@ -1593,8 +1593,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
         {activeTab === 'properties' && (
           <div className="space-y-2.5">
             {selectedSolids.length > 0 && (
-              <div className="space-y-2 bg-[#161b24] border border-[#38bdf8]/45 rounded p-2">
-                <div className="flex items-center justify-between gap-1 border-b border-[#2b3444] pb-1.5">
+              <div className="space-y-2 bg-[#0a1728] border border-[#38bdf8]/45 rounded p-2">
+                <div className="flex items-center justify-between gap-1 border-b border-[#1b3456] pb-1.5">
                   <span className="font-semibold text-[#38bdf8] truncate text-[11px]">
                     {primarySolid ? `3D SOLID: ${primarySolid.name}` : `${selectedSolids.length} 3D Solids Selected`}
                   </span>
@@ -1602,7 +1602,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     <button
                       type="button"
                       onClick={() => onSwitchModuleMode?.('3d')}
-                      className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px] text-[#7dd3fc]"
+                      className="px-1.5 py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px] text-[#7dd3fc]"
                     >
                       3D View
                     </button>
@@ -1626,7 +1626,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         materialPreset: e.target.value as Cad3DMaterialPreset,
                       }))
                     }
-                    className="w-full bg-[#12161d] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white text-[11px]"
                   >
                     {Object.values(CAD_3D_MATERIAL_PRESETS).map((m) => (
                       <option key={m.id} value={m.id}>
@@ -1639,7 +1639,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   <select
                     value={primarySolid ? primarySolid.layerId : selectedSolids[0].layerId}
                     onChange={(e) => updateSelectedSolids((s) => ({ ...s, layerId: e.target.value }))}
-                    className="w-full bg-[#12161d] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white text-[11px]"
                   >
                     {doc.layers.map((l) => (
                       <option key={l.id} value={l.id}>
@@ -1667,7 +1667,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     </PropRow>
 
                     {/* Transform Coordinates */}
-                    <div className="pt-1 border-t border-[#29303d] space-y-1">
+                    <div className="pt-1 border-t border-[#1b3456] space-y-1">
                       <div className="text-[10px] font-semibold text-[#94a3b8]">3D TRANSFORM (WCS)</div>
                       <div className="grid grid-cols-3 gap-1">
                         <label className="text-[10px] text-[#94a3b8]">
@@ -1730,7 +1730,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     </div>
 
                     {/* Parametric Solid Geometry */}
-                    <div className="pt-1 border-t border-[#29303d] space-y-1">
+                    <div className="pt-1 border-t border-[#1b3456] space-y-1">
                       <div className="text-[10px] font-semibold text-[#94a3b8]">SOLID PARAMETERS</div>
                       <div className="grid grid-cols-2 gap-1">
                         {primarySolid.params.width !== undefined && (
@@ -1896,7 +1896,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
                     {/* Volume & Mass Metrics */}
                     {primarySolidMetrics && (
-                      <div className="pt-1 border-t border-[#29303d] text-[10px] text-[#94a3b8] space-y-0.5">
+                      <div className="pt-1 border-t border-[#1b3456] text-[10px] text-[#94a3b8] space-y-0.5">
                         <div className="flex justify-between">
                           <span>BBox (W×D×H):</span>
                           <span className="text-white font-mono-cad">
@@ -1928,7 +1928,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 )}
 
                 {/* Quick 3D Operations */}
-                <div className="flex flex-wrap gap-1 pt-1 border-t border-[#29303d]">
+                <div className="flex flex-wrap gap-1 pt-1 border-t border-[#1b3456]">
                   {selectedSolids.length >= 2 && onRunCommand && (
                     <>
                       <button
@@ -1959,14 +1959,14 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       <button
                         type="button"
                         onClick={() => onRunCommand('3DARRAY')}
-                        className="px-2 py-0.5 rounded bg-[#232b38] hover:bg-[#323d4f] text-slate-200 text-[10px]"
+                        className="px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] text-slate-200 text-[10px]"
                       >
                         3D Array
                       </button>
                       <button
                         type="button"
                         onClick={() => onRunCommand('3DMIRROR')}
-                        className="px-2 py-0.5 rounded bg-[#232b38] hover:bg-[#323d4f] text-slate-200 text-[10px]"
+                        className="px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] text-slate-200 text-[10px]"
                       >
                         3D Mirror
                       </button>
@@ -1992,7 +1992,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-1 border-b border-[#343b48] pb-1.5">
+            <div className="flex items-center justify-between gap-1 border-b border-[#1b3456] pb-1.5">
               <span className="font-semibold text-[#e2e8f0] truncate">
                 {selectedEntities.length === 0
                   ? (selectedViewport || (isPaperSpace && activeViewportId ? activeLayout.viewports.find((vp) => vp.id === activeViewportId) : null))
@@ -2011,7 +2011,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors ${
                       multiSelectMode
                         ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc]'
-                        : 'bg-[#1a1e26] text-[#94a3b8] border-[#343b48] hover:text-white'
+                        : 'bg-[#0a1728] text-[#94a3b8] border-[#1b3456] hover:text-white'
                     }`}
                   >
                     +Multi
@@ -2022,7 +2022,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     type="button"
                     onClick={onSelectSimilar}
                     title="Select all objects of same type & layer (SELECTSIMILAR)"
-                    className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[#252b36] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] border border-[#3a4354] flex items-center gap-0.5 transition-colors"
+                    className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] border border-[#23416b] flex items-center gap-0.5 transition-colors"
                   >
                     <Sparkles size={10} />
                     Similar
@@ -2058,7 +2058,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       )
                     }
                     title={`Keep only ${typeKey.toUpperCase()} objects selected`}
-                    className="px-1.5 py-0.5 rounded bg-[#1b1f27] hover:bg-[#2c3442] border border-[#343b48] hover:border-[#38bdf8] text-[#cbd5e1] text-[10px] uppercase transition-colors"
+                    className="px-1.5 py-0.5 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] hover:border-[#38bdf8] text-[#cbd5e1] text-[10px] uppercase transition-colors"
                   >
                     {typeKey} ({cnt})
                   </button>
@@ -2077,7 +2077,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             {selectedEntities.length > 0 ? (
               <div className="space-y-2">
                 {/* General Properties */}
-                <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+                <div className="bg-[#0a1728] border border-[#1b3456] rounded p-2 space-y-1.5">
                   <div className="text-[10px] font-semibold text-[#94a3b8]">GENERAL</div>
                   <PropRow label="Object Type">
                     <span className="text-[#38bdf8] font-semibold uppercase text-[11px]">
@@ -2107,7 +2107,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           if (e.target.value === '__MIXED__') return;
                           updateSelectedEntities((ent) => ({ ...ent, layerId: e.target.value }));
                         }}
-                        className="w-full min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                        className="w-full min-w-0 bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                       >
                         {commonLayerId === '__MIXED__' && (
                           <option value="__MIXED__">— Mixed Layers —</option>
@@ -2140,7 +2140,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                                 : commonLayerObj?.color || '#ffffff',
                           }));
                         }}
-                        className="flex-1 min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-white"
+                        className="flex-1 min-w-0 bg-[#071120] border border-[#1b3456] rounded px-1 py-0.5 text-white"
                       >
                         {commonColor === '__MIXED__' && (
                           <option value="__MIXED__">— Mixed —</option>
@@ -2172,7 +2172,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           linetype: e.target.value as LinetypeName | 'BYLAYER',
                         }));
                       }}
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                      className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                     >
                       {commonLinetype === '__MIXED__' && (
                         <option value="__MIXED__">— Mixed —</option>
@@ -2197,7 +2197,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           lineweight: parseFloat(e.target.value),
                         }));
                       }}
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                      className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white tabular-nums"
                     >
                       {commonLineweight === '__MIXED__' && (
                         <option value="__MIXED__">— Mixed —</option>
@@ -2225,7 +2225,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           transparency: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
                         }))
                       }
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums placeholder-[#64748b]"
+                      className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white tabular-nums placeholder-[#64748b]"
                     />
                   </PropRow>
                   <PropRow label="LT Scale">
@@ -2241,7 +2241,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           linetypeScale: Math.max(0.05, Number(e.target.value) || 1),
                         }))
                       }
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums placeholder-[#64748b]"
+                      className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white tabular-nums placeholder-[#64748b]"
                     />
                   </PropRow>
                   {primaryEntity && (
@@ -2281,7 +2281,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                               hyperlink: e.target.value || undefined,
                             }))
                           }
-                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-[10.5px] font-mono-cad text-[#7dd3fc] placeholder-[#64748b]"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-[10.5px] font-mono-cad text-[#7dd3fc] placeholder-[#64748b]"
                         />
                       </PropRow>
                       {primaryEntity.isMarkup && (
@@ -2295,7 +2295,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                                   markupStatus: e.target.value as 'open' | 'resolved',
                                 }))
                               }
-                              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                              className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                             >
                               <option value="open">Open Review</option>
                               <option value="resolved">Resolved</option>
@@ -2308,7 +2308,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                               onChange={(e) =>
                                 updateSelectedEntities((ent) => ({ ...ent, markupNote: e.target.value }))
                               }
-                              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                              className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                             />
                           </PropRow>
                         </>
@@ -2319,7 +2319,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
                 {/* Multi-Selection Geometry, Perimeter & Closed-Loop Area Detection */}
                 {selectedEntities.length > 1 && selectionGeo && (
-                  <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+                  <div className="bg-[#0a1728] border border-[#1b3456] rounded p-2 space-y-1.5">
                     <div className="text-[10px] font-semibold text-[#94a3b8]">
                       SELECTION GEOMETRY &amp; AREA
                     </div>
@@ -2361,7 +2361,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     {selectionGeo.closedLoops.map((loop, idx) => (
                       <div
                         key={`loop_${idx}`}
-                        className="mt-1.5 p-2 rounded bg-[#0f2920]/70 border border-[#22c55e]/45 space-y-1 text-[11px]"
+                        className="mt-1.5 p-2 rounded bg-[#0a1728]/70 border border-[#22c55e]/45 space-y-1 text-[11px]"
                       >
                         <div className="font-semibold text-[#4ade80] flex items-center justify-between">
                           <span>
@@ -2401,7 +2401,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       <button
                         type="button"
                         onClick={onJoinSelection}
-                        className="w-full mt-1 py-1.5 px-2 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors"
+                        className="w-full mt-1 py-1.5 px-2 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#23416b] text-[#e2e8f0] text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <Combine size={12} />
                         Join Selected into Polyline
@@ -2459,7 +2459,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 const inspectedVp = (selectedViewport || activeLayout.viewports.find((vp) => vp.id === activeViewportId))!;
                 return (
                   <div className="space-y-2">
-                    <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+                    <div className="bg-[#0a1728] border border-[#1b3456] rounded p-2 space-y-1.5">
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-[10px] font-semibold text-[#f59e0b]">PAPER VIEWPORT</span>
                         <div className="flex items-center gap-1">
@@ -2477,7 +2477,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                               type="button"
                               onClick={() => onMaximizeViewport(inspectedVp.id)}
                               title="Maximize Viewport (VPMAX)"
-                              className="px-1.5 py-0.5 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] border border-[#3c4658] text-[10px] font-semibold"
+                              className="px-1.5 py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] border border-[#23416b] text-[10px] font-semibold"
                             >
                               Max
                             </button>
@@ -2500,7 +2500,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           onChange={(e) =>
                             updateViewportById(activeLayout.id, inspectedVp.id, { name: e.target.value }, false)
                           }
-                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                         />
                       </PropRow>
                       <PropRow label="Display On">
@@ -2557,7 +2557,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                               showGrid: v === 'inherit' ? undefined : v === 'on',
                             });
                           }}
-                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                         >
                           <option value="inherit">Inherit Drawing ({doc.settings.grid ? 'On' : 'Off'})</option>
                           <option value="on">Force Grid On</option>
@@ -2565,7 +2565,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         </select>
                       </PropRow>
                       <PropRow label="VP Background">
-                        <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-[#13161c] border border-[#2c3340]">
+                        <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-[#071120] border border-[#1b3456]">
                           <span className="w-3.5 h-3.5 rounded-xs border border-[#64748b] bg-white shrink-0" />
                           <span className="text-[10.5px] text-[#e2e8f0] font-mono-cad truncate">
                             #FFFFFF · Always White
@@ -2580,7 +2580,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                               visualStyle: e.target.value as VisualStyleId,
                             })
                           }
-                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                         >
                           <option value="2d_wireframe">2D Wireframe</option>
                           <option value="shaded_fills">Shaded with Fills</option>
@@ -2614,7 +2614,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                               annoScaleRatio: Math.max(0.01, Number(e.target.value) || 1),
                             })
                           }
-                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white tabular-nums"
                         >
                           {(doc.annoScaleList || []).map((sc) => (
                             <option key={sc.name} value={String(sc.ratio)}>
@@ -2711,7 +2711,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           </div>
                         )}
                       </PropRow>
-                      <div className="space-y-1 pt-1 border-t border-[#282f3c]">
+                      <div className="space-y-1 pt-1 border-t border-[#1b3456]">
                         <div className="text-[10px] font-semibold text-[#94a3b8]">VP LAYER VISIBILITY (VP FREEZE)</div>
                         <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
                           {doc.layers.map((layer) => {
@@ -2732,8 +2732,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                                 title={isHidden ? `VP Thaw "${layer.name}" in this viewport` : `VP Freeze "${layer.name}" in this viewport`}
                                 className={`px-1.5 py-0.5 rounded text-[10px] border flex items-center gap-1 ${
                                   isHidden
-                                    ? 'bg-[#11151b] border-[#334155] text-[#64748b] line-through'
-                                    : 'bg-[#252c38] border-[#3c4658] text-[#e2e8f0]'
+                                    ? 'bg-[#071120] border-[#1b3456] text-[#64748b] line-through'
+                                    : 'bg-[#0e2036] border-[#23416b] text-[#e2e8f0]'
                                 }`}
                               >
                                 <span
@@ -2750,7 +2750,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         type="button"
                         disabled={Boolean(inspectedVp.locked)}
                         onClick={() => fitViewportToModelExtents(activeLayout.id, inspectedVp)}
-                        className="w-full py-1 px-2 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] text-[11px] font-medium transition-colors disabled:opacity-45 disabled:pointer-events-none"
+                        className="w-full py-1 px-2 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#23416b] text-[#e2e8f0] text-[11px] font-medium transition-colors disabled:opacity-45 disabled:pointer-events-none"
                       >
                         {inspectedVp.locked ? 'Viewport Locked (Unlock to Fit)' : 'Center & Fit Model Extents'}
                       </button>
@@ -2759,13 +2759,13 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 );
               })()
             ) : (
-              <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2.5 space-y-2 text-[#94a3b8]">
+              <div className="bg-[#0a1728] border border-[#1b3456] rounded p-2.5 space-y-2 text-[#94a3b8]">
                 <p>
                   {editingPaperSpace
                     ? 'Select a sheet annotation or click a Viewport border in Paper Space—or double-click inside a viewport to edit Model Space (MSPACE).'
                     : <>Select any object in Model Space—or toggle <span className="text-[#38bdf8] font-semibold">+Multi</span> / hold <span className="text-white">Shift</span> to select multiple objects (e.g. 4 lines forming a rectangle to inspect total enclosed area).</>}
                 </p>
-                <div className="pt-2 border-t border-[#2f3643] space-y-1 text-[11px]">
+                <div className="pt-2 border-t border-[#1b3456] space-y-1 text-[11px]">
                   <div className="flex justify-between">
                     <span>Active Layer:</span>
                     <span className="text-white font-medium">
@@ -2788,15 +2788,15 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
             {/* Civil 3D & Terrain Surface Quick Properties */}
             {(isWorld3dWorkspace || cogoPointsList.length > 0 || civilAlignmentsList.length > 0) && (
-              <div className="space-y-2 bg-[#161b24] border border-emerald-500/45 rounded p-2">
-                <div className="flex items-center justify-between gap-1 border-b border-[#2b3444] pb-1.5">
+              <div className="space-y-2 bg-[#0a1728] border border-emerald-500/45 rounded p-2">
+                <div className="flex items-center justify-between gap-1 border-b border-[#1b3456] pb-1.5">
                   <span className="font-semibold text-emerald-400 truncate text-[11px]">
                     CIVIL 3D &amp; 3D WORLD
                   </span>
                   <button
                     type="button"
                     onClick={() => onChangeTab('civil3d')}
-                    className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-emerald-600 hover:text-white text-[10px] text-emerald-300"
+                    className="px-1.5 py-0.5 rounded bg-[#0e2036] hover:bg-emerald-600 hover:text-white text-[10px] text-emerald-300"
                   >
                     Toolspace
                   </button>
@@ -2810,7 +2810,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         surfaceStyle: e.target.value as typeof civilCfg.surfaceStyle,
                       })
                     }
-                    className="w-full bg-[#12161d] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white text-[11px]"
                   >
                     <option value="shaded_contours">Shaded + Contours</option>
                     <option value="triangles">TIN Triangles</option>
@@ -2839,7 +2839,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     onChange={(e) =>
                       patchCivil3dSettings({ contourInterval: Number(e.target.value) })
                     }
-                    className="w-full bg-[#12161d] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white text-[11px]"
                   >
                     <option value={0.5}>0.5</option>
                     <option value={1}>1.0</option>
@@ -2878,7 +2878,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     );
                   };
                   return (
-                    <div className="pt-1.5 border-t border-[#29303d] space-y-1.5">
+                    <div className="pt-1.5 border-t border-[#1b3456] space-y-1.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] font-semibold text-sky-300">
                           ACTIVE ALIGNMENT
@@ -2887,7 +2887,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           <select
                             value={selectedAlignmentIdx}
                             onChange={(e) => setSelectedAlignmentIdx(Number(e.target.value))}
-                            className="bg-[#12161d] border border-[#343b48] rounded px-1 py-0.5 text-[10px] text-white"
+                            className="bg-[#071120] border border-[#1b3456] rounded px-1 py-0.5 text-[10px] text-white"
                           >
                             {civilAlignmentsList.map((a, idx) => (
                               <option key={a.id} value={idx}>
@@ -2902,7 +2902,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           type="text"
                           value={activeAl.name}
                           onChange={(e) => updateActiveAl({ name: e.target.value })}
-                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-[11px] text-white"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-[11px] text-white"
                         />
                       </PropRow>
                       <div className="grid grid-cols-3 gap-1">
@@ -2967,7 +2967,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               <button
                 onClick={onCreateBlockFromSelection}
                 disabled={selectedIds.size === 0}
-                className="w-full py-1.5 px-2 bg-[#2c3442] hover:bg-[#38bdf8] hover:text-[#0f172a] disabled:opacity-40 disabled:pointer-events-none border border-[#3e4756] rounded font-medium text-xs transition-colors"
+                className="w-full py-1.5 px-2 bg-[#132844] hover:bg-[#38bdf8] hover:text-[#0f172a] disabled:opacity-40 disabled:pointer-events-none border border-[#23416b] rounded font-medium text-xs transition-colors"
               >
                 Create Block from Selection ({selectedIds.size})
               </button>
@@ -2976,7 +2976,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   <button
                     type="button"
                     onClick={() => onRunCommand('ATTDEF')}
-                    className="py-1 px-1.5 bg-[#1b222d] hover:bg-[#2a3444] border border-[#343d4d] rounded text-[10.5px] text-[#7dd3fc] flex items-center justify-center gap-1"
+                    className="py-1 px-1.5 bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] rounded text-[10.5px] text-[#7dd3fc] flex items-center justify-center gap-1"
                   >
                     <Tag size={10} /> ATTDEF
                   </button>
@@ -2986,14 +2986,14 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenSystemModal('bedit')}
-                      className="py-1 px-1.5 bg-[#1b222d] hover:bg-[#2a3444] border border-[#343d4d] rounded text-[10.5px] text-[#cbd5e1]"
+                      className="py-1 px-1.5 bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] rounded text-[10.5px] text-[#cbd5e1]"
                     >
                       BEDIT...
                     </button>
                     <button
                       type="button"
                       onClick={() => onOpenSystemModal('wblock')}
-                      className="py-1 px-1.5 bg-[#1b222d] hover:bg-[#2a3444] border border-[#343d4d] rounded text-[10.5px] text-[#cbd5e1]"
+                      className="py-1 px-1.5 bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] rounded text-[10.5px] text-[#cbd5e1]"
                     >
                       WBLOCK...
                     </button>
@@ -3004,7 +3004,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 <button
                   type="button"
                   onClick={() => onUpdateDocument((prev) => installUniversalPresetBlocks(prev, false, 'SI').nextDoc, true)}
-                  className="py-1 px-1.5 bg-[#112432] hover:bg-[#193549] border border-[#0284c7]/50 text-[#7dd3fc] rounded text-[10px] font-medium whitespace-nowrap"
+                  className="py-1 px-1.5 bg-[#0a1728] hover:bg-[#193549] border border-[#0284c7]/50 text-[#7dd3fc] rounded text-[10px] font-medium whitespace-nowrap"
                   title="Install Universal SI (Metric mm/ISO/IEC/UIC) block presets"
                 >
                   + SI Blocks
@@ -3026,7 +3026,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       onUpdateDocument((prev) => installUniversalPresetBlocks(prev, false, 'BOTH').nextDoc, true);
                     }
                   }}
-                  className="py-1 px-1.5 bg-[#1b222d] hover:bg-[#2a3444] border border-[#343d4d] text-[#e2e8f0] rounded text-[10px] font-medium whitespace-nowrap"
+                  className="py-1 px-1.5 bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[#e2e8f0] rounded text-[10px] font-medium whitespace-nowrap"
                   title="Install all SI + FPS Universal Blocks across all engineering disciplines"
                 >
                   + All (SI+FPS)
@@ -3036,14 +3036,14 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 <button
                   type="button"
                   onClick={onImportBlockFromFile}
-                  className="w-full py-1 px-2 bg-[#1c232f] hover:bg-[#38bdf8]/20 border border-[#38bdf8]/45 text-[#7dd3fc] rounded font-medium text-[10.5px] transition-colors"
+                  className="w-full py-1 px-2 bg-[#0a1728] hover:bg-[#38bdf8]/20 border border-[#38bdf8]/45 text-[#7dd3fc] rounded font-medium text-[10.5px] transition-colors"
                 >
                   Import Block from File (.DWG / .DXF)
                 </button>
               )}
             </div>
 
-            <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+            <div className="bg-[#0a1728] border border-[#1b3456] rounded p-2 space-y-1.5">
               <div className="grid grid-cols-2 gap-1.5">
                 <label className="text-[10px] text-[#94a3b8]">
                   Insert Scale
@@ -3053,7 +3053,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     min={0.01}
                     value={blockScale}
                     onChange={(e) => setBlockScale(Math.max(0.01, parseFloat(e.target.value) || 1))}
-                    className="mt-0.5 w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                    className="mt-0.5 w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white tabular-nums"
                   />
                 </label>
                 <label className="text-[10px] text-[#94a3b8]">
@@ -3063,11 +3063,11 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                     step={15}
                     value={blockRot}
                     onChange={(e) => setBlockRot(parseFloat(e.target.value) || 0)}
-                    className="mt-0.5 w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                    className="mt-0.5 w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white tabular-nums"
                   />
                 </label>
               </div>
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#28303d] text-[10px]">
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#1b3456] text-[10px]">
                 <label className="flex items-center gap-1.5 cursor-pointer text-[#cbd5e1]">
                   <input
                     type="checkbox"
@@ -3084,7 +3084,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <div className="grid grid-cols-3 gap-1 bg-[#13161c] p-0.5 rounded border border-[#2c3340]">
+              <div className="grid grid-cols-3 gap-1 bg-[#071120] p-0.5 rounded border border-[#1b3456]">
                 {(
                   [
                     { id: 'ALL', label: `All (${allBlocks.length})` },
@@ -3119,7 +3119,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   value={blockSearch}
                   onChange={(e) => setBlockSearch(e.target.value)}
                   placeholder="Search SI/FPS blocks or standards..."
-                  className="w-full bg-[#13161c] border border-[#2f3643] rounded pl-6 pr-2 py-1 text-[11px] text-white placeholder:text-[#64748b]"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded pl-6 pr-2 py-1 text-[11px] text-white placeholder:text-[#64748b]"
                 />
               </div>
 
@@ -3134,7 +3134,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       className={`px-1.5 py-0.5 rounded text-[9.5px] border transition-colors ${
                         active
                           ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-white font-medium'
-                          : 'bg-[#171b22] border-[#2c3340] text-[#94a3b8] hover:text-white'
+                          : 'bg-[#0a1728] border-[#1b3456] text-[#94a3b8] hover:text-white'
                       }`}
                     >
                       {cat === 'ALL' ? 'All Disciplines' : cat}
@@ -3146,7 +3146,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
             <div className="space-y-1.5">
               {filteredBlocks.length === 0 ? (
-                <div className="text-[11px] text-[#64748b] py-4 text-center border border-dashed border-[#2c3340] rounded">
+                <div className="text-[11px] text-[#64748b] py-4 text-center border border-dashed border-[#1b3456] rounded">
                   No blocks match current SI/FPS or discipline filter.
                 </div>
               ) : (
@@ -3168,7 +3168,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   return (
                     <div
                       key={blk.name}
-                      className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 flex items-center justify-between gap-2"
+                      className="bg-[#0a1728] border border-[#1b3456] rounded p-2 flex items-center justify-between gap-2"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <BlockPreviewThumb block={blk} />
@@ -3200,7 +3200,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           <button
                             type="button"
                             onClick={() => onOpenSystemModal('bedit', { blockName: blk.name })}
-                            className="px-1.5 py-1 bg-[#242b38] hover:bg-[#323c4e] text-[#cbd5e1] rounded text-[10px]"
+                            className="px-1.5 py-1 bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] rounded text-[10px]"
                           >
                             Edit
                           </button>
@@ -3228,7 +3228,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
         {activeTab === 'groups' && (
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between bg-[#1b1f27] border border-[#2f3643] rounded p-2">
+            <div className="flex items-center justify-between bg-[#0a1728] border border-[#1b3456] rounded p-2">
               <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#e2e8f0]">
                 <input
                   type="checkbox"
@@ -3260,7 +3260,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 placeholder="Group name (*A1)..."
                 value={newGroupName}
                 onChange={(e) => setNewGroupName(e.target.value)}
-                className="flex-1 min-w-0 bg-[#15181e] border border-[#363d4a] rounded px-2 py-1 text-xs text-white"
+                className="flex-1 min-w-0 bg-[#081323] border border-[#1b3456] rounded px-2 py-1 text-xs text-white"
               />
               <button
                 type="button"
@@ -3286,12 +3286,12 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
             <div className="space-y-1.5">
               {(doc.groups || []).length === 0 ? (
-                <div className="p-4 text-center text-[#64748b] bg-[#1b1f27] border border-[#2f3643] rounded">
+                <div className="p-4 text-center text-[#64748b] bg-[#0a1728] border border-[#1b3456] rounded">
                   Select 2+ entities and click Group to keep objects linked together.
                 </div>
               ) : (
                 (doc.groups || []).map((grp) => (
-                  <div key={grp.id} className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+                  <div key={grp.id} className="bg-[#0a1728] border border-[#1b3456] rounded p-2 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-white truncate">{grp.name}</span>
                       <span className="text-[10px] font-mono-cad text-[#38bdf8]">{grp.entityIds.length} obj</span>
@@ -3300,7 +3300,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       <button
                         type="button"
                         onClick={() => onSelectIds(new Set(grp.entityIds))}
-                        className="flex-1 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] text-[10.5px]"
+                        className="flex-1 py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#cbd5e1] text-[10.5px]"
                       >
                         Select
                       </button>
@@ -3317,7 +3317,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                             true
                           )
                         }
-                        className="px-2 py-0.5 rounded bg-[#232b38] text-[#cbd5e1] text-[10.5px]"
+                        className="px-2 py-0.5 rounded bg-[#0e2036] text-[#cbd5e1] text-[10.5px]"
                       >
                         {grp.selectable ? 'Linked' : 'Split'}
                       </button>
@@ -3360,12 +3360,12 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               </button>
             )}
             {(doc.xrefs || []).length === 0 ? (
-              <div className="p-4 text-center text-[#64748b] bg-[#1b1f27] border border-[#2f3643] rounded">
+              <div className="p-4 text-center text-[#64748b] bg-[#0a1728] border border-[#1b3456] rounded">
                 No external references attached. Attach .DWG, .DXF, .SVG, or .CADMASTER underlays.
               </div>
             ) : (
               (doc.xrefs || []).map((x) => (
-                <div key={x.id} className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+                <div key={x.id} className="bg-[#0a1728] border border-[#1b3456] rounded p-2 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-white truncate">{x.name}</span>
                     <span className={`text-[10px] uppercase ${x.status === 'loaded' ? 'text-[#4ade80]' : 'text-[#94a3b8]'}`}>
@@ -3391,7 +3391,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           true
                         )
                       }
-                      className="flex-1 py-0.5 rounded bg-[#232b38] hover:bg-[#313c4f] text-[#cbd5e1] text-[10.5px]"
+                      className="flex-1 py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] text-[10.5px]"
                     >
                       {x.status === 'loaded' ? 'Unload' : 'Reload'}
                     </button>
@@ -3425,7 +3425,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
           const markups = activeSpaceEntities.filter((e) => e.isMarkup);
           return (
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between bg-[#1b1f27] border border-[#2f3643] rounded p-2">
+              <div className="flex items-center justify-between bg-[#0a1728] border border-[#1b3456] rounded p-2">
                 <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#e2e8f0]">
                   <input
                     type="checkbox"
@@ -3445,22 +3445,22 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
               {onRunCommand && (
                 <div className="grid grid-cols-2 gap-1">
-                  <button type="button" onClick={() => onRunCommand('REVCLOUD')} className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Rev Cloud</button>
-                  <button type="button" onClick={() => onRunCommand('MARKUP_CALLOUT')} className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Callout</button>
-                  <button type="button" onClick={() => onRunCommand('MARKUP_HIGHLIGHT')} className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Highlight</button>
-                  <button type="button" onClick={() => onRunCommand('MARKUP_STAMP')} className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Review Stamp</button>
-                  <button type="button" onClick={() => onRunCommand('MARKUP_FREEHAND')} className="col-span-2 py-1 px-2 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Freehand Redline Sketch</button>
+                  <button type="button" onClick={() => onRunCommand('REVCLOUD')} className="py-1 px-2 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Rev Cloud</button>
+                  <button type="button" onClick={() => onRunCommand('MARKUP_CALLOUT')} className="py-1 px-2 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Callout</button>
+                  <button type="button" onClick={() => onRunCommand('MARKUP_HIGHLIGHT')} className="py-1 px-2 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Highlight</button>
+                  <button type="button" onClick={() => onRunCommand('MARKUP_STAMP')} className="py-1 px-2 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Review Stamp</button>
+                  <button type="button" onClick={() => onRunCommand('MARKUP_FREEHAND')} className="col-span-2 py-1 px-2 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10.5px]">Freehand Redline Sketch</button>
                 </div>
               )}
 
               <div className="space-y-1.5">
                 {markups.length === 0 ? (
-                  <div className="p-4 text-center text-[#64748b] bg-[#1b1f27] border border-[#2f3643] rounded">
+                  <div className="p-4 text-center text-[#64748b] bg-[#0a1728] border border-[#1b3456] rounded">
                     No redline markups yet. Use Rev Cloud, Callout, Highlight, Stamp, or Freehand above.
                   </div>
                 ) : (
                   markups.map((mk) => (
-                    <div key={mk.id} className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1">
+                    <div key={mk.id} className="bg-[#0a1728] border border-[#1b3456] rounded p-2 space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-white uppercase text-[10px]">
                           {mk.type} {mk.markupAuthor ? `· ${mk.markupAuthor}` : ''}
@@ -3501,7 +3501,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                             onSelectIds(new Set([mk.id]));
                             onZoomToEntity(mk);
                           }}
-                          className="px-2 py-0.5 rounded bg-[#232b38] text-[#7dd3fc] text-[10px]"
+                          className="px-2 py-0.5 rounded bg-[#0e2036] text-[#7dd3fc] text-[10px]"
                         >
                           Zoom
                         </button>
@@ -3516,7 +3516,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
 
         {activeTab === 'design' && (
           <div className="space-y-2.5">
-            <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+            <div className="bg-[#0a1728] border border-[#1b3456] rounded p-2 space-y-1.5">
               <div className="flex items-center justify-between">
                 <div className="text-[10px] font-semibold text-[#94a3b8]">DRAWING UNITS &amp; GRID</div>
                 {onOpenUnits && (
@@ -3544,7 +3544,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       }).document;
                     }, false);
                   }}
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 >
                   {UNIT_LIST.map((u) => (
                     <option key={u.id} value={u.id}>
@@ -3568,7 +3568,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       false
                     )
                   }
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 >
                   <option value="Decimal">Decimal</option>
                   <option value="Architectural">Architectural (ft-in)</option>
@@ -3592,7 +3592,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       false
                     )
                   }
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 >
                   <option value="DecimalDegrees">Decimal Degrees</option>
                   <option value="DegMinSec">Deg / Min / Sec</option>
@@ -3619,7 +3619,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       false
                     )
                   }
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white tabular-nums"
                 />
               </PropRow>
               <PropRow label="Dual Units">
@@ -3659,7 +3659,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       false
                     )
                   }
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white tabular-nums"
                 />
               </PropRow>
               <PropRow label="Snap Step">
@@ -3680,7 +3680,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       false
                     )
                   }
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white tabular-nums"
                 />
               </PropRow>
               <PropRow label="Polar Angle">
@@ -3695,7 +3695,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       false
                     )
                   }
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white tabular-nums"
                 >
                   <option value={15}>15°</option>
                   <option value={30}>30°</option>
@@ -3707,7 +3707,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 <button
                   type="button"
                   onClick={onOpenUnits}
-                  className="w-full mt-1 py-1.5 px-2 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors"
+                  className="w-full mt-1 py-1.5 px-2 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#23416b] text-[#e2e8f0] text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <Compass size={12} />
                   Open Units &amp; Converter (UNITS)
@@ -3722,7 +3722,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   : 0;
               const targetVp = activeLayout.viewports[clampedVpIdx] || null;
               return (
-              <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+              <div className="bg-[#0a1728] border border-[#1b3456] rounded p-2 space-y-1.5">
                 <div className="flex items-center justify-between gap-1">
                   <div className="text-[10px] font-semibold text-[#94a3b8] truncate">
                     PAGE &amp; VIEWPORT SETUP ({activeLayout.name})
@@ -3733,7 +3733,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         type="button"
                         onClick={onOpenMultiViewport}
                         title="Open Multi-Viewport Layout Builder (VPORTS)"
-                        className="px-1.5 py-0.5 rounded bg-[#1d2b3b] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#38bdf8]/40 text-[#7dd3fc] text-[10px] font-medium flex items-center gap-0.5 transition-colors"
+                        className="px-1.5 py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#38bdf8]/40 text-[#7dd3fc] text-[10px] font-medium flex items-center gap-0.5 transition-colors"
                       >
                         <LayoutGrid size={10} />
                         Multi-VP
@@ -3776,7 +3776,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         setDesignVpIdx(nextIdx);
                         onSelectViewport?.(newVp.id);
                       }}
-                      className="px-1.5 py-0.5 rounded bg-[#2c3442] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10px] font-medium flex items-center gap-0.5 transition-colors"
+                      className="px-1.5 py-0.5 rounded bg-[#132844] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#e2e8f0] text-[10px] font-medium flex items-center gap-0.5 transition-colors"
                     >
                       <Plus size={10} />
                       VP
@@ -3811,7 +3811,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         false
                       );
                     }}
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                   >
                     {(['A4', 'A3', 'A2', 'A1', 'A0'] as PaperSizeName[]).map((ps) => (
                       <option key={ps} value={ps}>
@@ -3848,7 +3848,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         false
                       );
                     }}
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                   >
                     <option value="landscape">Landscape</option>
                     <option value="portrait">Portrait</option>
@@ -3887,7 +3887,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                             const picked = activeLayout.viewports[idx];
                             if (picked) onSelectViewport?.(picked.id);
                           }}
-                          className="flex-1 min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                          className="flex-1 min-w-0 bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                         >
                           {activeLayout.viewports.map((vp, idx) => (
                             <option key={vp.id} value={idx}>
@@ -3913,7 +3913,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                             if (selectedViewportId === targetVp.id) onSelectViewport?.(null);
                           }}
                           title="Delete Viewport"
-                          className="p-1 rounded bg-[#2a2225] hover:bg-[#ef4444]/25 text-[#f87171] border border-[#3c2d31] shrink-0"
+                          className="p-1 rounded bg-[#0e2036] hover:bg-[#ef4444]/25 text-[#f87171] border border-[#3c2d31] shrink-0"
                         >
                           <Trash2 size={11} />
                         </button>
@@ -3963,7 +3963,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                             visualStyle: e.target.value as VisualStyleId,
                           })
                         }
-                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                       >
                         <option value="2d_wireframe">2D Wireframe</option>
                         <option value="shaded_fills">Shaded Fills</option>
@@ -3989,7 +3989,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         type="button"
                         disabled={Boolean(targetVp.locked)}
                         onClick={() => fitViewportToModelExtents(activeLayout.id, targetVp)}
-                        className="px-2 py-0.5 rounded bg-[#252c38] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3c4658] text-[#e2e8f0] font-medium transition-colors disabled:opacity-45 disabled:pointer-events-none"
+                        className="px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#23416b] text-[#e2e8f0] font-medium transition-colors disabled:opacity-45 disabled:pointer-events-none"
                       >
                         Fit Model
                       </button>
@@ -4001,7 +4001,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
             })()}
 
             {activeLayout && (
-              <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+              <div className="bg-[#0a1728] border border-[#1b3456] rounded p-2 space-y-1.5">
                 <div className="text-[10px] font-semibold text-[#94a3b8]">
                   TITLE BLOCK ({activeLayout.name})
                 </div>
@@ -4032,7 +4032,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                           false
                         )
                       }
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                      className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                     />
                   </PropRow>
                 ))}
@@ -4044,7 +4044,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
         {activeTab === 'explorer' && (
           <div className="space-y-2">
             {allSolids.length > 0 && (
-              <div className="bg-[#161b24] border border-[#38bdf8]/40 rounded p-2 space-y-1.5">
+              <div className="bg-[#0a1728] border border-[#38bdf8]/40 rounded p-2 space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-semibold text-[#38bdf8]">
                     3D Solids ({allSolids.length})
@@ -4075,8 +4075,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                         }}
                         className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded border text-[10.5px] cursor-pointer ${
                           isSel
-                            ? 'bg-[#253244] border-[#38bdf8] text-white'
-                            : 'bg-[#1b1f27] border-[#2c3340] text-slate-300 hover:border-[#434c5e]'
+                            ? 'bg-[#132844] border-[#38bdf8] text-white'
+                            : 'bg-[#0a1728] border-[#1b3456] text-slate-300 hover:border-[#23416b]'
                         }`}
                       >
                         <span className="truncate flex-1">{s.name}</span>
@@ -4115,7 +4115,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                 value={explorerFilter}
                 onChange={(e) => setExplorerFilter(e.target.value)}
                 placeholder="Filter by ID, layer, or text..."
-                className="w-full bg-[#15181e] border border-[#343b48] rounded pl-6 pr-2 py-1 text-xs text-white placeholder-[#64748b]"
+                className="w-full bg-[#081323] border border-[#1b3456] rounded pl-6 pr-2 py-1 text-xs text-white placeholder-[#64748b]"
               />
             </div>
 
@@ -4123,7 +4123,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
               <select
                 value={explorerTypeFilter}
                 onChange={(e) => setExplorerTypeFilter(e.target.value)}
-                className="flex-1 bg-[#15181e] border border-[#343b48] rounded px-1.5 py-1 text-xs text-white"
+                className="flex-1 bg-[#081323] border border-[#1b3456] rounded px-1.5 py-1 text-xs text-white"
               >
                 <option value="ALL">All 2D Types ({doc.entities.length})</option>
                 {Array.from(new Set(doc.entities.map((e) => e.type))).map((t) => (
@@ -4140,7 +4140,7 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                   onSelectIds(new Set(matching.map((e) => e.id)));
                 }}
                 title="Select All Matching"
-                className="px-2 py-1 bg-[#2c3442] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#3e4756] rounded text-[11px] font-medium"
+                className="px-2 py-1 bg-[#132844] hover:bg-[#38bdf8] hover:text-[#0f172a] border border-[#23416b] rounded text-[11px] font-medium"
               >
                 Select All
               </button>
@@ -4180,8 +4180,8 @@ export const RightPanels: React.FC<RightPanelsProps> = ({
                       }}
                       className={`flex items-center justify-between gap-1 px-2 py-1 rounded border cursor-pointer ${
                         isSel
-                          ? 'bg-[#2a3342] border-[#38bdf8]'
-                          : 'bg-[#1b1f27] border-[#2c3340] hover:border-[#434c5e]'
+                          ? 'bg-[#132844] border-[#38bdf8]'
+                          : 'bg-[#0a1728] border-[#1b3456] hover:border-[#23416b]'
                       }`}
                     >
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -4342,7 +4342,7 @@ const NumInput: React.FC<{
           e.currentTarget.blur();
         }
       }}
-      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums font-mono-cad"
+      className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white tabular-nums font-mono-cad"
     />
   );
 };
@@ -4389,7 +4389,7 @@ const GeometryInspector: React.FC<{
   };
 
   return (
-    <div className="bg-[#1b1f27] border border-[#2f3643] rounded p-2 space-y-1.5">
+    <div className="bg-[#0a1728] border border-[#1b3456] rounded p-2 space-y-1.5">
       <div className="text-[10px] font-semibold text-[#94a3b8]">GEOMETRY &amp; COORDINATES</div>
 
       {entity.type === 'line' && (
@@ -4505,7 +4505,7 @@ const GeometryInspector: React.FC<{
             <select
               value={clampedVertexIdx}
               onChange={(e) => setVertexIdx(Number(e.target.value))}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white tabular-nums"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white tabular-nums"
             >
               {editPoints.map((_, idx) => (
                 <option key={idx} value={idx}>
@@ -4658,7 +4658,7 @@ const GeometryInspector: React.FC<{
               Shade Row 1 as Header
             </label>
           </PropRow>
-          <div className="pt-1 border-t border-[#2c3340] space-y-1">
+          <div className="pt-1 border-t border-[#1b3456] space-y-1">
             <div className="text-[10px] font-semibold text-[#94a3b8]">TABLE CELLS</div>
             <div className="max-h-40 overflow-auto space-y-1 pr-0.5">
               {entity.cells.map((row, r) => (
@@ -4678,7 +4678,7 @@ const GeometryInspector: React.FC<{
                         );
                         onChange({ ...entity, cells: nextCells });
                       }}
-                      className={`bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-[10px] text-white min-w-0 ${
+                      className={`bg-[#071120] border border-[#1b3456] rounded px-1 py-0.5 text-[10px] text-white min-w-0 ${
                         entity.headerRow && r === 0 ? 'font-semibold text-[#7dd3fc]' : ''
                       }`}
                     />
@@ -4885,7 +4885,7 @@ const GeometryInspector: React.FC<{
               onChange={(e) =>
                 onChange({ ...entity, inscribed: e.target.value === 'inscribed' })
               }
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
             >
               <option value="inscribed">Inscribed</option>
               <option value="circumscribed">Circumscribed</option>
@@ -4948,7 +4948,7 @@ const GeometryInspector: React.FC<{
               rows={entity.type === 'mtext' ? 3 : 2}
               value={entity.text}
               onChange={(e) => onChange({ ...entity, text: e.target.value })}
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-1 text-white resize-y leading-snug"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-1 text-white resize-y leading-snug"
             />
           </PropRow>
           {textStyles.length > 0 && (
@@ -4956,7 +4956,7 @@ const GeometryInspector: React.FC<{
               <select
                 value={entity.styleId}
                 onChange={(e) => onChange({ ...entity, styleId: e.target.value })}
-                className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
               >
                 {textStyles.map((ts) => (
                   <option key={ts.id} value={ts.id}>
@@ -4986,7 +4986,7 @@ const GeometryInspector: React.FC<{
               onChange={(e) =>
                 onChange({ ...entity, align: e.target.value as 'left' | 'center' | 'right' })
               }
-              className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+              className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
             >
               <option value="left">Left</option>
               <option value="center">Center</option>
@@ -5023,7 +5023,7 @@ const GeometryInspector: React.FC<{
                       justify: (e.target.value || undefined) as TextJustifyCode | undefined,
                     })
                   }
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 >
                   <option value="">Auto (Align)</option>
                   {(['TL', 'TC', 'TR', 'ML', 'MC', 'MR', 'BL', 'BC', 'BR'] as TextJustifyCode[]).map((jc) => (
@@ -5091,7 +5091,7 @@ const GeometryInspector: React.FC<{
                   type="text"
                   value={entity.tag}
                   onChange={(e) => onChange({ ...entity, tag: e.target.value.toUpperCase() })}
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white font-mono-cad"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white font-mono-cad"
                 />
               </PropRow>
               <PropRow label="Prompt">
@@ -5099,7 +5099,7 @@ const GeometryInspector: React.FC<{
                   type="text"
                   value={entity.prompt}
                   onChange={(e) => onChange({ ...entity, prompt: e.target.value })}
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 />
               </PropRow>
               <PropRow label="Default">
@@ -5107,7 +5107,7 @@ const GeometryInspector: React.FC<{
                   type="text"
                   value={entity.defaultValue}
                   onChange={(e) => onChange({ ...entity, defaultValue: e.target.value })}
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 />
               </PropRow>
               <PropRow label="Height">
@@ -5166,7 +5166,7 @@ const GeometryInspector: React.FC<{
                         onChange({ ...entity, styleId: e.target.value });
                       }
                     }}
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                   >
                     {mleaderStyles.map((st) => (
                       <option key={st.id} value={st.id}>
@@ -5183,7 +5183,7 @@ const GeometryInspector: React.FC<{
                       className={`py-0.5 rounded text-[10px] border ${
                         !entity.isMulti
                           ? 'bg-[#38bdf8] text-[#0f172a] border-[#38bdf8] font-semibold'
-                          : 'bg-[#13161c] text-[#94a3b8] border-[#343b48]'
+                          : 'bg-[#071120] text-[#94a3b8] border-[#1b3456]'
                       }`}
                     >
                       Single
@@ -5194,7 +5194,7 @@ const GeometryInspector: React.FC<{
                       className={`py-0.5 rounded text-[10px] border ${
                         entity.isMulti
                           ? 'bg-[#38bdf8] text-[#0f172a] border-[#38bdf8] font-semibold'
-                          : 'bg-[#13161c] text-[#94a3b8] border-[#343b48]'
+                          : 'bg-[#071120] text-[#94a3b8] border-[#1b3456]'
                       }`}
                     >
                       Multileader
@@ -5207,7 +5207,7 @@ const GeometryInspector: React.FC<{
                       rows={entity.contentType === 'block' ? 1 : 2}
                       value={entity.text}
                       onChange={(e) => onChange({ ...entity, text: e.target.value })}
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-1 text-white resize-y leading-snug"
+                      className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-1 text-white resize-y leading-snug"
                     />
                   </PropRow>
                 )}
@@ -5222,7 +5222,7 @@ const GeometryInspector: React.FC<{
                   <select
                     value={entity.textStyleId || activeStyle?.textStyleId || textStyles[0]?.id || 'txt_standard'}
                     onChange={(e) => onChange({ ...entity, textStyleId: e.target.value })}
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                   >
                     {textStyles.map((ts) => (
                       <option key={ts.id} value={ts.id}>
@@ -5235,7 +5235,7 @@ const GeometryInspector: React.FC<{
                   <select
                     value={entity.leaderType || activeStyle?.leaderType || 'straight'}
                     onChange={(e) => onChange({ ...entity, leaderType: e.target.value as LeaderLineType })}
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                   >
                     <option value="straight">Straight</option>
                     <option value="spline">Spline</option>
@@ -5320,7 +5320,7 @@ const GeometryInspector: React.FC<{
                     <select
                       value={entity.textSide || 'auto'}
                       onChange={(e) => onChange({ ...entity, textSide: e.target.value as NonNullable<LeaderEntity['textSide']> })}
-                      className="flex-1 min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-white"
+                      className="flex-1 min-w-0 bg-[#071120] border border-[#1b3456] rounded px-1 py-0.5 text-white"
                     >
                       <option value="auto">Auto ({resolvedSide})</option>
                       <option value="right">Right</option>
@@ -5329,7 +5329,7 @@ const GeometryInspector: React.FC<{
                     <button
                       type="button"
                       onClick={() => onChange({ ...entity, textSide: resolvedSide === 'right' ? 'left' : 'right' })}
-                      className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#313d4f] text-[10px] text-[#cbd5e1]"
+                      className="px-1.5 py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] text-[10px] text-[#cbd5e1]"
                       title="Flip landing side"
                     >
                       Flip
@@ -5340,7 +5340,7 @@ const GeometryInspector: React.FC<{
                   <select
                     value={entity.contentType || activeStyle?.contentType || 'mtext'}
                     onChange={(e) => onChange({ ...entity, contentType: e.target.value as NonNullable<LeaderEntity['contentType']> })}
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                   >
                     <option value="mtext">MText</option>
                     <option value="block">Tag Bubble / Block</option>
@@ -5353,7 +5353,7 @@ const GeometryInspector: React.FC<{
                       <select
                         value={entity.tagShape || activeStyle?.tagShape || 'circle'}
                         onChange={(e) => onChange({ ...entity, tagShape: e.target.value as LeaderTagShape })}
-                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                       >
                         <option value="circle">Circle</option>
                         <option value="hexagon">Hexagon</option>
@@ -5390,7 +5390,7 @@ const GeometryInspector: React.FC<{
                         <select
                           value={entity.blockName || ''}
                           onChange={(e) => onChange({ ...entity, blockName: e.target.value || undefined })}
-                          className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                         >
                           <option value="">-- Select --</option>
                           {blockList.map((bn) => (
@@ -5409,7 +5409,7 @@ const GeometryInspector: React.FC<{
                       <select
                         value={entity.textAttachment || activeStyle?.textAttachment || 'middle'}
                         onChange={(e) => onChange({ ...entity, textAttachment: e.target.value as LeaderAttachmentMode })}
-                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                       >
                         <option value="top">Top Line</option>
                         <option value="middle">Middle</option>
@@ -5422,7 +5422,7 @@ const GeometryInspector: React.FC<{
                       <select
                         value={entity.textAlign || activeStyle?.textAlign || 'auto'}
                         onChange={(e) => onChange({ ...entity, textAlign: e.target.value as NonNullable<LeaderEntity['textAlign']> })}
-                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                       >
                         <option value="auto">Auto</option>
                         <option value="left">Left</option>
@@ -5437,7 +5437,7 @@ const GeometryInspector: React.FC<{
                           const fs = e.target.value as LeaderFrameStyle;
                           onChange({ ...entity, frameStyle: fs, boxed: fs !== 'none' });
                         }}
-                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                       >
                         <option value="none">None</option>
                         <option value="rect">Rectangle</option>
@@ -5478,7 +5478,7 @@ const GeometryInspector: React.FC<{
                               className={`px-1.5 py-0.5 rounded text-[10px] border ${item.cls} ${
                                 activeFmt
                                   ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                                  : 'border-[#343b48] text-[#94a3b8] hover:text-white'
+                                  : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                               }`}
                             >
                               {item.label}
@@ -5491,7 +5491,7 @@ const GeometryInspector: React.FC<{
                       <select
                         value={String(entity.textRotation ?? activeStyle?.textRotation ?? 0)}
                         onChange={(e) => onChange({ ...entity, textRotation: Number(e.target.value) || 0 })}
-                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white font-mono-cad"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white font-mono-cad"
                       >
                         {LEADER_TEXT_ROTATION_PRESETS.map((deg) => (
                           <option key={deg} value={String(deg)}>
@@ -5506,7 +5506,7 @@ const GeometryInspector: React.FC<{
                         value={entity.textPrefix ?? activeStyle?.textPrefix ?? ''}
                         placeholder="e.g. NOTE: "
                         onChange={(e) => onChange({ ...entity, textPrefix: e.target.value })}
-                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white text-[11px]"
                       />
                     </PropRow>
                     <PropRow label="Suffix">
@@ -5515,7 +5515,7 @@ const GeometryInspector: React.FC<{
                         value={entity.textSuffix ?? activeStyle?.textSuffix ?? ''}
                         placeholder="e.g.  (TYP.)"
                         onChange={(e) => onChange({ ...entity, textSuffix: e.target.value })}
-                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white text-[11px]"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white text-[11px]"
                       />
                     </PropRow>
                     <PropRow label="Affix Mode">
@@ -5524,7 +5524,7 @@ const GeometryInspector: React.FC<{
                         onChange={(e) =>
                           onChange({ ...entity, prefixSuffixMode: e.target.value as LeaderPrefixSuffixMode })
                         }
-                        className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                       >
                         <option value="callout">Whole Callout</option>
                         <option value="each_line">Every Line</option>
@@ -5550,7 +5550,7 @@ const GeometryInspector: React.FC<{
                         });
                       }
                     }}
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                   >
                     {LEADER_ANGLE_PRESETS.map((ang) => (
                       <option key={ang === null ? 'free' : ang} value={ang === null ? 'free' : String(ang)}>
@@ -5599,7 +5599,7 @@ const GeometryInspector: React.FC<{
                       type="button"
                       onClick={() => onChange({ ...entity, leaderColor: undefined })}
                       className={`px-1 py-0.5 rounded text-[9.5px] border ${
-                        !entity.leaderColor ? 'border-[#38bdf8] text-white' : 'border-[#343b48] text-[#94a3b8]'
+                        !entity.leaderColor ? 'border-[#38bdf8] text-white' : 'border-[#1b3456] text-[#94a3b8]'
                       }`}
                     >
                       ByLayer
@@ -5618,7 +5618,7 @@ const GeometryInspector: React.FC<{
                       type="button"
                       onClick={() => onChange({ ...entity, textColor: undefined })}
                       className={`px-1 py-0.5 rounded text-[9.5px] border ${
-                        !entity.textColor ? 'border-[#38bdf8] text-white' : 'border-[#343b48] text-[#94a3b8]'
+                        !entity.textColor ? 'border-[#38bdf8] text-white' : 'border-[#1b3456] text-[#94a3b8]'
                       }`}
                     >
                       ByLayer
@@ -5643,7 +5643,7 @@ const GeometryInspector: React.FC<{
                         <button
                           type="button"
                           onClick={() => onRunCommand('ADD_LEADER')}
-                          className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[9.5px]"
+                          className="px-1.5 py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[9.5px]"
                         >
                           Pick +Add
                         </button>
@@ -5664,7 +5664,7 @@ const GeometryInspector: React.FC<{
                           const basePt = entity.points[0] || { x: 0, y: 0 };
                           onChange(addBranchToLeader(entity, { x: basePt.x - 400, y: basePt.y - 400 }));
                         }}
-                        className="px-1.5 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[9.5px]"
+                        className="px-1.5 py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[9.5px]"
                       >
                         +Branch
                       </button>
@@ -5684,7 +5684,7 @@ const GeometryInspector: React.FC<{
                   <button
                     type="button"
                     onClick={() => onOpenSystemModal('mleaderstyle')}
-                    className="w-full py-1 px-2 rounded bg-[#232b38] hover:bg-[#313d4f] text-[#7dd3fc] text-[10.5px]"
+                    className="w-full py-1 px-2 rounded bg-[#0e2036] hover:bg-[#132844] text-[#7dd3fc] text-[10.5px]"
                   >
                     Multileader Styles (MLEADERSTYLE)...
                   </button>
@@ -5801,7 +5801,7 @@ const GeometryInspector: React.FC<{
                       definitionLines: undefined,
                     })
                   }
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 >
                   {HATCH_CATEGORIES.filter((c) => c !== 'All').map((cat) => (
                     <optgroup key={cat} label={cat}>
@@ -5822,7 +5822,7 @@ const GeometryInspector: React.FC<{
                       onChange={(e) =>
                         onChange({ ...entity, gradientType: e.target.value as any })
                       }
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                      className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                     >
                       {GRADIENT_PRESET_CATALOG.map((gp) => (
                         <option key={gp.id} value={gp.id}>
@@ -5885,7 +5885,7 @@ const GeometryInspector: React.FC<{
                 <select
                   value={entity.hatchStyle ?? 0}
                   onChange={(e) => onChange({ ...entity, hatchStyle: Number(e.target.value) })}
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 >
                   <option value={0}>0: Normal</option>
                   <option value={1}>1: Outer Only</option>
@@ -5904,7 +5904,7 @@ const GeometryInspector: React.FC<{
                     <button
                       type="button"
                       onClick={() => onChange({ ...entity, backgroundColor: undefined })}
-                      className="px-1.5 py-0.5 rounded bg-[#232b38] text-[10px] text-[#94a3b8]"
+                      className="px-1.5 py-0.5 rounded bg-[#0e2036] text-[10px] text-[#94a3b8]"
                     >
                       Clear
                     </button>
@@ -6012,7 +6012,7 @@ const GeometryInspector: React.FC<{
                   <button
                     type="button"
                     onClick={() => onOpenSystemModal('bedit', { blockName: entity.blockName })}
-                    className="py-1 px-2 rounded bg-[#232b38] hover:bg-[#313d4f] text-[#cbd5e1] text-[10.5px]"
+                    className="py-1 px-2 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] text-[10.5px]"
                   >
                     Block Editor...
                   </button>
@@ -6119,7 +6119,7 @@ const GeometryInspector: React.FC<{
         return (
           <div className="space-y-2 pt-0.5">
             {/* Live Preview & Actions */}
-            <div className="flex items-center justify-between gap-1.5 px-2 py-1 rounded bg-[#141820] border border-[#2f3643]">
+            <div className="flex items-center justify-between gap-1.5 px-2 py-1 rounded bg-[#081323] border border-[#1b3456]">
               <div className="min-w-0">
                 <div className="text-[9px] uppercase tracking-wider text-[#64748b]">
                   {entity.subtype} Dimension
@@ -6133,7 +6133,7 @@ const GeometryInspector: React.FC<{
                   type="button"
                   onClick={resetOverrides}
                   title="Clear all per-dimension overrides and inherit from Style"
-                  className="px-1.5 py-0.5 rounded bg-[#2a313e] hover:bg-[#ef4444]/80 hover:text-white text-[10px] text-[#fde68a] shrink-0 transition-colors"
+                  className="px-1.5 py-0.5 rounded bg-[#132844] hover:bg-[#ef4444]/80 hover:text-white text-[10px] text-[#fde68a] shrink-0 transition-colors"
                 >
                   Reset
                 </button>
@@ -6141,7 +6141,7 @@ const GeometryInspector: React.FC<{
             </div>
 
             {/* Dimension Style & Orientation */}
-            <div className="space-y-1.5 pt-1 border-t border-[#2c3340]">
+            <div className="space-y-1.5 pt-1 border-t border-[#1b3456]">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold text-[#94a3b8]">STYLE &amp; ORIENTATION</span>
                 {onOpenDimStyle && (
@@ -6158,7 +6158,7 @@ const GeometryInspector: React.FC<{
                 <select
                   value={entity.styleId}
                   onChange={(e) => patchDim({ styleId: e.target.value })}
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 >
                   {dimStyles.map((ds) => (
                     <option key={ds.id} value={ds.id}>
@@ -6176,7 +6176,7 @@ const GeometryInspector: React.FC<{
                         linearAxis: e.target.value as 'auto' | 'horizontal' | 'vertical',
                       })
                     }
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                   >
                     <option value="auto">Auto (By Text Pos)</option>
                     <option value="horizontal">Horizontal (ΔX)</option>
@@ -6191,7 +6191,7 @@ const GeometryInspector: React.FC<{
                     onChange={(e) =>
                       patchDim({ ordinateAxis: e.target.value as 'X' | 'Y' })
                     }
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                   >
                     <option value="X">X Datum</option>
                     <option value="Y">Y Datum</option>
@@ -6203,7 +6203,7 @@ const GeometryInspector: React.FC<{
                   <button
                     type="button"
                     onClick={() => patchDim({ p1: entity.p2, p2: entity.p1 })}
-                    className="w-full py-0.5 px-2 rounded bg-[#232934] hover:bg-[#313948] border border-[#3a4354] text-[#e2e8f0] text-[10px] font-medium"
+                    className="w-full py-0.5 px-2 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[#e2e8f0] text-[10px] font-medium"
                   >
                     Swap Origin Points (P1 ↔ P2)
                   </button>
@@ -6212,7 +6212,7 @@ const GeometryInspector: React.FC<{
             </div>
 
             {/* Text & Primary Units */}
-            <div className="space-y-1.5 pt-1.5 border-t border-[#2c3340]">
+            <div className="space-y-1.5 pt-1.5 border-t border-[#1b3456]">
               <div className="text-[10px] font-semibold text-[#94a3b8]">TEXT &amp; UNITS</div>
               <PropRow label="Override">
                 <div className="flex items-center gap-1">
@@ -6221,14 +6221,14 @@ const GeometryInspector: React.FC<{
                     placeholder="Auto (use <> for value)"
                     value={entity.overrideText || ''}
                     onChange={(e) => patchDim({ overrideText: e.target.value })}
-                    className="w-full min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white placeholder-[#64748b]"
+                    className="w-full min-w-0 bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white placeholder-[#64748b]"
                   />
                   {entity.overrideText && (
                     <button
                       type="button"
                       onClick={() => patchDim({ overrideText: '' })}
                       title="Reset to automatic value"
-                      className="px-1.5 py-0.5 rounded bg-[#2a313e] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px] text-[#cbd5e1] shrink-0"
+                      className="px-1.5 py-0.5 rounded bg-[#132844] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px] text-[#cbd5e1] shrink-0"
                     >
                       Auto
                     </button>
@@ -6242,14 +6242,14 @@ const GeometryInspector: React.FC<{
                     placeholder="Prefix (Ø, TYP)"
                     value={entity.textPrefix || ''}
                     onChange={(e) => patchDim({ textPrefix: e.target.value })}
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white placeholder-[#64748b]"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white placeholder-[#64748b]"
                   />
                   <input
                     type="text"
                     placeholder="Suffix (mm, MAX)"
                     value={entity.textSuffix || ''}
                     onChange={(e) => patchDim({ textSuffix: e.target.value })}
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white placeholder-[#64748b]"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white placeholder-[#64748b]"
                   />
                 </div>
               </PropRow>
@@ -6264,7 +6264,7 @@ const GeometryInspector: React.FC<{
                           : (e.target.value as LinearUnitFormat),
                     })
                   }
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 >
                   <option value="__INHERIT__">Style ({baseStyle?.unitFormat || 'Decimal'})</option>
                   <option value="Decimal">Decimal</option>
@@ -6284,7 +6284,7 @@ const GeometryInspector: React.FC<{
                           e.target.value === '__INHERIT__' ? undefined : Number(e.target.value),
                       })
                     }
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-white tabular-nums"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1 py-0.5 text-white tabular-nums"
                   >
                     <option value="__INHERIT__">Style ({baseStyle?.precision ?? 2})</option>
                     {[0, 1, 2, 3, 4, 5, 6].map((p) => (
@@ -6303,7 +6303,7 @@ const GeometryInspector: React.FC<{
                             : (e.target.value as '.' | ','),
                       })
                     }
-                    className="w-full bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-white"
+                    className="w-full bg-[#071120] border border-[#1b3456] rounded px-1 py-0.5 text-white"
                   >
                     <option value="__INHERIT__">Sep ({baseStyle?.decimalSeparator || '.'})</option>
                     <option value=".">Dot (.)</option>
@@ -6355,7 +6355,7 @@ const GeometryInspector: React.FC<{
                         e.target.value === '__INHERIT__' ? undefined : e.target.value === 'on',
                     })
                   }
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 >
                   <option value="__INHERIT__">
                     Style ({baseStyle?.alternateUnits ? 'On' : 'Off'})
@@ -6367,7 +6367,7 @@ const GeometryInspector: React.FC<{
             </div>
 
             {/* Text Appearance */}
-            <div className="space-y-1.5 pt-1.5 border-t border-[#2c3340]">
+            <div className="space-y-1.5 pt-1.5 border-t border-[#1b3456]">
               <div className="text-[10px] font-semibold text-[#94a3b8]">TEXT APPEARANCE</div>
               <PropRow label="Text Height">
                 <div className="flex items-center gap-1">
@@ -6383,7 +6383,7 @@ const GeometryInspector: React.FC<{
                       type="button"
                       onClick={() => patchDim({ textHeight: undefined })}
                       title="Inherit from DimStyle"
-                      className="px-1.5 py-0.5 rounded bg-[#2a313e] text-[10px] text-[#94a3b8] hover:text-white shrink-0"
+                      className="px-1.5 py-0.5 rounded bg-[#132844] text-[10px] text-[#94a3b8] hover:text-white shrink-0"
                     >
                       Sty
                     </button>
@@ -6405,7 +6405,7 @@ const GeometryInspector: React.FC<{
                     <button
                       type="button"
                       onClick={() => patchDim({ textColor: undefined })}
-                      className="px-1.5 py-0.5 rounded bg-[#2a313e] text-[10px] text-[#94a3b8] hover:text-white"
+                      className="px-1.5 py-0.5 rounded bg-[#132844] text-[10px] text-[#94a3b8] hover:text-white"
                     >
                       Auto
                     </button>
@@ -6420,7 +6420,7 @@ const GeometryInspector: React.FC<{
                       textPlacement: e.target.value as 'above' | 'centered' | 'below',
                     })
                   }
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 >
                   <option value="centered">Centered (Break Line)</option>
                   <option value="above">Above Dimension Line</option>
@@ -6436,7 +6436,7 @@ const GeometryInspector: React.FC<{
                         textRotation: e.target.value as 'aligned' | 'horizontal' | 'custom',
                       })
                     }
-                    className="flex-1 min-w-0 bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-white"
+                    className="flex-1 min-w-0 bg-[#071120] border border-[#1b3456] rounded px-1 py-0.5 text-white"
                   >
                     <option value="aligned">Aligned w/ Line</option>
                     <option value="horizontal">Always Horizontal</option>
@@ -6476,7 +6476,7 @@ const GeometryInspector: React.FC<{
             </div>
 
             {/* Lines & Arrows */}
-            <div className="space-y-1.5 pt-1.5 border-t border-[#2c3340]">
+            <div className="space-y-1.5 pt-1.5 border-t border-[#1b3456]">
               <div className="text-[10px] font-semibold text-[#94a3b8]">LINES &amp; ARROWS</div>
               <PropRow label="Arrow 1">
                 <ArrowStylePicker
@@ -6551,7 +6551,7 @@ const GeometryInspector: React.FC<{
                 <select
                   value={eff.fitMode}
                   onChange={(e) => patchDim({ fitMode: e.target.value as DimensionFitMode })}
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 >
                   <option value="best">Best Fit</option>
                   <option value="arrows">Arrows Outside First</option>
@@ -6566,7 +6566,7 @@ const GeometryInspector: React.FC<{
                     <select
                       value={eff.centerMarkMode}
                       onChange={(e) => patchDim({ centerMarkMode: e.target.value as DimensionCenterMarkMode })}
-                      className="w-full bg-[#13161c] border border-[#343b48] rounded px-1 py-0.5 text-white"
+                      className="w-full bg-[#071120] border border-[#1b3456] rounded px-1 py-0.5 text-white"
                     >
                       <option value="mark">Mark</option>
                       <option value="line">Centerline</option>
@@ -6595,7 +6595,7 @@ const GeometryInspector: React.FC<{
                     <button
                       type="button"
                       onClick={() => patchDim({ dimLineColor: undefined })}
-                      className="px-1.5 py-0.5 rounded bg-[#2a313e] text-[10px] text-[#94a3b8] hover:text-white"
+                      className="px-1.5 py-0.5 rounded bg-[#132844] text-[10px] text-[#94a3b8] hover:text-white"
                     >
                       Auto
                     </button>
@@ -6617,7 +6617,7 @@ const GeometryInspector: React.FC<{
                     <button
                       type="button"
                       onClick={() => patchDim({ extLineColor: undefined })}
-                      className="px-1.5 py-0.5 rounded bg-[#2a313e] text-[10px] text-[#94a3b8] hover:text-white"
+                      className="px-1.5 py-0.5 rounded bg-[#132844] text-[10px] text-[#94a3b8] hover:text-white"
                     >
                       Auto
                     </button>
@@ -6712,7 +6712,7 @@ const GeometryInspector: React.FC<{
             </div>
 
             {/* Tolerances */}
-            <div className="space-y-1.5 pt-1.5 border-t border-[#2c3340]">
+            <div className="space-y-1.5 pt-1.5 border-t border-[#1b3456]">
               <div className="text-[10px] font-semibold text-[#94a3b8]">TOLERANCES</div>
               <PropRow label="Tolerance">
                 <select
@@ -6720,7 +6720,7 @@ const GeometryInspector: React.FC<{
                   onChange={(e) =>
                     patchDim({ toleranceMode: e.target.value as DimensionToleranceMode })
                   }
-                  className="w-full bg-[#13161c] border border-[#343b48] rounded px-1.5 py-0.5 text-white"
+                  className="w-full bg-[#071120] border border-[#1b3456] rounded px-1.5 py-0.5 text-white"
                 >
                   <option value="none">None</option>
                   <option value="symmetrical">Symmetrical (±)</option>
@@ -6749,7 +6749,7 @@ const GeometryInspector: React.FC<{
             </div>
 
             {/* Exact Geometry Coordinates */}
-            <div className="space-y-1.5 pt-1.5 border-t border-[#2c3340]">
+            <div className="space-y-1.5 pt-1.5 border-t border-[#1b3456]">
               <div className="text-[10px] font-semibold text-[#94a3b8]">ANCHOR COORDINATES</div>
               <PropRow label="P1 X / Y">
                 <div className="grid grid-cols-2 gap-1">
@@ -6814,7 +6814,7 @@ const GeometryInspector: React.FC<{
         );
       })()}
 
-      <div className="pt-1.5 mt-1 border-t border-[#2f3643] space-y-1 text-[11px]">
+      <div className="pt-1.5 mt-1 border-t border-[#1b3456] space-y-1 text-[11px]">
         {summary.length !== undefined && (
           <div className="flex justify-between text-[#94a3b8] gap-2">
             <span>Length / Perim.</span>

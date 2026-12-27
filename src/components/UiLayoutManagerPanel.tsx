@@ -78,7 +78,7 @@ const ToggleSwitch: React.FC<{
     role="switch"
     aria-checked={checked}
     onClick={() => onChange(!checked)}
-    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-[#181c24] hover:bg-[#202631] border border-[#2c3442] text-left transition-colors"
+    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-[#0a1728] hover:bg-[#0e2036] border border-[#1b3456] text-left transition-colors"
   >
     <div className="min-w-0">
       <div className="text-[11px] font-medium text-[#e2e8f0] truncate">{label}</div>
@@ -86,7 +86,7 @@ const ToggleSwitch: React.FC<{
     </div>
     <span
       className={`w-8 h-4 rounded-full p-0.5 flex items-center shrink-0 transition-colors ${
-        checked ? 'bg-[#38bdf8] justify-end' : 'bg-[#333c4d] justify-start'
+        checked ? 'bg-[#38bdf8] justify-end' : 'bg-[#132844] justify-start'
       }`}
     >
       <span className="w-3 h-3 rounded-full bg-white shadow-xs" />
@@ -221,7 +221,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
           className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold border transition-colors ${
             uiArch.lockUi
               ? 'bg-[#f59e0b]/20 border-[#f59e0b]/60 text-[#fbbf24]'
-              : 'bg-[#1a1f28] border-[#353d4b] text-[#cbd5e1] hover:text-white'
+              : 'bg-[#0a1728] border-[#1b3456] text-[#cbd5e1] hover:text-white'
           }`}
         >
           {uiArch.lockUi ? <Lock size={12} /> : <Unlock size={12} />}
@@ -234,7 +234,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
             <button
               type="button"
               onClick={showAllUi}
-              className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#1d2533] hover:bg-[#273347] border border-[#38bdf8]/40 text-[#7dd3fc] text-[11px] font-medium"
+              className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#38bdf8]/40 text-[#7dd3fc] text-[11px] font-medium"
             >
               <Eye size={12} />
               <span>Show All</span>
@@ -242,7 +242,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
             <button
               type="button"
               onClick={applyMinimalFocus}
-              className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#1d222c] hover:bg-[#2a313f] border border-[#374050] text-[#cbd5e1] text-[11px] font-medium"
+              className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[#cbd5e1] text-[11px] font-medium"
             >
               <Minimize2 size={12} />
               <span>Minimal Focus</span>
@@ -250,7 +250,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
             <button
               type="button"
               onClick={onResetLayout}
-              className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#1d222c] hover:bg-[#2a313f] border border-[#374050] text-[#cbd5e1] text-[11px] font-medium"
+              className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[#cbd5e1] text-[11px] font-medium"
             >
               <RotateCcw size={12} />
               <span>Reset Layout</span>
@@ -268,7 +268,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
     >
       <div className="flex flex-col gap-3">
         {/* Section Tabs */}
-        <div className="flex items-center gap-1 border-b border-[#2e3543] pb-1">
+        <div className="flex items-center gap-1 border-b border-[#1b3456] pb-1">
           {(
             [
               { id: 'elements', label: 'Elements (On/Off)' },
@@ -283,8 +283,8 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
               onClick={() => setActiveTab(t.id)}
               className={`px-3 py-1.5 rounded-t text-[11.5px] font-semibold border-b-2 transition-colors ${
                 activeTab === t.id
-                  ? 'bg-[#232935] text-[#38bdf8] border-[#38bdf8]'
-                  : 'text-[#94a3b8] border-transparent hover:text-white hover:bg-[#1e232d]'
+                  ? 'bg-[#0e2036] text-[#38bdf8] border-[#38bdf8]'
+                  : 'text-[#94a3b8] border-transparent hover:text-white hover:bg-[#0a1728]'
               }`}
             >
               {t.label}
@@ -383,7 +383,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
             </div>
 
             {/* Command Line Docking & Expand/Collapse */}
-            <div className="rounded border border-[#2f3746] bg-[#161a22] p-2.5 space-y-2">
+            <div className="rounded border border-[#1b3456] bg-[#081323] p-2.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[11px] font-semibold text-[#e2e8f0]">Command Line Docking & History</div>
                 <div className="flex items-center gap-1">
@@ -401,7 +401,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
                       className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-medium border ${
                         uiArch.commandLineDock === d.id
                           ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
-                          : 'bg-[#1f2530] border-[#323a49] text-[#94a3b8] hover:text-white'
+                          : 'bg-[#0e2036] border-[#1b3456] text-[#94a3b8] hover:text-white'
                       }`}
                     >
                       {d.icon}
@@ -416,7 +416,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
                     className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-medium border ${
                       uiArch.commandLineExpanded
                         ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
-                        : 'bg-[#1f2530] border-[#323a49] text-[#94a3b8] hover:text-white'
+                        : 'bg-[#0e2036] border-[#1b3456] text-[#94a3b8] hover:text-white'
                     }`}
                   >
                     {uiArch.commandLineExpanded ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
@@ -472,28 +472,28 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setAllToolbars({ visible: true })}
-                  className="px-2 py-0.5 rounded bg-[#1f2530] hover:bg-[#2c3442] border border-[#343c4b] text-[10.5px] text-[#cbd5e1]"
+                  className="px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#1b3456] text-[10.5px] text-[#cbd5e1]"
                 >
                   Show All
                 </button>
                 <button
                   type="button"
                   onClick={() => setAllToolbars({ visible: false })}
-                  className="px-2 py-0.5 rounded bg-[#1f2530] hover:bg-[#2c3442] border border-[#343c4b] text-[10.5px] text-[#cbd5e1]"
+                  className="px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#1b3456] text-[10.5px] text-[#cbd5e1]"
                 >
                   Hide All
                 </button>
                 <button
                   type="button"
                   onClick={() => setAllToolbars({ collapsed: false })}
-                  className="px-2 py-0.5 rounded bg-[#1f2530] hover:bg-[#2c3442] border border-[#343c4b] text-[10.5px] text-[#cbd5e1]"
+                  className="px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#1b3456] text-[10.5px] text-[#cbd5e1]"
                 >
                   Expand All
                 </button>
                 <button
                   type="button"
                   onClick={() => setAllToolbars({ collapsed: true })}
-                  className="px-2 py-0.5 rounded bg-[#1f2530] hover:bg-[#2c3442] border border-[#343c4b] text-[10.5px] text-[#cbd5e1]"
+                  className="px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#1b3456] text-[10.5px] text-[#cbd5e1]"
                 >
                   Collapse All
                 </button>
@@ -525,7 +525,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
                       setDragTbId(null);
                     }}
                     onDragEnd={() => setDragTbId(null)}
-                    className={`flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#181c24] border border-[#2c3442] ${
+                    className={`flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#0a1728] border border-[#1b3456] ${
                       dragTbId === tbId ? 'opacity-50' : ''
                     }`}
                   >
@@ -546,7 +546,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
                         className={`p-1 rounded border ${
                           cfg.visible
                             ? 'bg-[#38bdf8]/20 border-[#38bdf8]/60 text-[#38bdf8]'
-                            : 'bg-[#12161c] border-[#2e3543] text-[#64748b]'
+                            : 'bg-[#071120] border-[#1b3456] text-[#64748b]'
                         }`}
                       >
                         {cfg.visible ? <Eye size={11} /> : <EyeOff size={11} />}
@@ -567,8 +567,8 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
                         }
                         className={`px-1.5 py-0.5 rounded text-[10px] border ${
                           cfg.collapsed
-                            ? 'bg-[#1f2530] border-[#323a49] text-[#94a3b8]'
-                            : 'bg-[#1e2d3b] border-[#38bdf8]/50 text-[#7dd3fc]'
+                            ? 'bg-[#0e2036] border-[#1b3456] text-[#94a3b8]'
+                            : 'bg-[#0e2036] border-[#38bdf8]/50 text-[#7dd3fc]'
                         }`}
                       >
                         {cfg.collapsed ? 'Collapsed' : 'Expanded'}
@@ -588,7 +588,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
                           className={`px-1.5 py-0.5 rounded text-[10px] uppercase border ${
                             cfg.dock === side
                               ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8] font-semibold'
-                              : 'bg-[#141820] border-[#2b3240] text-[#7c8aa0] hover:text-white'
+                              : 'bg-[#081323] border-[#1b3456] text-[#7c8aa0] hover:text-white'
                           }`}
                         >
                           {side === 'floating' ? 'F' : side[0]}
@@ -626,7 +626,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
         {/* TAB 3: PALETTE & TABS */}
         {activeTab === 'palette' && (
           <div className="space-y-3">
-            <div className="rounded border border-[#2f3746] bg-[#161a22] p-2.5 space-y-2.5">
+            <div className="rounded border border-[#1b3456] bg-[#081323] p-2.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[11px] font-semibold text-[#e2e8f0]">Side Palette Dock & State</div>
                 <div className="flex items-center gap-1">
@@ -638,7 +638,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
                     className={`px-2 py-0.5 rounded text-[10.5px] border ${
                       panelDockConfig.visible
                         ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
-                        : 'bg-[#1f2530] border-[#323a49] text-[#94a3b8]'
+                        : 'bg-[#0e2036] border-[#1b3456] text-[#94a3b8]'
                     }`}
                   >
                     {panelDockConfig.visible ? 'Visible' : 'Hidden'}
@@ -648,7 +648,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
                     onClick={() =>
                       onChangePanelDockConfig((p) => ({ ...p, visible: true, collapsed: !p.collapsed }))
                     }
-                    className="px-2 py-0.5 rounded text-[10.5px] bg-[#1f2530] border border-[#323a49] text-[#cbd5e1] hover:text-white"
+                    className="px-2 py-0.5 rounded text-[10.5px] bg-[#0e2036] border border-[#1b3456] text-[#cbd5e1] hover:text-white"
                   >
                     {panelDockConfig.collapsed ? 'Expand' : 'Collapse'}
                   </button>
@@ -662,7 +662,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
                       className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] capitalize border ${
                         panelDockConfig.dock === d
                           ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
-                          : 'bg-[#141820] border-[#2b3240] text-[#94a3b8] hover:text-white'
+                          : 'bg-[#081323] border-[#1b3456] text-[#94a3b8] hover:text-white'
                       }`}
                     >
                       {d === 'left' ? <PanelLeft size={11} /> : d === 'right' ? <PanelRight size={11} /> : <Maximize2 size={10} />}
@@ -731,7 +731,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
                       setDragPanelTab(null);
                     }}
                     onDragEnd={() => setDragPanelTab(null)}
-                    className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#181c24] border border-[#2c3442] ${
+                    className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#0a1728] border border-[#1b3456] ${
                       dragPanelTab === tab ? 'opacity-50' : ''
                     }`}
                   >
@@ -752,7 +752,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
                         className={`p-1 rounded border ${
                           !isHidden
                             ? 'bg-[#38bdf8]/20 border-[#38bdf8]/60 text-[#38bdf8]'
-                            : 'bg-[#12161c] border-[#2e3543] text-[#64748b]'
+                            : 'bg-[#071120] border-[#1b3456] text-[#64748b]'
                         }`}
                       >
                         {!isHidden ? <Eye size={11} /> : <EyeOff size={11} />}
@@ -775,7 +775,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
                         className={`px-2 py-0.5 rounded text-[10px] border ${
                           isActive
                             ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8] font-semibold'
-                            : 'bg-[#141820] border-[#2b3240] text-[#94a3b8] hover:text-white'
+                            : 'bg-[#081323] border-[#1b3456] text-[#94a3b8] hover:text-white'
                         }`}
                       >
                         {isActive ? 'Active' : 'Open'}
@@ -899,7 +899,7 @@ export const UiLayoutManagerPanel: React.FC<UiLayoutManagerPanelProps> = ({
             ).map((row) => (
               <div
                 key={row.label}
-                className="flex items-center gap-3 px-2.5 py-2 rounded bg-[#181c24] border border-[#2c3442]"
+                className="flex items-center gap-3 px-2.5 py-2 rounded bg-[#0a1728] border border-[#1b3456]"
               >
                 <span className="text-[11px] text-[#e2e8f0] w-44 shrink-0">{row.label}</span>
                 <input

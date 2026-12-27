@@ -2133,6 +2133,17 @@ export function mapDwgDatabaseToDocument(
           isModel: false,
           paperSize,
           orientation,
+          showTitleBlock: false,
+          pageSetup: {
+            paperSize,
+            orientation,
+            plotArea: 'layout',
+            scaleMode: 'fit',
+            customScale: 1,
+            colorMode: 'color',
+            useLineweights: true,
+            margins: { left: 20, top: 10, right: 10, bottom: 10 },
+          },
           titleBlock: {
             ...(doc.layouts[1]?.titleBlock || doc.layouts[0].titleBlock),
             drawingTitle: lDef.layoutName!.trim(),
@@ -2145,16 +2156,15 @@ export function mapDwgDatabaseToDocument(
                     id: createId('vp'),
                     name: 'Viewport 1',
                     x: 20,
-                    y: 20,
-                    width: 380,
-                    height: 225,
+                    y: 10,
+                    width: 390,
+                    height: 277,
                     modelCenter: modelCenterFallback,
-                    modelScale: Math.min(360 / Math.max(10, (modelBBox?.maxX || 1000) - (modelBBox?.minX || 0)), 200 / modelHeightFallback),
+                    modelScale: Math.min((390 * 0.85) / Math.max(10, (modelBBox?.maxX || 1000) - (modelBBox?.minX || 0)), (277 * 0.85) / modelHeightFallback),
                     showBorder: true,
                   },
                 ],
           paperEntities: mappedEntities,
-          showTitleBlock: mappedEntities.length === 0,
         });
       }
     }

@@ -386,7 +386,7 @@ test('Workspace Manager enforces Drafting & Annotation, CAD Classic, 3D Modeling
   assert.ok(hasCadToolIcon('CUI'));
 
   const topChromeSrc = readSrc('src/components/TopChrome.tsx');
-  assert.match(topChromeSrc, /data-workspace-switcher="qat"/);
+  assert.doesNotMatch(topChromeSrc, /data-workspace-switcher="qat"/);
   assert.match(topChromeSrc, /Save Current As\.\.\./);
   assert.match(topChromeSrc, /Workspace Settings\.\.\./);
   assert.match(topChromeSrc, /Customize\.\.\./);

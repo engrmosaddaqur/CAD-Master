@@ -99,6 +99,8 @@ interface StudioMenuBarProps {
   onResetLayout: () => void;
   onOpenDimensions?: () => void;
   onOpenLayouts?: () => void;
+  onFitFloatingToScreen?: () => void;
+  onArrangeFloatingWindows?: () => void;
   onOpenShortcuts?: () => void;
   onOpenImportExport?: (mode: 'import' | 'export') => void;
   onOpenRecovery?: () => void;
@@ -167,6 +169,8 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
   onResetLayout,
   onOpenDimensions,
   onOpenLayouts,
+  onFitFloatingToScreen,
+  onArrangeFloatingWindows,
   onOpenShortcuts,
   onOpenImportExport,
   onOpenRecovery,
@@ -702,6 +706,37 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
           label: 'Workspace',
           icon: <CmSheetIcon size={14} />,
           children: buildWorkspaceChildren(),
+        },
+        { id: 'sep-w-mon', separator: true },
+        ...(onFitFloatingToScreen
+          ? [
+              {
+                id: 'w-fit-floating',
+                label: 'Fit Floating Windows to Screen',
+                onClick: onFitFloatingToScreen,
+              },
+            ]
+          : []),
+        ...(onArrangeFloatingWindows
+          ? [
+              {
+                id: 'w-arrange-floating',
+                label: 'Arrange Floating Windows',
+                onClick: onArrangeFloatingWindows,
+              },
+            ]
+          : []),
+        {
+          id: 'w-fullscreen',
+          label: 'Toggle Fullscreen',
+          onClick: () => {
+            if (typeof document === 'undefined') return;
+            if (document.fullscreenElement) {
+              void document.exitFullscreen?.().catch(() => {});
+            } else {
+              void document.documentElement?.requestFullscreen?.().catch(() => {});
+            }
+          },
         },
       ],
     },

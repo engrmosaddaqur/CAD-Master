@@ -108,13 +108,13 @@ export const PublishModal: React.FC<{
       onClose={onClose}
       bodyClassName="p-3.5 text-xs space-y-3"
     >
-      <div className="space-y-1.5 max-h-64 overflow-y-auto cad-scroll border border-[#252d3a] rounded bg-[#0e1116] p-2">
+      <div className="space-y-1.5 max-h-64 overflow-y-auto cad-scroll border border-[#1b3456] rounded bg-[#071120] p-2">
         {doc.layouts.map((lay) => {
           const checked = selectedLayoutIds.includes(lay.id);
           return (
             <label
               key={lay.id}
-              className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#141922] hover:bg-[#1a212e] cursor-pointer"
+              className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#081323] hover:bg-[#0a1728] cursor-pointer"
             >
               <span className="flex items-center gap-2">
                 <input
@@ -134,13 +134,13 @@ export const PublishModal: React.FC<{
         })}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded bg-[#12161c] border border-[#252d3a] px-2.5 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded bg-[#071120] border border-[#1b3456] px-2.5 py-2">
         <div className="flex items-center gap-2">
           <span className="text-[#94a3b8]">Plot Color:</span>
           <select
             value={colorMode}
             onChange={(e) => setColorMode(e.target.value as 'color' | 'monochrome')}
-            className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-0.5 text-white"
+            className="bg-[#071120] border border-[#1b3456] rounded px-2 py-0.5 text-white"
           >
             <option value="color">Full CAD Color</option>
             <option value="monochrome">Monochrome (Black/White)</option>
@@ -164,7 +164,7 @@ export const PublishModal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]"
+            className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]"
           >
             Cancel
           </button>
@@ -237,7 +237,7 @@ export const ToleranceModal: React.FC<{
         {rows.map((r, idx) => (
           <div
             key={idx}
-            className="grid grid-cols-[1.2fr_auto_1fr_auto_0.7fr_0.7fr_0.7fr_auto] gap-1.5 items-center bg-[#12161d] border border-[#28313f] rounded p-2"
+            className="grid grid-cols-[1.2fr_auto_1fr_auto_0.7fr_0.7fr_0.7fr_auto] gap-1.5 items-center bg-[#071120] border border-[#1b3456] rounded p-2"
           >
             <select
               value={r.characteristic}
@@ -246,7 +246,7 @@ export const ToleranceModal: React.FC<{
                   prev.map((row, i) => (i === idx ? { ...row, characteristic: e.target.value } : row))
                 )
               }
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-1.5 py-1 text-white"
+              className="bg-[#071120] border border-[#1b3456] rounded px-1.5 py-1 text-white"
             >
               {GDT_SYMBOLS.map((s) => (
                 <option key={s.sym} value={s.sym}>
@@ -275,7 +275,7 @@ export const ToleranceModal: React.FC<{
                   prev.map((row, i) => (i === idx ? { ...row, toleranceValue: e.target.value } : row))
                 )
               }
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+              className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white"
             />
             <select
               value={r.materialCondition}
@@ -286,7 +286,7 @@ export const ToleranceModal: React.FC<{
                   )
                 )
               }
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-1.5 py-1 text-white"
+              className="bg-[#071120] border border-[#1b3456] rounded px-1.5 py-1 text-white"
             >
               <option value="">RFS</option>
               <option value="M">Ⓜ MMC</option>
@@ -301,7 +301,7 @@ export const ToleranceModal: React.FC<{
                   prev.map((row, i) => (i === idx ? { ...row, datum1: e.target.value.toUpperCase() } : row))
                 )
               }
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-1.5 py-1 font-mono-cad text-center"
+              className="bg-[#071120] border border-[#1b3456] rounded px-1.5 py-1 font-mono-cad text-center"
             />
             <input
               type="text"
@@ -312,7 +312,7 @@ export const ToleranceModal: React.FC<{
                   prev.map((row, i) => (i === idx ? { ...row, datum2: e.target.value.toUpperCase() } : row))
                 )
               }
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-1.5 py-1 font-mono-cad text-center"
+              className="bg-[#071120] border border-[#1b3456] rounded px-1.5 py-1 font-mono-cad text-center"
             />
             <input
               type="text"
@@ -323,7 +323,7 @@ export const ToleranceModal: React.FC<{
                   prev.map((row, i) => (i === idx ? { ...row, datum3: e.target.value.toUpperCase() } : row))
                 )
               }
-              className="bg-[#0e1116] border border-[#333c4d] rounded px-1.5 py-1 font-mono-cad text-center"
+              className="bg-[#071120] border border-[#1b3456] rounded px-1.5 py-1 font-mono-cad text-center"
             />
             {rows.length > 1 ? (
               <button
@@ -357,12 +357,12 @@ export const ToleranceModal: React.FC<{
               },
             ])
           }
-          className="px-2.5 py-1 rounded bg-[#182230] hover:bg-[#223246] border border-[#334155] text-[#7dd3fc] flex items-center gap-1"
+          className="px-2.5 py-1 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[#7dd3fc] flex items-center gap-1"
         >
           <Plus size={12} /> Add Tolerance Tier
         </button>
         <div className="flex gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">
             Cancel
           </button>
           <button
@@ -446,7 +446,7 @@ export const TCountModal: React.FC<{
             type="number"
             value={cfg.start}
             onChange={(e) => setCfg({ ...cfg, start: Number(e.target.value) || 0 })}
-            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
           />
         </label>
         <label className="space-y-1">
@@ -455,7 +455,7 @@ export const TCountModal: React.FC<{
             type="number"
             value={cfg.increment}
             onChange={(e) => setCfg({ ...cfg, increment: Number(e.target.value) || 1 })}
-            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
           />
         </label>
         <label className="space-y-1">
@@ -463,7 +463,7 @@ export const TCountModal: React.FC<{
           <select
             value={cfg.sortBy}
             onChange={(e) => setCfg({ ...cfg, sortBy: e.target.value as TCountModalConfig['sortBy'] })}
-            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
           >
             <option value="y">Top → Bottom (Y Descending)</option>
             <option value="x">Left → Right (X Ascending)</option>
@@ -475,7 +475,7 @@ export const TCountModal: React.FC<{
           <select
             value={cfg.placement}
             onChange={(e) => setCfg({ ...cfg, placement: e.target.value as TCountModalConfig['placement'] })}
-            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
           >
             <option value="prefix">Prefix Before Text</option>
             <option value="suffix">Suffix After Text</option>
@@ -489,14 +489,14 @@ export const TCountModal: React.FC<{
             value={cfg.separator}
             placeholder="e.g. .  or  - "
             onChange={(e) => setCfg({ ...cfg, separator: e.target.value })}
-            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1"
           />
         </label>
       </div>
       <div className="flex items-center justify-between pt-1">
         <span className="text-[#94a3b8]">Target labels: {textCount}</span>
         <div className="flex gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">
             Cancel
           </button>
           <button
@@ -553,7 +553,7 @@ export const PeditModal: React.FC<{
           step="5"
           value={widthVal}
           onChange={(e) => setWidthVal(Math.max(0, Number(e.target.value) || 0))}
-          className="w-24 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+          className="w-24 bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
         />
         <button
           type="button"
@@ -567,34 +567,34 @@ export const PeditModal: React.FC<{
         <button
           type="button"
           onClick={() => runOp({ kind: 'toggle_close' }, poly.closed ? 'Opened polyline.' : 'Closed polyline.')}
-          className="px-3 py-1.5 rounded bg-[#182230] hover:bg-[#223146] border border-[#334155] text-white"
+          className="px-3 py-1.5 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-white"
         >
           {poly.closed ? 'Open Boundary' : 'Close Boundary'}
         </button>
         <button
           type="button"
           onClick={() => runOp({ kind: 'reverse' }, 'Reversed polyline vertex order.')}
-          className="px-3 py-1.5 rounded bg-[#182230] hover:bg-[#223146] border border-[#334155] text-white"
+          className="px-3 py-1.5 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-white"
         >
           Reverse Direction
         </button>
         <button
           type="button"
           onClick={() => runOp({ kind: 'spline_smooth' }, 'Smoothed polyline with curve fit vertices.')}
-          className="px-3 py-1.5 rounded bg-[#182230] hover:bg-[#223146] border border-[#334155] text-[#7dd3fc]"
+          className="px-3 py-1.5 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[#7dd3fc]"
         >
           Spline Curve Fit
         </button>
         <button
           type="button"
           onClick={() => runOp({ kind: 'decurve' }, 'Decurved polyline bulges.')}
-          className="px-3 py-1.5 rounded bg-[#182230] hover:bg-[#223146] border border-[#334155] text-[#cbd5e1]"
+          className="px-3 py-1.5 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[#cbd5e1]"
         >
           Decurve Segments
         </button>
       </div>
       <div className="flex justify-end">
-        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">
           Done
         </button>
       </div>
@@ -631,34 +631,34 @@ export const SplineditModal: React.FC<{
         <button
           type="button"
           onClick={() => runOp({ kind: 'toggle_fit_cv' }, 'Toggled Fit Points / Control Vertices method.')}
-          className="px-3 py-1.5 rounded bg-[#182230] hover:bg-[#223146] border border-[#334155] text-[#7dd3fc] flex items-center justify-center gap-1.5"
+          className="px-3 py-1.5 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[#7dd3fc] flex items-center justify-center gap-1.5"
         >
           <Spline size={12} /> Switch Fit / CV Mode
         </button>
         <button
           type="button"
           onClick={() => runOp({ kind: 'toggle_close' }, spline.closed ? 'Opened spline.' : 'Closed spline.')}
-          className="px-3 py-1.5 rounded bg-[#182230] hover:bg-[#223146] border border-[#334155] text-white"
+          className="px-3 py-1.5 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-white"
         >
           {spline.closed ? 'Open Spline' : 'Close Spline'}
         </button>
         <button
           type="button"
           onClick={() => runOp({ kind: 'reverse' }, 'Reversed spline direction.')}
-          className="px-3 py-1.5 rounded bg-[#182230] hover:bg-[#223146] border border-[#334155] text-white"
+          className="px-3 py-1.5 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-white"
         >
           Reverse Spline
         </button>
         <button
           type="button"
           onClick={() => runOp({ kind: 'refine' }, 'Refined spline by inserting control midpoints.')}
-          className="px-3 py-1.5 rounded bg-[#182230] hover:bg-[#223146] border border-[#334155] text-[#34d399]"
+          className="px-3 py-1.5 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[#34d399]"
         >
           Refine (Insert Midpoints)
         </button>
       </div>
       <div className="flex justify-end">
-        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] text-white">
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] text-white">
           Done
         </button>
       </div>
@@ -712,7 +712,7 @@ export const PolarArrayModal: React.FC<{
             max="360"
             value={count}
             onChange={(e) => setCount(Math.max(2, Number(e.target.value) || 6))}
-            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
           />
         </label>
         <label className="space-y-1">
@@ -721,7 +721,7 @@ export const PolarArrayModal: React.FC<{
             type="number"
             value={fillAngleDeg}
             onChange={(e) => setFillAngleDeg(Number(e.target.value) || 360)}
-            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad"
           />
         </label>
       </div>
@@ -734,7 +734,7 @@ export const PolarArrayModal: React.FC<{
         <span>Rotate Items As They Are Copied</span>
       </label>
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#2a313e] text-[#cbd5e1]">
+        <button type="button" onClick={onClose} className="px-3 py-1.5 rounded bg-[#132844] text-[#cbd5e1]">
           Cancel
         </button>
         <button
@@ -972,7 +972,7 @@ export const CloudCollabModal: React.FC<{
       bodyClassName="p-3.5 text-xs space-y-3"
     >
       {/* Account Status Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 rounded bg-[#121721] border border-[#283244]">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 rounded bg-[#081323] border border-[#1b3456]">
         <div className="flex items-center gap-2.5 min-w-0">
           <Cloud size={20} className="text-[#38bdf8] shrink-0" />
           {user ? (
@@ -1004,7 +1004,7 @@ export const CloudCollabModal: React.FC<{
               type="button"
               disabled={loadingList}
               onClick={() => void loadProjects(user)}
-              className="px-2.5 py-1 rounded bg-[#1e2634] hover:bg-[#283244] border border-[#334155] text-[#cbd5e1] flex items-center gap-1"
+              className="px-2.5 py-1 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#1b3456] text-[#cbd5e1] flex items-center gap-1"
             >
               <RefreshCw size={12} className={loadingList ? 'animate-spin' : ''} /> Refresh
             </button>
@@ -1039,7 +1039,7 @@ export const CloudCollabModal: React.FC<{
         <div className="grid grid-cols-1 md:grid-cols-[1.2fr_1fr] gap-3">
           {/* Left: Cloud Projects List + Save New */}
           <div className="space-y-2.5">
-            <div className="p-2.5 rounded bg-[#121721] border border-[#283244] space-y-2">
+            <div className="p-2.5 rounded bg-[#081323] border border-[#1b3456] space-y-2">
               <div className="text-[11px] font-semibold text-[#94a3b8]">Save Active Drawing to Cloud</div>
               <div className="flex gap-1.5">
                 <input
@@ -1047,7 +1047,7 @@ export const CloudCollabModal: React.FC<{
                   value={saveName}
                   onChange={(e) => setSaveName(e.target.value)}
                   placeholder="Project / Drawing Name"
-                  className="flex-1 min-w-0 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  className="flex-1 min-w-0 bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                 />
                 <button
                   type="button"
@@ -1060,11 +1060,11 @@ export const CloudCollabModal: React.FC<{
               </div>
             </div>
 
-            <div className="rounded bg-[#121721] border border-[#283244] overflow-hidden">
-              <div className="px-2.5 py-1.5 bg-[#171d29] border-b border-[#283244] flex items-center justify-between text-[11px] font-semibold text-[#94a3b8]">
+            <div className="rounded bg-[#081323] border border-[#1b3456] overflow-hidden">
+              <div className="px-2.5 py-1.5 bg-[#0a1728] border-b border-[#1b3456] flex items-center justify-between text-[11px] font-semibold text-[#94a3b8]">
                 <span>My & Shared Cloud Drawings ({projects.length})</span>
               </div>
-              <div className="max-h-60 overflow-y-auto cad-scroll divide-y divide-[#1f2634]">
+              <div className="max-h-60 overflow-y-auto cad-scroll divide-y divide-[#1b3456]">
                 {loadingList ? (
                   <div className="p-5 text-center text-[#94a3b8]">Loading cloud drawings...</div>
                 ) : projects.length === 0 ? (
@@ -1079,7 +1079,7 @@ export const CloudCollabModal: React.FC<{
                         key={p.projectId}
                         onClick={() => setSelectedProjectId(p.projectId)}
                         className={`px-2.5 py-2 cursor-pointer space-y-1.5 transition-colors ${
-                          active ? 'bg-[#172638]' : 'hover:bg-[#161c28]'
+                          active ? 'bg-[#0e2036]' : 'hover:bg-[#0a1728]'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -1106,7 +1106,7 @@ export const CloudCollabModal: React.FC<{
                               disabled={busyAction !== null}
                               onClick={() => void handleOverwriteProject(p)}
                               title="Overwrite with current open drawing"
-                              className="px-2 py-1 rounded bg-[#1b2922] hover:bg-[#23382e] border border-[#16a34a]/50 text-[#86efac] text-[10.5px] flex items-center gap-1"
+                              className="px-2 py-1 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#16a34a]/50 text-[#86efac] text-[10.5px] flex items-center gap-1"
                             >
                               <CloudUpload size={11} /> Sync
                             </button>
@@ -1132,7 +1132,7 @@ export const CloudCollabModal: React.FC<{
           </div>
 
           {/* Right: Collaborator Sharing */}
-          <div className="p-2.5 rounded bg-[#121721] border border-[#283244] flex flex-col justify-between gap-2.5">
+          <div className="p-2.5 rounded bg-[#081323] border border-[#1b3456] flex flex-col justify-between gap-2.5">
             <div className="space-y-2">
               <div className="flex items-center gap-1.5 font-semibold text-white">
                 <Users size={13} className="text-[#38bdf8]" />
@@ -1158,7 +1158,7 @@ export const CloudCollabModal: React.FC<{
                     }
                   }}
                   placeholder="colleague@company.com"
-                  className="flex-1 min-w-0 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                  className="flex-1 min-w-0 bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                 />
                 <button
                   type="button"
@@ -1176,7 +1176,7 @@ export const CloudCollabModal: React.FC<{
                     type="button"
                     disabled={busyAction !== null}
                     onClick={() => void handleAddCollaboratorToSelected(TEAM_LEAD_EMAIL)}
-                    className="w-full text-left px-2 py-1 rounded bg-[#16202e] hover:bg-[#1c2b3d] border border-[#2d3e57] text-[10.5px] text-[#7dd3fc] flex items-center justify-between"
+                    className="w-full text-left px-2 py-1 rounded bg-[#0a1728] hover:bg-[#0e2036] border border-[#2d3e57] text-[10.5px] text-[#7dd3fc] flex items-center justify-between"
                   >
                     <span>+ Quick-add Lead Engineer ({TEAM_LEAD_EMAIL})</span>
                     <Plus size={11} />
@@ -1192,7 +1192,7 @@ export const CloudCollabModal: React.FC<{
                   activeCollaborators.map((email) => (
                     <div
                       key={email}
-                      className="px-2 py-1 rounded bg-[#0e1116] border border-[#283244] flex items-center justify-between gap-2 text-[11px]"
+                      className="px-2 py-1 rounded bg-[#071120] border border-[#1b3456] flex items-center justify-between gap-2 text-[11px]"
                     >
                       <span className="truncate text-[#e2e8f0]">{email}</span>
                       {(!selectedProject || selectedProject.isOwner) && (
@@ -1211,7 +1211,7 @@ export const CloudCollabModal: React.FC<{
             </div>
 
             {selectedProject && (
-              <div className="pt-2 border-t border-[#222a38] text-[10px] text-[#64748b]">
+              <div className="pt-2 border-t border-[#1b3456] text-[10px] text-[#64748b]">
                 Last synced: {new Date(selectedProject.updatedAtIso).toLocaleString()}
               </div>
             )}
@@ -1220,7 +1220,7 @@ export const CloudCollabModal: React.FC<{
       )}
 
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#2a313e] hover:bg-[#364052] text-white">
+        <button type="button" onClick={onClose} className="px-4 py-1.5 rounded bg-[#132844] hover:bg-[#132844] text-white">
           Close
         </button>
       </div>

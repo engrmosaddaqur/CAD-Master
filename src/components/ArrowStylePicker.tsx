@@ -147,7 +147,7 @@ export const ArrowStylePicker: React.FC<ArrowStylePickerProps> = ({
         aria-label={ariaLabel}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className={`w-full flex items-center justify-between gap-1.5 rounded border border-[#333c4d] bg-[#0e1116] hover:border-[#4b5870] text-white transition-colors ${
+        className={`w-full flex items-center justify-between gap-1.5 rounded border border-[#1b3456] bg-[#071120] hover:border-[#4b5870] text-white transition-colors ${
           compact ? 'px-1.5 py-0.5 text-[10.5px]' : 'px-2 py-1 text-[11px]'
         }`}
       >
@@ -162,7 +162,7 @@ export const ArrowStylePicker: React.FC<ArrowStylePickerProps> = ({
         <div
           role="listbox"
           aria-label={ariaLabel}
-          className={`absolute z-[120] mt-1 w-[310px] max-h-[340px] overflow-y-auto cad-scroll rounded border border-[#364152] bg-[#10141b] shadow-2xl p-2 space-y-2 cad-anim-menu ${
+          className={`absolute z-[120] mt-1 w-[310px] max-h-[340px] overflow-y-auto cad-scroll rounded border border-[#1b3456] bg-[#071120] shadow-2xl p-2 space-y-2 cad-anim-menu ${
             alignMenuRight ? 'right-0' : 'left-0'
           }`}
         >
@@ -176,7 +176,7 @@ export const ArrowStylePicker: React.FC<ArrowStylePickerProps> = ({
               className={`w-full flex items-center justify-between px-2 py-1 rounded text-[11px] border ${
                 includeInheritOption.isInherited
                   ? 'border-[#38bdf8] bg-[#38bdf8]/15 text-[#7dd3fc]'
-                  : 'border-[#262e3b] bg-[#151a23] text-[#cbd5e1] hover:border-[#3d4a5f]'
+                  : 'border-[#1b3456] bg-[#081323] text-[#cbd5e1] hover:border-[#23416b]'
               }`}
             >
               <span className="truncate">{includeInheritOption.label}</span>
@@ -208,7 +208,7 @@ export const ArrowStylePicker: React.FC<ArrowStylePickerProps> = ({
                         className={`flex items-center gap-1.5 px-1.5 py-1 rounded text-left text-[10.5px] border transition-colors ${
                           isActive
                             ? 'border-[#38bdf8] bg-[#38bdf8]/15 text-white'
-                            : 'border-[#232a36] bg-[#151a23] text-[#cbd5e1] hover:border-[#3e4a5e] hover:text-white'
+                            : 'border-[#1b3456] bg-[#081323] text-[#cbd5e1] hover:border-[#23416b] hover:text-white'
                         }`}
                         title={`${item.label} (${item.dxfName || 'Default'})`}
                       >

@@ -140,7 +140,7 @@ const AccordionSection: React.FC<{
 }> = ({ title, expanded, onToggle, icon, badge, accent = false, children }) => {
   const regionId = useId();
   return (
-    <div className="rounded-md border border-[var(--cm-border)]/80 overflow-hidden bg-[var(--cm-surface-muted)]/35">
+    <div className="rounded-md border border-[var(--cm-border)] overflow-hidden bg-[var(--cm-surface-muted)]">
       <button
         type="button"
         onClick={onToggle}
@@ -182,7 +182,7 @@ const AccordionSection: React.FC<{
         className={`cad-collapse-grid ${expanded ? '' : 'pointer-events-none'}`}
       >
         <div className="cad-collapse-inner">
-          <div className="p-2 border-t border-[var(--cm-border)]/60 bg-[var(--cm-surface-solid)]/55">
+          <div className="p-2 border-t border-[var(--cm-border)] bg-[var(--cm-surface-solid)]">
             {children}
           </div>
         </div>
@@ -398,25 +398,25 @@ export const StudioPropertiesBody: React.FC<StudioPanelContextProps> = ({
           onToggle={() => toggleSection('prop.drawing_info', true)}
         >
           <div className="grid grid-cols-2 gap-1.5">
-            <div className="p-2 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/60">
+            <div className="p-2 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]">
               <div className="text-[10px] text-[var(--cm-text-subtle)]">Entities</div>
               <div className="font-mono-cad text-[13px] font-semibold tabular-nums text-[var(--cm-text)]">
                 {doc.entities.length}
               </div>
             </div>
-            <div className="p-2 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/60">
+            <div className="p-2 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]">
               <div className="text-[10px] text-[var(--cm-text-subtle)]">Layers</div>
               <div className="font-mono-cad text-[13px] font-semibold tabular-nums text-[var(--cm-text)]">
                 {doc.layers.length}
               </div>
             </div>
-            <div className="p-2 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/60">
+            <div className="p-2 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]">
               <div className="text-[10px] text-[var(--cm-text-subtle)]">Blocks</div>
               <div className="font-mono-cad text-[13px] font-semibold tabular-nums text-[var(--cm-text)]">
                 {Object.keys(doc.blocks || {}).length}
               </div>
             </div>
-            <div className="p-2 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/60">
+            <div className="p-2 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]">
               <div className="text-[10px] text-[var(--cm-text-subtle)]">Layouts</div>
               <div className="font-mono-cad text-[13px] font-semibold tabular-nums text-[var(--cm-text)]">
                 {doc.layouts.length}
@@ -433,7 +433,7 @@ export const StudioPropertiesBody: React.FC<StudioPanelContextProps> = ({
 
   return (
     <div className="p-2 space-y-1.5 text-[11.5px]">
-      <div className="flex items-center justify-between px-2 py-1.5 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/70">
+      <div className="flex items-center justify-between px-2 py-1.5 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]">
         <div className="min-w-0">
           <div className="font-semibold text-[var(--cm-text)] tabular-nums">
             {selectedEntities.length} {selectedEntities.length === 1 ? 'Object' : 'Objects'}
@@ -1175,12 +1175,12 @@ export const StudioCommandConsoleBody: React.FC<StudioPanelContextProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full min-h-[76px] text-[11px] font-mono-cad bg-[var(--cm-surface-muted)]/60">
+    <div className="flex flex-col h-full min-h-[76px] text-[11px] font-mono-cad bg-[var(--cm-surface-muted)]">
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Left History / Favorites Rail */}
         <div
           style={{ width: sideWidth }}
-          className="hidden sm:flex flex-col gap-0.5 p-1 border-r border-[var(--cm-border)] bg-[var(--cm-surface-solid)]/70 shrink-0 font-sans"
+          className="hidden sm:flex flex-col gap-0.5 p-1 border-r border-[var(--cm-border)] bg-[var(--cm-surface-solid)] shrink-0 font-sans"
         >
           <button
             type="button"
@@ -1271,6 +1271,16 @@ export const StudioCommandConsoleBody: React.FC<StudioPanelContextProps> = ({
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            const isSpace = e.key === ' ' || e.code === 'Space';
+            if ((e.key === 'Enter' || isSpace) && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.stopPropagation();
+              const val = input.trim();
+              setInput('');
+              onSubmitCommand(val);
+            }
+          }}
           placeholder={activePrompt || 'Type a command (L, PL, REC, C, TR, DI, AA)...'}
           className="flex-1 min-w-0 bg-transparent text-[11px] text-[var(--cm-text)] placeholder:text-[var(--cm-text-subtle)] focus:outline-none"
         />

@@ -3864,18 +3864,21 @@ function drawPaperSpaceLayout(
     ctx.restore();
   }
 
-  // Printable sheet margin border (dashed cyan/slate AutoCAD printable boundary)
-  const marginMm = 10;
-  const marginPx = marginMm * scale;
+  // Printable sheet margin border (left 20mm, top/right/bottom 10mm by default)
+  const margins = layout.pageSetup?.margins ?? { left: 20, top: 10, right: 10, bottom: 10 };
+  const marginLeftPx = margins.left * scale;
+  const marginTopPx = margins.top * scale;
+  const marginRightPx = margins.right * scale;
+  const marginBottomPx = margins.bottom * scale;
   ctx.save();
   ctx.strokeStyle = sheetIsLight ? '#94a3b8' : '#475569';
   ctx.lineWidth = 1;
   ctx.setLineDash([6, 4]);
   ctx.strokeRect(
-    originX + marginPx,
-    originY + marginPx,
-    Math.max(4, sheetWpx - 2 * marginPx),
-    Math.max(4, sheetHpx - 2 * marginPx)
+    originX + marginLeftPx,
+    originY + marginTopPx,
+    Math.max(4, sheetWpx - marginLeftPx - marginRightPx),
+    Math.max(4, sheetHpx - marginTopPx - marginBottomPx)
   );
   ctx.restore();
 
@@ -4069,8 +4072,8 @@ function drawPaperSpaceLayout(
       ctx.stroke();
       ctx.restore();
     } else if (vp.showBorder !== false) {
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = sheetIsLight ? '#0284c7' : '#38bdf8';
+      ctx.lineWidth = 1.25;
       traceVpBoundary();
       ctx.stroke();
     } else {
@@ -4122,10 +4125,10 @@ function drawPaperSpaceLayout(
 
   // Engineering Title Block (bottom right) when enabled
   if (layout.showTitleBlock !== false) {
-    const tbW = Math.min(180 * scale, Math.max(40, sheetWpx - 2 * marginPx));
+    const tbW = Math.min(180 * scale, Math.max(40, sheetWpx - marginLeftPx - marginRightPx));
     const tbH = 26 * scale;
-    const tbX = originX + sheetWpx - marginPx - tbW;
-    const tbY = originY + sheetHpx - marginPx - tbH;
+    const tbX = originX + sheetWpx - marginRightPx - tbW;
+    const tbY = originY + sheetHpx - marginBottomPx - tbH;
     ctx.strokeStyle = sheetIsLight ? '#0f172a' : '#64748b';
     ctx.fillStyle = sheetIsLight ? '#f8fafc' : '#111827';
     ctx.lineWidth = 1;

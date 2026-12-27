@@ -50,6 +50,14 @@ const PANEL_ICON_MAP: Record<StudioDockItemId, React.FC<{ size?: number; classNa
   tb_layers: CmPanelsIcon,
   tb_blocks: CmPanelsIcon,
   tb_view: CmPanelsIcon,
+  tb_zoom: CmPanelsIcon,
+  tb_ucs: CmPanelsIcon,
+  tb_visual: CmPanelsIcon,
+  tb_draworder: CmPanelsIcon,
+  tb_styles: CmPanelsIcon,
+  tb_layout: CmPanelsIcon,
+  tb_constraints: CmPanelsIcon,
+  tb_selection: CmPanelsIcon,
   tb_inquiry: CmPanelsIcon,
   tb_solid3d: CmPanelsIcon,
   tb_engineering: CmPanelsIcon,
@@ -369,7 +377,7 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
       }}
       className={`${
         isFloating ? 'fixed' : 'relative shrink-0 z-30'
-      } flex items-center gap-1 bg-[var(--cm-surface-solid)]/96 backdrop-blur-sm select-none transition-opacity ${dockEdgeCls} ${
+      } flex items-center gap-1 bg-[var(--cm-surface-solid)] select-none transition-opacity ${dockEdgeCls} ${
         isBeingDragged ? 'opacity-80 ring-1 ring-[var(--cm-cyan)] shadow-[0_0_14px_color-mix(in_srgb,var(--cm-cyan)_40%,transparent)]' : ''
       }`}
     >
@@ -524,7 +532,7 @@ export const StudioRightPanelStrip: React.FC<StudioRightPanelStripProps> = ({
                   isBeingReordered
                     ? 'opacity-35 scale-95 ring-1 ring-[var(--cm-cyan)]'
                     : isHighlighted
-                      ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--cm-cyan)_35%,transparent)]'
+                      ? 'bg-[var(--cm-surface-hover)] text-[var(--cm-cyan)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--cm-cyan)_35%,transparent)]'
                       : 'text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
                 }`}
               >

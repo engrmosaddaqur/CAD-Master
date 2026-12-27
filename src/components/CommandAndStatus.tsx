@@ -534,14 +534,14 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
             <button
               type="button"
               onClick={() => onSetAllOsnapModes?.(true)}
-              className="flex-1 py-0.5 rounded-xs bg-[#263042] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px] text-[#e2e8f0]"
+              className="flex-1 py-0.5 rounded-xs bg-[#132844] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[10px] text-[#e2e8f0]"
             >
               Select All
             </button>
             <button
               type="button"
               onClick={() => onSetAllOsnapModes?.(false)}
-              className="flex-1 py-0.5 rounded-xs bg-[#222936] hover:bg-[#333d4f] text-[10px] text-[#94a3b8] hover:text-white"
+              className="flex-1 py-0.5 rounded-xs bg-[#0e2036] hover:bg-[#132844] text-[10px] text-[#94a3b8] hover:text-white"
             >
               Clear All
             </button>
@@ -599,7 +599,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
             label={`VP Scale · ${activePaperViewport.name || 'Viewport'}${vpLocked ? ' (Locked)' : ''}`}
           />
           {vpLocked && (
-            <div className="px-2.5 py-1.5 text-[10.5px] text-[#fbbf24] bg-[#f59e0b]/10 border-b border-[#2c3340] flex items-center justify-between gap-2">
+            <div className="px-2.5 py-1.5 text-[10.5px] text-[#fbbf24] bg-[#f59e0b]/10 border-b border-[#1b3456] flex items-center justify-between gap-2">
               <span>Viewport locked</span>
               {onToggleViewportLock && (
                 <button
@@ -639,7 +639,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                 }
               }}
               placeholder="1:75 or 1/50xp"
-              className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#101319] border border-[#364052] text-[11px] font-mono-cad text-white disabled:opacity-50"
+              className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#071120] border border-[#1b3456] text-[11px] font-mono-cad text-white disabled:opacity-50"
             />
             <button
               type="button"
@@ -974,7 +974,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       : undefined;
 
   return (
-    <div className="bg-[#1b1f27] border-t border-[#343b48] select-none shrink-0 relative">
+    <div className="bg-[#0a1728] border-t border-[#1b3456] select-none shrink-0 relative">
       {/* Dockable / Draggable / Resizable / Expandable Command Line */}
       {showCommandLine && (
         <div
@@ -983,9 +983,9 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           data-command-dock={commandLineDock}
           className={
             isCmdFloating
-              ? 'bg-[#171b22]/96 border border-[#4a5568] rounded shadow-2xl overflow-visible'
+              ? 'bg-[#0a1728]/96 border border-[#2c5286] rounded shadow-2xl overflow-visible'
               : isCmdTop
-                ? 'bg-[#171b22]/96 border border-[#3d4657] rounded shadow-2xl overflow-visible'
+                ? 'bg-[#0a1728]/96 border border-[#23416b] rounded shadow-2xl overflow-visible'
                 : 'relative'
           }
         >
@@ -994,9 +994,9 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
             <div
               onPointerDown={startCmdResizeY}
               title="Drag to resize command history height"
-              className="h-1.5 w-full cursor-ns-resize bg-[#222834] hover:bg-[#38bdf8]/60 transition-colors flex items-center justify-center"
+              className="h-1.5 w-full cursor-ns-resize bg-[#0e2036] hover:bg-[#38bdf8]/60 transition-colors flex items-center justify-center"
             >
-              <span className="w-8 h-0.5 rounded bg-[#4b5568]" />
+              <span className="w-8 h-0.5 rounded bg-[#1a3558]" />
             </div>
           )}
 
@@ -1004,8 +1004,8 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           {effectiveExpanded && (
             <div
               style={{ height: commandLineHeight }}
-              className={`overflow-y-auto cad-scroll bg-[#14181f]/98 px-3 py-1.5 font-mono-cad text-[11px] space-y-0.5 ${
-                isCmdTop ? 'order-3 border-t border-[#2d3340]' : 'border-b border-[#2d3340]'
+              className={`overflow-y-auto cad-scroll bg-[#081323]/98 px-3 py-1.5 font-mono-cad text-[11px] space-y-0.5 ${
+                isCmdTop ? 'order-3 border-t border-[#1b3456]' : 'border-b border-[#1b3456]'
               }`}
             >
               {logs.slice(-40).map((entry) => (
@@ -1030,7 +1030,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           {/* Autocomplete Popup */}
           {suggestions.length > 0 && (
             <div
-              className={`absolute left-2 z-40 w-72 bg-[#1e232d] border border-[#3d4657] rounded shadow-xl overflow-hidden ${
+              className={`absolute left-2 z-40 w-72 bg-[#0a1728] border border-[#23416b] rounded shadow-xl overflow-hidden ${
                 isCmdTop ? 'top-full mt-1' : 'bottom-full mb-1'
               }`}
             >
@@ -1051,10 +1051,10 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                       onSubmitInput(cmd.id);
                       inputRef.current?.focus();
                     }}
-                    className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between border-b border-[#2a303c] last:border-0 transition-colors ${
+                    className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between border-b border-[#1b3456] last:border-0 transition-colors ${
                       isActiveRow
-                        ? 'bg-[#2c3442] text-white'
-                        : 'hover:bg-[#252c38]'
+                        ? 'bg-[#132844] text-white'
+                        : 'hover:bg-[#0e2036]'
                     }`}
                   >
                     <div>
@@ -1073,7 +1073,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           {/* Contextual Quick Chip Aliases (Touch / Android / Fast Dispatch) */}
           <div
             data-testid="command-quick-chips"
-            className="flex items-center gap-1 px-2 py-0.5 bg-[#141820] border-b border-[#252b36] overflow-x-auto no-scrollbar"
+            className="flex items-center gap-1 px-2 py-0.5 bg-[#081323] border-b border-[#1b3456] overflow-x-auto no-scrollbar"
           >
             {COMMAND_DISPATCHER_CONFIG.quickChips.map((chip) => {
               const isCivilChip = chip.context === 'civil3d_rail_highway';
@@ -1096,12 +1096,12 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                   }}
                   className={`px-1.5 py-0.5 rounded-xs font-mono-cad text-[10px] font-semibold border whitespace-nowrap shrink-0 transition-colors ${
                     isEsc
-                      ? 'bg-[#2a1f24] border-[#5c2c35] text-[#fca5a5] hover:bg-[#ef4444] hover:text-white'
+                      ? 'bg-[#0a1728] border-[#5c2c35] text-[#fca5a5] hover:bg-[#ef4444] hover:text-white'
                       : isCivilChip && inCivil
-                        ? 'bg-[#172836] border-[#0284c7] text-[#7dd3fc] hover:bg-[#0284c7] hover:text-white'
+                        ? 'bg-[#0e2036] border-[#0284c7] text-[#7dd3fc] hover:bg-[#0284c7] hover:text-white'
                         : isCivilChip
-                          ? 'bg-[#1c222e] border-[#334155] text-[#93c5fd] hover:bg-[#2a3444] hover:text-white'
-                          : 'bg-[#1e2430] border-[#333c4d] text-[#e2e8f0] hover:bg-[#38bdf8] hover:text-[#0f172a]'
+                          ? 'bg-[#0a1728] border-[#1b3456] text-[#93c5fd] hover:bg-[#132844] hover:text-white'
+                          : 'bg-[#0e2036] border-[#1b3456] text-[#e2e8f0] hover:bg-[#38bdf8] hover:text-[#0f172a]'
                   }`}
                 >
                   {chip.label}
@@ -1113,8 +1113,8 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
           {/* Active Command Input Bar */}
           <div
             onClick={() => inputRef.current?.focus()}
-            className={`flex items-center gap-1.5 px-2 py-1 bg-[#171b22] cursor-text ${
-              !isCmdFloating && !isCmdTop ? 'border-b border-[#2d3340]' : ''
+            className={`flex items-center gap-1.5 px-2 py-1 bg-[#0a1728] cursor-text ${
+              !isCmdFloating && !isCmdTop ? 'border-b border-[#1b3456]' : ''
             }`}
           >
             {/* Drag Handle for Docking / Floating Command Line */}
@@ -1136,7 +1136,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                 {locked ? <Lock size={11} /> : <CmGripLineIcon size={15} orientation="vertical" />}
               </div>
             )}
-            <span className="px-1.5 py-0.5 rounded-xs bg-[#232935] border border-[#384152] font-mono-cad text-[10px] font-bold text-[#38bdf8] shrink-0">
+            <span className="px-1.5 py-0.5 rounded-xs bg-[#0e2036] border border-[#23416b] font-mono-cad text-[10px] font-bold text-[#38bdf8] shrink-0">
               &gt;_
             </span>
             <span className="font-mono-cad text-[11px] font-semibold text-[#cbd5e1] whitespace-nowrap shrink-0">
@@ -1159,7 +1159,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                       e.currentTarget.blur();
                       onSubmitInput(opt.value);
                     }}
-                    className="px-1.5 py-0.5 text-[10px] font-medium bg-[#2a313e] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#fde68a] border border-[#3e4758] rounded transition-colors whitespace-nowrap"
+                    className="px-1.5 py-0.5 text-[10px] font-medium bg-[#132844] hover:bg-[#38bdf8] hover:text-[#0f172a] text-[#fde68a] border border-[#23416b] rounded transition-colors whitespace-nowrap"
                   >
                     {opt.label}
                   </button>
@@ -1198,8 +1198,8 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                     aria-label="Dock Command Line Bottom"
                     className={`p-0.5 rounded-xs ${
                       commandLineDock === 'bottom'
-                        ? 'text-[#38bdf8] bg-[#253041]'
-                        : 'text-[#64748b] hover:text-white hover:bg-[#2a313e]'
+                        ? 'text-[#38bdf8] bg-[#132844]'
+                        : 'text-[#64748b] hover:text-white hover:bg-[#132844]'
                     }`}
                   >
                     <PanelBottom size={11} />
@@ -1212,8 +1212,8 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                     aria-label="Float Command Line"
                     className={`p-0.5 rounded-xs ${
                       commandLineDock === 'floating'
-                        ? 'text-[#38bdf8] bg-[#253041]'
-                        : 'text-[#64748b] hover:text-white hover:bg-[#2a313e]'
+                        ? 'text-[#38bdf8] bg-[#132844]'
+                        : 'text-[#64748b] hover:text-white hover:bg-[#132844]'
                     }`}
                   >
                     <ExternalLink size={10} />
@@ -1226,8 +1226,8 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                     aria-label="Dock Command Line Top"
                     className={`p-0.5 rounded-xs ${
                       commandLineDock === 'top'
-                        ? 'text-[#38bdf8] bg-[#253041]'
-                        : 'text-[#64748b] hover:text-white hover:bg-[#2a313e]'
+                        ? 'text-[#38bdf8] bg-[#132844]'
+                        : 'text-[#64748b] hover:text-white hover:bg-[#132844]'
                     }`}
                   >
                     <PanelTop size={11} />
@@ -1241,7 +1241,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                 title={effectiveExpanded ? 'Collapse Command History' : 'Expand Command History'}
                 aria-label={effectiveExpanded ? 'Collapse Command History' : 'Expand Command History'}
                 aria-expanded={effectiveExpanded}
-                className="p-0.5 rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#2a313e] shrink-0"
+                className="p-0.5 rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#132844] shrink-0"
               >
                 {effectiveExpanded ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
               </button>
@@ -1265,9 +1265,9 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
             <div
               onPointerDown={startCmdResizeY}
               title="Drag to resize command history height"
-              className="h-1.5 w-full cursor-ns-resize bg-[#222834] hover:bg-[#38bdf8]/60 transition-colors flex items-center justify-center"
+              className="h-1.5 w-full cursor-ns-resize bg-[#0e2036] hover:bg-[#38bdf8]/60 transition-colors flex items-center justify-center"
             >
-              <span className="w-8 h-0.5 rounded bg-[#4b5568]" />
+              <span className="w-8 h-0.5 rounded bg-[#1a3558]" />
             </div>
           )}
 
@@ -1304,7 +1304,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
         role="status"
         aria-label="Drafting Status Bar"
         data-status-align="right-to-left"
-        className="flex items-center justify-end gap-1.5 px-2 py-1 bg-[#1e222a] text-[11px] overflow-x-auto cad-scroll"
+        className="flex items-center justify-end gap-1.5 px-2 py-1 bg-[#0a1728] text-[11px] overflow-x-auto cad-scroll"
       >
         <div className="ml-auto flex flex-row-reverse items-center gap-1 shrink-0">
           {/* Far-Right Anchor: Customization, Clean Screen, Settings, Help */}
@@ -1321,7 +1321,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
             className={`p-1 rounded transition-colors shrink-0 ${
               statusMenu?.id === 'customize'
                 ? 'bg-[#38bdf8]/20 text-[#38bdf8]'
-                : 'text-[#94a3b8] hover:text-white hover:bg-[#2c3340]'
+                : 'text-[#94a3b8] hover:text-white hover:bg-[#132844]'
             }`}
           >
             <Menu size={13} />
@@ -1336,7 +1336,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               }}
               title="UI Architecture & Visibility Controls (UIMANAGER)"
               aria-label="UI Architecture & Visibility Controls"
-              className="p-1 rounded text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#2c3340] shrink-0"
+              className="p-1 rounded text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#132844] shrink-0"
             >
               <SlidersHorizontal size={12.5} />
             </button>
@@ -1355,7 +1355,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               className={`p-1 rounded transition-colors shrink-0 ${
                 locked
                   ? 'bg-[#f59e0b]/20 text-[#fbbf24]'
-                  : 'text-[#94a3b8] hover:text-white hover:bg-[#2c3340]'
+                  : 'text-[#94a3b8] hover:text-white hover:bg-[#132844]'
               }`}
             >
               {locked ? <Lock size={12.5} /> : <Unlock size={12.5} />}
@@ -1373,7 +1373,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               className={`p-1 rounded transition-colors shrink-0 ${
                 cleanScreen
                   ? 'bg-[#38bdf8]/20 text-[#38bdf8]'
-                  : 'text-[#94a3b8] hover:text-white hover:bg-[#2c3340]'
+                  : 'text-[#94a3b8] hover:text-white hover:bg-[#132844]'
               }`}
             >
               <Maximize size={13} />
@@ -1394,7 +1394,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               className={`px-1.5 py-0.5 rounded flex items-center gap-1 transition-colors shrink-0 ${
                 statusMenu?.id === 'workspace'
                   ? 'bg-[#38bdf8]/20 text-[#38bdf8]'
-                  : 'text-[#94a3b8] hover:text-white hover:bg-[#2c3340]'
+                  : 'text-[#94a3b8] hover:text-white hover:bg-[#132844]'
               }`}
             >
               <Settings size={12} />
@@ -1409,7 +1409,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               onOpenSettings();
             }}
             title="Options & Drafting Settings (OP)"
-            className="p-1 rounded text-[#94a3b8] hover:text-white hover:bg-[#2c3340] shrink-0"
+            className="p-1 rounded text-[#94a3b8] hover:text-white hover:bg-[#132844] shrink-0"
           >
             <Settings size={13} />
           </button>
@@ -1422,13 +1422,13 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                 onOpenGuide();
               }}
               title="Toolbar & Command Usage Guide (F1)"
-              className="p-1 rounded text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#2c3340] shrink-0"
+              className="p-1 rounded text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#132844] shrink-0"
             >
               <HelpCircle size={13} />
             </button>
           )}
 
-          <div className="w-px h-3.5 bg-[#323a48] mx-0.5 shrink-0" />
+          <div className="w-px h-3.5 bg-[#132844] mx-0.5 shrink-0" />
 
           {/* Space, Zoom, Units, Visual Style, Anno Scale */}
           {vis.zoom && (
@@ -1441,7 +1441,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                 if (onExecuteCommand) toggleStatusMenu('zoom', e.currentTarget);
               }}
               title="Current Viewport Magnification (click for zoom presets)"
-              className="inline-flex items-center gap-0.5 font-mono-cad tabular-nums text-[10px] text-[#94a3b8] hover:text-white hover:bg-[#2a313e] px-1.5 py-0.5 rounded whitespace-nowrap shrink-0 transition-colors"
+              className="inline-flex items-center gap-0.5 font-mono-cad tabular-nums text-[10px] text-[#94a3b8] hover:text-white hover:bg-[#132844] px-1.5 py-0.5 rounded whitespace-nowrap shrink-0 transition-colors"
             >
               <span>{(zoom * 100).toFixed(1)}%</span>
               {onExecuteCommand && <ChevronUp size={9} className="text-[#64748b]" />}
@@ -1495,7 +1495,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                   className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap shrink-0 flex items-center gap-1 transition-colors ${
                     isViewportMaximized
                       ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/70'
-                      : 'bg-[#171a20] text-[#94a3b8] border-[#2e3440] hover:text-white'
+                      : 'bg-[#081323] text-[#94a3b8] border-[#1b3456] hover:text-white'
                   }`}
                 >
                   {isViewportMaximized ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
@@ -1520,7 +1520,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                   className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap shrink-0 flex items-center gap-1 transition-colors ${
                     activePaperViewport.locked
                       ? 'bg-[#f59e0b]/20 text-[#fbbf24] border-[#f59e0b]/60'
-                      : 'bg-[#171a20] text-[#94a3b8] border-[#2e3440] hover:text-white'
+                      : 'bg-[#081323] text-[#94a3b8] border-[#1b3456] hover:text-white'
                   }`}
                 >
                   {activePaperViewport.locked ? <Lock size={11} /> : <Unlock size={11} />}
@@ -1540,7 +1540,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
             </>
           )}
 
-          <div className="w-px h-3.5 bg-[#323a48] mx-0.5 shrink-0" />
+          <div className="w-px h-3.5 bg-[#132844] mx-0.5 shrink-0" />
 
           {/* Quick Props & Selection / Markup Toggles */}
           {onToggleTouchCrosshair && vis.selectionModes && (
@@ -1709,7 +1709,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
               className={`px-2 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap shrink-0 transition-colors ${
                 spaceBadgeLabel?.includes('VP')
                   ? 'bg-[#38bdf8]/20 hover:bg-[#38bdf8]/30 text-[#38bdf8] border-[#38bdf8]/70'
-                  : 'bg-[#282e39] hover:bg-[#333b49] text-[#e2e8f0] border-[#3d4554]'
+                  : 'bg-[#0e2036] hover:bg-[#132844] text-[#e2e8f0] border-[#23416b]'
               }`}
             >
               {spaceBadgeLabel || (isModelSpace ? 'MODEL' : 'PAPER')}
@@ -1718,7 +1718,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
 
           {vis.coords && (
             <>
-              <div className="w-px h-3.5 bg-[#323a48] mx-0.5 shrink-0" />
+              <div className="w-px h-3.5 bg-[#132844] mx-0.5 shrink-0" />
               <div
                 ref={coordReadoutRef}
                 dir="ltr"
@@ -1775,7 +1775,7 @@ const StatusToggleBtn: React.FC<{
       className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-tight transition-colors whitespace-nowrap shrink-0 border ${
         active
           ? activeCls
-          : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
+          : 'bg-[#081323] text-[#64748b] border-[#1b3456] hover:text-[#cbd5e1]'
       }`}
     >
       {label}
@@ -1799,7 +1799,7 @@ const StatusSplitToggle: React.FC<{
       className={`inline-flex items-stretch rounded border overflow-hidden shrink-0 transition-colors ${
         active
           ? 'bg-[#38bdf8]/20 text-[#38bdf8] border-[#38bdf8]/60'
-          : 'bg-[#171a20] text-[#64748b] border-[#2e3440] hover:text-[#cbd5e1]'
+          : 'bg-[#081323] text-[#64748b] border-[#1b3456] hover:text-[#cbd5e1]'
       } ${menuOpen ? 'ring-1 ring-[#38bdf8]/70' : ''}`}
     >
       <button
@@ -1847,10 +1847,10 @@ const StatusSplitPill: React.FC<{
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const cls =
     tone === 'amber'
-      ? 'bg-[#1c2330] text-[#fde68a] border-[#f59e0b]/40'
+      ? 'bg-[#0a1728] text-[#fde68a] border-[#f59e0b]/40'
       : tone === 'sky'
-        ? 'bg-[#182230] text-[#7dd3fc] border-[#38bdf8]/40'
-        : 'bg-[#1d222c] text-[#cbd5e1] border-[#3d4554]';
+        ? 'bg-[#0a1728] text-[#7dd3fc] border-[#38bdf8]/40'
+        : 'bg-[#0a1728] text-[#cbd5e1] border-[#23416b]';
   return (
     <div
       ref={wrapRef}

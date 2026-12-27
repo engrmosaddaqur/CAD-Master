@@ -337,9 +337,9 @@ export const UniversalWindow: React.FC<UniversalWindowProps> = ({
         onKeyDown={(e) => {
           onKeyDown?.(e);
         }}
-        className={`flex flex-col rounded-md border bg-[#181c23] text-[#e2e8f0] shadow-[0_22px_58px_rgba(0,0,0,0.68)] overflow-hidden select-none ${
+        className={`flex flex-col rounded-md border bg-[#0a1728] text-[#e2e8f0] shadow-[0_22px_58px_rgba(0,0,0,0.68)] overflow-hidden select-none ${
           pos !== null || maximized ? 'cad-anim-window ' : ''
-        }${floating ? 'border-[#38bdf8]/75 ring-1 ring-[#38bdf8]/25' : 'border-[#3b4456]'}`}
+        }${floating ? 'border-[#38bdf8]/75 ring-1 ring-[#38bdf8]/25' : 'border-[#23416b]'}`}
       >
         {/* Universal Draggable Title Bar */}
         <div
@@ -348,7 +348,7 @@ export const UniversalWindow: React.FC<UniversalWindowProps> = ({
             if (maximizable) setMaximized((v) => !v);
           }}
           title="Drag to move · Double-click to maximize/restore"
-          className={`flex items-center justify-between gap-2 px-3 py-2 bg-[#12161c] border-b border-[#2b3342] shrink-0 ${
+          className={`flex items-center justify-between gap-2 px-3 py-2 bg-[#071120] border-b border-[#1b3456] shrink-0 ${
             maximized ? 'cursor-default' : 'cursor-move'
           }`}
         >
@@ -383,7 +383,7 @@ export const UniversalWindow: React.FC<UniversalWindowProps> = ({
                 className={`p-1 rounded transition-colors ${
                   floating
                     ? 'bg-[#38bdf8]/20 text-[#38bdf8]'
-                    : 'text-[#94a3b8] hover:text-white hover:bg-[#252d3b]'
+                    : 'text-[#94a3b8] hover:text-white hover:bg-[#0e2036]'
                 }`}
               >
                 {floating ? <Pin size={12} /> : <PinOff size={12} />}
@@ -395,7 +395,7 @@ export const UniversalWindow: React.FC<UniversalWindowProps> = ({
                 onClick={() => setCollapsed((v) => !v)}
                 aria-label={collapsed ? 'Expand window' : 'Roll up window'}
                 title={collapsed ? 'Expand window body' : 'Roll up to title bar'}
-                className="p-1 rounded text-[#94a3b8] hover:text-white hover:bg-[#252d3b] transition-colors"
+                className="p-1 rounded text-[#94a3b8] hover:text-white hover:bg-[#0e2036] transition-colors"
               >
                 {collapsed ? <ChevronDown size={13} /> : <Minus size={13} />}
               </button>
@@ -409,7 +409,7 @@ export const UniversalWindow: React.FC<UniversalWindowProps> = ({
                 }}
                 aria-label={maximized ? 'Restore window size' : 'Maximize window'}
                 title={maximized ? 'Restore window' : 'Maximize window'}
-                className="p-1 rounded text-[#94a3b8] hover:text-white hover:bg-[#252d3b] transition-colors"
+                className="p-1 rounded text-[#94a3b8] hover:text-white hover:bg-[#0e2036] transition-colors"
               >
                 {maximized ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
               </button>
@@ -435,7 +435,7 @@ export const UniversalWindow: React.FC<UniversalWindowProps> = ({
 
         {/* Optional Fixed Footer */}
         {!collapsed && footer && (
-          <div className="px-3.5 py-2 bg-[#12161c] border-t border-[#2b3342] shrink-0">
+          <div className="px-3.5 py-2 bg-[#071120] border-t border-[#1b3456] shrink-0">
             {footer}
           </div>
         )}
@@ -584,7 +584,7 @@ export const PortalDropdown: React.FC<PortalDropdownProps> = ({
         maxHeight,
         visibility: coords.ready ? 'visible' : 'hidden',
       }}
-      className={`z-[180] bg-[#1a1f28] border border-[#3e485b] rounded-md shadow-[0_14px_38px_rgba(0,0,0,0.62)] py-1 overflow-y-auto cad-scroll text-[#e2e8f0] text-[11px] select-none ${
+      className={`z-[180] bg-[#0a1728] border border-[#23416b] rounded-md shadow-[0_14px_38px_rgba(0,0,0,0.62)] py-1 overflow-y-auto cad-scroll text-[#e2e8f0] text-[11px] select-none ${
         coords.ready ? (placement.startsWith('top') ? 'cad-anim-menu-up' : 'cad-anim-menu') : ''
       } ${className}`}
     >
@@ -623,7 +623,7 @@ export const DropdownItem: React.FC<{
         ? 'bg-[#38bdf8]/20 text-white font-medium'
         : danger
           ? 'text-[#fca5a5] hover:bg-[#dc2626]/25 hover:text-white'
-          : 'text-[#dce3ed] hover:bg-[#2a3342] hover:text-white'
+          : 'text-[#dce3ed] hover:bg-[#132844] hover:text-white'
     }`}
   >
     <span className="flex items-center gap-2 min-w-0">
@@ -654,5 +654,5 @@ export const DropdownSection: React.FC<{ label: string }> = ({ label }) => (
 );
 
 export const DropdownDivider: React.FC = () => (
-  <div className="my-1 border-t border-[#2c3444]" />
+  <div className="my-1 border-t border-[#1b3456]" />
 );

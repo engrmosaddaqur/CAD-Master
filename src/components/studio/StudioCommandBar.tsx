@@ -41,11 +41,24 @@ export const StudioCommandBar: React.FC<StudioCommandBarProps> = ({
   const [input, setInput] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const val = input.trim();
+  const submitValue = (raw: string) => {
+    const val = raw.trim();
     setInput('');
     onSubmitCommand(val);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitValue(input);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const isSpace = e.key === ' ' || e.code === 'Space';
+    if ((e.key === 'Enter' || isSpace) && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      e.stopPropagation();
+      submitValue(input);
+    }
   };
 
   const ToggleBtn = ({
@@ -114,6 +127,7 @@ export const StudioCommandBar: React.FC<StudioCommandBarProps> = ({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
             placeholder="Type command or alias (L, PL, C, TR, ALN, CANT)..."
             className="flex-1 min-w-0 bg-transparent text-[12px] font-mono-cad text-[var(--cm-text)] placeholder:text-[var(--cm-text-subtle)] focus:outline-none"
           />

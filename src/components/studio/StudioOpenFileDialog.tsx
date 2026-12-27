@@ -1630,7 +1630,7 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
 
                 <div className="flex-1 min-h-0 overflow-y-auto cad-scroll p-3 space-y-3">
                   {/* Visual Preview Stage */}
-                  <div className="aspect-[4/3] w-full rounded-lg border border-[var(--cm-border)] bg-[#0b111a] overflow-hidden flex items-center justify-center relative">
+                  <div className="aspect-[4/3] w-full rounded-lg border border-[var(--cm-border)] bg-[#071120] overflow-hidden flex items-center justify-center relative">
                     {preview.loading ? (
                       <span className="text-[11px] text-[var(--cm-text-subtle)] animate-pulse">
                         Generating preview…

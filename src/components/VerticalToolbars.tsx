@@ -82,9 +82,9 @@ const ToolUsageCard: React.FC<{ hovered: HoveredToolState | null }> = ({ hovered
           ? { right: Math.max(8, hovered.left), top: hovered.top }
           : { left: Math.max(8, hovered.left), top: hovered.top }
       }
-      className="fixed z-50 w-64 pointer-events-none bg-[#181c24]/95 backdrop-blur-xs border border-[#3d4758] rounded-md shadow-2xl p-2.5 text-[11px] space-y-1.5 cad-anim-toast"
+      className="fixed z-50 w-64 pointer-events-none bg-[#0a1728]/95 backdrop-blur-xs border border-[#23416b] rounded-md shadow-2xl p-2.5 text-[11px] space-y-1.5 cad-anim-toast"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-[#2e3543] pb-1">
+      <div className="flex items-center justify-between gap-2 border-b border-[#1b3456] pb-1">
         <span className="font-semibold text-white truncate">{hoveredDef.label}</span>
         <span className="font-mono-cad text-[10px] px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] shrink-0">
           {hoveredDef.id} ({hoveredDef.aliases[0]})
@@ -243,15 +243,15 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
       ref={rootRef}
       data-toolbar-id={resolvedId}
       data-toolbar-collapsed={collapsed ? 'true' : 'false'}
-      className={`flex flex-col bg-[#21252e] ${
+      className={`flex flex-col bg-[#0e2036] ${
         collapsed ? 'w-[24px]' : containerWidthClass
       } ${
-        side === 'left' ? 'border-r border-[#333a47]' : 'border-l border-[#333a47]'
+        side === 'left' ? 'border-r border-[#1b3456]' : 'border-l border-[#1b3456]'
       } select-none shrink-0 relative`}
       onMouseLeave={() => setHovered(null)}
     >
       {/* Draggable Vertical Toolbar Grip Handle + Explicit Expand/Collapse Toggle */}
-      <div className="flex flex-col bg-[#191c23] border-b border-[#313845] shrink-0">
+      <div className="flex flex-col bg-[#0a1728] border-b border-[#1b3456] shrink-0">
         <div className="flex items-center justify-center h-5 w-full overflow-hidden">
           <button
             type="button"
@@ -310,7 +310,7 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
           title={collapsed ? `Expand ${displayLabel} Toolbar` : `Collapse ${displayLabel} Toolbar`}
           aria-label={collapsed ? `Expand ${displayLabel} toolbar` : `Collapse ${displayLabel} toolbar`}
           aria-expanded={!collapsed}
-          className="flex items-center justify-center h-3.5 w-full border-t border-[#292f3b] text-[#7c8aa0] hover:text-[#38bdf8] hover:bg-[#252c38] transition-colors"
+          className="flex items-center justify-center h-3.5 w-full border-t border-[#1b3456] text-[#7c8aa0] hover:text-[#38bdf8] hover:bg-[#0e2036] transition-colors"
         >
           {side === 'left' ? (
             collapsed ? <ChevronRight size={9} /> : <ChevronLeft size={9} />
@@ -333,7 +333,7 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
             }}
             title={`Expand ${displayLabel} Toolbar (${visibleTools.length} tools)`}
             aria-label={`Expand ${displayLabel} tools`}
-            className="w-5 h-6 flex items-center justify-center rounded-xs hover:bg-[#2b3240] text-[#cbd5e1]"
+            className="w-5 h-6 flex items-center justify-center rounded-xs hover:bg-[#132844] text-[#cbd5e1]"
           >
             <CadToolIcon command={leadIconCmd} size={13} />
           </button>
@@ -344,7 +344,7 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
               onClick={() => onOpenCustomize(toolbarId)}
               title={`Customize ${displayLabel} Toolbar`}
               aria-label={`Customize ${displayLabel} Toolbar`}
-              className="w-5 h-5 flex items-center justify-center rounded-xs text-[#64748b] hover:text-[#38bdf8] hover:bg-[#2b3240]"
+              className="w-5 h-5 flex items-center justify-center rounded-xs text-[#64748b] hover:text-[#38bdf8] hover:bg-[#132844]"
             >
               <SlidersHorizontal size={10} />
             </button>
@@ -401,7 +401,7 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
                   } ${btnBoxClass} ${
                     isActive
                       ? 'bg-[#38bdf8]/30 border-[#38bdf8] shadow-[inset_0_0_0_1px_rgba(56,189,248,0.45)] text-white'
-                      : 'border-transparent hover:bg-[#2f3644] hover:border-[#434c5e] text-[#cbd5e1]'
+                      : 'border-transparent hover:bg-[#132844] hover:border-[#23416b] text-[#cbd5e1]'
                   }`}
                 >
                   <CadToolIcon command={tool.id} size={iconSizePx} />
@@ -479,8 +479,8 @@ export const HorizontalToolbarStrip: React.FC<{
       data-toolbar-id={toolbarId}
       data-toolbar-collapsed={collapsed ? 'true' : 'false'}
       onMouseLeave={() => setHovered(null)}
-      className={`flex items-center gap-1 px-1.5 py-0.5 bg-[#1e232c] ${
-        dockSide === 'bottom' ? 'border-t border-[#313846]' : 'border-b border-[#313846]'
+      className={`flex items-center gap-1 px-1.5 py-0.5 bg-[#0a1728] ${
+        dockSide === 'bottom' ? 'border-t border-[#1b3456]' : 'border-b border-[#1b3456]'
       } overflow-x-auto cad-scroll shrink-0 select-none`}
     >
       <div
@@ -505,7 +505,7 @@ export const HorizontalToolbarStrip: React.FC<{
             ? `${displayLabel} toolbar locked (LOCKUI)`
             : `Drag ${displayLabel} toolbar to move/dock/reorder · Double-click to float · Click chevron to ${collapsed ? 'expand' : 'collapse'}`
         }
-        className={`flex items-center gap-0.5 px-1 py-0.5 rounded-xs bg-[#171a21] border border-[#313846] text-[#94a3b8] hover:text-white shrink-0 ${
+        className={`flex items-center gap-0.5 px-1 py-0.5 rounded-xs bg-[#081323] border border-[#1b3456] text-[#94a3b8] hover:text-white shrink-0 ${
           locked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
         }`}
       >
@@ -541,7 +541,7 @@ export const HorizontalToolbarStrip: React.FC<{
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={toggleCollapsed}
-            className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-xs bg-[#262c38] hover:bg-[#31394a] border border-[#394254] text-[#e2e8f0] whitespace-nowrap"
+            className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-xs bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[#e2e8f0] whitespace-nowrap"
           >
             <CadToolIcon command={leadIconCmd} size={13} />
             <span className="font-medium">{displayLabel}</span>
@@ -590,7 +590,7 @@ export const HorizontalToolbarStrip: React.FC<{
               } ${
                 isActive
                   ? 'bg-[#38bdf8]/30 border-[#38bdf8] text-white'
-                  : 'border-transparent hover:bg-[#2f3644] hover:border-[#434c5e] text-[#cbd5e1]'
+                  : 'border-transparent hover:bg-[#132844] hover:border-[#23416b] text-[#cbd5e1]'
               }`}
             >
               <CadToolIcon command={tool.id} size={iconSizePx} />
@@ -676,7 +676,7 @@ export const FloatingToolbarWindow: React.FC<{
           e.preventDefault();
           onOpenCustomize(toolbarId);
         }}
-        className="absolute z-30 flex items-center gap-0.5 px-1 py-0.5 bg-[#262b35]/95 backdrop-blur-xs border border-[#4a5468] rounded-xs shadow-2xl select-none max-w-[92vw]"
+        className="absolute z-30 flex items-center gap-0.5 px-1 py-0.5 bg-[#0e2036]/95 backdrop-blur-xs border border-[#2c5286] rounded-xs shadow-2xl select-none max-w-[92vw]"
       >
         {/* Classic AutoCAD Horizontal Dotted Grab Handle */}
         <div
@@ -694,7 +694,7 @@ export const FloatingToolbarWindow: React.FC<{
               : `Drag ${displayLabel} toolbar to move or dock · Double-click to rotate · Right-click to customize`
           }
           aria-label={`Move floating ${displayLabel} toolbar`}
-          className={`flex items-center justify-center w-3 h-6 rounded-xs hover:bg-[#323947] shrink-0 ${
+          className={`flex items-center justify-center w-3 h-6 rounded-xs hover:bg-[#132844] shrink-0 ${
             locked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
           }`}
         >
@@ -710,7 +710,7 @@ export const FloatingToolbarWindow: React.FC<{
           title={collapsed ? `Expand ${displayLabel} Toolbar` : `Collapse ${displayLabel} Toolbar`}
           aria-label={collapsed ? `Expand ${displayLabel} toolbar` : `Collapse ${displayLabel} toolbar`}
           aria-expanded={!collapsed}
-          className="w-4 h-5 flex items-center justify-center rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#343c4c] shrink-0"
+          className="w-4 h-5 flex items-center justify-center rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#132844] shrink-0"
         >
           {collapsed ? <ChevronRight size={11} /> : <ChevronLeft size={11} />}
         </button>
@@ -771,7 +771,7 @@ export const FloatingToolbarWindow: React.FC<{
                     className={`flex items-center rounded-xs border transition-colors shrink-0 ${btnSizeClass} ${
                       isActive
                         ? 'bg-[#38bdf8]/30 border-[#38bdf8] text-white'
-                        : 'border-transparent hover:bg-[#384050] hover:border-[#535e74] text-[#dbe2ee]'
+                        : 'border-transparent hover:bg-[#132844] hover:border-[#2c5286] text-[#dbe2ee]'
                     }`}
                   >
                     <CadToolIcon command={tool.id} size={iconSizePx} />
@@ -787,7 +787,7 @@ export const FloatingToolbarWindow: React.FC<{
 
         {/* Classic Compact Right End-Cap Controls */}
         <div
-          className="flex items-center gap-0.5 pl-1 ml-0.5 border-l border-[#394152] shrink-0"
+          className="flex items-center gap-0.5 pl-1 ml-0.5 border-l border-[#23416b] shrink-0"
           onPointerDown={(e) => e.stopPropagation()}
         >
           {!collapsed && (
@@ -797,7 +797,7 @@ export const FloatingToolbarWindow: React.FC<{
               onClick={toggleOrientation}
               title="Switch to Vertical Strip"
               aria-label="Rotate toolbar vertical"
-              className="w-4 h-5 flex items-center justify-center rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#343c4c]"
+              className="w-4 h-5 flex items-center justify-center rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#132844]"
             >
               <RotateCw size={9} />
             </button>
@@ -808,7 +808,7 @@ export const FloatingToolbarWindow: React.FC<{
             onClick={() => cycleDock('top')}
             title="Dock to Top Edge"
             aria-label={`Dock ${displayLabel} top`}
-            className="w-4 h-5 flex items-center justify-center rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#343c4c]"
+            className="w-4 h-5 flex items-center justify-center rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#132844]"
           >
             <ChevronUp size={10} />
           </button>
@@ -818,7 +818,7 @@ export const FloatingToolbarWindow: React.FC<{
             onClick={() => onOpenCustomize(toolbarId)}
             title="Customize Toolbar"
             aria-label="Customize Toolbar"
-            className="w-4 h-5 flex items-center justify-center rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#343c4c]"
+            className="w-4 h-5 flex items-center justify-center rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#132844]"
           >
             <SlidersHorizontal size={9} />
           </button>
@@ -851,7 +851,7 @@ export const FloatingToolbarWindow: React.FC<{
         e.preventDefault();
         onOpenCustomize(toolbarId);
       }}
-      className="absolute z-30 flex flex-col bg-[#262b35]/95 backdrop-blur-xs border border-[#4a5468] rounded-xs shadow-2xl select-none max-w-[92vw] max-h-[75vh]"
+      className="absolute z-30 flex flex-col bg-[#0e2036]/95 backdrop-blur-xs border border-[#2c5286] rounded-xs shadow-2xl select-none max-w-[92vw] max-h-[75vh]"
     >
       {/* Compact Vertical Floating Grip Strip with Expand/Collapse */}
       <div
@@ -868,7 +868,7 @@ export const FloatingToolbarWindow: React.FC<{
             ? `${displayLabel} toolbar locked (LOCKUI) · Double-click for Horizontal strip`
             : `Drag ${displayLabel} toolbar to move or dock · Double-click for Horizontal strip · Right-click to customize`
         }
-        className={`flex items-center justify-between gap-1 px-1 py-0.5 bg-[#1b1f27] border-b border-[#343c4b] ${
+        className={`flex items-center justify-between gap-1 px-1 py-0.5 bg-[#0a1728] border-b border-[#1b3456] ${
           locked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
         }`}
       >
@@ -888,7 +888,7 @@ export const FloatingToolbarWindow: React.FC<{
             title={collapsed ? `Expand ${displayLabel} Toolbar` : `Collapse ${displayLabel} Toolbar`}
             aria-label={collapsed ? `Expand ${displayLabel} toolbar` : `Collapse ${displayLabel} toolbar`}
             aria-expanded={!collapsed}
-            className="p-0.5 rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#343c4c]"
+            className="p-0.5 rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#132844]"
           >
             {collapsed ? <ChevronDown size={10} /> : <ChevronUp size={10} />}
           </button>
@@ -899,7 +899,7 @@ export const FloatingToolbarWindow: React.FC<{
               onClick={toggleOrientation}
               title="Switch to Horizontal Strip"
               aria-label="Rotate toolbar horizontal"
-              className="p-0.5 rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#343c4c]"
+              className="p-0.5 rounded-xs text-[#94a3b8] hover:text-white hover:bg-[#132844]"
             >
               <RotateCw size={9} />
             </button>
@@ -910,7 +910,7 @@ export const FloatingToolbarWindow: React.FC<{
             onClick={() => onOpenCustomize(toolbarId)}
             title="Customize Toolbar"
             aria-label="Customize Toolbar"
-            className="p-0.5 rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#343c4c]"
+            className="p-0.5 rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#132844]"
           >
             <SlidersHorizontal size={9} />
           </button>
@@ -967,7 +967,7 @@ export const FloatingToolbarWindow: React.FC<{
                 className={`flex items-center rounded-xs border transition-colors shrink-0 ${btnSizeClass} ${
                   isActive
                     ? 'bg-[#38bdf8]/30 border-[#38bdf8] text-white'
-                    : 'border-transparent hover:bg-[#384050] hover:border-[#535e74] text-[#dbe2ee]'
+                    : 'border-transparent hover:bg-[#132844] hover:border-[#2c5286] text-[#dbe2ee]'
                 }`}
               >
                 <CadToolIcon command={tool.id} size={iconSizePx} />

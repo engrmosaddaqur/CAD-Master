@@ -317,7 +317,7 @@ export const LeaderPreviewSvg: React.FC<LeaderPreviewSvgProps> = ({
 
   return (
     <div
-      className={`w-full rounded border border-[#2a3240] bg-[#0b0f15] overflow-hidden relative ${className}`}
+      className={`w-full rounded border border-[#1b3456] bg-[#071120] overflow-hidden relative ${className}`}
       style={{ height }}
     >
       <svg viewBox={viewBox} className="w-full h-full block" preserveAspectRatio="xMidYMid meet">
@@ -440,7 +440,7 @@ export const LeaderPreviewSvg: React.FC<LeaderPreviewSvgProps> = ({
           </>
         )}
       </svg>
-      <div className="pointer-events-none absolute top-1.5 right-2 text-[9px] uppercase tracking-wider text-[#64748b] bg-[#0b0f15]/80 px-1.5 py-0.5 rounded border border-[#1f2937]">
+      <div className="pointer-events-none absolute top-1.5 right-2 text-[9px] uppercase tracking-wider text-[#64748b] bg-[#071120]/80 px-1.5 py-0.5 rounded border border-[#1b3456]">
         Live Preview
       </div>
     </div>
@@ -662,7 +662,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
   };
 
   const headerModeToggle = (
-    <div className="inline-flex rounded border border-[#2d3748] overflow-hidden bg-[#0b0f15] text-[10px]">
+    <div className="inline-flex rounded border border-[#1b3456] overflow-hidden bg-[#071120] text-[10px]">
       <button
         type="button"
         onClick={() => setIsMulti(false)}
@@ -697,7 +697,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
             <button
               type="button"
               onClick={() => setSavingStyle(true)}
-              className="px-2 py-1 rounded bg-[#18202c] hover:bg-[#222d3d] border border-[#2f3b4d] text-[#cbd5e1] text-[11px] flex items-center gap-1"
+              className="px-2 py-1 rounded bg-[#0a1728] hover:bg-[#0e2036] border border-[#1b3456] text-[#cbd5e1] text-[11px] flex items-center gap-1"
             >
               <BookmarkPlus size={12} /> Save as Style
             </button>
@@ -715,7 +715,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                   }
                 }}
                 placeholder="Style name..."
-                className="w-32 bg-[#0a0d12] border border-[#38bdf8] rounded px-2 py-0.5 text-[11px] text-white"
+                className="w-32 bg-[#040b15] border border-[#38bdf8] rounded px-2 py-0.5 text-[11px] text-white"
                 autoFocus
               />
               <button
@@ -729,7 +729,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
               <button
                 type="button"
                 onClick={() => setSavingStyle(false)}
-                className="p-1 rounded bg-[#1e2633] text-[#94a3b8]"
+                className="p-1 rounded bg-[#0e2036] text-[#94a3b8]"
                 title="Cancel"
               >
                 <X size={12} />
@@ -765,7 +765,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
         <button
           type="button"
           onClick={onCancel}
-          className="px-3 py-1 rounded bg-[#1f2633] hover:bg-[#2a3344] text-[#cbd5e1] text-[11px]"
+          className="px-3 py-1 rounded bg-[#0e2036] hover:bg-[#132844] text-[#cbd5e1] text-[11px]"
         >
           Cancel
         </button>
@@ -790,7 +790,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
       width="max-w-2xl"
       minWidth={420}
       zIndexClass="z-[140]"
-      bodyClassName="p-3.5 text-xs bg-[#141820] space-y-3"
+      bodyClassName="p-3.5 text-xs bg-[#081323] space-y-3"
       onClose={onCancel}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -809,7 +809,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
               <select
                 value={options.styleId}
                 onChange={(e) => applyPresetStyle(e.target.value)}
-                className="bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white text-[11px] min-w-[160px]"
+                className="bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white text-[11px] min-w-[160px]"
               >
                 {styles.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -826,7 +826,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                 className={`px-1.5 py-0.5 rounded border ${
                   previewSide === 'left'
                     ? 'border-[#38bdf8] bg-[#38bdf8]/15 text-white'
-                    : 'border-[#2d3748] bg-[#0e1116] hover:text-white'
+                    : 'border-[#1b3456] bg-[#071120] hover:text-white'
                 }`}
               >
                 Left
@@ -837,7 +837,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                 className={`px-1.5 py-0.5 rounded border ${
                   previewSide === 'right'
                     ? 'border-[#38bdf8] bg-[#38bdf8]/15 text-white'
-                    : 'border-[#2d3748] bg-[#0e1116] hover:text-white'
+                    : 'border-[#1b3456] bg-[#071120] hover:text-white'
                 }`}
               >
                 Right
@@ -856,7 +856,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
 
           {/* Text composer */}
           {options.contentType !== 'none' ? (
-            <div className="bg-[#10141b] border border-[#2a3240] rounded p-2.5 space-y-2">
+            <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-medium text-[#cbd5e1]">
@@ -877,7 +877,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                     className={`p-1 rounded border ${
                       options.fontBold
                         ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                        : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                        : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                     }`}
                   >
                     <Bold size={12} />
@@ -889,7 +889,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                     className={`p-1 rounded border ${
                       options.fontItalic
                         ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                        : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                        : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                     }`}
                   >
                     <Italic size={12} />
@@ -903,7 +903,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         className={`p-1 rounded border ${
                           options.fontUnderline
                             ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                            : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                            : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                         }`}
                       >
                         <Underline size={12} />
@@ -915,13 +915,13 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         className={`p-1 rounded border ${
                           options.fontStrikethrough
                             ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                            : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                            : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                         }`}
                       >
                         <Strikethrough size={12} />
                       </button>
 
-                      <span className="h-4 w-px bg-[#263040] mx-0.5" />
+                      <span className="h-4 w-px bg-[#132844] mx-0.5" />
 
                       <button
                         type="button"
@@ -930,7 +930,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         className={`px-1.5 py-0.5 rounded text-[10px] border ${
                           options.textAlign === 'auto'
                             ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                            : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                            : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                         }`}
                       >
                         Auto
@@ -942,7 +942,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         className={`p-1 rounded border ${
                           options.textAlign === 'left'
                             ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                            : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                            : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                         }`}
                       >
                         <AlignLeft size={12} />
@@ -954,7 +954,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         className={`p-1 rounded border ${
                           options.textAlign === 'center'
                             ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                            : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                            : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                         }`}
                       >
                         <AlignCenter size={12} />
@@ -966,19 +966,19 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         className={`p-1 rounded border ${
                           options.textAlign === 'right'
                             ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                            : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                            : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                         }`}
                       >
                         <AlignRight size={12} />
                       </button>
 
-                      <span className="h-4 w-px bg-[#263040] mx-0.5" />
+                      <span className="h-4 w-px bg-[#132844] mx-0.5" />
 
                       <button
                         type="button"
                         onClick={toggleBulletList}
                         title="Toggle Bulleted List (• )"
-                        className="p-1 rounded border border-[#2d3748] text-[#94a3b8] hover:text-white"
+                        className="p-1 rounded border border-[#1b3456] text-[#94a3b8] hover:text-white"
                       >
                         <List size={12} />
                       </button>
@@ -986,7 +986,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         type="button"
                         onClick={toggleNumberList}
                         title="Toggle Numbered List (1. 2. 3.)"
-                        className="p-1 rounded border border-[#2d3748] text-[#94a3b8] hover:text-white"
+                        className="p-1 rounded border border-[#1b3456] text-[#94a3b8] hover:text-white"
                       >
                         <ListOrdered size={12} />
                       </button>
@@ -994,7 +994,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         type="button"
                         onClick={indentLines}
                         title="Indent Lines"
-                        className="p-1 rounded border border-[#2d3748] text-[#94a3b8] hover:text-white"
+                        className="p-1 rounded border border-[#1b3456] text-[#94a3b8] hover:text-white"
                       >
                         <Indent size={12} />
                       </button>
@@ -1017,7 +1017,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                           (va === 'top' && options.textAttachment === 'underline_top') ||
                           (va === 'bottom' && options.textAttachment === 'underline_bottom')
                             ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                            : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                            : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                         }`}
                       >
                         {va}
@@ -1029,21 +1029,21 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                     <button
                       type="button"
                       onClick={() => cycleTextCase('upper')}
-                      className="px-1.5 py-0.5 rounded border border-[#2d3748] text-[#cbd5e1] hover:text-white font-mono-cad"
+                      className="px-1.5 py-0.5 rounded border border-[#1b3456] text-[#cbd5e1] hover:text-white font-mono-cad"
                     >
                       UPPER
                     </button>
                     <button
                       type="button"
                       onClick={() => cycleTextCase('lower')}
-                      className="px-1.5 py-0.5 rounded border border-[#2d3748] text-[#cbd5e1] hover:text-white font-mono-cad"
+                      className="px-1.5 py-0.5 rounded border border-[#1b3456] text-[#cbd5e1] hover:text-white font-mono-cad"
                     >
                       lower
                     </button>
                     <button
                       type="button"
                       onClick={() => cycleTextCase('title')}
-                      className="px-1.5 py-0.5 rounded border border-[#2d3748] text-[#cbd5e1] hover:text-white font-mono-cad"
+                      className="px-1.5 py-0.5 rounded border border-[#1b3456] text-[#cbd5e1] hover:text-white font-mono-cad"
                     >
                       Title
                     </button>
@@ -1051,7 +1051,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                       type="button"
                       onClick={cleanLines}
                       title="Trim trailing whitespace and duplicate blank lines"
-                      className="px-1.5 py-0.5 rounded border border-[#2d3748] text-[#94a3b8] hover:text-white flex items-center gap-1"
+                      className="px-1.5 py-0.5 rounded border border-[#1b3456] text-[#94a3b8] hover:text-white flex items-center gap-1"
                     >
                       <Sparkles size={10} /> Clean
                     </button>
@@ -1081,7 +1081,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                       .filter(Boolean)
                       .join(' ') || 'none',
                 }}
-                className="w-full bg-[#0a0d12] border border-[#334155] focus:border-[#38bdf8] outline-none rounded px-2.5 py-1.5 text-[12px] text-white font-mono-cad resize-y min-h-[38px]"
+                className="w-full bg-[#040b15] border border-[#1b3456] focus:border-[#38bdf8] outline-none rounded px-2.5 py-1.5 text-[12px] text-white font-mono-cad resize-y min-h-[38px]"
               />
 
               <div className="flex flex-wrap items-center gap-1">
@@ -1091,7 +1091,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                     type="button"
                     title={`Insert ${sym.title}`}
                     onClick={() => insertTokenOrSymbol(sym.value)}
-                    className="px-1.5 py-0.5 rounded bg-[#181f2b] hover:bg-[#243044] border border-[#2a3444] text-[10px] font-mono-cad text-[#cbd5e1] hover:text-white"
+                    className="px-1.5 py-0.5 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[10px] font-mono-cad text-[#cbd5e1] hover:text-white"
                   >
                     {sym.label}
                   </button>
@@ -1099,14 +1099,14 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
               </div>
             </div>
           ) : (
-            <div className="bg-[#10141b] border border-dashed border-[#334155] rounded px-3 py-2 text-[11px] text-[#94a3b8]">
+            <div className="bg-[#071120] border border-dashed border-[#1b3456] rounded px-3 py-2 text-[11px] text-[#94a3b8]">
               Content type is set to <span className="text-white font-medium">None</span> (arrow line only). Switch to MText or Block under Content &amp; Frame to attach annotation text.
             </div>
           )}
 
           {/* Option Tabs */}
-          <div className="bg-[#10141b] border border-[#2a3240] rounded overflow-hidden">
-            <div className="flex border-b border-[#263040] bg-[#0c1017] text-[11px]">
+          <div className="bg-[#071120] border border-[#1b3456] rounded overflow-hidden">
+            <div className="flex border-b border-[#1b3456] bg-[#071120] text-[11px]">
               {(
                 [
                   { id: 'format', label: 'Format & Text' },
@@ -1120,7 +1120,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                   onClick={() => setActiveTab(t.id)}
                   className={`px-3 py-1.5 font-medium border-b-2 transition-colors ${
                     activeTab === t.id
-                      ? 'border-[#38bdf8] text-white bg-[#141b26]'
+                      ? 'border-[#38bdf8] text-white bg-[#0a1728]'
                       : 'border-transparent text-[#94a3b8] hover:text-white'
                   }`}
                 >
@@ -1141,7 +1141,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         step="10"
                         value={options.textHeight}
                         onChange={(e) => patch({ textHeight: Math.max(0.01, Number(e.target.value) || 1) })}
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white"
                       />
                     </label>
                     <label className="space-y-1">
@@ -1149,7 +1149,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                       <select
                         value={options.textStyleId}
                         onChange={(e) => patch({ textStyleId: e.target.value })}
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                       >
                         {textStyles.map((ts) => (
                           <option key={ts.id} value={ts.id}>
@@ -1174,7 +1174,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                                   : 'middle',
                           });
                         }}
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                       >
                         {ATTACHMENT_OPTIONS.map((opt) => (
                           <option key={opt.value} value={opt.value}>
@@ -1188,7 +1188,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                       <select
                         value={options.textSide}
                         onChange={(e) => patch({ textSide: e.target.value as LeaderDraftOptions['textSide'] })}
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                       >
                         <option value="auto">Auto (Follow Line)</option>
                         <option value="right">Right</option>
@@ -1203,7 +1203,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         step="100"
                         value={options.textWidth}
                         onChange={(e) => patch({ textWidth: Math.max(0, Number(e.target.value) || 0) })}
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white"
                       />
                     </label>
                     <div className="space-y-1">
@@ -1218,7 +1218,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                           onChange={(e) =>
                             patch({ lineSpacingFactor: Math.max(0.8, Math.min(3, Number(e.target.value) || 1.25)) })
                           }
-                          className="w-16 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                          className="w-16 bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white"
                         />
                         {[1.0, 1.25, 1.5, 2.0].map((sp) => (
                           <button
@@ -1228,7 +1228,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                             className={`px-1.5 py-1 rounded text-[10px] border font-mono-cad ${
                               Math.abs(options.lineSpacingFactor - sp) < 0.02
                                 ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                                : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                                : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                             }`}
                           >
                             {sp}x
@@ -1243,7 +1243,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                           type="color"
                           value={options.textColor.startsWith('#') ? options.textColor : '#f8fafc'}
                           onChange={(e) => patch({ textColor: e.target.value })}
-                          className="w-7 h-6 bg-[#0e1116] border border-[#333c4d] rounded p-0.5 cursor-pointer"
+                          className="w-7 h-6 bg-[#071120] border border-[#1b3456] rounded p-0.5 cursor-pointer"
                         />
                         <button
                           type="button"
@@ -1251,7 +1251,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                           className={`px-2 py-1 rounded text-[10px] border ${
                             options.textColor === 'BYLAYER'
                               ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                              : 'border-[#333c4d] text-[#94a3b8] hover:text-white'
+                              : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                           }`}
                         >
                           ByLayer
@@ -1268,7 +1268,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                           step="5"
                           value={options.textRotation}
                           onChange={(e) => patch({ textRotation: Number(e.target.value) || 0 })}
-                          className="w-16 bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                          className="w-16 bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white"
                         />
                         {LEADER_TEXT_ROTATION_PRESETS.map((deg) => (
                           <button
@@ -1278,7 +1278,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                             className={`px-1.5 py-1 rounded text-[10px] border font-mono-cad ${
                               Math.abs((options.textRotation || 0) - deg) < 0.1
                                 ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                                : 'border-[#2d3748] text-[#94a3b8] hover:text-white'
+                                : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                             }`}
                           >
                             {deg}°
@@ -1303,7 +1303,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
               {activeTab === 'leader' && (
                 <div className="space-y-3 text-[11px]">
                   {/* Approach Angle Presets */}
-                  <div className="bg-[#0c1017] border border-[#263040] rounded p-2 space-y-1.5">
+                  <div className="bg-[#071120] border border-[#1b3456] rounded p-2 space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[#cbd5e1] font-medium">Leader Arm Angle Preset</span>
                       {mode === 'edit' && options.leaderAnglePreset !== null && (
@@ -1334,7 +1334,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                             className={`px-2 py-1 rounded border text-[10.5px] font-mono-cad transition-colors ${
                               active
                                 ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white font-semibold'
-                                : 'border-[#2d3748] bg-[#0e1116] text-[#94a3b8] hover:text-white'
+                                : 'border-[#1b3456] bg-[#071120] text-[#94a3b8] hover:text-white'
                             }`}
                           >
                             {ang === null ? 'Free' : `${ang}°`}
@@ -1350,7 +1350,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                       <select
                         value={options.leaderType}
                         onChange={(e) => patch({ leaderType: e.target.value as LeaderLineType })}
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                       >
                         <option value="straight">Straight Segments</option>
                         <option value="spline">Smooth Spline</option>
@@ -1373,7 +1373,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         step="10"
                         value={options.arrowSize}
                         onChange={(e) => patch({ arrowSize: Math.max(0.01, Number(e.target.value) || 1) })}
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white"
                       />
                     </label>
                     <label className="space-y-1">
@@ -1384,7 +1384,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         step="0.25"
                         value={options.overallScale}
                         onChange={(e) => patch({ overallScale: Math.max(0.05, Number(e.target.value) || 1) })}
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white"
                       />
                     </label>
                     <label className="space-y-1">
@@ -1396,7 +1396,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         disabled={!options.hasDogleg}
                         value={options.doglegLength}
                         onChange={(e) => patch({ doglegLength: Math.max(0, Number(e.target.value) || 0) })}
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white disabled:opacity-45"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white disabled:opacity-45"
                       />
                     </label>
                     <label className="space-y-1">
@@ -1407,7 +1407,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         step="10"
                         value={options.landingGap}
                         onChange={(e) => patch({ landingGap: Math.max(0, Number(e.target.value) || 0) })}
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white"
                       />
                     </label>
                     <label className="space-y-1">
@@ -1418,7 +1418,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         step="10"
                         value={options.breakSize}
                         onChange={(e) => patch({ breakSize: Math.max(0, Number(e.target.value) || 0) })}
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white"
                       />
                     </label>
                     <div className="space-y-1">
@@ -1428,7 +1428,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                           type="color"
                           value={options.leaderColor.startsWith('#') ? options.leaderColor : '#38bdf8'}
                           onChange={(e) => patch({ leaderColor: e.target.value })}
-                          className="w-7 h-6 bg-[#0e1116] border border-[#333c4d] rounded p-0.5 cursor-pointer"
+                          className="w-7 h-6 bg-[#071120] border border-[#1b3456] rounded p-0.5 cursor-pointer"
                         />
                         <button
                           type="button"
@@ -1436,7 +1436,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                           className={`px-2 py-1 rounded text-[10px] border ${
                             options.leaderColor === 'BYLAYER'
                               ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                              : 'border-[#333c4d] text-[#94a3b8] hover:text-white'
+                              : 'border-[#1b3456] text-[#94a3b8] hover:text-white'
                           }`}
                         >
                           ByLayer
@@ -1473,7 +1473,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         <select
                           value={options.placementOrder}
                           onChange={(e) => patch({ placementOrder: e.target.value as LeaderPlacementOrder })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                         >
                           <option value="head_first">Arrowhead First</option>
                           <option value="landing_first">Landing First</option>
@@ -1489,10 +1489,10 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                 <div className="space-y-3 text-[11px]">
                   {/* Custom Prefix / Suffix & Dynamic Fields */}
                   {options.contentType !== 'none' && (
-                    <div className="bg-[#0c1017] border border-[#263040] rounded p-2.5 space-y-2">
+                    <div className="bg-[#071120] border border-[#1b3456] rounded p-2.5 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[#cbd5e1] font-medium">Custom Prefix &amp; Suffix Fields</span>
-                        <div className="inline-flex rounded border border-[#2d3748] overflow-hidden bg-[#0e1116] text-[10px]">
+                        <div className="inline-flex rounded border border-[#1b3456] overflow-hidden bg-[#071120] text-[10px]">
                           <button
                             type="button"
                             onClick={() => patch({ prefixSuffixMode: 'callout' })}
@@ -1528,7 +1528,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                             onFocus={() => setFocusedField('prefix')}
                             onChange={(e) => patch({ textPrefix: e.target.value })}
                             placeholder="e.g. NOTE: , TYP. , ("
-                            className="w-full bg-[#0e1116] border border-[#333c4d] focus:border-[#38bdf8] outline-none rounded px-2 py-1 font-mono-cad text-white"
+                            className="w-full bg-[#071120] border border-[#1b3456] focus:border-[#38bdf8] outline-none rounded px-2 py-1 font-mono-cad text-white"
                           />
                           <div className="flex flex-wrap gap-1">
                             {PREFIX_PRESETS.map((p) => (
@@ -1539,7 +1539,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                                 className={`px-1.5 py-0.5 rounded border text-[9.5px] font-mono-cad ${
                                   options.textPrefix === p.value
                                     ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                                    : 'border-[#2a3444] bg-[#141b26] text-[#94a3b8] hover:text-white'
+                                    : 'border-[#1b3456] bg-[#0a1728] text-[#94a3b8] hover:text-white'
                                 }`}
                               >
                                 {p.label}
@@ -1557,7 +1557,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                             onFocus={() => setFocusedField('suffix')}
                             onChange={(e) => patch({ textSuffix: e.target.value })}
                             placeholder="e.g.  TYP.,  (VIF),  mm"
-                            className="w-full bg-[#0e1116] border border-[#333c4d] focus:border-[#38bdf8] outline-none rounded px-2 py-1 font-mono-cad text-white"
+                            className="w-full bg-[#071120] border border-[#1b3456] focus:border-[#38bdf8] outline-none rounded px-2 py-1 font-mono-cad text-white"
                           />
                           <div className="flex flex-wrap gap-1">
                             {SUFFIX_PRESETS.map((s) => (
@@ -1568,7 +1568,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                                 className={`px-1.5 py-0.5 rounded border text-[9.5px] font-mono-cad ${
                                   options.textSuffix === s.value
                                     ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-white'
-                                    : 'border-[#2a3444] bg-[#141b26] text-[#94a3b8] hover:text-white'
+                                    : 'border-[#1b3456] bg-[#0a1728] text-[#94a3b8] hover:text-white'
                                 }`}
                               >
                                 {s.label}
@@ -1578,7 +1578,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         </div>
                       </div>
 
-                      <div className="pt-1 border-t border-[#1e2634] flex flex-wrap items-center gap-1">
+                      <div className="pt-1 border-t border-[#1b3456] flex flex-wrap items-center gap-1">
                         <span className="text-[10px] text-[#64748b] mr-1">
                           Insert Field into {focusedField}:
                         </span>
@@ -1588,7 +1588,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                             type="button"
                             title={`${ft.desc} (${ft.token})`}
                             onClick={() => insertTokenOrSymbol(ft.token)}
-                            className="px-1.5 py-0.5 rounded border border-[#2a3444] bg-[#141b26] hover:bg-[#1e293b] text-[9.5px] font-mono-cad text-[#7dd3fc]"
+                            className="px-1.5 py-0.5 rounded border border-[#1b3456] bg-[#0a1728] hover:bg-[#0e2036] text-[9.5px] font-mono-cad text-[#7dd3fc]"
                           >
                             {ft.label}
                           </button>
@@ -1605,7 +1605,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         onChange={(e) =>
                           patch({ contentType: e.target.value as LeaderDraftOptions['contentType'] })
                         }
-                        className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                        className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                       >
                         <option value="mtext">Multiline Text (MText)</option>
                         <option value="block">Tag Bubble / Block</option>
@@ -1619,7 +1619,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                         <select
                           value={options.frameStyle}
                           onChange={(e) => patch({ frameStyle: e.target.value as LeaderFrameStyle })}
-                          className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                          className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                         >
                           {FRAME_OPTIONS.map((f) => (
                             <option key={f.value} value={f.value}>
@@ -1637,7 +1637,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                           <select
                             value={options.tagShape}
                             onChange={(e) => patch({ tagShape: e.target.value as LeaderTagShape })}
-                            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                           >
                             {TAG_SHAPE_OPTIONS.map((s) => (
                               <option key={s.value} value={s.value}>
@@ -1654,7 +1654,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                             step="20"
                             value={options.tagSize}
                             onChange={(e) => patch({ tagSize: Math.max(0.01, Number(e.target.value) || 1) })}
-                            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white"
                           />
                         </label>
                         <label className="space-y-1">
@@ -1665,7 +1665,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                             step="0.25"
                             value={options.blockScale}
                             onChange={(e) => patch({ blockScale: Math.max(0.05, Number(e.target.value) || 1) })}
-                            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white"
                           />
                         </label>
                         <label className="space-y-1">
@@ -1675,7 +1675,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                             step="15"
                             value={options.blockRotation}
                             onChange={(e) => patch({ blockRotation: Number(e.target.value) || 0 })}
-                            className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 font-mono-cad text-white"
+                            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 font-mono-cad text-white"
                           />
                         </label>
                         {options.tagShape === 'block' && (
@@ -1684,7 +1684,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                             <select
                               value={options.blockName}
                               onChange={(e) => patch({ blockName: e.target.value })}
-                              className="w-full bg-[#0e1116] border border-[#333c4d] rounded px-2 py-1 text-white"
+                              className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white"
                             >
                               <option value="">-- Select block --</option>
                               {blockNames.map((name) => (
@@ -1720,7 +1720,7 @@ export const LeaderEditorModal: React.FC<LeaderEditorModalProps> = ({
                                     : '#0e1116'
                                 }
                                 onChange={(e) => patch({ backgroundMaskColor: e.target.value })}
-                                className="w-6 h-5 bg-transparent border border-[#333c4d] rounded cursor-pointer"
+                                className="w-6 h-5 bg-transparent border border-[#1b3456] rounded cursor-pointer"
                               />
                               {options.backgroundMaskColor && (
                                 <button

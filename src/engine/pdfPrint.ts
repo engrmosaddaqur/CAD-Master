@@ -218,12 +218,16 @@ function buildPdfPageContent(
   const offsetXpt = offsetXmm * MM_TO_PT;
   const offsetYpt = offsetYmm * MM_TO_PT;
 
-  const marginMm = 12;
+  const margins = setup.margins ?? activeLayout?.pageSetup?.margins ?? { left: 20, top: 10, right: 10, bottom: 10 };
+  const marginLeftMm = margins.left;
+  const marginRightMm = margins.right;
+  const marginTopMm = margins.top;
+  const marginBottomMm = margins.bottom;
   const titleBlockH = 22;
-  const drawLeftPt = marginMm * MM_TO_PT;
-  const drawBottomPt = (marginMm + titleBlockH + 4) * MM_TO_PT;
-  const drawRightPt = (pageWmm - marginMm) * MM_TO_PT;
-  const drawTopPt = (pageHmm - marginMm) * MM_TO_PT;
+  const drawLeftPt = marginLeftMm * MM_TO_PT;
+  const drawBottomPt = (marginBottomMm + titleBlockH + 4) * MM_TO_PT;
+  const drawRightPt = (pageWmm - marginRightMm) * MM_TO_PT;
+  const drawTopPt = (pageHmm - marginTopMm) * MM_TO_PT;
   const availW = drawRightPt - drawLeftPt;
   const availH = drawTopPt - drawBottomPt;
 
@@ -972,21 +976,21 @@ function buildPdfPageContent(
     // Border & Title Block
     ops.push('0.15 0.15 0.15 RG 0.8 w');
     ops.push(
-      `${(marginMm * MM_TO_PT + offsetXpt).toFixed(2)} ${(marginMm * MM_TO_PT + offsetYpt).toFixed(2)} ${((pageWmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} ${((pageHmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} re S`
+      `${(marginLeftMm * MM_TO_PT + offsetXpt).toFixed(2)} ${(marginBottomMm * MM_TO_PT + offsetYpt).toFixed(2)} ${((pageWmm - marginLeftMm - marginRightMm) * MM_TO_PT).toFixed(2)} ${((pageHmm - marginTopMm - marginBottomMm) * MM_TO_PT).toFixed(2)} re S`
     );
-    const tbY = marginMm * MM_TO_PT + offsetYpt;
+    const tbY = marginBottomMm * MM_TO_PT + offsetYpt;
     const tbH = titleBlockH * MM_TO_PT;
     ops.push(
-      `${(marginMm * MM_TO_PT + offsetXpt).toFixed(2)} ${tbY.toFixed(2)} ${((pageWmm - 2 * marginMm) * MM_TO_PT).toFixed(2)} ${tbH.toFixed(2)} re S`
+      `${(marginLeftMm * MM_TO_PT + offsetXpt).toFixed(2)} ${tbY.toFixed(2)} ${((pageWmm - marginLeftMm - marginRightMm) * MM_TO_PT).toFixed(2)} ${tbH.toFixed(2)} re S`
     );
 
     const tb = activeLayout?.titleBlock;
     ops.push('0.1 0.1 0.1 rg');
     ops.push(
-      `BT /F1 10 Tf ${((marginMm + 5) * MM_TO_PT + offsetXpt).toFixed(2)} ${(tbY + tbH - 16).toFixed(2)} Td (${escapePdfText(tb?.projectTitle || 'CAD MASTER')}) Tj ET`
+      `BT /F1 10 Tf ${((marginLeftMm + 5) * MM_TO_PT + offsetXpt).toFixed(2)} ${(tbY + tbH - 16).toFixed(2)} Td (${escapePdfText(tb?.projectTitle || 'CAD MASTER')}) Tj ET`
     );
     ops.push(
-      `BT /F1 8 Tf ${((marginMm + 5) * MM_TO_PT + offsetXpt).toFixed(2)} ${(tbY + 12).toFixed(2)} Td (${escapePdfText(`DWG: ${doc.metadata.filename} | ${tb?.drawingTitle || ''} | Units: ${doc.settings.units} | Paper: ${setup.paperSize} ${setup.orientation.toUpperCase()}`)}) Tj ET`
+      `BT /F1 8 Tf ${((marginLeftMm + 5) * MM_TO_PT + offsetXpt).toFixed(2)} ${(tbY + 12).toFixed(2)} Td (${escapePdfText(`DWG: ${doc.metadata.filename} | ${tb?.drawingTitle || ''} | Units: ${doc.settings.units} | Paper: ${setup.paperSize} ${setup.orientation.toUpperCase()}`)}) Tj ET`
     );
 
     // Clip drawing area

@@ -329,7 +329,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
   const renderTinSvg = () => {
     if (tin.vertices.length < 3 || tin.triangles.length === 0) {
       return (
-        <div className="h-[220px] flex flex-col items-center justify-center rounded border border-dashed border-[#364152] bg-[#141923] text-[11px] text-slate-400 gap-2">
+        <div className="h-[220px] flex flex-col items-center justify-center rounded border border-dashed border-[#1b3456] bg-[#081323] text-[11px] text-slate-400 gap-2">
           <span>Load or import at least 3 COGO survey points to generate a Delaunay TIN mesh.</span>
           {onLoadSampleSite && (
             <button
@@ -366,7 +366,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
     };
 
     return (
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[220px] rounded border border-[#2f3949] bg-[#141923]">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[220px] rounded border border-[#1b3456] bg-[#081323]">
         {tin.triangles.map(([a, b, c], idx) => {
           const va = tin.vertices[a];
           const vb = tin.vertices[b];
@@ -415,7 +415,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
   const renderProfileSvg = () => {
     if (!egProfile.length || !activeProfile) {
       return (
-        <div className="h-[175px] flex items-center justify-center rounded border border-dashed border-[#364152] bg-[#141923] text-[11px] text-slate-400">
+        <div className="h-[175px] flex items-center justify-center rounded border border-dashed border-[#1b3456] bg-[#081323] text-[11px] text-slate-400">
           Create or load an alignment to view its Plan & Profile chart.
         </div>
       );
@@ -436,7 +436,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
     const fgPath = fgSamples.map((p) => `${sx(p.station)},${sy(p.fgElev)}`).join(' ');
 
     return (
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[175px] rounded border border-[#2f3949] bg-[#141923]">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[175px] rounded border border-[#1b3456] bg-[#081323]">
         {[0, 0.25, 0.5, 0.75, 1].map((t) => {
           const z = minZ + (maxZ - minZ) * t;
           const y = sy(z);
@@ -487,7 +487,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
     const sx = (o: number) => padL + ((o - minOff) / Math.max(1, maxOff - minOff)) * (W - padL - padR);
     const sy = (z: number) => H - padB - ((z - minZ) / Math.max(0.5, maxZ - minZ)) * (H - padT - padB);
     return (
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[135px] rounded border border-[#2f3949] bg-[#141923]">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[135px] rounded border border-[#1b3456] bg-[#081323]">
         <line x1={sx(0)} y1={padT} x2={sx(0)} y2={H - padB} stroke="#334155" strokeDasharray="3 3" />
         <polyline points={pts.map((p) => `${sx(p.offset)},${sy(p.eg)}`).join(' ')} fill="none" stroke="#22c55e" strokeWidth={1.6} />
         <polyline points={pts.map((p) => `${sx(p.offset)},${sy(p.fg)}`).join(' ')} fill="none" stroke="#f97316" strokeWidth={2} />
@@ -546,7 +546,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
     });
 
     return (
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[140px] rounded border border-[#2f3949] bg-[#141923]">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[140px] rounded border border-[#1b3456] bg-[#081323]">
         <line x1={cx} y1={14} x2={cx} y2={H - 14} stroke="#38bdf8" strokeDasharray="3 3" strokeWidth={1} />
         <text x={cx + 4} y={24} fontSize={8} fill="#38bdf8">CL</text>
         {rects}
@@ -586,9 +586,9 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
         </div>
       }
     >
-      <div className="flex flex-col h-full bg-[#1a202c] text-[#e2e8f0] text-[11px]">
+      <div className="flex flex-col h-full bg-[#0a1728] text-[#e2e8f0] text-[11px]">
         {/* Tabs */}
-        <div className="flex flex-wrap items-center gap-1 px-3 py-2 border-b border-[#2f3949] bg-[#141923]">
+        <div className="flex flex-wrap items-center gap-1 px-3 py-2 border-b border-[#1b3456] bg-[#081323]">
           {STUDIO_TABS.map((tab) => {
             const active = activeTab === tab.id;
             const warnCount =
@@ -601,7 +601,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
                   active
                     ? 'bg-[#2563eb] text-white'
-                    : 'bg-[#222938] text-slate-300 hover:bg-[#2d374a]'
+                    : 'bg-[#0e2036] text-slate-300 hover:bg-[#132844]'
                 }`}
               >
                 {tab.icon}
@@ -622,7 +622,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
           {activeTab === 'objects' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {/* Feature Lines */}
-              <div className="p-2.5 rounded border border-[#2f3949] bg-[#1f2634] space-y-2">
+              <div className="p-2.5 rounded border border-[#1b3456] bg-[#0e2036] space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-[#93c5fd]">Feature Lines ({doc.civilFeatureLines?.length || 0})</span>
                   <button
@@ -640,7 +640,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                     {(doc.civilFeatureLines || []).map((fl) => {
                       const st = computeFeatureLineStats(fl);
                       return (
-                        <div key={fl.id} className="flex items-center justify-between px-2 py-1 rounded bg-[#141923] border border-[#2b3444]">
+                        <div key={fl.id} className="flex items-center justify-between px-2 py-1 rounded bg-[#081323] border border-[#1b3456]">
                           <div>
                             <div className="font-medium text-slate-100">{fl.name} <span className="text-[9px] text-amber-300">[{fl.style}]</span></div>
                             <div className="text-[9.5px] text-slate-400">L={st.length3d.toFixed(1)} · Z {st.minElev.toFixed(1)}..{st.maxElev.toFixed(1)} · Slope {st.avgGradePct.toFixed(2)}%</div>
@@ -661,7 +661,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
               </div>
 
               {/* Parcels */}
-              <div className="p-2.5 rounded border border-[#2f3949] bg-[#1f2634] space-y-2">
+              <div className="p-2.5 rounded border border-[#1b3456] bg-[#0e2036] space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-[#c4b5fd]">Sites & Parcels ({doc.civilParcels?.length || 0})</span>
                   <button
@@ -679,7 +679,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                     {(doc.civilParcels || []).map((par) => {
                       const m = computeParcelMetrics(par.vertices);
                       return (
-                        <div key={par.id} className="px-2 py-1 rounded bg-[#141923] border border-[#2b3444]">
+                        <div key={par.id} className="px-2 py-1 rounded bg-[#081323] border border-[#1b3456]">
                           <div className="flex items-center justify-between">
                             <span className="font-medium text-slate-100">{par.name} ({par.lotNumber || 'LOT'})</span>
                             <button
@@ -701,7 +701,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
               </div>
 
               {/* Catchments & Ponds */}
-              <div className="p-2.5 rounded border border-[#2f3949] bg-[#1f2634] space-y-2">
+              <div className="p-2.5 rounded border border-[#1b3456] bg-[#0e2036] space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-[#5eead4]">Catchments ({doc.civilCatchments?.length || 0}) & Ponds ({doc.civilPonds?.length || 0})</span>
                   <div className="flex gap-1">
@@ -723,7 +723,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                 </div>
                 <div className="space-y-1 max-h-36 overflow-y-auto">
                   {(doc.civilCatchments || []).map((c) => (
-                    <div key={c.id} className="px-2 py-1 rounded bg-[#141923] border border-[#2b3444] text-[10px] flex justify-between">
+                    <div key={c.id} className="px-2 py-1 rounded bg-[#081323] border border-[#1b3456] text-[10px] flex justify-between">
                       <span>{c.name} · C={c.runoffCoeff}</span>
                       <span className="text-teal-300 font-semibold">Q = {computeCatchmentRunoffLps(c).toFixed(1)} L/s</span>
                     </div>
@@ -732,7 +732,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                     const curve = computePondStorageCurve(p);
                     const total = curve[curve.length - 1]?.cumulativeVol ?? 0;
                     return (
-                      <div key={p.id} className="px-2 py-1 rounded bg-[#141923] border border-[#2b3444] text-[10px] flex justify-between">
+                      <div key={p.id} className="px-2 py-1 rounded bg-[#081323] border border-[#1b3456] text-[10px] flex justify-between">
                         <span>{p.name} ({p.bottomElevation}–{p.topElevation}m)</span>
                         <span className="text-sky-300 font-semibold">Vol = {total.toFixed(0)} m³</span>
                       </div>
@@ -742,7 +742,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
               </div>
 
               {/* Intersections */}
-              <div className="p-2.5 rounded border border-[#2f3949] bg-[#1f2634] space-y-2">
+              <div className="p-2.5 rounded border border-[#1b3456] bg-[#0e2036] space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-[#fcd34d]">Intersections ({doc.civilIntersections?.length || 0})</span>
                   <button
@@ -758,7 +758,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                 ) : (
                   <div className="space-y-1">
                     {(doc.civilIntersections || []).map((ix) => (
-                      <div key={ix.id} className="px-2 py-1 rounded bg-[#141923] border border-[#2b3444] text-[10px] flex justify-between">
+                      <div key={ix.id} className="px-2 py-1 rounded bg-[#081323] border border-[#1b3456] text-[10px] flex justify-between">
                         <span>{ix.name} · Main {ix.mainRoadWidthM}m / Side {ix.sideRoadWidthM}m</span>
                         <span className="text-amber-300">R={ix.curbReturnRadiusM}m</span>
                       </div>
@@ -772,13 +772,13 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
           {/* TAB 2: SURFACES & DELAUNAY TIN */}
           {activeTab === 'surfaces' && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2 p-2 rounded border border-[#2f3949] bg-[#1f2634]">
+              <div className="flex flex-wrap items-center gap-2 p-2 rounded border border-[#1b3456] bg-[#0e2036]">
                 <label className="flex items-center gap-1.5 text-[10px]">
                   <span className="text-slate-400">Surface Style:</span>
                   <select
                     value={cfg.surfaceStyle}
                     onChange={(e) => updateSettings({ surfaceStyle: e.target.value as CivilSurfaceStyleId })}
-                    className="px-1.5 py-0.5 rounded bg-[#141923] border border-[#364152] text-slate-100"
+                    className="px-1.5 py-0.5 rounded bg-[#081323] border border-[#1b3456] text-slate-100"
                   >
                     <option value="shaded_contours">Shaded + Contours</option>
                     <option value="triangles">TIN Triangles</option>
@@ -811,7 +811,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                     step={0.5}
                     value={cfg.proposedSurfaceOffset ?? 0}
                     onChange={(e) => updateSettings({ proposedSurfaceOffset: Number(e.target.value) || 0 })}
-                    className="w-16 px-1.5 py-0.5 rounded bg-[#141923] border border-[#364152] text-slate-100"
+                    className="w-16 px-1.5 py-0.5 rounded bg-[#081323] border border-[#1b3456] text-slate-100"
                   />
                 </label>
               </div>
@@ -819,14 +819,14 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
               {renderTinSvg()}
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                <div className="p-2 rounded border border-[#2f3949] bg-[#1f2634]">
+                <div className="p-2 rounded border border-[#1b3456] bg-[#0e2036]">
                   <div className="text-[10px] font-semibold text-[#93c5fd] mb-1">Delaunay TIN Mesh</div>
                   <div className="text-[10px] text-slate-300">Vertices: <b>{tin.vertices.length}</b></div>
                   <div className="text-[10px] text-slate-300">Triangles: <b>{tin.triangles.length}</b></div>
                   <div className="text-[10px] text-slate-300">Breaklines: <b>{tin.breaklineCount}</b></div>
                   <div className="text-[10px] text-slate-300">Flow Paths: <b>{flowPaths.length}</b></div>
                 </div>
-                <div className="p-2 rounded border border-[#2f3949] bg-[#1f2634]">
+                <div className="p-2 rounded border border-[#1b3456] bg-[#0e2036]">
                   <div className="text-[10px] font-semibold text-amber-300 mb-1">Slope Analysis</div>
                   {slopeStats ? (
                     <>
@@ -838,7 +838,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                     <div className="text-[10px] text-slate-400">Need ≥3 points.</div>
                   )}
                 </div>
-                <div className="p-2 rounded border border-[#2f3949] bg-[#1f2634]">
+                <div className="p-2 rounded border border-[#1b3456] bg-[#0e2036]">
                   <div className="text-[10px] font-semibold text-emerald-300 mb-1">EG vs FG Comparison</div>
                   {surfaceComp ? (
                     <>
@@ -853,11 +853,11 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
               </div>
 
               {elevBands.length > 0 && (
-                <div className="p-2 rounded border border-[#2f3949] bg-[#1f2634] space-y-1">
+                <div className="p-2 rounded border border-[#1b3456] bg-[#0e2036] space-y-1">
                   <div className="text-[10px] font-semibold text-slate-200">Elevation Bands</div>
                   <div className="flex flex-wrap gap-1.5">
                     {elevBands.map((b) => (
-                      <div key={b.index} className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#141923] border border-[#2b3444] text-[9.5px]">
+                      <div key={b.index} className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#081323] border border-[#1b3456] text-[9.5px]">
                         <span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ backgroundColor: b.color }} />
                         <span>{b.minElev.toFixed(1)}–{b.maxElev.toFixed(1)}m ({b.areaPct.toFixed(0)}%)</span>
                       </div>
@@ -890,7 +890,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                   <select
                     value={activeNetwork?.id || ''}
                     onChange={(e) => setSelectedNetworkId(e.target.value)}
-                    className="px-2 py-1 rounded bg-[#141923] border border-[#364152] text-[10.5px]"
+                    className="px-2 py-1 rounded bg-[#081323] border border-[#1b3456] text-[10.5px]"
                   >
                     {networks.map((n) => (
                       <option key={n.id} value={n.id}>{n.name} ({n.networkType})</option>
@@ -912,14 +912,14 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
               </div>
 
               {!activeNetwork ? (
-                <div className="p-4 text-center rounded border border-dashed border-[#364152] bg-[#141923] text-slate-400">
+                <div className="p-4 text-center rounded border border-dashed border-[#1b3456] bg-[#081323] text-slate-400">
                   Create a Storm Gravity or Pressure Water network to inspect manholes, invert elevations, slopes, cover depths, and Manning hydraulics.
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  <div className="overflow-x-auto rounded border border-[#2f3949]">
+                  <div className="overflow-x-auto rounded border border-[#1b3456]">
                     <table className="w-full text-left text-[10px]">
-                      <thead className="bg-[#141923] text-slate-300">
+                      <thead className="bg-[#081323] text-slate-300">
                         <tr>
                           <th className="px-2 py-1.5">Pipe</th>
                           <th className="px-2 py-1.5">Dia (m)</th>
@@ -933,7 +933,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                       </thead>
                       <tbody>
                         {validatePipeNetworkHydraulics(activeNetwork).map((h) => (
-                          <tr key={h.pipeId} className="border-t border-[#263041] bg-[#1f2634]">
+                          <tr key={h.pipeId} className="border-t border-[#1b3456] bg-[#0e2036]">
                             <td className="px-2 py-1.5 font-semibold text-sky-300">{h.pipeName}</td>
                             <td className="px-2 py-1.5">
                               {activeNetwork.pipes.find((p) => p.id === h.pipeId)?.diameterM.toFixed(2)}
@@ -957,7 +957,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                     {activeNetwork.structures.map((s) => (
-                      <div key={s.id} className="p-2 rounded border border-[#2f3949] bg-[#1f2634] text-[10px]">
+                      <div key={s.id} className="p-2 rounded border border-[#1b3456] bg-[#0e2036] text-[10px]">
                         <div className="font-semibold text-slate-100">{s.name} <span className="text-slate-400">({s.type})</span></div>
                         <div className="text-slate-400">Rim {s.rimElevation.toFixed(2)}m · Sump {s.sumpElevation.toFixed(2)}m</div>
                         <div className="text-slate-400">XY ({s.x.toFixed(1)}, {s.y.toFixed(1)})</div>
@@ -979,7 +979,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                     setSelectedAlignmentId(e.target.value);
                     setSelectedSectionIdx(0);
                   }}
-                  className="px-2 py-1 rounded bg-[#141923] border border-[#364152] text-[10.5px]"
+                  className="px-2 py-1 rounded bg-[#081323] border border-[#1b3456] text-[10.5px]"
                 >
                   {alignments.length === 0 && <option value="">No alignments</option>}
                   {alignments.map((a) => (
@@ -1006,7 +1006,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                         max={100}
                         value={sampleInterval}
                         onChange={(e) => setSampleInterval(Math.max(5, Number(e.target.value) || 20))}
-                        className="w-14 px-1.5 py-0.5 rounded bg-[#141923] border border-[#364152]"
+                        className="w-14 px-1.5 py-0.5 rounded bg-[#081323] border border-[#1b3456]"
                       />
                     </label>
                     <button
@@ -1023,9 +1023,9 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
               {renderProfileSvg()}
 
               {activeProfile && (
-                <div className="overflow-x-auto rounded border border-[#2f3949]">
+                <div className="overflow-x-auto rounded border border-[#1b3456]">
                   <table className="w-full text-left text-[10px]">
-                    <thead className="bg-[#141923] text-slate-300">
+                    <thead className="bg-[#081323] text-slate-300">
                       <tr>
                         <th className="px-2 py-1">PVI</th>
                         <th className="px-2 py-1">Station</th>
@@ -1035,14 +1035,14 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                     </thead>
                     <tbody>
                       {activeProfile.pvis.map((pvi, i) => (
-                        <tr key={pvi.id} className="border-t border-[#263041] bg-[#1f2634]">
+                        <tr key={pvi.id} className="border-t border-[#1b3456] bg-[#0e2036]">
                           <td className="px-2 py-1 font-semibold">PVI-{i + 1}</td>
                           <td className="px-2 py-1">
                             <input
                               type="number"
                               value={pvi.station}
                               onChange={(e) => handleUpdatePvi(pvi.id, 'station', Number(e.target.value))}
-                              className="w-20 px-1 py-0.5 rounded bg-[#141923] border border-[#364152]"
+                              className="w-20 px-1 py-0.5 rounded bg-[#081323] border border-[#1b3456]"
                             />
                           </td>
                           <td className="px-2 py-1">
@@ -1051,7 +1051,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                               step={0.2}
                               value={pvi.elevation}
                               onChange={(e) => handleUpdatePvi(pvi.id, 'elevation', Number(e.target.value))}
-                              className="w-20 px-1 py-0.5 rounded bg-[#141923] border border-[#364152]"
+                              className="w-20 px-1 py-0.5 rounded bg-[#081323] border border-[#1b3456]"
                             />
                           </td>
                           <td className="px-2 py-1">
@@ -1060,7 +1060,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                               step={5}
                               value={pvi.curveLength}
                               onChange={(e) => handleUpdatePvi(pvi.id, 'curveLength', Number(e.target.value))}
-                              className="w-20 px-1 py-0.5 rounded bg-[#141923] border border-[#364152]"
+                              className="w-20 px-1 py-0.5 rounded bg-[#081323] border border-[#1b3456]"
                             />
                           </td>
                         </tr>
@@ -1080,7 +1080,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                       <select
                         value={Math.min(selectedSectionIdx, sections.length - 1)}
                         onChange={(e) => setSelectedSectionIdx(Number(e.target.value))}
-                        className="px-1.5 py-0.5 rounded bg-[#141923] border border-[#364152]"
+                        className="px-1.5 py-0.5 rounded bg-[#081323] border border-[#1b3456]"
                       >
                         {sections.map((s, i) => (
                           <option key={i} value={i}>Sta {s.station.toFixed(1)}</option>
@@ -1101,7 +1101,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                 <select
                   value={activeAsm?.id || ''}
                   onChange={(e) => setSelectedAsmId(e.target.value)}
-                  className="px-2 py-1 rounded bg-[#141923] border border-[#364152] text-[10.5px]"
+                  className="px-2 py-1 rounded bg-[#081323] border border-[#1b3456] text-[10.5px]"
                 >
                   {assemblies.map((a) => (
                     <option key={a.id} value={a.id}>{a.name} ({a.mode})</option>
@@ -1137,9 +1137,9 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                 </div>
               )}
               {activeAsm && (
-                <div className="overflow-x-auto rounded border border-[#2f3949]">
+                <div className="overflow-x-auto rounded border border-[#1b3456]">
                   <table className="w-full text-left text-[10px]">
-                    <thead className="bg-[#141923] text-slate-300">
+                    <thead className="bg-[#081323] text-slate-300">
                       <tr>
                         <th className="px-2 py-1">Subassembly</th>
                         <th className="px-2 py-1">Side</th>
@@ -1151,7 +1151,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                     </thead>
                     <tbody>
                       {activeAsm.components.map((c) => (
-                        <tr key={c.id} className="border-t border-[#263041] bg-[#1f2634]">
+                        <tr key={c.id} className="border-t border-[#1b3456] bg-[#0e2036]">
                           <td className="px-2 py-1">{c.name}</td>
                           <td className="px-2 py-1 uppercase text-slate-400">{c.side}</td>
                           <td className="px-2 py-1">
@@ -1167,7 +1167,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                                   ),
                                 })
                               }
-                              className="w-16 px-1 py-0.5 rounded bg-[#141923] border border-[#364152]"
+                              className="w-16 px-1 py-0.5 rounded bg-[#081323] border border-[#1b3456]"
                             />
                           </td>
                           <td className="px-2 py-1">{c.depthM.toFixed(2)}</td>
@@ -1200,16 +1200,16 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
             <div className="space-y-3">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {/* Station/Offset Inquiry */}
-                <div className="p-2.5 rounded border border-[#2f3949] bg-[#1f2634] space-y-2">
+                <div className="p-2.5 rounded border border-[#1b3456] bg-[#0e2036] space-y-2">
                   <div className="font-semibold text-[#93c5fd]">Station / Offset & Terrain Inquiry</div>
                   <div className="flex gap-2">
                     <label className="text-[10px]">
                       Easting (X):
-                      <input value={probeX} onChange={(e) => setProbeX(e.target.value)} className="w-20 ml-1 px-1.5 py-0.5 rounded bg-[#141923] border border-[#364152]" />
+                      <input value={probeX} onChange={(e) => setProbeX(e.target.value)} className="w-20 ml-1 px-1.5 py-0.5 rounded bg-[#081323] border border-[#1b3456]" />
                     </label>
                     <label className="text-[10px]">
                       Northing (Y):
-                      <input value={probeY} onChange={(e) => setProbeY(e.target.value)} className="w-20 ml-1 px-1.5 py-0.5 rounded bg-[#141923] border border-[#364152]" />
+                      <input value={probeY} onChange={(e) => setProbeY(e.target.value)} className="w-20 ml-1 px-1.5 py-0.5 rounded bg-[#081323] border border-[#1b3456]" />
                     </label>
                   </div>
                   <div className="text-[10px] space-y-0.5 text-slate-300">
@@ -1226,12 +1226,12 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                 </div>
 
                 {/* Coordinate System & Data Exchange */}
-                <div className="p-2.5 rounded border border-[#2f3949] bg-[#1f2634] space-y-2">
+                <div className="p-2.5 rounded border border-[#1b3456] bg-[#0e2036] space-y-2">
                   <div className="font-semibold text-emerald-300">CRS, LandXML 1.2 & GeoJSON</div>
                   <select
                     value={cfg.coordinateSystem || CRS_PRESETS[0]}
                     onChange={(e) => updateSettings({ coordinateSystem: e.target.value })}
-                    className="w-full px-1.5 py-1 rounded bg-[#141923] border border-[#364152] text-[10px]"
+                    className="w-full px-1.5 py-1 rounded bg-[#081323] border border-[#1b3456] text-[10px]"
                   >
                     {CRS_PRESETS.map((c) => (
                       <option key={c} value={c}>{c}</option>
@@ -1251,7 +1251,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                     <button
                       type="button"
                       onClick={() => xmlInputRef.current?.click()}
-                      className="flex items-center gap-1 px-2 py-1 rounded bg-[#334155] hover:bg-[#475569] text-white text-[10px]"
+                      className="flex items-center gap-1 px-2 py-1 rounded bg-[#132844] hover:bg-[#1a3558] text-white text-[10px]"
                     >
                       <Upload className="w-3 h-3" /> Import LandXML
                     </button>
@@ -1268,7 +1268,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                     <button
                       type="button"
                       onClick={() => geoJsonInputRef.current?.click()}
-                      className="flex items-center gap-1 px-2 py-1 rounded bg-[#334155] hover:bg-[#475569] text-white text-[10px]"
+                      className="flex items-center gap-1 px-2 py-1 rounded bg-[#132844] hover:bg-[#1a3558] text-white text-[10px]"
                     >
                       <Upload className="w-3 h-3" /> Import GeoJSON
                     </button>
@@ -1331,7 +1331,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                   </div>
 
                   {/* Canonical IR Exchange Safeguards (DXF / LandXML) */}
-                  <div className="pt-2 mt-1 border-t border-[#2f3949] space-y-1.5">
+                  <div className="pt-2 mt-1 border-t border-[#1b3456] space-y-1.5">
                     <div className="flex items-center justify-between text-[10px]">
                       <span className="font-semibold text-sky-300">Canonical IR Safeguards (DXF / LandXML)</span>
                       {lastBaseOrigin && (
@@ -1375,7 +1375,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                       <button
                         type="button"
                         onClick={() => dxfIrInputRef.current?.click()}
-                        className="flex items-center gap-1 px-2 py-1 rounded bg-[#334155] hover:bg-[#475569] text-white text-[10px]"
+                        className="flex items-center gap-1 px-2 py-1 rounded bg-[#132844] hover:bg-[#1a3558] text-white text-[10px]"
                       >
                         <Upload className="w-3 h-3" /> Import DXF (IR)
                       </button>
@@ -1408,7 +1408,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
               </div>
 
               {/* Curve Data & Superelevation / Cant */}
-              <div className="p-2.5 rounded border border-[#2f3949] bg-[#1f2634] space-y-1.5">
+              <div className="p-2.5 rounded border border-[#1b3456] bg-[#0e2036] space-y-1.5">
                 <div className="font-semibold text-amber-300">Curve Data Table (R, L, T, E, Superelevation & Rail Cant)</div>
                 {curveRows.length === 0 ? (
                   <div className="text-[10px] text-slate-400">Requires an alignment with at least 3 PIs.</div>
@@ -1430,7 +1430,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                       </thead>
                       <tbody>
                         {curveRows.map((r) => (
-                          <tr key={r.piIndex} className="border-t border-[#2b3444]">
+                          <tr key={r.piIndex} className="border-t border-[#1b3456]">
                             <td className="py-1 pr-2">PI-{r.piIndex}</td>
                             <td className="py-1 pr-2">{r.deltaDeg.toFixed(1)}°</td>
                             <td className="py-1 pr-2">{r.radius.toFixed(1)}</td>
@@ -1449,7 +1449,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
               </div>
 
               {/* View Frame Sheet Set Generator */}
-              <div className="p-2.5 rounded border border-[#2f3949] bg-[#1f2634] flex flex-wrap items-center gap-2">
+              <div className="p-2.5 rounded border border-[#1b3456] bg-[#0e2036] flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-violet-300">View Frame Sheet Series ({doc.civilViewFrames?.length || 0})</span>
                 <label className="text-[10px]">
                   Sheet Span:
@@ -1458,7 +1458,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                     min={20}
                     value={sheetLength}
                     onChange={(e) => setSheetLength(Math.max(20, Number(e.target.value) || 60))}
-                    className="w-16 ml-1 px-1.5 py-0.5 rounded bg-[#141923] border border-[#364152]"
+                    className="w-16 ml-1 px-1.5 py-0.5 rounded bg-[#081323] border border-[#1b3456]"
                   />
                 </label>
                 <button
@@ -1477,7 +1477,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
               </div>
 
               {/* Unified Corridor Geometry Model (JSON) & Non-Blocking Validation */}
-              <div className="p-2.5 rounded border border-[#2f3949] bg-[#1f2634] flex flex-wrap items-center gap-2">
+              <div className="p-2.5 rounded border border-[#1b3456] bg-[#0e2036] flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-sky-300">Unified Corridor Model (JSON v1.0)</span>
                 <button
                   type="button"
@@ -1571,7 +1571,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                     type="button"
                     onClick={() => setPanoramaFilter(lvl)}
                     className={`px-2 py-0.5 rounded text-[10px] uppercase font-semibold ${
-                      panoramaFilter === lvl ? 'bg-[#2563eb] text-white' : 'bg-[#222938] text-slate-300'
+                      panoramaFilter === lvl ? 'bg-[#2563eb] text-white' : 'bg-[#0e2036] text-slate-300'
                     }`}
                   >
                     {lvl}
@@ -1580,13 +1580,13 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onUpdateDocument((prev) => ({ ...prev, civilEventLog: [] }), false)}
-                  className="ml-auto px-2 py-0.5 rounded bg-[#334155] hover:bg-[#475569] text-[10px]"
+                  className="ml-auto px-2 py-0.5 rounded bg-[#132844] hover:bg-[#1a3558] text-[10px]"
                 >
                   Clear Log
                 </button>
               </div>
               {filteredEvents.length === 0 ? (
-                <div className="p-4 text-center rounded border border-dashed border-[#364152] bg-[#141923] text-slate-400">
+                <div className="p-4 text-center rounded border border-dashed border-[#1b3456] bg-[#081323] text-slate-400">
                   Panorama Event Viewer is empty. Civil 3D operations, hydraulic checks, and LandXML imports log here.
                 </div>
               ) : (
@@ -1594,7 +1594,7 @@ export const Civil3DStudioModal: React.FC<Civil3DStudioModalProps> = ({
                   {filteredEvents.map((ev) => (
                     <div
                       key={ev.id}
-                      className="flex items-start gap-2 px-2.5 py-1.5 rounded bg-[#1f2634] border border-[#2f3949] text-[10px]"
+                      className="flex items-start gap-2 px-2.5 py-1.5 rounded bg-[#0e2036] border border-[#1b3456] text-[10px]"
                     >
                       <span className="text-slate-400 font-mono shrink-0">{ev.timestamp}</span>
                       <span

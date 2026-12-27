@@ -134,7 +134,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
           type="button"
           onClick={onZoomExtents}
           title="Zoom Extents"
-          className="w-10 h-10 rounded-full bg-[#1e232d]/90 border border-[#3a4354] text-[#e2e8f0] flex items-center justify-center shadow-lg active:scale-95"
+          className="w-10 h-10 rounded-full bg-[#0a1728]/90 border border-[#23416b] text-[#e2e8f0] flex items-center justify-center shadow-lg active:scale-95"
         >
           <Maximize2 size={17} />
         </button>
@@ -145,7 +145,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
           className={`relative w-10 h-10 rounded-full border flex items-center justify-center shadow-lg active:scale-95 ${
             touchCrosshairMode
               ? 'bg-[#38bdf8] border-[#7dd3fc] text-[#0f172a]'
-              : 'bg-[#1e232d]/90 border-[#3a4354] text-[#e2e8f0]'
+              : 'bg-[#0a1728]/90 border-[#23416b] text-[#e2e8f0]'
           }`}
         >
           <Crosshair size={17} />
@@ -163,7 +163,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             className={`w-10 h-10 rounded-full border flex items-center justify-center shadow-lg active:scale-95 ${
               touchBoxSelectMode
                 ? 'bg-[#facc15] border-[#fef08a] text-[#0f172a]'
-                : 'bg-[#1e232d]/90 border-[#3a4354] text-[#e2e8f0]'
+                : 'bg-[#0a1728]/90 border-[#23416b] text-[#e2e8f0]'
             }`}
           >
             <BoxSelect size={17} />
@@ -177,7 +177,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             className={`relative w-10 h-10 rounded-full border flex items-center justify-center shadow-lg active:scale-95 ${
               multiSelectMode
                 ? 'bg-[#38bdf8] border-[#7dd3fc] text-[#0f172a]'
-                : 'bg-[#1e232d]/90 border-[#3a4354] text-[#e2e8f0]'
+                : 'bg-[#0a1728]/90 border-[#23416b] text-[#e2e8f0]'
             }`}
           >
             <CheckSquare size={16} />
@@ -193,7 +193,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             type="button"
             onClick={onOpenFind}
             title="Find Text in Drawing"
-            className="w-10 h-10 rounded-full bg-[#1e232d]/90 border border-[#3a4354] text-[#e2e8f0] flex items-center justify-center shadow-lg active:scale-95"
+            className="w-10 h-10 rounded-full bg-[#0a1728]/90 border border-[#23416b] text-[#e2e8f0] flex items-center justify-center shadow-lg active:scale-95"
           >
             <Search size={16} />
           </button>
@@ -206,7 +206,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             className={`w-10 h-10 rounded-full border flex items-center justify-center shadow-lg active:scale-95 ${
               activeCommand === 'ID'
                 ? 'bg-[#38bdf8] border-[#7dd3fc] text-[#0f172a]'
-                : 'bg-[#1e232d]/90 border-[#3a4354] text-[#e2e8f0]'
+                : 'bg-[#0a1728]/90 border-[#23416b] text-[#e2e8f0]'
             }`}
           >
             <LocateFixed size={16} />
@@ -217,7 +217,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             type="button"
             onClick={onCycleBgColor}
             title="Cycle Canvas Background (Black / Slate / White)"
-            className="w-10 h-10 rounded-full bg-[#1e232d]/90 border border-[#3a4354] text-[#e2e8f0] flex items-center justify-center shadow-lg active:scale-95"
+            className="w-10 h-10 rounded-full bg-[#0a1728]/90 border border-[#23416b] text-[#e2e8f0] flex items-center justify-center shadow-lg active:scale-95"
           >
             <Palette size={16} />
           </button>
@@ -227,7 +227,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             type="button"
             onClick={onOpenGuide}
             title="Command & Toolbar Usage Guide"
-            className="w-10 h-10 rounded-full bg-[#1e232d]/90 border border-[#3a4354] text-[#e2e8f0] flex items-center justify-center shadow-lg active:scale-95"
+            className="w-10 h-10 rounded-full bg-[#0a1728]/90 border border-[#23416b] text-[#e2e8f0] flex items-center justify-center shadow-lg active:scale-95"
           >
             <HelpCircle size={17} />
           </button>
@@ -236,7 +236,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
 
       {/* Stacked Active Command Action Bar (sits cleanly above CommandAndStatus, never overlapping) */}
       {activeCommand && !activeSheet && (
-        <div className="bg-[#1a1f28] border-t border-[#3a4354] px-2.5 py-1.5 flex items-center justify-between gap-2 shrink-0 cad-anim-toast">
+        <div className="bg-[#0a1728] border-t border-[#23416b] px-2.5 py-1.5 flex items-center justify-between gap-2 shrink-0 cad-anim-toast">
           <div className="min-w-0 flex-1">
             {activePrompt && (
               <div className="text-[11px] text-[#cbd5e1] truncate">{activePrompt}</div>
@@ -256,7 +256,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
               <button
                 type="button"
                 onClick={onUndoVertex}
-                className="min-h-[38px] px-2.5 rounded bg-[#272e3b] border border-[#3e4758] text-[#e2e8f0] text-[11px] font-medium active:scale-95"
+                className="min-h-[38px] px-2.5 rounded bg-[#0e2036] border border-[#23416b] text-[#e2e8f0] text-[11px] font-medium active:scale-95"
               >
                 Undo Pt
               </button>
@@ -265,7 +265,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
               <button
                 type="button"
                 onClick={onCloseChain}
-                className="min-h-[38px] px-2.5 rounded bg-[#272e3b] border border-[#3e4758] text-[#fde68a] text-[11px] font-medium active:scale-95"
+                className="min-h-[38px] px-2.5 rounded bg-[#0e2036] border border-[#23416b] text-[#fde68a] text-[11px] font-medium active:scale-95"
               >
                 Close
               </button>
@@ -299,9 +299,9 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
       {/* Expandable Bottom Sheet */}
       {activeSheet && (
         <div
-          className="fixed inset-x-0 bottom-14 z-30 bg-[#1e222b] border-t border-[#3b4454] rounded-t-2xl shadow-2xl max-h-[58vh] flex flex-col overflow-hidden cad-anim-sheet-up"
+          className="fixed inset-x-0 bottom-14 z-30 bg-[#0a1728] border-t border-[#23416b] rounded-t-2xl shadow-2xl max-h-[58vh] flex flex-col overflow-hidden cad-anim-sheet-up"
         >
-          <div className="flex items-center justify-between px-4 py-2 bg-[#171a21] border-b border-[#2e3542]">
+          <div className="flex items-center justify-between px-4 py-2 bg-[#081323] border-b border-[#1b3456]">
             <span className="text-xs font-semibold text-white uppercase tracking-wide">
               {activeSheet === 'draw'
                 ? 'Draw Tools'
@@ -321,7 +321,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                   className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 border ${
                     showMobileToolGuide
                       ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc]'
-                      : 'bg-[#252a35] text-[#cbd5e1] border-[#3a4354]'
+                      : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b]'
                   }`}
                 >
                   <HelpCircle size={12} />
@@ -357,7 +357,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                       className={`min-h-[56px] flex flex-col items-center justify-center gap-1 p-1.5 rounded-lg border text-[10px] font-medium transition-colors ${
                         active
                           ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
-                          : 'bg-[#252a35] border-[#333b4a] text-[#e2e8f0]'
+                          : 'bg-[#0e2036] border-[#1b3456] text-[#e2e8f0]'
                       }`}
                     >
                       <CadToolIcon command={tool.id} size={20} />
@@ -378,7 +378,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                   return (
                     <div
                       key={tool.id}
-                      className="rounded-lg border border-[#333b4a] bg-[#252a35] p-2.5 space-y-1.5"
+                      className="rounded-lg border border-[#1b3456] bg-[#0e2036] p-2.5 space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
@@ -448,14 +448,14 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
 
       {/* Fixed Thumb-Zone Mobile Dock */}
       {workspaceMode === 'fastview' ? (
-        <div className="grid grid-cols-5 bg-[#181c23] border-t border-[#343b48] h-14 shrink-0">
+        <div className="grid grid-cols-5 bg-[#0a1728] border-t border-[#1b3456] h-14 shrink-0">
           <button
             type="button"
             onClick={() => {
               onChangeSheet(null);
               onNewDwg?.();
             }}
-            className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#38bdf8] active:bg-[#222834]"
+            className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#38bdf8] active:bg-[#0e2036]"
           >
             <FilePlus size={18} />
             <span>New Drawing</span>
@@ -466,7 +466,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
               onChangeSheet(null);
               onOpenFind?.();
             }}
-            className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#e2e8f0] active:bg-[#222834]"
+            className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#e2e8f0] active:bg-[#0e2036]"
           >
             <Search size={18} />
             <span>Find</span>
@@ -478,7 +478,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
               onSelectCommand('DIST');
             }}
             className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-              activeCommand === 'DIST' ? 'text-[#38bdf8] bg-[#222834]' : 'text-[#e2e8f0]'
+              activeCommand === 'DIST' ? 'text-[#38bdf8] bg-[#0e2036]' : 'text-[#e2e8f0]'
             }`}
           >
             <Ruler size={18} />
@@ -488,7 +488,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             type="button"
             onClick={() => openSheetTab('layers')}
             className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-              activeSheet === 'layers' ? 'text-[#38bdf8] bg-[#222834]' : 'text-[#94a3b8]'
+              activeSheet === 'layers' ? 'text-[#38bdf8] bg-[#0e2036]' : 'text-[#94a3b8]'
             }`}
           >
             <Layers size={18} />
@@ -500,14 +500,14 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
               onChangeSheet(null);
               onToggleWorkspaceMode?.();
             }}
-            className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#4ade80] active:bg-[#222834]"
+            className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#4ade80] active:bg-[#0e2036]"
           >
             <Edit3 size={18} />
             <span>CAD Edit</span>
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-5 bg-[#181c23] border-t border-[#343b48] h-14 shrink-0">
+        <div className="grid grid-cols-5 bg-[#0a1728] border-t border-[#1b3456] h-14 shrink-0">
           {(
             [
               { id: 'draw' as const, label: 'Draw', icon: <PenTool size={18} /> },
@@ -523,7 +523,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
                 key={tab.id}
                 onClick={() => openSheetTab(tab.id)}
                 className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-                  active ? 'text-[#38bdf8] bg-[#222834]' : 'text-[#94a3b8]'
+                  active ? 'text-[#38bdf8] bg-[#0e2036]' : 'text-[#94a3b8]'
                 }`}
               >
                 {tab.icon}

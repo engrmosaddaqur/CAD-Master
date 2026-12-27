@@ -282,7 +282,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
   const renderPlanPane = () => {
     if (!computedAln || !activeDocAln || activeDocAln.pis.length < 2) {
       return (
-        <div className="h-full flex items-center justify-center text-[11px] text-slate-400 bg-[#141923]">
+        <div className="h-full flex items-center justify-center text-[11px] text-slate-400 bg-[#081323]">
           No horizontal alignment loaded. Create one in Civil 3D to activate Plan view.
         </div>
       );
@@ -307,8 +307,8 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
         : null;
 
     return (
-      <div className="relative w-full h-full bg-[#141923] flex flex-col">
-        <div className="px-2 py-1 text-[9.5px] font-semibold uppercase tracking-wider text-slate-300 border-b border-[#252f40] flex justify-between">
+      <div className="relative w-full h-full bg-[#081323] flex flex-col">
+        <div className="px-2 py-1 text-[9.5px] font-semibold uppercase tracking-wider text-slate-300 border-b border-[#1b3456] flex justify-between">
           <span>Plan View — {activeDocAln.name}</span>
           <span className="text-sky-300">{activeDocAln.gaugeMm > 0 ? `Rail ${activeDocAln.gaugeMm}mm` : 'Highway'}</span>
         </div>
@@ -366,7 +366,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
   const renderProfilePane = () => {
     if (!egLine.length || !computedProfile) {
       return (
-        <div className="h-full flex items-center justify-center text-[11px] text-slate-400 bg-[#141923]">
+        <div className="h-full flex items-center justify-center text-[11px] text-slate-400 bg-[#081323]">
           No profile data yet.
         </div>
       );
@@ -396,8 +396,8 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
     });
 
     return (
-      <div className="w-full h-full bg-[#141923] flex flex-col">
-        <div className="px-2 py-1 text-[9.5px] font-semibold uppercase tracking-wider text-slate-300 border-b border-[#252f40] flex justify-between">
+      <div className="w-full h-full bg-[#081323] flex flex-col">
+        <div className="px-2 py-1 text-[9.5px] font-semibold uppercase tracking-wider text-slate-300 border-b border-[#1b3456] flex justify-between">
           <span>Profile View — {computedProfile.profile.name}</span>
           <span className="text-emerald-300">VEx {vEx}x</span>
         </div>
@@ -439,9 +439,9 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
         </svg>
 
         {/* Data Bands */}
-        <div className="border-t border-[#252f40] bg-[#10151e] px-2 py-1 space-y-0.5 text-[9px] font-mono-cad">
+        <div className="border-t border-[#1b3456] bg-[#071120] px-2 py-1 space-y-0.5 text-[9px] font-mono-cad">
           {BAND_META.filter((b) => ui.splitViewport.activeBands.includes(b.id)).map((band) => (
-            <div key={band.id} className="grid grid-cols-6 gap-1 border-b border-[#1c2432] last:border-b-0 py-0.5">
+            <div key={band.id} className="grid grid-cols-6 gap-1 border-b border-[#132844] last:border-b-0 py-0.5">
               <span className="text-slate-400 font-sans font-semibold">{band.label}</span>
               {bandSamples.map((s, idx) => (
                 <span key={idx} className="text-right tabular-nums text-slate-200">
@@ -500,13 +500,13 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
             (e.currentTarget as HTMLInputElement).blur();
           }
         }}
-        className="w-full px-1.5 py-0.5 rounded bg-[#141923] border border-[#384355] text-[10px] text-slate-100 focus:outline-none focus:border-[#38bdf8]"
+        className="w-full px-1.5 py-0.5 rounded bg-[#081323] border border-[#23416b] text-[10px] text-slate-100 focus:outline-none focus:border-[#38bdf8]"
       />
     );
 
     return (
-      <div className="h-full overflow-y-auto bg-[#1b212d] border-l border-[#2f3949] p-2 space-y-2 text-[10px]">
-        <div className="font-semibold uppercase tracking-wider text-slate-300 border-b border-[#2f3949] pb-1">
+      <div className="h-full overflow-y-auto bg-[#0a1728] border-l border-[#1b3456] p-2 space-y-2 text-[10px]">
+        <div className="font-semibold uppercase tracking-wider text-slate-300 border-b border-[#1b3456] pb-1">
           Properties ({selection.kind})
         </div>
 
@@ -533,7 +533,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
             <div className="font-semibold text-amber-300">PI-{selectedPiIdx + 1}</div>
             <label className="block"><span className="text-slate-400">Radius R (m)</span>{fieldInput(`pi_r_${selectedPiIdx}`, String(selectedPi.radius), (v) => commitPiField(selectedPiIdx, 'radius', v))}</label>
             <label className="block"><span className="text-slate-400">Spiral Ls (m)</span>{fieldInput(`pi_ls_${selectedPiIdx}`, String(selectedPi.spiralLength), (v) => commitPiField(selectedPiIdx, 'spiralLength', v))}</label>
-            <div className="pt-1 border-t border-[#2f3949] space-y-0.5 text-slate-400">
+            <div className="pt-1 border-t border-[#1b3456] space-y-0.5 text-slate-400">
               <div className="text-[9px] uppercase text-slate-500">Computed (Read-only)</div>
               <div>Δ: <b className="text-slate-200">{(computedPi.deflectionAngleDeg ?? 0).toFixed(2)}°</b></div>
               <div>T: <b className="text-slate-200">{(computedPi.tangentLengthM ?? 0).toFixed(2)} m</b></div>
@@ -555,7 +555,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
             <label className="block"><span className="text-slate-400">Station</span>{fieldInput(`pvi_s_${selectedPvi.id}`, String(selectedPvi.station), (v) => commitPviField(selectedPvi.id, 'station', v))}</label>
             <label className="block"><span className="text-slate-400">Elevation z (m)</span>{fieldInput(`pvi_z_${selectedPvi.id}`, String(selectedPvi.elevationM), (v) => commitPviField(selectedPvi.id, 'elevation', v))}</label>
             <label className="block"><span className="text-slate-400">Curve Length L</span>{fieldInput(`pvi_l_${selectedPvi.id}`, String(selectedPvi.curveLengthM), (v) => commitPviField(selectedPvi.id, 'curveLength', v))}</label>
-            <div className="pt-1 border-t border-[#2f3949] space-y-0.5 text-slate-400">
+            <div className="pt-1 border-t border-[#1b3456] space-y-0.5 text-slate-400">
               <div className="text-[9px] uppercase text-slate-500">Computed (Read-only)</div>
               <div>g1 / g2: <b className="text-slate-200">{(selectedPvi.gradeInPct ?? 0).toFixed(2)}% / {(selectedPvi.gradeOutPct ?? 0).toFixed(2)}%</b></div>
               <div>K-Value: <b className="text-slate-200">{selectedPvi.kValueMPerPct ? selectedPvi.kValueMPerPct.toFixed(1) : '—'}</b></div>
@@ -567,7 +567,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
   };
 
   const renderToolspace = () => (
-    <div className="h-full overflow-y-auto bg-[#1b212d] border-r border-[#2f3949] p-2 space-y-2 text-[10px]">
+    <div className="h-full overflow-y-auto bg-[#0a1728] border-r border-[#1b3456] p-2 space-y-2 text-[10px]">
       <div className="flex gap-1">
         {(['prospector', 'settings'] as const).map((t) => (
           <button
@@ -575,7 +575,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
             type="button"
             onClick={() => setUi((p) => ({ ...p, toolspace: { ...p.toolspace, activeTab: t } }))}
             className={`flex-1 py-0.5 rounded uppercase font-semibold text-[9.5px] ${
-              ui.toolspace.activeTab === t ? 'bg-[#2563eb] text-white' : 'bg-[#252d3d] text-slate-300'
+              ui.toolspace.activeTab === t ? 'bg-[#2563eb] text-white' : 'bg-[#0e2036] text-slate-300'
             }`}
           >
             {t}
@@ -591,7 +591,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
               value={ui.toolspace.filterText}
               onChange={(e) => setUi((p) => ({ ...p, toolspace: { ...p.toolspace, filterText: e.target.value } }))}
               placeholder="Filter name / station..."
-              className="w-full pl-5 pr-1.5 py-0.5 rounded bg-[#141923] border border-[#364152] text-[10px]"
+              className="w-full pl-5 pr-1.5 py-0.5 rounded bg-[#081323] border border-[#1b3456] text-[10px]"
             />
           </div>
           {outOfDate && (
@@ -609,7 +609,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
                 type="button"
                 onClick={() => setSelection({ kind: 'ALIGNMENT', id: activeDocAln.id })}
                 className={`w-full text-left px-1.5 py-1 rounded flex justify-between items-center ${
-                  selection.kind === 'ALIGNMENT' ? 'bg-[#1d4ed8] text-white' : 'hover:bg-[#273041] text-slate-200'
+                  selection.kind === 'ALIGNMENT' ? 'bg-[#1d4ed8] text-white' : 'hover:bg-[#132844] text-slate-200'
                 }`}
               >
                 <span className="truncate font-semibold">{activeDocAln.name}</span>
@@ -627,7 +627,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
                       type="button"
                       onClick={() => setSelection({ kind: 'PI', id: `pi_${i + 1}`, parentId: activeDocAln.id })}
                       className={`w-full text-left px-1.5 py-0.5 rounded ${
-                        selection.kind === 'PI' && selection.id === `pi_${i + 1}` ? 'bg-[#0369a1] text-white' : 'hover:bg-[#273041] text-slate-300'
+                        selection.kind === 'PI' && selection.id === `pi_${i + 1}` ? 'bg-[#0369a1] text-white' : 'hover:bg-[#132844] text-slate-300'
                       }`}
                     >
                       {label}
@@ -645,7 +645,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
                         type="button"
                         onClick={() => setSelection({ kind: 'PVI', id: pv.id, parentId: computedProfile.profile.id })}
                         className={`w-full text-left px-1.5 py-0.5 rounded ${
-                          selection.kind === 'PVI' && selection.id === pv.id ? 'bg-[#0369a1] text-white' : 'hover:bg-[#273041] text-slate-300'
+                          selection.kind === 'PVI' && selection.id === pv.id ? 'bg-[#0369a1] text-white' : 'hover:bg-[#132844] text-slate-300'
                         }`}
                       >
                         Sta {pv.station.toFixed(0)} · z {pv.elevationM.toFixed(2)}
@@ -698,13 +698,13 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
       zIndexClass="z-[125]"
       onClose={onClose}
     >
-      <div className="flex flex-col h-full bg-[#161b24] text-[#e2e8f0] text-[10.5px]">
+      <div className="flex flex-col h-full bg-[#0a1728] text-[#e2e8f0] text-[10.5px]">
         {/* Sync Bar */}
-        <div className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 bg-[#1d2430] border-b border-[#2f3949]">
+        <div className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 bg-[#0e2036] border-b border-[#1b3456]">
           <button
             type="button"
             onClick={() => setUi((p) => ({ ...p, toolspace: { ...p.toolspace, dock: p.toolspace.dock === 'hidden' ? 'left' : 'hidden' } }))}
-            className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#273041] hover:bg-[#334155]"
+            className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#132844] hover:bg-[#132844]"
             title="Toggle Toolspace"
           >
             <PanelLeft size={12} /> Tree
@@ -718,7 +718,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
               }))
             }
             className={`flex items-center gap-1 px-2 py-0.5 rounded font-medium ${
-              ui.splitViewport.stationSyncEnabled ? 'bg-[#0284c7] text-white' : 'bg-[#273041] text-slate-300'
+              ui.splitViewport.stationSyncEnabled ? 'bg-[#0284c7] text-white' : 'bg-[#132844] text-slate-300'
             }`}
           >
             {ui.splitViewport.stationSyncEnabled ? <Link2 size={12} /> : <Link2Off size={12} />}
@@ -736,7 +736,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
                 type="button"
                 onClick={() => setUi((p) => ({ ...p, splitViewport: { ...p.splitViewport, orientation: id } }))}
                 className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10px] ${
-                  orient === id ? 'bg-[#2563eb] text-white' : 'bg-[#273041] text-slate-300'
+                  orient === id ? 'bg-[#2563eb] text-white' : 'bg-[#132844] text-slate-300'
                 }`}
               >
                 {ic}
@@ -749,7 +749,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
             <select
               value={ui.splitViewport.verticalExaggeration}
               onChange={(e) => setUi((p) => ({ ...p, splitViewport: { ...p.splitViewport, verticalExaggeration: Number(e.target.value) } }))}
-              className="px-1 py-0.5 rounded bg-[#141923] border border-[#364152]"
+              className="px-1 py-0.5 rounded bg-[#081323] border border-[#1b3456]"
             >
               {[1, 2, 5, 10].map((v) => <option key={v} value={v}>{v}x</option>)}
             </select>
@@ -765,7 +765,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
                 }
               }}
               placeholder="Jump Sta"
-              className="w-18 px-1.5 py-0.5 rounded bg-[#141923] border border-[#364152] text-[10px]"
+              className="w-18 px-1.5 py-0.5 rounded bg-[#081323] border border-[#1b3456] text-[10px]"
             />
             {activeSta !== null && (
               <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 font-mono-cad text-[9.5px]">
@@ -780,7 +780,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
             <button
               type="button"
               onClick={() => setUi((p) => ({ ...p, properties: { ...p.properties, dock: p.properties.dock === 'hidden' ? 'right' : 'hidden' } }))}
-              className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#273041] hover:bg-[#334155]"
+              className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#132844] hover:bg-[#132844]"
             >
               <PanelRight size={12} /> Props
             </button>
@@ -821,7 +821,7 @@ export const PlanProfileSplitView: React.FC<PlanProfileSplitViewProps> = ({
               <div
                 onPointerDown={() => { draggingSplitRef.current = true; }}
                 title="Drag to resize Plan/Profile split"
-                className={`${orient === 'vertical' ? 'h-1.5 cursor-row-resize' : 'w-1.5 cursor-col-resize'} bg-[#252f40] hover:bg-[#38bdf8] shrink-0 transition-colors`}
+                className={`${orient === 'vertical' ? 'h-1.5 cursor-row-resize' : 'w-1.5 cursor-col-resize'} bg-[#0e2036] hover:bg-[#38bdf8] shrink-0 transition-colors`}
               />
             )}
             {orient !== 'plan_only' && (

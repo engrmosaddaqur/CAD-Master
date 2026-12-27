@@ -2,17 +2,28 @@ import React, { useEffect, useState } from 'react';
 import {
   CmCheckIcon,
   CmCloseIcon,
+  CmDisplayIcon,
   CmLayoutResetIcon,
   CmPanelsIcon,
   CmPlusIcon,
   CmSaveIcon,
   CmTrashIcon,
 } from './StudioIcons';
+import { StudioConfirmDialog } from './StudioConfirmDialog';
 import {
   type CustomDockLayoutEntry,
   type StudioDockLayoutState,
   type StudioLayoutPresetId,
 } from '../../engine/studioDocking';
+import {
+  captureCurrentWindowBounds,
+  detectAvailableDisplays,
+  getBasicDisplayList,
+  loadPersistedWindowBounds,
+  savePersistedWindowBounds,
+  type DisplayInfo,
+  type PersistedWindowBounds,
+} from '../../engine/windowState';
 
 interface StudioLayoutsModalProps {
   open: boolean;
@@ -25,6 +36,8 @@ interface StudioLayoutsModalProps {
   onRenameLayout: (id: string, newName: string) => void;
   onDeleteLayout: (id: string) => void;
   onResetDefault: () => void;
+  onFitFloatingToScreen?: () => void;
+  onArrangeFloatingWindows?: () => void;
 }
 
 const PRESETS: Array<{ id: StudioLayoutPresetId; label: string; desc: string }> = [
@@ -45,11 +58,19 @@ export const StudioLayoutsModal: React.FC<StudioLayoutsModalProps> = ({
   onRenameLayout,
   onDeleteLayout,
   onResetDefault,
+  onFitFloatingToScreen,
+  onArrangeFloatingWindows,
 }) => {
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [displays, setDisplays] = useState<DisplayInfo[]>(() => getBasicDisplayList());
+  const [displaySource, setDisplaySource] = useState<'basic' | 'screen-details'>('basic');
+  const [detectingDisplays, setDetectingDisplays] = useState(false);
+  const [savedBounds, setSavedBounds] = useState<PersistedWindowBounds | null>(null);
+  const [boundsFeedback, setBoundsFeedback] = useState<string | null>(null);
   const [viewportInfo, setViewportInfo] = useState<{ w: number; h: number; dpr: number }>({
     w: 1440,
     h: 900,
@@ -63,9 +84,14 @@ export const StudioLayoutsModal: React.FC<StudioLayoutsModalProps> = ({
       h: typeof window !== 'undefined' ? window.innerHeight : 900,
       dpr: typeof window !== 'undefined' ? Number(window.devicePixelRatio.toFixed(2)) : 1,
     });
+    setDisplays(getBasicDisplayList());
+    setSavedBounds(loadPersistedWindowBounds());
+    setBoundsFeedback(null);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (editingId) {
+        if (confirmResetOpen) {
+          setConfirmResetOpen(false);
+        } else if (editingId) {
           setEditingId(null);
         } else if (confirmDeleteId) {
           setConfirmDeleteId(null);
@@ -76,7 +102,32 @@ export const StudioLayoutsModal: React.FC<StudioLayoutsModalProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, editingId, confirmDeleteId, onClose]);
+  }, [open, editingId, confirmDeleteId, confirmResetOpen, onClose]);
+
+  const handleDetectDisplays = async () => {
+    setDetectingDisplays(true);
+    try {
+      const res = await detectAvailableDisplays();
+      setDisplays(res.displays);
+      setDisplaySource(res.source);
+      setBoundsFeedback(
+        res.source === 'screen-details'
+          ? `Detected ${res.displays.length} display${res.displays.length === 1 ? '' : 's'}.`
+          : 'Showing active display (multi-screen API unavailable or not granted).'
+      );
+    } finally {
+      setDetectingDisplays(false);
+    }
+  };
+
+  const handleSaveWindowBounds = () => {
+    const snap = captureCurrentWindowBounds();
+    const ok = savePersistedWindowBounds(snap);
+    if (ok) {
+      setSavedBounds(snap);
+      setBoundsFeedback(`Saved window bounds (${snap.width}×${snap.height} at ${snap.devicePixelRatio}x DPI).`);
+    }
+  };
 
   if (!open) return null;
 
@@ -328,12 +379,94 @@ export const StudioLayoutsModal: React.FC<StudioLayoutsModalProps> = ({
               })}
             </div>
           </section>
+
+          <hr className="border-[var(--cm-border)]" />
+
+          {/* Multi-Monitor & Window Recovery */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <CmDisplayIcon size={14} className="text-[var(--cm-cyan)]" />
+                <h3 className="text-[12px] font-semibold text-[var(--cm-text)]">
+                  Displays &amp; Window Recovery
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={detectingDisplays}
+                onClick={() => void handleDetectDisplays()}
+                className="h-7 px-2.5 rounded-md border border-[var(--cm-border-strong)] bg-[var(--cm-surface-muted)] hover:border-[var(--cm-accent)] hover:text-[var(--cm-accent)] text-[11px] font-medium transition-colors disabled:opacity-50"
+              >
+                {detectingDisplays ? 'Detecting…' : 'Detect Displays'}
+              </button>
+            </div>
+
+            <div className="divide-y divide-[var(--cm-border)] border border-[var(--cm-border)] rounded-lg overflow-hidden">
+              {displays.map((d) => (
+                <div
+                  key={d.id}
+                  className="px-3 py-2 flex items-center justify-between gap-2 text-[11.5px] bg-[var(--cm-surface-solid)]"
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium text-[var(--cm-text)] truncate">{d.label}</div>
+                    <div className="text-[10.5px] text-[var(--cm-text-subtle)] tabular-nums">
+                      {d.width}×{d.height} · Available {d.availWidth}×{d.availHeight} · {d.devicePixelRatio}x DPI
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono-cad uppercase px-1.5 py-0.5 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] text-[var(--cm-text-subtle)] shrink-0">
+                    {d.isCurrent ? 'Active' : d.isPrimary ? 'Primary' : 'Extended'}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {onFitFloatingToScreen && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onFitFloatingToScreen();
+                    setBoundsFeedback('Fitted floating windows within the active screen bounds.');
+                  }}
+                  className="h-7 px-2.5 rounded-md border border-[var(--cm-border-strong)] bg-[var(--cm-surface-muted)] hover:border-[var(--cm-accent)] hover:text-[var(--cm-accent)] text-[11px] font-medium transition-colors"
+                >
+                  Fit Floating to Screen
+                </button>
+              )}
+              {onArrangeFloatingWindows && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onArrangeFloatingWindows();
+                    setBoundsFeedback('Arranged visible floating windows cleanly on screen.');
+                  }}
+                  className="h-7 px-2.5 rounded-md border border-[var(--cm-border-strong)] bg-[var(--cm-surface-muted)] hover:border-[var(--cm-accent)] hover:text-[var(--cm-accent)] text-[11px] font-medium transition-colors"
+                >
+                  Arrange Floating Windows
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleSaveWindowBounds}
+                className="h-7 px-2.5 rounded-md border border-[var(--cm-border-strong)] bg-[var(--cm-surface-muted)] hover:border-[var(--cm-accent)] hover:text-[var(--cm-accent)] text-[11px] font-medium transition-colors"
+              >
+                Save Window Bounds
+              </button>
+            </div>
+
+            <p className="text-[11px] text-[var(--cm-text-subtle)] tabular-nums">
+              {boundsFeedback ||
+                (savedBounds
+                  ? `Remembered bounds: ${savedBounds.width}×${savedBounds.height} (${savedBounds.devicePixelRatio}x DPI) · Source: ${displaySource === 'screen-details' ? 'Multi-Display API' : 'Active Screen'}`
+                  : 'Window dimensions and floating panel positions are automatically remembered and clamped on resize.')}
+            </p>
+          </section>
         </div>
 
         <div className="px-4 py-2.5 border-t border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/60 flex items-center justify-between gap-2 shrink-0">
           <button
             type="button"
-            onClick={onResetDefault}
+            onClick={() => setConfirmResetOpen(true)}
             className="h-8 px-3 rounded-md border border-[var(--cm-border)] text-[11.5px] font-medium text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
             <CmLayoutResetIcon size={13} />
@@ -348,6 +481,20 @@ export const StudioLayoutsModal: React.FC<StudioLayoutsModalProps> = ({
           </button>
         </div>
       </div>
+
+      <StudioConfirmDialog
+        open={confirmResetOpen}
+        variant="warning"
+        title="Reset Workspace Layout"
+        message="Restore all toolbars, panels, split rail sizes, and floating windows to the default studio arrangement? Your saved custom layouts will not be deleted."
+        confirmLabel="Reset Layout"
+        cancelLabel="Keep Current"
+        onCancel={() => setConfirmResetOpen(false)}
+        onConfirm={() => {
+          setConfirmResetOpen(false);
+          onResetDefault();
+        }}
+      />
     </div>
   );
 };

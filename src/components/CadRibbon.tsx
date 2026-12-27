@@ -689,7 +689,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           className={`w-[20px] h-[20px] flex items-center justify-center rounded-xs border transition-colors ${
             active
               ? 'bg-[#38bdf8]/25 border-[#38bdf8] text-white'
-              : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#dce3ed]'
+              : 'border-transparent hover:bg-[#1a3558] hover:border-[#5b6678] text-[#dce3ed]'
           }`}
         >
           {icon}
@@ -754,7 +754,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           className={`flex items-center gap-1 h-[19px] px-1 rounded-xs border text-[10px] whitespace-nowrap transition-colors ${
             active || openMenu?.id === id
               ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white'
-              : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+              : 'border-transparent hover:bg-[#1a3558] hover:border-[#5b6678] text-[#e2e8f0]'
           }`}
         >
           <span className="w-[15px] h-[15px] flex items-center justify-center shrink-0">{icon}</span>
@@ -779,7 +779,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 className={`flex flex-col items-center justify-center gap-0.5 px-1.5 min-w-[54px] h-full rounded-xs border transition-colors ${
                   civilToolspaceOpen
                     ? 'bg-[#1d4d73]/70 border-[#38bdf8] text-white'
-                    : 'border-transparent hover:bg-[#424b59] text-[#e2e8f0]'
+                    : 'border-transparent hover:bg-[#1a3558] text-[#e2e8f0]'
                 }`}
               >
                 <C3DToolspaceIcon size={26} />
@@ -808,7 +808,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onOpenCivilStudio?.('objects')}
-                className="flex flex-col items-center justify-center gap-0.5 px-1.5 min-w-[56px] h-full rounded-xs border border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0] transition-colors"
+                className="flex flex-col items-center justify-center gap-0.5 px-1.5 min-w-[56px] h-full rounded-xs border border-transparent hover:bg-[#1a3558] hover:border-[#5b6678] text-[#e2e8f0] transition-colors"
                 title="Open Project Explorer (Civil 3D Studio)"
               >
                 <C3DProjectExplorerIcon size={24} />
@@ -1107,14 +1107,14 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 className={`flex flex-col items-center justify-center gap-0.5 px-1.5 min-w-[54px] h-full rounded-xs border transition-colors ${
                   showRightPanels && activeRightTab === 'layers'
                     ? 'bg-[#1d4d73]/70 border-[#38bdf8] text-white'
-                    : 'border-transparent hover:bg-[#424b59] text-[#e2e8f0]'
+                    : 'border-transparent hover:bg-[#1a3558] text-[#e2e8f0]'
                 }`}
               >
                 <C3DLayerPropsIcon size={24} />
                 <span className="text-[10px] leading-[11px] text-center whitespace-pre-line">{'Layer\nProperties'}</span>
               </button>
               <div className="flex flex-col justify-between py-0.5 min-w-0 flex-1">
-                <div className="flex items-center gap-1 h-[20px] px-1 rounded-xs bg-[#222731] border border-[#4a5364]">
+                <div className="flex items-center gap-1 h-[20px] px-1 rounded-xs bg-[#0e2036] border border-[#2c5286]">
                   <span
                     className="w-2.5 h-2.5 rounded-[2px] border border-white/40 shrink-0"
                     style={{ backgroundColor: activeLayer?.color || '#ffffff' }}
@@ -1125,7 +1125,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     className="flex-1 min-w-0 bg-transparent text-[10px] text-white focus:outline-none"
                   >
                     {doc.layers.map((l) => (
-                      <option key={l.id} value={l.id} className="bg-[#1b2029] text-white">{l.name}</option>
+                      <option key={l.id} value={l.id} className="bg-[#0a1728] text-white">{l.name}</option>
                     ))}
                   </select>
                 </div>
@@ -1417,7 +1417,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                               <div
                                 key={layer.id}
                                 className={`flex items-center gap-1 px-2 py-1 text-[11px] transition-colors ${
-                                  isCurrent ? 'bg-[#38bdf8]/18 text-white font-medium' : 'text-[#dce3ed] hover:bg-[#2a3342]'
+                                  isCurrent ? 'bg-[#38bdf8]/18 text-white font-medium' : 'text-[#dce3ed] hover:bg-[#132844]'
                                 }`}
                               >
                                 <button
@@ -1501,7 +1501,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     );
                   }}
                   title="Select Current Layer (with inline On / Freeze / Lock toggles)"
-                  className="flex items-center justify-between gap-1.5 bg-[#242932] hover:bg-[#2c3340] border border-[#4a5364] rounded-xs px-1.5 py-0.5 text-[11px] text-white"
+                  className="flex items-center justify-between gap-1.5 bg-[#0e2036] hover:bg-[#132844] border border-[#2c5286] rounded-xs px-1.5 py-0.5 text-[11px] text-white"
                 >
                   <span className="flex items-center gap-1.5 min-w-0">
                     <span
@@ -1521,8 +1521,8 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     title={activeLayer?.visible ? 'Turn Current Layer OFF' : 'Turn Current Layer ON'}
                     className={`flex-1 flex items-center justify-center gap-0.5 py-0.5 rounded-xs border text-[10px] ${
                       activeLayer?.visible
-                        ? 'bg-[#2a313c] border-[#454f60] text-[#fde68a]'
-                        : 'bg-[#20242c] border-[#363e4c] text-[#64748b]'
+                        ? 'bg-[#132844] border-[#23416b] text-[#fde68a]'
+                        : 'bg-[#0e2036] border-[#1b3456] text-[#64748b]'
                     }`}
                   >
                     {activeLayer?.visible ? <Eye size={10} /> : <EyeOff size={10} />}
@@ -1537,7 +1537,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     className={`flex-1 flex items-center justify-center gap-0.5 py-0.5 rounded-xs border text-[10px] ${
                       activeLayer?.frozen
                         ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#7dd3fc]'
-                        : 'bg-[#2a313c] border-[#454f60] text-[#cbd5e1]'
+                        : 'bg-[#132844] border-[#23416b] text-[#cbd5e1]'
                     }`}
                   >
                     <Snowflake size={10} />
@@ -1552,7 +1552,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     className={`flex-1 flex items-center justify-center gap-0.5 py-0.5 rounded-xs border text-[10px] ${
                       activeLayer?.locked
                         ? 'bg-[#f59e0b]/20 border-[#f59e0b] text-[#fde68a]'
-                        : 'bg-[#2a313c] border-[#454f60] text-[#cbd5e1]'
+                        : 'bg-[#132844] border-[#23416b] text-[#cbd5e1]'
                     }`}
                   >
                     {activeLayer?.locked ? <Lock size={10} /> : <Unlock size={10} />}
@@ -1563,7 +1563,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => openSys('layerstate', 'LAYERSTATE')}
                     title="Layer State Manager (LAYERSTATE)"
-                    className="px-1.5 py-0.5 rounded-xs border bg-[#2a313c] hover:bg-[#38bdf8] hover:text-[#0f172a] border-[#454f60] text-[#cbd5e1] text-[10px]"
+                    className="px-1.5 py-0.5 rounded-xs border bg-[#132844] hover:bg-[#38bdf8] hover:text-[#0f172a] border-[#23416b] text-[#cbd5e1] text-[10px]"
                   >
                     States
                   </button>
@@ -1790,7 +1790,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     )
                   }
                   title="Active Layer Color & Linetype"
-                  className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-xs bg-[#242932] hover:bg-[#2f3644] border border-[#444d5d] text-[10px] text-[#e2e8f0]"
+                  className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-xs bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[10px] text-[#e2e8f0]"
                 >
                   <span className="flex items-center gap-1.5 min-w-0">
                     <span
@@ -1843,7 +1843,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                       )
                     }
                     title="Active Layer Lineweight"
-                    className="flex-1 flex items-center justify-between gap-0.5 px-1 h-[18px] rounded-xs border border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[10px] text-[#dce3ed]"
+                    className="flex-1 flex items-center justify-between gap-0.5 px-1 h-[18px] rounded-xs border border-transparent hover:bg-[#1a3558] hover:border-[#5b6678] text-[10px] text-[#dce3ed]"
                   >
                     <span className="truncate font-mono-cad">
                       {(activeLayer?.lineweight ?? 0.25).toFixed(2)}mm
@@ -1863,7 +1863,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => toggleMenu('home-anno', e.currentTarget, renderAnnoScaleMenu, 172)}
                   title="Active Annotation Scale"
-                  className="flex items-center justify-between gap-1 px-1 h-[18px] rounded-xs border border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[10px] text-[#dce3ed]"
+                  className="flex items-center justify-between gap-1 px-1 h-[18px] rounded-xs border border-transparent hover:bg-[#1a3558] hover:border-[#5b6678] text-[10px] text-[#dce3ed]"
                 >
                   <span className="flex items-center gap-1 truncate">
                     <CadToolIcon command="CANNOSCALE" size={11} />
@@ -2538,17 +2538,17 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     type="button"
                     title="Check Spelling"
                     onClick={() => runCmd('SPELL')}
-                    className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59] shrink-0"
+                    className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#1a3558] shrink-0"
                   >
                     <CadToolIcon command="SPELL" size={12} />
                   </button>
                   <select
                     value={activeTextStyle?.id || ''}
                     onChange={(e) => onSelectTextStyle?.(e.target.value)}
-                    className="flex-1 h-[18px] px-1 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white"
+                    className="flex-1 h-[18px] px-1 rounded-xs bg-[#0e2036] border border-[#2c5286] text-[10px] text-white"
                   >
                     {doc.textStyles.map((st) => (
-                      <option key={st.id} value={st.id} className="bg-[#1b2029] text-white">{st.name}</option>
+                      <option key={st.id} value={st.id} className="bg-[#0a1728] text-white">{st.name}</option>
                     ))}
                   </select>
                 </div>
@@ -2557,22 +2557,22 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     type="button"
                     title="Text Style"
                     onClick={() => openSys('style', 'STYLE')}
-                    className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59] shrink-0"
+                    className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#1a3558] shrink-0"
                   >
                     <CadToolIcon command="TEXT" size={12} />
                   </button>
                   <button
                     type="button"
                     onClick={onOpenFind}
-                    className="flex-1 h-[18px] px-1.5 rounded-xs bg-[#181c24] border border-[#4a5364] text-[10px] text-[#94a3b8] italic text-left hover:border-[#38bdf8] flex items-center justify-between"
+                    className="flex-1 h-[18px] px-1.5 rounded-xs bg-[#0a1728] border border-[#2c5286] text-[10px] text-[#94a3b8] italic text-left hover:border-[#38bdf8] flex items-center justify-between"
                   >
                     <span>Find text</span>
                     <CadToolIcon command="FIND" size={11} />
                   </button>
                 </div>
                 <div className="flex items-center gap-1">
-                  <span className="w-[18px] h-[18px] flex items-center justify-center text-[9px] font-mono-cad text-[#cbd5e1] border border-[#4a5364] rounded-xs shrink-0">A</span>
-                  <div className="flex-1 h-[18px] px-1.5 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white flex items-center justify-between font-mono-cad">
+                  <span className="w-[18px] h-[18px] flex items-center justify-center text-[9px] font-mono-cad text-[#cbd5e1] border border-[#2c5286] rounded-xs shrink-0">A</span>
+                  <div className="flex-1 h-[18px] px-1.5 rounded-xs bg-[#0e2036] border border-[#2c5286] text-[10px] text-white flex items-center justify-between font-mono-cad">
                     <span>{(activeTextStyle?.height || 0.2).toFixed(3)}</span>
                     <ChevronDown size={8} className="text-[#94a3b8]" />
                   </div>
@@ -2599,24 +2599,24 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                   <select
                     value={activeDimStyle?.id || ''}
                     onChange={(e) => onSelectDimStyle?.(e.target.value)}
-                    className="flex-1 h-[18px] min-w-[96px] px-1 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white"
+                    className="flex-1 h-[18px] min-w-[96px] px-1 rounded-xs bg-[#0e2036] border border-[#2c5286] text-[10px] text-white"
                   >
                     {doc.dimStyles.map((ds) => (
-                      <option key={ds.id} value={ds.id} className="bg-[#1b2029] text-white">{ds.name}</option>
+                      <option key={ds.id} value={ds.id} className="bg-[#0a1728] text-white">{ds.name}</option>
                     ))}
                   </select>
-                  <button type="button" title="Continue Dimension" onClick={() => runCmd('DIMCONTINUE')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59]"><CadToolIcon command="DIMCONTINUE" size={12} /></button>
-                  <button type="button" title="Adjust Space" onClick={() => runCmd('DIMSPACE')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59]"><CadToolIcon command="DIMSPACE" size={12} /></button>
-                  <button type="button" title="Dimension Style" onClick={() => onOpenModal('dimstyle')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59]"><CadToolIcon command="DIMSTYLE" size={12} /></button>
+                  <button type="button" title="Continue Dimension" onClick={() => runCmd('DIMCONTINUE')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#1a3558]"><CadToolIcon command="DIMCONTINUE" size={12} /></button>
+                  <button type="button" title="Adjust Space" onClick={() => runCmd('DIMSPACE')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#1a3558]"><CadToolIcon command="DIMSPACE" size={12} /></button>
+                  <button type="button" title="Dimension Style" onClick={() => onOpenModal('dimstyle')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#1a3558]"><CadToolIcon command="DIMSTYLE" size={12} /></button>
                 </div>
                 <div className="flex items-center gap-1">
-                  <div className="flex-1 h-[18px] px-1 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white flex items-center gap-1">
+                  <div className="flex-1 h-[18px] px-1 rounded-xs bg-[#0e2036] border border-[#2c5286] text-[10px] text-white flex items-center gap-1">
                     <span className="w-2.5 h-2.5 rounded-[2px] border border-white/40 shrink-0" style={{ backgroundColor: activeLayer?.color || '#fff' }} />
                     <span className="truncate">Use Current</span>
                   </div>
-                  <button type="button" title="Baseline" onClick={() => runCmd('DIMBASELINE')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59]"><CadToolIcon command="DIMBASELINE" size={12} /></button>
-                  <button type="button" title="Aligned" onClick={() => runCmd('DIMALIGNED')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59]"><CadToolIcon command="DIMALIGNED" size={12} /></button>
-                  <button type="button" title="Linear" onClick={() => runCmd('DIMLINEAR')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#424b59]"><CadToolIcon command="DIMLINEAR" size={12} /></button>
+                  <button type="button" title="Baseline" onClick={() => runCmd('DIMBASELINE')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#1a3558]"><CadToolIcon command="DIMBASELINE" size={12} /></button>
+                  <button type="button" title="Aligned" onClick={() => runCmd('DIMALIGNED')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#1a3558]"><CadToolIcon command="DIMALIGNED" size={12} /></button>
+                  <button type="button" title="Linear" onClick={() => runCmd('DIMLINEAR')} className="w-[18px] h-[18px] flex items-center justify-center rounded-xs hover:bg-[#1a3558]"><CadToolIcon command="DIMLINEAR" size={12} /></button>
                 </div>
                 <div className="flex items-center justify-between gap-0.5">
                   <MiniBtn icon={<CadToolIcon command="DIMLINEAR" size={12} />} label="Linear" active={activeCommand === 'DIMLINEAR'} onClick={() => runCmd('DIMLINEAR')} />
@@ -2653,13 +2653,13 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 <select
                   value={activeMLeaderStyle?.id || ''}
                   onChange={(e) => onSelectMLeaderStyle?.(e.target.value)}
-                  className="h-[18px] px-1 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white"
+                  className="h-[18px] px-1 rounded-xs bg-[#0e2036] border border-[#2c5286] text-[10px] text-white"
                 >
                   {(doc.mleaderStyles && doc.mleaderStyles.length > 0
                     ? doc.mleaderStyles
                     : [{ id: 'standard', name: 'Standard' }]
                   ).map((st) => (
-                    <option key={st.id} value={st.id} className="bg-[#1b2029] text-white">{st.name}</option>
+                    <option key={st.id} value={st.id} className="bg-[#0a1728] text-white">{st.name}</option>
                   ))}
                 </select>
                 <MiniBtn icon={<CadToolIcon command="MLEADER" size={12} />} label="Add Leader" onClick={() => runCmd('MLEADER')} />
@@ -2681,7 +2681,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 <button
                   type="button"
                   onClick={() => openSys('tablestyle', 'TABLESTYLE')}
-                  className="h-[18px] px-1.5 rounded-xs bg-[#222731] border border-[#4a5364] text-[10px] text-white flex items-center justify-between"
+                  className="h-[18px] px-1.5 rounded-xs bg-[#0e2036] border border-[#2c5286] text-[10px] text-white flex items-center justify-between"
                 >
                   <span>Standard</span>
                   <ChevronDown size={8} className="text-[#94a3b8]" />
@@ -2821,7 +2821,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     ))
                   }
                   title="Select Active Text Style"
-                  className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-xs bg-[#242932] hover:bg-[#2f3644] border border-[#444d5d] text-[10px] text-[#7dd3fc]"
+                  className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-xs bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[10px] text-[#7dd3fc]"
                 >
                   <span className="truncate">{activeTextStyle?.name || 'Standard'}</span>
                   <ChevronDown size={10} className="text-[#94a3b8] shrink-0" />
@@ -2884,7 +2884,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     ))
                   }
                   title="Select Active Dimension Style"
-                  className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-xs bg-[#242932] hover:bg-[#2f3644] border border-[#444d5d] text-[10px] text-[#7dd3fc]"
+                  className="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-xs bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] text-[10px] text-[#7dd3fc]"
                 >
                   <span className="truncate">{activeDimStyle?.name || 'ISO-25'}</span>
                   <ChevronDown size={10} className="text-[#94a3b8] shrink-0" />
@@ -2961,7 +2961,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     ))
                   }
                   title="Active Multileader Style"
-                  className="flex items-center justify-between gap-1 bg-[#242932] hover:bg-[#2f3644] border border-[#444d5d] rounded-xs px-1.5 py-0.5 text-[10px] text-[#7dd3fc]"
+                  className="flex items-center justify-between gap-1 bg-[#0e2036] hover:bg-[#132844] border border-[#23416b] rounded-xs px-1.5 py-0.5 text-[10px] text-[#7dd3fc]"
                 >
                   <span className="truncate">{activeMLeaderStyle?.name || 'Standard'}</span>
                   <ChevronDown size={10} className="text-[#94a3b8] shrink-0" />
@@ -3603,7 +3603,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           className={`flex items-center gap-1.5 h-[20px] px-1.5 rounded-xs border text-[10.5px] whitespace-nowrap transition-colors ${
             active || openMenu?.id === id
               ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white'
-              : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+              : 'border-transparent hover:bg-[#1a3558] hover:border-[#5b6678] text-[#e2e8f0]'
           }`}
         >
           <span className="shrink-0 flex items-center justify-center">{icon}</span>
@@ -3666,7 +3666,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           className={`flex flex-col items-center justify-center gap-0.5 px-1.5 min-w-[56px] h-full rounded-xs border transition-colors ${
             active || openMenu?.id === id
               ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white'
-              : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+              : 'border-transparent hover:bg-[#1a3558] hover:border-[#5b6678] text-[#e2e8f0]'
           }`}
         >
           <span className="shrink-0 flex items-center justify-center">{icon}</span>
@@ -4568,7 +4568,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 type="button"
                 data-keep-popover="true"
                 onClick={(e) => toggleMenu('lay-std-1', e.currentTarget, renderAnnoScaleMenu, 170)}
-                className="flex items-center justify-between gap-1 px-1.5 h-[22px] rounded-xs border border-[#4a5464] bg-[#252b35] hover:bg-[#313846] text-[10.5px] text-[#e2e8f0]"
+                className="flex items-center justify-between gap-1 px-1.5 h-[22px] rounded-xs border border-[#2c5286] bg-[#0e2036] hover:bg-[#132844] text-[10.5px] text-[#e2e8f0]"
               >
                 <span className="truncate">{layoutStandard}</span>
                 <ChevronDown size={10} className="text-[#94a3b8] shrink-0" />
@@ -4605,7 +4605,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     185
                   )
                 }
-                className="flex items-center justify-between gap-1 px-1.5 h-[22px] rounded-xs border border-[#4a5464] bg-[#252b35] hover:bg-[#313846] text-[10.5px] text-[#e2e8f0]"
+                className="flex items-center justify-between gap-1 px-1.5 h-[22px] rounded-xs border border-[#2c5286] bg-[#0e2036] hover:bg-[#132844] text-[10.5px] text-[#e2e8f0]"
               >
                 <span className="truncate">{activeDimStyle?.name || 'Metric50'}</span>
                 <ChevronDown size={10} className="text-[#94a3b8] shrink-0" />
@@ -4928,7 +4928,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           className={`w-[22px] h-[20px] flex items-center justify-center rounded-xs border transition-colors ${
             active
               ? 'bg-[#38bdf8]/25 border-[#38bdf8] text-white'
-              : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+              : 'border-transparent hover:bg-[#1a3558] hover:border-[#5b6678] text-[#e2e8f0]'
           }`}
         >
           {icon}
@@ -4995,7 +4995,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           className={`flex items-center gap-1.5 h-[20px] px-1.5 rounded-xs border text-[10.5px] whitespace-nowrap transition-colors ${
             active || openMenu?.id === id
               ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white'
-              : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+              : 'border-transparent hover:bg-[#1a3558] hover:border-[#5b6678] text-[#e2e8f0]'
           }`}
         >
           <span className="shrink-0 flex items-center justify-center">{icon}</span>
@@ -5875,9 +5875,9 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
   );
 
   return (
-    <div className="bg-[#2a2f38] border-b border-[#1c2026] select-none shrink-0 relative">
+    <div className="bg-[#132844] border-b border-[#132844] select-none shrink-0 relative">
       {/* Ribbon Tab Strip (Single Horizontal Row like AutoCAD, with contextual Layout tabs) */}
-      <div className="flex flex-nowrap items-center gap-0.5 px-2 h-[24px] bg-[#20242c] border-b border-[#3b4351] text-[11px] overflow-x-auto no-scrollbar">
+      <div className="flex flex-nowrap items-center gap-0.5 px-2 h-[24px] bg-[#0e2036] border-b border-[#23416b] text-[11px] overflow-x-auto no-scrollbar">
         {visibleRibbonTabs.map((tab) => {
           const isActive = !collapsed && activeTab === tab;
           const isContextualLayout = tab === 'Layout' || tab === 'Layout Tools';
@@ -5900,8 +5900,8 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                     ? 'bg-[#0284c7] border-[#38bdf8] text-white font-semibold relative top-px z-10 shadow-xs'
                     : 'bg-[#0c4a6e]/45 border-[#0284c7]/50 text-[#7dd3fc] hover:text-white hover:bg-[#0369a1]/70'
                   : isActive
-                    ? 'bg-[#343b46] border-[#4b5464] text-white font-medium relative top-px z-10'
-                    : 'border-transparent text-[#c8d0dc] hover:text-white hover:bg-[#2a303b]'
+                    ? 'bg-[#132844] border-[#2c5286] text-white font-medium relative top-px z-10'
+                    : 'border-transparent text-[#c8d0dc] hover:text-white hover:bg-[#132844]'
               }`}
             >
               {tab}
@@ -5915,7 +5915,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
           onClick={onToggleCollapsed}
           title={collapsed ? 'Expand Ribbon' : 'Minimize Ribbon'}
           aria-label={collapsed ? 'Expand Ribbon' : 'Minimize Ribbon'}
-          className="ml-1 px-1.5 h-4.5 flex items-center justify-center rounded-xs border border-[#434b59] bg-[#2a303a] hover:bg-[#3a4250] text-[#cbd5e1] hover:text-white shrink-0"
+          className="ml-1 px-1.5 h-4.5 flex items-center justify-center rounded-xs border border-[#23416b] bg-[#132844] hover:bg-[#132844] text-[#cbd5e1] hover:text-white shrink-0"
         >
           {collapsed ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
         </button>
@@ -5927,7 +5927,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
         <div
           ref={panelRowRef}
           aria-label="Ribbon Panel Row"
-          className="flex flex-nowrap items-stretch h-[82px] bg-[#343b46] border-t border-[#454e5d] px-1 overflow-hidden"
+          className="flex flex-nowrap items-stretch h-[82px] bg-[#132844] border-t border-[#23416b] px-1 overflow-hidden"
         >
           <div key={activeTab} className="flex flex-nowrap items-stretch w-full min-w-0 cad-anim-panel">
             {visiblePanels.map((panel, index) => {
@@ -5989,10 +5989,10 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
                 aria-label="More Ribbon Panels"
                 aria-expanded={openPopover?.id === '__ribbon_overflow__'}
                 title={`Show ${overflowPanels.length} overflow ribbon panel(s)`}
-                className={`ml-auto px-2 h-full flex flex-col items-center justify-center border-l border-[#4a5364] transition-colors shrink-0 ${
+                className={`ml-auto px-2 h-full flex flex-col items-center justify-center border-l border-[#2c5286] transition-colors shrink-0 ${
                   openPopover?.id === '__ribbon_overflow__'
                     ? 'bg-[#38bdf8]/25 text-white'
-                    : 'bg-[#2c323c] hover:bg-[#424b59] text-[#e2e8f0] hover:text-white'
+                    : 'bg-[#132844] hover:bg-[#1a3558] text-[#e2e8f0] hover:text-white'
                 }`}
               >
                 <span className="font-mono-cad text-[12px] font-bold tracking-tighter leading-none">
@@ -6016,12 +6016,12 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               setOpenPopover(null);
             }
           }}
-          className="fixed z-50 bg-[#343b46] border border-[#5b6678] rounded-xs shadow-2xl px-2 pt-1.5 pb-1 flex flex-col justify-between cad-anim-menu"
+          className="fixed z-50 bg-[#132844] border border-[#5b6678] rounded-xs shadow-2xl px-2 pt-1.5 pb-1 flex flex-col justify-between cad-anim-menu"
         >
           <div className="flex items-stretch min-h-[58px] pb-1">
             {activePopoverPanel.renderContent()}
           </div>
-          <div className="text-center text-[9.5px] leading-[15px] text-[#b8c1cf] bg-[#2c323c] -mx-2 -mb-1 px-2 py-[1px] border-t border-[#454e5d] tracking-wide">
+          <div className="text-center text-[9.5px] leading-[15px] text-[#b8c1cf] bg-[#132844] -mx-2 -mb-1 px-2 py-[1px] border-t border-[#23416b] tracking-wide">
             {activePopoverPanel.title}
           </div>
         </div>
@@ -6039,7 +6039,7 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
               setOpenPopover(null);
             }
           }}
-          className="fixed z-50 max-w-[94vw] overflow-x-auto bg-[#343b46] border border-[#5b6678] rounded-xs shadow-2xl p-1 flex flex-nowrap items-stretch gap-1 cad-anim-menu"
+          className="fixed z-50 max-w-[94vw] overflow-x-auto bg-[#132844] border border-[#5b6678] rounded-xs shadow-2xl p-1 flex flex-nowrap items-stretch gap-1 cad-anim-menu"
         >
           {overflowPanels.map((panel, idx) => (
             <RibbonGroup
@@ -6093,7 +6093,7 @@ const RailRibbonBtn: React.FC<{
     className={`flex flex-col items-center justify-start gap-1 px-1.5 py-1 min-w-[44px] h-full rounded-xs border transition-colors shrink-0 ${
       active
         ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white'
-        : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+        : 'border-transparent hover:bg-[#1a3558] hover:border-[#5b6678] text-[#e2e8f0]'
     }`}
   >
     <span className="flex items-center justify-center h-[26px] shrink-0">{icon}</span>
@@ -6112,7 +6112,7 @@ const CollapsedPanelTile: React.FC<{
   <div
     data-ribbon-panel-id={panelId}
     className={`flex flex-col justify-between px-0.5 shrink-0 h-full ${
-      last ? '' : 'border-r border-[#4a5364]'
+      last ? '' : 'border-r border-[#2c5286]'
     }`}
   >
     <button
@@ -6128,7 +6128,7 @@ const CollapsedPanelTile: React.FC<{
       className={`flex-1 flex flex-col items-center justify-center gap-0.5 px-1.5 py-1 min-w-[50px] rounded-xs border transition-colors ${
         open
           ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-white'
-          : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+          : 'border-transparent hover:bg-[#1a3558] hover:border-[#5b6678] text-[#e2e8f0]'
       }`}
     >
       <span className="flex items-center justify-center h-6">{icon}</span>
@@ -6147,11 +6147,11 @@ const RibbonGroup: React.FC<{ panelId?: string; title: string; children: React.R
   <div
     data-ribbon-panel-id={panelId}
     className={`flex flex-col justify-between px-1.5 shrink-0 h-full ${
-      last ? '' : 'border-r border-[#4a5364]'
+      last ? '' : 'border-r border-[#2c5286]'
     }`}
   >
     <div className="flex-1 flex items-center py-0.5 min-h-[58px]">{children}</div>
-    <div className="text-center text-[9.5px] leading-[15px] py-[1px] text-[#b8c1cf] bg-[#2c323c]/85 -mx-1.5 px-1.5 border-t border-[#404856] tracking-wide shrink-0 whitespace-nowrap">
+    <div className="text-center text-[9.5px] leading-[15px] py-[1px] text-[#b8c1cf] bg-[#132844]/85 -mx-1.5 px-1.5 border-t border-[#23416b] tracking-wide shrink-0 whitespace-nowrap">
       {title}
     </div>
   </div>
@@ -6173,7 +6173,7 @@ const LargeBtn: React.FC<{
     className={`flex flex-col items-center justify-center gap-0.5 px-1 py-0.5 min-w-[38px] min-h-[48px] rounded-xs border transition-colors shrink-0 ${
       active
         ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white'
-        : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#e2e8f0]'
+        : 'border-transparent hover:bg-[#1a3558] hover:border-[#5b6678] text-[#e2e8f0]'
     }`}
   >
     <span className="flex items-center justify-center h-6">{icon}</span>
@@ -6206,7 +6206,7 @@ const SplitLargeBtn: React.FC<{
           e.currentTarget.blur();
           onClick();
         }}
-        className="flex-1 flex items-center justify-center px-1 pt-0.5 hover:bg-[#424b59]/85 transition-colors"
+        className="flex-1 flex items-center justify-center px-1 pt-0.5 hover:bg-[#1a3558]/85 transition-colors"
         title={label}
       >
         <span className="flex items-center justify-center h-6">{icon}</span>
@@ -6224,7 +6224,7 @@ const SplitLargeBtn: React.FC<{
           e.currentTarget.blur();
           onToggleMenu(wrapRef.current || e.currentTarget);
         }}
-        className="flex items-center justify-center gap-0.5 px-1 py-[1px] hover:bg-[#4b5565] transition-colors"
+        className="flex items-center justify-center gap-0.5 px-1 py-[1px] hover:bg-[#1a3558] transition-colors"
       >
         <span className="text-[9.5px] leading-tight whitespace-nowrap">{label}</span>
         <ChevronDown size={8} className="text-[#94a3b8] shrink-0" />
@@ -6251,7 +6251,7 @@ const MiniBtn: React.FC<{
     className={`flex items-center gap-1 px-1 h-[18px] rounded-xs border text-[10px] transition-colors whitespace-nowrap text-left ${
       active
         ? 'bg-[#38bdf8]/22 border-[#38bdf8] text-white font-medium'
-        : 'border-transparent hover:bg-[#424b59] hover:border-[#5b6678] text-[#dce3ed]'
+        : 'border-transparent hover:bg-[#1a3558] hover:border-[#5b6678] text-[#dce3ed]'
     } disabled:opacity-35 disabled:pointer-events-none`}
   >
     <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0">{icon}</span>
@@ -6284,7 +6284,7 @@ const SplitMiniBtn: React.FC<{
           e.currentTarget.blur();
           onClick();
         }}
-        className="flex-1 min-w-0 flex items-center gap-1 pl-1 pr-0.5 h-full text-[10px] hover:bg-[#424b59]/85 whitespace-nowrap text-left"
+        className="flex-1 min-w-0 flex items-center gap-1 pl-1 pr-0.5 h-full text-[10px] hover:bg-[#1a3558]/85 whitespace-nowrap text-left"
       >
         <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0">{icon}</span>
         <span className="truncate">{label}</span>
@@ -6302,7 +6302,7 @@ const SplitMiniBtn: React.FC<{
           e.currentTarget.blur();
           onToggleMenu(wrapRef.current || e.currentTarget);
         }}
-        className="px-0.5 h-full flex items-center justify-center hover:bg-[#4b5565] text-[#94a3b8] hover:text-white shrink-0"
+        className="px-0.5 h-full flex items-center justify-center hover:bg-[#1a3558] text-[#94a3b8] hover:text-white shrink-0"
       >
         <ChevronDown size={8} />
       </button>

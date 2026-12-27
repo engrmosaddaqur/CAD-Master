@@ -160,15 +160,15 @@ export const InCanvasViewportControls: React.FC<InCanvasViewportControlsProps> =
       className="pointer-events-auto absolute top-1.5 left-2 z-20 flex items-center select-none font-sans text-[11px] leading-none"
       aria-label="In-Canvas Viewport Controls"
     >
-      <div className="inline-flex items-center rounded-[2px] bg-[#141820]/85 border border-[#2c3442]/80 px-0.5 py-0.5 shadow-sm">
+      <div className="inline-flex items-center rounded-[2px] bg-[#081323]/85 border border-[#1b3456]/80 px-0.5 py-0.5 shadow-sm">
         <button
           type="button"
           onClick={(e) => toggleMenu('config', e.currentTarget)}
           title="Viewport Configuration Controls"
           className={`px-1 py-0.5 rounded-[2px] transition-colors whitespace-nowrap ${
             openMenu === 'config'
-              ? 'bg-[#2a3342] text-white'
-              : 'text-[#cbd5e1] hover:text-white hover:bg-[#232b38]'
+              ? 'bg-[#132844] text-white'
+              : 'text-[#cbd5e1] hover:text-white hover:bg-[#0e2036]'
           }`}
         >
           [-]
@@ -179,8 +179,8 @@ export const InCanvasViewportControls: React.FC<InCanvasViewportControlsProps> =
           title="Viewport View Controls (Top, Isometric, Ortho)"
           className={`px-1 py-0.5 rounded-[2px] transition-colors whitespace-nowrap ${
             openMenu === 'view'
-              ? 'bg-[#2a3342] text-white'
-              : 'text-[#cbd5e1] hover:text-white hover:bg-[#232b38]'
+              ? 'bg-[#132844] text-white'
+              : 'text-[#cbd5e1] hover:text-white hover:bg-[#0e2036]'
           }`}
         >
           [{viewLabel}]
@@ -191,8 +191,8 @@ export const InCanvasViewportControls: React.FC<InCanvasViewportControlsProps> =
           title="Visual Style Controls"
           className={`px-1 py-0.5 rounded-[2px] transition-colors whitespace-nowrap ${
             openMenu === 'style'
-              ? 'bg-[#2a3342] text-white'
-              : 'text-[#cbd5e1] hover:text-white hover:bg-[#232b38]'
+              ? 'bg-[#132844] text-white'
+              : 'text-[#cbd5e1] hover:text-white hover:bg-[#0e2036]'
           }`}
         >
           [{visualStyleLabel}]
@@ -207,7 +207,7 @@ export const InCanvasViewportControls: React.FC<InCanvasViewportControlsProps> =
             onMouseDown={stop}
             onPointerDown={stop}
             style={{ left: portalPos.left, top: portalPos.top }}
-            className="fixed z-[9999] min-w-[210px] max-h-[70vh] overflow-y-auto cad-scroll rounded-[3px] border border-[#3a4354] bg-[#1e242f] py-1 shadow-2xl text-[11.5px] text-[#e2e8f0] cad-anim-menu"
+            className="fixed z-[9999] min-w-[210px] max-h-[70vh] overflow-y-auto cad-scroll rounded-[3px] border border-[#23416b] bg-[#0e2036] py-1 shadow-2xl text-[11.5px] text-[#e2e8f0] cad-anim-menu"
           >
             {openMenu === 'config' && (
               <>
@@ -251,7 +251,7 @@ export const InCanvasViewportControls: React.FC<InCanvasViewportControlsProps> =
                     }}
                   />
                 )}
-                <div className="my-1 border-t border-[#2f3746]" />
+                <div className="my-1 border-t border-[#1b3456]" />
                 {onZoomExtents && (
                   <HudMenuItem
                     label="Zoom Extents"
@@ -283,7 +283,7 @@ export const InCanvasViewportControls: React.FC<InCanvasViewportControlsProps> =
                 )}
                 {onOpenMultiViewport && (
                   <>
-                    <div className="my-1 border-t border-[#2f3746]" />
+                    <div className="my-1 border-t border-[#1b3456]" />
                     <HudMenuItem
                       label="Multi-Viewport Builder (VPORTS)..."
                       onClick={() => {
@@ -312,7 +312,7 @@ export const InCanvasViewportControls: React.FC<InCanvasViewportControlsProps> =
                     }}
                   />
                 ))}
-                <div className="my-1 border-t border-[#2f3746]" />
+                <div className="my-1 border-t border-[#1b3456]" />
                 {VIEW_PRESET_OPTIONS.filter((v) => v.group === 'iso').map((v) => (
                   <HudMenuItem
                     key={v.id}
@@ -326,7 +326,7 @@ export const InCanvasViewportControls: React.FC<InCanvasViewportControlsProps> =
                 ))}
                 {onProjection3dChange && (
                   <>
-                    <div className="my-1 border-t border-[#2f3746]" />
+                    <div className="my-1 border-t border-[#1b3456]" />
                     <HudMenuItem
                       label="Parallel (Orthographic)"
                       checked={projection3d === 'orthographic'}
@@ -347,7 +347,7 @@ export const InCanvasViewportControls: React.FC<InCanvasViewportControlsProps> =
                 )}
                 {onOpenNamedViews && (
                   <>
-                    <div className="my-1 border-t border-[#2f3746]" />
+                    <div className="my-1 border-t border-[#1b3456]" />
                     <HudMenuItem
                       label="Named Views Manager (VIEW)..."
                       onClick={() => {
@@ -382,7 +382,7 @@ export const InCanvasViewportControls: React.FC<InCanvasViewportControlsProps> =
                 )}
                 {onSelectVisualStyle3d && (
                   <>
-                    <div className="my-1 border-t border-[#2f3746]" />
+                    <div className="my-1 border-t border-[#1b3456]" />
                     <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#94a3b8]">
                       3D Visual Styles
                     </div>
@@ -401,7 +401,7 @@ export const InCanvasViewportControls: React.FC<InCanvasViewportControlsProps> =
                 )}
                 {onOpenVisualStyles && (
                   <>
-                    <div className="my-1 border-t border-[#2f3746]" />
+                    <div className="my-1 border-t border-[#1b3456]" />
                     <HudMenuItem
                       label="Visual Styles Manager..."
                       onClick={() => {
@@ -491,7 +491,7 @@ export const AutoCadViewCube: React.FC<AutoCadViewCubeProps> = ({
           type="button"
           onClick={onHome}
           title="Home View (Zoom Extents / Isometric Home)"
-          className="w-5 h-5 rounded-sm flex items-center justify-center text-[#94a3b8] hover:text-white hover:bg-[#2a3342]/90 transition-colors"
+          className="w-5 h-5 rounded-sm flex items-center justify-center text-[#94a3b8] hover:text-white hover:bg-[#132844]/90 transition-colors"
         >
           <Home size={11} />
         </button>
@@ -500,7 +500,7 @@ export const AutoCadViewCube: React.FC<AutoCadViewCubeProps> = ({
             type="button"
             onClick={() => onRotateView(-90)}
             title="Rotate View 90° Counter-Clockwise"
-            className="w-4 h-4 rounded-sm flex items-center justify-center text-[#94a3b8] hover:text-white hover:bg-[#2a3342]/90 transition-colors"
+            className="w-4 h-4 rounded-sm flex items-center justify-center text-[#94a3b8] hover:text-white hover:bg-[#132844]/90 transition-colors"
           >
             <RotateCcw size={10} />
           </button>
@@ -508,7 +508,7 @@ export const AutoCadViewCube: React.FC<AutoCadViewCubeProps> = ({
             type="button"
             onClick={() => onRotateView(90)}
             title="Rotate View 90° Clockwise"
-            className="w-4 h-4 rounded-sm flex items-center justify-center text-[#94a3b8] hover:text-white hover:bg-[#2a3342]/90 transition-colors"
+            className="w-4 h-4 rounded-sm flex items-center justify-center text-[#94a3b8] hover:text-white hover:bg-[#132844]/90 transition-colors"
           >
             <RotateCw size={10} />
           </button>
@@ -740,7 +740,7 @@ export const AutoCadViewCube: React.FC<AutoCadViewCubeProps> = ({
         type="button"
         onClick={(e) => toggleMenu('wcs', e.currentTarget, true)}
         title="Coordinate System (WCS / UCS)"
-        className="mt-0.5 inline-flex items-center gap-1 px-2 py-[2px] rounded-[3px] border border-[#525c6e] bg-[#2a313c]/95 hover:bg-[#384252] text-[9.5px] font-medium text-[#e2e8f0] shadow transition-colors"
+        className="mt-0.5 inline-flex items-center gap-1 px-2 py-[2px] rounded-[3px] border border-[#2c5286] bg-[#132844]/95 hover:bg-[#132844] text-[9.5px] font-medium text-[#e2e8f0] shadow transition-colors"
       >
         <span>{wcsLabel}</span>
         <ChevronDown size={9} className={`text-[#94a3b8] transition-transform duration-150 ${openMenu === 'wcs' ? 'rotate-180' : ''}`} />
@@ -754,7 +754,7 @@ export const AutoCadViewCube: React.FC<AutoCadViewCubeProps> = ({
             onMouseDown={stop}
             onPointerDown={stop}
             style={{ left: portalPos.left, top: portalPos.top }}
-            className="fixed z-[9999] min-w-[190px] rounded-[3px] border border-[#3a4354] bg-[#1e242f] py-1 shadow-2xl text-[11.5px] text-[#e2e8f0] cad-anim-menu-up"
+            className="fixed z-[9999] min-w-[190px] rounded-[3px] border border-[#23416b] bg-[#0e2036] py-1 shadow-2xl text-[11.5px] text-[#e2e8f0] cad-anim-menu-up"
           >
             <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#94a3b8]">
               Coordinate System
@@ -787,7 +787,7 @@ export const AutoCadViewCube: React.FC<AutoCadViewCubeProps> = ({
             )}
             {onProjection3dChange && projection3d && (
               <>
-                <div className="my-1 border-t border-[#2f3746]" />
+                <div className="my-1 border-t border-[#1b3456]" />
                 <HudMenuItem
                   label="Parallel (Orthographic)"
                   checked={projection3d === 'orthographic'}
@@ -806,7 +806,7 @@ export const AutoCadViewCube: React.FC<AutoCadViewCubeProps> = ({
                 />
               </>
             )}
-            <div className="my-1 border-t border-[#2f3746]" />
+            <div className="my-1 border-t border-[#1b3456]" />
             <HudMenuItem
               label="Named Views (VIEW)..."
               onClick={() => {

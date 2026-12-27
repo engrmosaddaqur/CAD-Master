@@ -1277,7 +1277,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const alignmentCount = doc.civilAlignments?.length || 0;
 
   return (
-    <div className="relative flex-1 w-full h-full overflow-hidden bg-[#131720] select-none">
+    <div className="relative flex-1 w-full h-full overflow-hidden bg-[#081323] select-none">
       {/* Dedicated WebGL Mount Container */}
       <div ref={mountRef} className="w-full h-full" />
 
@@ -1319,7 +1319,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
       {/* Civil 3D Terrain Surface Elevation Probe (live cursor readout on TIN hover) */}
       {terrainProbe && (
-        <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-10 pointer-events-none bg-[#12161e]/95 border border-[#334155] rounded px-2.5 py-1 text-[10.5px] font-mono-cad text-slate-200 flex items-center gap-2.5 shadow-md">
+        <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-10 pointer-events-none bg-[#071120]/95 border border-[#1b3456] rounded px-2.5 py-1 text-[10.5px] font-mono-cad text-slate-200 flex items-center gap-2.5 shadow-md">
           <span className="text-emerald-400 font-semibold">TIN</span>
           <span>E: {terrainProbe.easting}</span>
           <span>N: {terrainProbe.northing}</span>
@@ -1330,7 +1330,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
       {/* Compact Non-Occluding 3D World Quick Launch Banner when Terrain/Corridor are empty */}
       {isWorld3dWorkspace && cogoCount === 0 && alignmentCount === 0 && (
-        <div className="absolute top-11 left-1/2 -translate-x-1/2 z-10 bg-[#12161e]/95 border border-sky-500/45 rounded px-3 py-1.5 flex items-center gap-2.5 shadow-lg max-w-[92%]">
+        <div className="absolute top-11 left-1/2 -translate-x-1/2 z-10 bg-[#071120]/95 border border-sky-500/45 rounded px-3 py-1.5 flex items-center gap-2.5 shadow-lg max-w-[92%]">
           <span className="text-[11px] text-slate-200 whitespace-nowrap">
             <strong className="text-sky-300">3D World</strong> ready — no TIN surface or alignment yet.
           </span>
@@ -1344,7 +1344,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           <button
             type="button"
             onClick={() => onRunCommand('COGOIMPORT')}
-            className="px-2 py-0.5 rounded bg-[#1d2534] hover:bg-[#2a364b] border border-[#3a475f] text-slate-200 text-[10.5px] whitespace-nowrap"
+            className="px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#132844] border border-[#3a475f] text-slate-200 text-[10.5px] whitespace-nowrap"
           >
             Import COGO CSV
           </button>
@@ -1394,13 +1394,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
       {/* Bottom-Center Collapsible 3D Workbench HUD (no backdrop-blur over WebGL) */}
       <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 max-w-[96%]">
-        <div className="bg-[#12161e]/95 border border-[#2c3342] rounded shadow-xl px-2.5 py-1.5 flex flex-col gap-1.5">
+        <div className="bg-[#071120]/95 border border-[#1b3456] rounded shadow-xl px-2.5 py-1.5 flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => setDockExpanded((v) => !v)}
-                className="px-1.5 py-0.5 rounded bg-[#1d2330] hover:bg-[#283042] text-[10px] text-sky-300 border border-[#334155]"
+                className="px-1.5 py-0.5 rounded bg-[#0a1728] hover:bg-[#132844] text-[10px] text-sky-300 border border-[#1b3456]"
               >
                 {dockExpanded ? 'Hide 3D Bar' : 'Show 3D Bar'}
               </button>
@@ -1412,7 +1412,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               <select
                 value={visualStyle3d}
                 onChange={(e) => onVisualStyle3dChange(e.target.value as Cad3DVisualStyle)}
-                className="bg-[#1a1f29] border border-[#334155] rounded px-1.5 py-0.5 text-[11px] text-slate-200 focus:outline-none focus:border-sky-500"
+                className="bg-[#0a1728] border border-[#1b3456] rounded px-1.5 py-0.5 text-[11px] text-slate-200 focus:outline-none focus:border-sky-500"
                 title="3D Visual Style"
               >
                 {VISUAL_STYLE_OPTIONS.map((vs) => (
@@ -1427,7 +1427,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 className={`px-1.5 py-0.5 rounded text-[10px] border ${
                   show2dUnderlay
                     ? 'bg-sky-600/70 border-sky-400 text-white'
-                    : 'bg-[#1a1f29] border-[#2c3342] text-slate-400'
+                    : 'bg-[#0a1728] border-[#1b3456] text-slate-400'
                 }`}
                 title="Show 2D Drawing Underlay on Z=0 Ground Plane"
               >
@@ -1439,7 +1439,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 className={`px-1.5 py-0.5 rounded text-[10px] border transition-colors ${
                   showEdges
                     ? 'bg-sky-600/70 border-sky-400 text-white'
-                    : 'bg-[#1a1f29] border-[#2c3342] text-slate-400'
+                    : 'bg-[#0a1728] border-[#1b3456] text-slate-400'
                 }`}
                 title="Show Solid Edge Creases"
               >
@@ -1456,7 +1456,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 className={`px-1.5 py-0.5 rounded text-[10px] border transition-colors ${
                   isTurntableActive
                     ? 'bg-sky-600/75 border-sky-400 text-white'
-                    : 'bg-[#1a1f29] border-[#2c3342] text-slate-400 hover:text-slate-200'
+                    : 'bg-[#0a1728] border-[#1b3456] text-slate-400 hover:text-slate-200'
                 }`}
                 title="Toggle 360° Turntable Orbit"
               >
@@ -1466,7 +1466,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
 
           {dockExpanded && (
-            <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-[#252c3a] cad-anim-panel">
+            <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-[#1b3456] cad-anim-panel">
               {/* Primitives Quick Add */}
               {(['BOX', 'CYLINDER', 'CONE', 'SPHERE', 'PYRAMID', 'WEDGE', 'TORUS', 'HELIX'] as CadCommandId[]).map(
                 (cmd) => (
@@ -1474,7 +1474,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                     key={cmd}
                     type="button"
                     onClick={() => onRunCommand(cmd)}
-                    className="flex items-center gap-1 px-1.5 py-1 rounded bg-[#1a1f29] hover:bg-[#262f40] border border-[#2c3342] text-[10px] text-slate-200"
+                    className="flex items-center gap-1 px-1.5 py-1 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[10px] text-slate-200"
                     title={`Create 3D ${cmd}`}
                   >
                     <CadToolIcon command={cmd} size={13} />
@@ -1483,7 +1483,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 )
               )}
 
-              <span className="h-4 w-px bg-[#2c3342] mx-0.5" />
+              <span className="h-4 w-px bg-[#132844] mx-0.5" />
 
               {/* Transform Gizmo Modes */}
               {(
@@ -1500,7 +1500,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   className={`flex items-center gap-1 px-1.5 py-1 rounded border text-[10px] ${
                     transformMode === g.id
                       ? 'bg-amber-600/80 border-amber-400 text-white'
-                      : 'bg-[#1a1f29] border-[#2c3342] text-slate-300 hover:bg-[#252c3a]'
+                      : 'bg-[#0a1728] border-[#1b3456] text-slate-300 hover:bg-[#0e2036]'
                   }`}
                   title={`3D ${g.label} Gizmo`}
                 >
@@ -1509,7 +1509,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 </button>
               ))}
 
-              <span className="h-4 w-px bg-[#2c3342] mx-0.5" />
+              <span className="h-4 w-px bg-[#132844] mx-0.5" />
 
               {/* 2D -> 3D + CSG Actions */}
               <button
@@ -1526,7 +1526,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   key={cmd}
                   type="button"
                   onClick={() => onRunCommand(cmd)}
-                  className="flex items-center gap-1 px-1.5 py-1 rounded bg-[#1a1f29] hover:bg-[#262f40] border border-[#2c3342] text-[10px] text-slate-200"
+                  className="flex items-center gap-1 px-1.5 py-1 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[10px] text-slate-200"
                   title={cmd}
                 >
                   <CadToolIcon command={cmd} size={13} />
@@ -1536,11 +1536,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
               {isWorld3dWorkspace && (
                 <>
-                  <span className="h-4 w-px bg-[#2c3342] mx-0.5" />
+                  <span className="h-4 w-px bg-[#132844] mx-0.5" />
                   <button
                     type="button"
                     onClick={() => onRunCommand('TIN_SURFACE')}
-                    className="flex items-center gap-1 px-1.5 py-1 rounded bg-[#1a1f29] hover:bg-[#262f40] border border-[#2c3342] text-[10px] text-emerald-300"
+                    className="flex items-center gap-1 px-1.5 py-1 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[10px] text-emerald-300"
                     title="Toggle Civil 3D TIN Surface"
                   >
                     <CadToolIcon command="TIN_SURFACE" size={13} />
@@ -1549,7 +1549,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   <button
                     type="button"
                     onClick={() => onRunCommand('CORRIDOR_3D')}
-                    className="flex items-center gap-1 px-1.5 py-1 rounded bg-[#1a1f29] hover:bg-[#262f40] border border-[#2c3342] text-[10px] text-sky-300"
+                    className="flex items-center gap-1 px-1.5 py-1 rounded bg-[#0a1728] hover:bg-[#132844] border border-[#1b3456] text-[10px] text-sky-300"
                     title="Toggle 3D Civil Corridor"
                   >
                     <CadToolIcon command="CORRIDOR_3D" size={13} />
@@ -1567,7 +1567,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 </>
               )}
 
-              <span className="h-4 w-px bg-[#2c3342] mx-0.5" />
+              <span className="h-4 w-px bg-[#132844] mx-0.5" />
 
               {/* Live Section Plane Controls */}
               <button
@@ -1578,7 +1578,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 className={`flex items-center gap-1 px-1.5 py-1 rounded border text-[10px] ${
                   sectionPlane.enabled
                     ? 'bg-rose-600/80 border-rose-400 text-white'
-                    : 'bg-[#1a1f29] border-[#2c3342] text-slate-300 hover:bg-[#252c3a]'
+                    : 'bg-[#0a1728] border-[#1b3456] text-slate-300 hover:bg-[#0e2036]'
                 }`}
                 title="Toggle Live 3D Cross-Section Plane"
               >
@@ -1595,7 +1595,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                         axis: e.target.value as 'x' | 'y' | 'z',
                       })
                     }
-                    className="bg-[#1a1f29] border border-[#334155] rounded px-1 py-0.5 text-[10px] text-slate-200"
+                    className="bg-[#0a1728] border border-[#1b3456] rounded px-1 py-0.5 text-[10px] text-slate-200"
                   >
                     <option value="z">Z-Cut</option>
                     <option value="x">X-Cut</option>
@@ -1618,7 +1618,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                     onClick={() =>
                       onSectionPlaneChange({ ...sectionPlane, flipped: !sectionPlane.flipped })
                     }
-                    className="px-1.5 py-0.5 rounded bg-[#1a1f29] border border-[#334155] text-[10px] text-slate-300 hover:text-white"
+                    className="px-1.5 py-0.5 rounded bg-[#0a1728] border border-[#1b3456] text-[10px] text-slate-300 hover:text-white"
                   >
                     Flip
                   </button>
@@ -1631,7 +1631,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
       {/* WebGL Context Lost Banner */}
       {contextLost && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0f131b]/95 text-slate-200 text-xs">
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#071120]/95 text-slate-200 text-xs">
           3D Graphics context paused — restoring viewport...
         </div>
       )}

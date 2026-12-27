@@ -84,7 +84,7 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
         onClose={onClose}
         footer={
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="px-3 py-1 rounded bg-[#232935] text-[#cbd5e1] text-[11px] hover:text-white">
+            <button type="button" onClick={onClose} className="px-3 py-1 rounded bg-[#0e2036] text-[#cbd5e1] text-[11px] hover:text-white">
               Cancel
             </button>
             <button
@@ -117,7 +117,7 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
               className={`w-full flex items-center justify-between px-3 py-2 rounded border text-left transition-colors ${
                 caseMode === opt.id
                   ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-white'
-                  : 'bg-[#181c24] border-[#2e3543] text-[#cbd5e1] hover:bg-[#222834]'
+                  : 'bg-[#0a1728] border-[#1b3456] text-[#cbd5e1] hover:bg-[#0e2036]'
               }`}
             >
               <span className="font-semibold text-[11.5px]">{opt.label}</span>
@@ -139,7 +139,7 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
         onClose={onClose}
         footer={
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="px-3 py-1 rounded bg-[#232935] text-[#cbd5e1] text-[11px]">
+            <button type="button" onClick={onClose} className="px-3 py-1 rounded bg-[#0e2036] text-[#cbd5e1] text-[11px]">
               Cancel
             </button>
             <button
@@ -176,7 +176,7 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
                 className={`px-2 py-2 rounded border text-[11px] font-semibold capitalize ${
                   encloseShape === sh
                     ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
-                    : 'bg-[#181c24] border-[#2e3543] text-[#cbd5e1] hover:bg-[#222834]'
+                    : 'bg-[#0a1728] border-[#1b3456] text-[#cbd5e1] hover:bg-[#0e2036]'
                 }`}
               >
                 {sh}
@@ -213,7 +213,7 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
         onClose={onClose}
         footer={
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="px-3 py-1 rounded bg-[#232935] text-[#cbd5e1] text-[11px]">
+            <button type="button" onClick={onClose} className="px-3 py-1 rounded bg-[#0e2036] text-[#cbd5e1] text-[11px]">
               Cancel
             </button>
             <button
@@ -251,7 +251,7 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
                 <select
                   value={srcBlock}
                   onChange={(e) => setSrcBlock(e.target.value)}
-                  className="w-full px-2 py-1.5 rounded bg-[#141820] border border-[#323a49] text-white text-[11.5px]"
+                  className="w-full px-2 py-1.5 rounded bg-[#081323] border border-[#1b3456] text-white text-[11.5px]"
                 >
                   {blockNames.map((n) => (
                     <option key={n} value={n}>{n}</option>
@@ -263,7 +263,7 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
                 <select
                   value={dstBlock}
                   onChange={(e) => setDstBlock(e.target.value)}
-                  className="w-full px-2 py-1.5 rounded bg-[#141820] border border-[#323a49] text-white text-[11.5px]"
+                  className="w-full px-2 py-1.5 rounded bg-[#081323] border border-[#1b3456] text-white text-[11.5px]"
                 >
                   {blockNames.map((n) => (
                     <option key={n} value={n}>{n}</option>
@@ -301,13 +301,13 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
             <button
               type="button"
               onClick={downloadTsv}
-              className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#222b3a] border border-[#38bdf8]/40 text-[#7dd3fc] text-[11px]"
+              className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#0e2036] border border-[#38bdf8]/40 text-[#7dd3fc] text-[11px]"
             >
               <Download size={12} />
               <span>Download TSV</span>
             </button>
             <div className="flex items-center gap-2">
-              <button type="button" onClick={onClose} className="px-3 py-1 rounded bg-[#232935] text-[#cbd5e1] text-[11px]">
+              <button type="button" onClick={onClose} className="px-3 py-1 rounded bg-[#0e2036] text-[#cbd5e1] text-[11px]">
                 Close
               </button>
               <button
@@ -338,7 +338,7 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
           value={tsvText}
           onChange={(e) => setTsvText(e.target.value)}
           spellCheck={false}
-          className="w-full h-64 p-2 rounded bg-[#12161d] border border-[#2f3746] font-mono-cad text-[11px] text-[#e2e8f0] focus:outline-none focus:border-[#38bdf8]"
+          className="w-full h-64 p-2 rounded bg-[#071120] border border-[#1b3456] font-mono-cad text-[11px] text-[#e2e8f0] focus:outline-none focus:border-[#38bdf8]"
         />
       </UniversalWindow>
     );
@@ -360,7 +360,7 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
         ) : (
           <div className="space-y-1.5 max-h-80 overflow-y-auto cad-scroll">
             {rows.map((r) => (
-              <div key={r.id} className="px-2.5 py-2 rounded bg-[#181c24] border border-[#2d3544] space-y-1">
+              <div key={r.id} className="px-2.5 py-2 rounded bg-[#0a1728] border border-[#1b3456] space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-[#38bdf8] text-[11.5px]">{r.blockName}</span>
                   <span className="font-mono-cad text-[10px] text-[#94a3b8]">
@@ -370,7 +370,7 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
                 {r.attributes.length > 0 && (
                   <div className="flex flex-wrap gap-2 text-[10.5px] text-[#cbd5e1] font-mono-cad">
                     {r.attributes.map((a) => (
-                      <span key={a.tag} className="px-1.5 py-0.5 rounded bg-[#12161d] border border-[#2a3240]">
+                      <span key={a.tag} className="px-1.5 py-0.5 rounded bg-[#071120] border border-[#1b3456]">
                         {a.tag}={a.value}
                       </span>
                     ))}
@@ -396,20 +396,20 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
         onClose={onClose}
       >
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-1.5 p-2 rounded bg-[#161a22] border border-[#2e3543]">
+          <div className="flex flex-wrap items-center gap-1.5 p-2 rounded bg-[#081323] border border-[#1b3456]">
             <input
               type="text"
               value={urlFind}
               onChange={(e) => setUrlFind(e.target.value)}
               placeholder="Find URL text..."
-              className="flex-1 min-w-[140px] px-2 py-1 rounded bg-[#10141b] border border-[#323a49] text-[11px] text-white"
+              className="flex-1 min-w-[140px] px-2 py-1 rounded bg-[#071120] border border-[#1b3456] text-[11px] text-white"
             />
             <input
               type="text"
               value={urlReplace}
               onChange={(e) => setUrlReplace(e.target.value)}
               placeholder="Replace with..."
-              className="flex-1 min-w-[140px] px-2 py-1 rounded bg-[#10141b] border border-[#323a49] text-[11px] text-white"
+              className="flex-1 min-w-[140px] px-2 py-1 rounded bg-[#071120] border border-[#1b3456] text-[11px] text-white"
             />
             <button
               type="button"
@@ -440,7 +440,7 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
               {items.map((it) => (
                 <div
                   key={it.id}
-                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-[#181c24] border border-[#2d3544]"
+                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-[#0a1728] border border-[#1b3456]"
                 >
                   <div className="min-w-0">
                     <div className="text-[11px] font-semibold text-[#e2e8f0] truncate">{it.label}</div>
@@ -455,7 +455,7 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
                         onZoomToEntity?.(found);
                       }
                     }}
-                    className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#232b38] hover:bg-[#38bdf8]/20 text-[10.5px] text-[#cbd5e1]"
+                    className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#0e2036] hover:bg-[#38bdf8]/20 text-[10.5px] text-[#cbd5e1]"
                   >
                     <ExternalLink size={11} />
                     <span>Zoom</span>
@@ -495,11 +495,11 @@ export const ExpressModalRouter: React.FC<ExpressModalRouterProps> = ({
             value={aliasSearch}
             onChange={(e) => setAliasSearch(e.target.value)}
             placeholder="Filter by command, alias, or label..."
-            className="w-full px-2.5 py-1.5 rounded bg-[#12161d] border border-[#323a49] text-[11.5px] text-white"
+            className="w-full px-2.5 py-1.5 rounded bg-[#071120] border border-[#1b3456] text-[11.5px] text-white"
           />
-          <div className="max-h-80 overflow-y-auto cad-scroll divide-y divide-[#252c38] border border-[#2c3442] rounded">
+          <div className="max-h-80 overflow-y-auto cad-scroll divide-y divide-[#1b3456] border border-[#1b3456] rounded">
             {filtered.map((cmd) => (
-              <div key={cmd.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#181c24] text-[11px]">
+              <div key={cmd.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#0a1728] text-[11px]">
                 <div className="min-w-0">
                   <span className="font-mono-cad font-semibold text-[#38bdf8]">{cmd.id}</span>
                   <span className="text-[#cbd5e1] ml-2">{cmd.label}</span>

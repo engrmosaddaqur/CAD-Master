@@ -400,7 +400,7 @@ import {
   type WorkspaceSnapshot,
   type WorkspaceSystemState,
 } from './engine/workspaceManager';
-import { RightPanels, type RightPanelTab } from './components/RightPanels';
+import type { RightPanelTab } from './components/RightPanels';
 import { MultiViewportModal } from './components/MultiViewportModal';
 import { CadSystemModals, type ActiveCadSystemModal } from './components/CadSystemModals';
 import { LeaderEditorModal } from './components/LeaderEditorModal';
@@ -455,9 +455,18 @@ import {
   CORE_UNIVERSAL_TOOLBAR_IDS,
   UNIVERSAL_TOOLBAR_IDS,
   isStudioToolbarId,
+  type StudioDrawOrderKey,
   type StudioToolbarActions,
   type StudioToolbarPresetId,
+  type StudioUcsActionKey,
+  type StudioViewPresetKey,
+  type StudioZoomActionKey,
 } from './components/studio/StudioDockToolbars';
+import {
+  StudioToolbarContextMenu,
+  StudioUniversalContextExtras,
+  type ToolbarContextMenuState,
+} from './components/studio/StudioContextMenu';
 import type { StudioPanelContextProps } from './components/studio/StudioDockPanels';
 import {
   STUDIO_DOCK_META_MAP,
@@ -511,6 +520,10 @@ import {
   type StudioLayoutPresetId,
   type StudioPanelStripDockZone,
 } from './engine/studioDocking';
+import {
+  arrangeFloatingItemsOnScreen,
+  clampDockLayoutToViewport,
+} from './engine/windowState';
 import { StudioPaletteModal } from './components/studio/StudioPaletteModal';
 import { StudioDimensionsModal } from './components/studio/StudioDimensionsModal';
 import { StudioLayoutsModal } from './components/studio/StudioLayoutsModal';
@@ -870,7 +883,7 @@ class CadErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex flex-col items-center justify-center w-full h-full bg-[#171a21] text-[#e2e8f0] p-6 text-center gap-3">
+        <div className="flex flex-col items-center justify-center w-full h-full bg-[#081323] text-[#e2e8f0] p-6 text-center gap-3">
           <div className="text-sm font-bold text-[#f87171]">CAD MASTER Workspace Recovery</div>
           <div className="text-xs text-[#94a3b8] max-w-md">{this.state.message}</div>
           <button
@@ -2082,6 +2095,7 @@ function CadMasterApp() {
 
   const [activeCommand, setActiveCommand] = useState<ActiveCommandSession | null>(null);
   const [lastCommandId, setLastCommandId] = useState<CadCommandId>('LINE');
+  const [recentCommands, setRecentCommands] = useState<CadCommandId[]>(['LINE', 'PLINE', 'CIRCLE', 'MOVE', 'COPY', 'TRIM']);
   const [lastLinearDim, setLastLinearDim] = useState<DimensionEntity | null>(null);
   const [clipboard, setClipboard] = useState<CadEntity[]>([]);
   const [clipboardBasePoint, setClipboardBasePoint] = useState<Point2D | null>(null);
@@ -2093,6 +2107,7 @@ function CadMasterApp() {
 
   const [isPointerOverCanvas, setIsPointerOverCanvas] = useState<boolean>(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [toolbarContextMenu, setToolbarContextMenu] = useState<ToolbarContextMenuState | null>(null);
   const [layoutContextMenu, setLayoutContextMenu] = useState<{ x: number; y: number; layoutId: string } | null>(null);
   const [editingLayoutId, setEditingLayoutId] = useState<string | null>(null);
   const [editingLayoutName, setEditingLayoutName] = useState<string>('');
@@ -2326,6 +2341,59 @@ function CadMasterApp() {
       setActiveAutoHide(null);
     }
   }, [activeAutoHide, studioDockLayout]);
+  const openSeparatePanel = useCallback((panelId: StudioDockItemId) => {
+    if (autoHideTimerRef.current !== null) {
+      window.clearTimeout(autoHideTimerRef.current);
+      autoHideTimerRef.current = null;
+    }
+    setActiveAutoHide(null);
+    setSelectedRightPanelId(panelId);
+    setRightAutoHideMode(false);
+    setStudioDockLayout((prev) =>
+      activateSingleSidePanel(prev, panelId, getPanelStripLinkedSide(getPanelStripState(prev)))
+    );
+  }, []);
+  const toggleSeparatePanel = useCallback((panelId: StudioDockItemId) => {
+    if (autoHideTimerRef.current !== null) {
+      window.clearTimeout(autoHideTimerRef.current);
+      autoHideTimerRef.current = null;
+    }
+    setActiveAutoHide(null);
+    const linkedSide = getPanelStripLinkedSide(getPanelStripState(studioDockLayoutRef.current));
+    const cur = studioDockLayoutRef.current.items[panelId];
+    const isExpanded = Boolean(cur && cur.visible && cur.dock === linkedSide && !cur.autoHide);
+    if (isExpanded) {
+      setSelectedRightPanelId(null);
+      setRightAutoHideMode(false);
+      setStudioDockLayout((prev) => setAllSidePanelsAutoHide(prev, true, linkedSide, panelId));
+    } else {
+      setSelectedRightPanelId(panelId);
+      setRightAutoHideMode(false);
+      setStudioDockLayout((prev) => activateSingleSidePanel(prev, panelId, linkedSide));
+    }
+  }, []);
+  const openSeparatePanelForTab = useCallback(
+    (tab: RightPanelTab, toggle = false) => {
+      const map: Record<RightPanelTab, StudioDockItemId> = {
+        layers: 'panel_layers',
+        properties: 'panel_properties',
+        civil3d: 'panel_civil_3d',
+        blocks: 'panel_blocks',
+        groups: 'panel_groups',
+        xrefs: 'panel_xrefs',
+        markups: 'panel_actions',
+        design: 'panel_drawing_settings',
+        explorer: 'panel_drawings',
+      };
+      const panelId = map[tab] ?? 'panel_layers';
+      if (toggle) {
+        toggleSeparatePanel(panelId);
+      } else {
+        openSeparatePanel(panelId);
+      }
+    },
+    [openSeparatePanel, toggleSeparatePanel]
+  );
   const [studioRailToolModal, setStudioRailToolModal] = useState<RailToolModalId | null>(null);
   const [studioPlatformHubTab, setStudioPlatformHubTab] = useState<PlatformHubTab | null>(null);
   const [studioRailWorkspaceActive, setStudioRailWorkspaceActive] = useState(false);
@@ -3162,45 +3230,6 @@ function CadMasterApp() {
     []
   );
 
-  const startDockedPaletteResize = useCallback(
-    (side: 'left' | 'right', e: React.PointerEvent<HTMLDivElement>) => {
-      if (uiArch.lockUi || (e.button !== 0 && e.pointerType === 'mouse')) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const startX = e.clientX;
-      const startW = panelDockConfig.width;
-      let rafId = 0;
-      let pendingW = startW;
-      const flush = () => {
-        rafId = 0;
-        setPanelDockConfig((prev) => ({
-          ...prev,
-          width: Math.max(228, Math.min(480, Math.round(pendingW))),
-        }));
-      };
-      const onMove = (ev: PointerEvent) => {
-        const delta = side === 'left' ? ev.clientX - startX : startX - ev.clientX;
-        pendingW = startW + delta;
-        if (!uiArch.realTimePreview) return;
-        if (!rafId) rafId = window.requestAnimationFrame(flush);
-      };
-      const onUp = () => {
-        if (rafId) window.cancelAnimationFrame(rafId);
-        setPanelDockConfig((prev) => ({
-          ...prev,
-          width: Math.max(228, Math.min(480, Math.round(pendingW))),
-        }));
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        window.removeEventListener('pointercancel', onUp);
-      };
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-      window.addEventListener('pointercancel', onUp);
-    },
-    [panelDockConfig.width, uiArch.lockUi, uiArch.realTimePreview]
-  );
-
   const startToolbarDrag = useCallback<StartToolbarDragHandler>(
     (toolbarId, clientX, clientY, grabOffsetX, grabOffsetY) => {
       if (uiArch.lockUi) return;
@@ -3249,51 +3278,6 @@ function CadMasterApp() {
             ...prev,
             [toolbarId]: { ...cur, dock: finalDock },
           };
-        });
-      };
-
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-      window.addEventListener('pointercancel', onUp);
-    },
-    [resolveDockZoneForPoint, uiArch.lockUi]
-  );
-
-  const startPanelDrag = useCallback(
-    (clientX: number, clientY: number, grabOffsetX: number, grabOffsetY: number) => {
-      if (uiArch.lockUi) return;
-      const initialDock = resolveDockZoneForPoint('panel', clientX, clientY) as PanelDockSide;
-      setActiveDockDrag({
-        kind: 'panel',
-        label: 'CAD Palette',
-        targetDock: initialDock,
-        pointerX: clientX,
-        pointerY: clientY,
-        grabOffsetX,
-        grabOffsetY,
-      });
-
-      const onMove = (ev: PointerEvent) => {
-        const nextDock = resolveDockZoneForPoint('panel', ev.clientX, ev.clientY) as PanelDockSide;
-        setActiveDockDrag((prev) =>
-          prev ? { ...prev, pointerX: ev.clientX, pointerY: ev.clientY, targetDock: nextDock } : prev
-        );
-      };
-
-      const onUp = (ev: PointerEvent) => {
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        window.removeEventListener('pointercancel', onUp);
-        const finalDock = resolveDockZoneForPoint('panel', ev.clientX, ev.clientY) as PanelDockSide;
-        const ws = workspaceRef.current?.getBoundingClientRect();
-        setActiveDockDrag(null);
-        setPanelDockConfig((prev) => {
-          if (finalDock === 'floating' && ws) {
-            const floatX = Math.max(8, Math.min(Math.max(8, ws.width - prev.width), Math.round(ev.clientX - ws.left - grabOffsetX)));
-            const floatY = Math.max(8, Math.min(Math.max(8, ws.height - 180), Math.round(ev.clientY - ws.top - grabOffsetY)));
-            return { ...prev, dock: 'floating', floatX, floatY };
-          }
-          return { ...prev, dock: finalDock };
         });
       };
 
@@ -4061,8 +4045,8 @@ function CadMasterApp() {
     const modelCenter = bbox
       ? { x: (bbox.minX + bbox.maxX) / 2, y: (bbox.minY + bbox.maxY) / 2 }
       : { x: 0, y: 0 };
-    const vpW = 360;
-    const vpH = 225;
+    const vpW = 390;
+    const vpH = 277;
     const modelScale = bbox
       ? Math.max(
           1e-5,
@@ -4078,6 +4062,16 @@ function CadMasterApp() {
       isModel: false,
       paperSize: 'A3',
       orientation: 'landscape',
+      pageSetup: {
+        paperSize: 'A3',
+        orientation: 'landscape',
+        plotArea: 'layout',
+        scaleMode: 'fit',
+        customScale: 1,
+        colorMode: 'color',
+        useLineweights: true,
+        margins: { left: 20, top: 10, right: 10, bottom: 10 },
+      },
       titleBlock: {
         projectTitle: currentDoc.metadata.filename,
         drawingTitle: layName,
@@ -4095,7 +4089,7 @@ function CadMasterApp() {
           id: createId('vp'),
           name: 'Viewport 1',
           x: 20,
-          y: 25,
+          y: 10,
           width: vpW,
           height: vpH,
           modelCenter,
@@ -6216,6 +6210,16 @@ function CadMasterApp() {
       hotViewportGripRef.current = null;
       setIsTwoClickBoxSelecting(false);
       let effectiveCmdId = cmdId;
+      const nonRepeatable =
+        cmdId === 'UNDO' ||
+        cmdId === 'REDO' ||
+        cmdId === 'DESELECT' ||
+        cmdId === 'CLEANSCREEN' ||
+        cmdId === 'OPTIONS';
+      if (!nonRepeatable) {
+        setLastCommandId(cmdId);
+        setRecentCommands((prev) => [cmdId, ...prev.filter((id) => id !== cmdId)].slice(0, 8));
+      }
       const currentDoc = docRef.current;
       const activeLay = currentDoc.layouts.find((l) => l.id === currentDoc.activeLayoutId) || currentDoc.layouts[0];
       const spaceEnts = getSpaceEntities(currentDoc);
@@ -6919,6 +6923,7 @@ function CadMasterApp() {
               : selGeo.totalLength;
           setRightTab('properties');
           setShowRightPanels(true);
+          openSeparatePanel('panel_properties');
           appendLog(
             `AREA (${chosen.length} selected): Area = ${formatDualArea(totalArea, currentDoc.settings)} | Perimeter = ${formatDualLength(totalPerim, currentDoc.settings)}.`,
             'info'
@@ -6949,35 +6954,13 @@ function CadMasterApp() {
       if (cmdId === 'LAYER') {
         setRightTab('layers');
         setShowRightPanels(true);
-        if (uiShell === 'studio') {
-          if (autoHideTimerRef.current !== null) {
-            window.clearTimeout(autoHideTimerRef.current);
-            autoHideTimerRef.current = null;
-          }
-          setActiveAutoHide(null);
-          setSelectedRightPanelId('panel_layers');
-          setRightAutoHideMode(false);
-          setStudioDockLayout((prev) =>
-            activateSingleSidePanel(prev, 'panel_layers', getPanelStripLinkedSide(getPanelStripState(prev)))
-          );
-        }
+        openSeparatePanel('panel_layers');
         return;
       }
       if (cmdId === 'PROPERTIES') {
         setRightTab('properties');
         setShowRightPanels(true);
-        if (uiShell === 'studio') {
-          if (autoHideTimerRef.current !== null) {
-            window.clearTimeout(autoHideTimerRef.current);
-            autoHideTimerRef.current = null;
-          }
-          setActiveAutoHide(null);
-          setSelectedRightPanelId('panel_properties');
-          setRightAutoHideMode(false);
-          setStudioDockLayout((prev) =>
-            activateSingleSidePanel(prev, 'panel_properties', getPanelStripLinkedSide(getPanelStripState(prev)))
-          );
-        }
+        openSeparatePanel('panel_properties');
         return;
       }
       if (cmdId === 'DIMSTYLE') {
@@ -7300,6 +7283,7 @@ function CadMasterApp() {
       if (cmdId === 'WORKSPACE_WORLD3D') {
         applyWorkspaceProfileById('world3d');
         setPanelDockConfig((prev) => ({ ...prev, visible: true, collapsed: false, activeTab: 'civil3d' }));
+        openSeparatePanel('panel_civil_3d');
         showSaveToast('Activated 3D World (Civil 3D) Workspace.', 'success');
         setLastCommandId('WORKSPACE_WORLD3D');
         return;
@@ -7320,6 +7304,7 @@ function CadMasterApp() {
       if (cmdId === 'TIN_SURFACE') {
         if ((currentDoc.cogoPoints?.length || 0) < 3) {
           setPanelDockConfig((prev) => ({ ...prev, visible: true, collapsed: false, activeTab: 'civil3d' }));
+          openSeparatePanel('panel_civil_3d');
           appendLog('TIN_SURFACE: At least 3 COGO points needed. Import CSV or click "3D Site" for sample terrain.', 'info');
           openSystemModal('civil_cogo');
           return;
@@ -7344,6 +7329,7 @@ function CadMasterApp() {
       if (cmdId === 'CORRIDOR_3D') {
         if ((currentDoc.civilAlignments?.length || 0) === 0) {
           setPanelDockConfig((prev) => ({ ...prev, visible: true, collapsed: false, activeTab: 'civil3d' }));
+          openSeparatePanel('panel_civil_3d');
           appendLog('CORRIDOR_3D: No alignments found — create a Horizontal Alignment first.', 'info');
           openSystemModal('civil_alignment');
           return;
@@ -8319,6 +8305,7 @@ function CadMasterApp() {
         setLastCommandId('INSERT');
         setRightTab('blocks');
         setShowRightPanels(true);
+        openSeparatePanel('panel_blocks');
         const availableBlocks = Object.keys(currentDoc.blocks || {});
         const requested = launchOpts?.textParam;
         const chosenBlk =
@@ -8805,6 +8792,7 @@ function CadMasterApp() {
       saveDocumentAs,
       selectedIds,
       selectedSolidIds,
+      openSeparatePanel,
       setRightTab,
       setShowRightPanels,
       showSaveToast,
@@ -11829,12 +11817,7 @@ function CadMasterApp() {
         return true;
       }
       if (commandId === 'PALETTE_TOGGLE') {
-        setPanelDockConfig((prev) => ({
-          ...prev,
-          visible: !prev.visible,
-          collapsed: false,
-          activeTab: 'properties',
-        }));
+        toggleSeparatePanel('panel_properties');
         appendLog('PROPERTIES: Toggled Properties Palette.', 'info');
         return true;
       }
@@ -15588,80 +15571,6 @@ function CadMasterApp() {
   const activeLayout = doc.layouts.find((l) => l.id === doc.activeLayoutId) || doc.layouts[0];
   const isModelSpace = !activeLayout || activeLayout.isModel;
 
-  const renderDockablePalette = (dockSide: 'left' | 'right' | 'floating') => (
-    <RightPanels
-      doc={doc}
-      activeTab={rightTab}
-      onChangeTab={setRightTab}
-      selectedIds={selectedIds}
-      onSelectIds={setSelectedIds}
-      onUpdateDocument={updateDocument}
-      onInsertBlock={(blkName, scale, rotation) => {
-        setActiveCommand({
-          id: 'INSERT',
-          step: 0,
-          points: [],
-          refs: [],
-          selectedIdsAtStart: [],
-          numericParam: scale,
-          numericParam2: rotation,
-          textParam: blkName,
-          targetEntityIds: [],
-        });
-        appendLog(`INSERT: Click insertion point for "${blkName}".`, 'command');
-      }}
-      onCreateBlockFromSelection={() => startCommand('BLOCK')}
-      onImportBlockFromFile={triggerInsertFileDialog}
-      onClose={() => setShowRightPanels(false)}
-      multiSelectMode={multiSelectMode}
-      onToggleMultiSelect={toggleMultiSelectPickAdd}
-      onSelectSimilar={() => startCommand('SELECTSIMILAR')}
-      onJoinSelection={() => runJoinForIds(Array.from(selectedIds))}
-      onZoomToEntity={zoomToEntity}
-      onOpenUnits={() => setActiveModal('units')}
-      onOpenDimStyle={() => startCommand('DIMSTYLE')}
-      onOpenSystemModal={openSystemModal}
-      onRunCommand={startCommand}
-      onEditLeader={(ent) => openEditTextForEntity(ent)}
-      activeViewportId={activeViewportId}
-      selectedViewportId={selectedViewportId}
-      onSelectViewport={(vpId) => {
-        selectedViewportIdRef.current = vpId;
-        setSelectedViewportId(vpId);
-        scheduleCanvasRender();
-      }}
-      onEnterMspace={(vpId) => {
-        activeViewportIdRef.current = vpId;
-        selectedViewportIdRef.current = null;
-        setSelectedViewportId(null);
-        setSelectedIds(new Set());
-        setActiveViewportId(vpId);
-      }}
-      onMaximizeViewport={(vpId) => maximizeViewportById(vpId)}
-      dockSide={dockSide}
-      collapsed={Boolean(panelDockConfig.collapsed)}
-      onToggleCollapsed={() =>
-        setPanelDockConfig((prev) => ({ ...prev, collapsed: !prev.collapsed }))
-      }
-      onOpenMultiViewport={() => setActiveModal('multi_viewport')}
-      onChangeDockSide={(dock) => setPanelDockConfig((prev) => ({ ...prev, dock }))}
-      onStartDragPanel={startPanelDrag}
-      selectedSolidIds={selectedSolidIds}
-      onSelectSolidIds={setSelectedSolidIds}
-      onSwitchModuleMode={changeModuleMode}
-      onRequestView3dPreset={(preset) => {
-        if (moduleMode === '2d') changeModuleMode('3d');
-        requestView3dPreset(preset);
-      }}
-      isWorld3dWorkspace={workspacePreset === 'world3d' || workspaceSystem.activeWorkspaceId === 'world3d'}
-      tabOrder={uiArch.panelTabOrder}
-      hiddenTabs={uiArch.hiddenPanelTabs}
-      onReorderTabs={(nextOrder) => setUiArch((prev) => ({ ...prev, panelTabOrder: nextOrder }))}
-      locked={uiArch.lockUi}
-      onOpenUiManager={() => setUiManagerOpen(true)}
-    />
-  );
-
   const activeStudioWorkspace: StudioWorkspaceId = !isModelSpace
     ? 'sheets'
     : studioRailWorkspaceActive
@@ -15724,6 +15633,53 @@ function CadMasterApp() {
 
   const handleResetStudioDockLayout = useCallback(() => {
     setStudioDockLayout(createDefaultDockLayout('default'));
+  }, []);
+
+  const handleFitFloatingToScreen = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    setStudioDockLayout((prev) => {
+      const { layout, adjustedCount } = clampDockLayoutToViewport(
+        prev,
+        window.innerWidth,
+        window.innerHeight
+      );
+      return adjustedCount > 0 ? layout : prev;
+    });
+  }, []);
+
+  const handleArrangeFloatingWindows = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    setStudioDockLayout((prev) => {
+      const { layout, arrangedCount } = arrangeFloatingItemsOnScreen(
+        prev,
+        window.innerWidth,
+        window.innerHeight
+      );
+      return arrangedCount > 0 ? layout : prev;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let timer: number | null = null;
+    const onResizeClamp = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        setStudioDockLayout((prev) => {
+          const { layout, adjustedCount } = clampDockLayoutToViewport(
+            prev,
+            window.innerWidth,
+            window.innerHeight
+          );
+          return adjustedCount > 0 ? layout : prev;
+        });
+      }, 150);
+    };
+    window.addEventListener('resize', onResizeClamp);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      window.removeEventListener('resize', onResizeClamp);
+    };
   }, []);
 
   const handleStartStudioDockDrag = useCallback(
@@ -16824,7 +16780,194 @@ function CadMasterApp() {
     onOpenPlanProfileSplit: () => setPlanProfileSplitOpen(true),
     onOpenRailTool: (tab) => setStudioRailToolModal(tab),
     onOpenPlatformHub: (tab) => setStudioPlatformHubTab(tab),
+    visualStyle2d: doc.settings.visualStyle || '2d_wireframe',
+    visualStyle3d: doc.settings.visualStyle3d || 'realistic',
+    ucsIconVisible: doc.settings.ucsIconVisible !== false,
+    ucsIconAtOrigin: Boolean(doc.settings.ucsIconAtOrigin),
+    viewCubeVisible: doc.settings.viewCubeVisible !== false,
+    navBarVisible: doc.settings.navBarVisible !== false,
+    onSetViewPreset: (preset: StudioViewPresetKey) => {
+      const presetMap: Record<StudioViewPresetKey, Cad3DViewPreset> = {
+        top: 'top',
+        bottom: 'bottom',
+        front: 'front',
+        back: 'back',
+        left: 'left',
+        right: 'right',
+        sw: 'sw_iso',
+        se: 'se_iso',
+        ne: 'ne_iso',
+        nw: 'nw_iso',
+      };
+      if (preset !== 'top' && moduleMode === '2d') {
+        changeModuleMode('3d');
+      }
+      requestView3dPreset(presetMap[preset]);
+      appendLog(`VIEW: Switched to ${preset.toUpperCase()} view.`, 'info');
+    },
+    onZoomAction: (action: StudioZoomActionKey) => {
+      const container = containerRef.current;
+      const rect = container?.getBoundingClientRect();
+      if (action === 'all') {
+        zoomExtents();
+        return;
+      }
+      if (action === 'realtime') {
+        startCommand('PAN');
+        return;
+      }
+      if (action === 'center' && rect) {
+        recordCameraHistory(cameraRef.current);
+        animateCameraTo({ ...cameraRef.current, panX: rect.width / 2, panY: rect.height / 2 }, { durationMs: 180 });
+        appendLog('ZOOM: Centered view at WCS origin.', 'info');
+        return;
+      }
+      if (action === 'scale' && rect) {
+        recordCameraHistory(cameraRef.current);
+        animateCameraTo({ ...cameraRef.current, zoom: Math.max(0.005, Math.min(20, 0.1)) }, { durationMs: 180 });
+        appendLog('ZOOM: Applied scale 1:100 preset.', 'info');
+        return;
+      }
+      if (action === 'object' && rect) {
+        const selEnts = getSpaceEntities(docRef.current).filter((e) => selectedIdsRef.current.has(e.id));
+        if (selEnts.length === 0) {
+          zoomExtents();
+          return;
+        }
+        const bbox = getDocumentBBox(selEnts, docRef.current.blocks);
+        if (bbox) {
+          const w = Math.max(1, bbox.maxX - bbox.minX);
+          const h = Math.max(1, bbox.maxY - bbox.minY);
+          const z = Math.max(1e-4, Math.min((rect.width * 0.8) / w, (rect.height * 0.8) / h));
+          const cx = (bbox.minX + bbox.maxX) / 2;
+          const cy = (bbox.minY + bbox.maxY) / 2;
+          recordCameraHistory(cameraRef.current);
+          animateCameraTo(
+            { ...cameraRef.current, zoom: z, panX: rect.width / 2 - cx * z, panY: rect.height / 2 + cy * z },
+            { durationMs: 200 }
+          );
+          appendLog(`ZOOM: Fitted ${selEnts.length} selected object(s).`, 'info');
+        }
+      }
+    },
+    onUcsAction: (action: StudioUcsActionKey) => {
+      if (action === 'world') {
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            activeUcsName: 'WCS',
+            settings: { ...prev.settings, ucsOrigin: { x: 0, y: 0 }, ucsAngle: 0, viewRotationDeg: 0, ucsIconVisible: true },
+          }),
+          true
+        );
+        appendLog('UCS: Restored World Coordinate System (WCS).', 'info');
+      } else if (action === 'origin') {
+        startCommand('UCS');
+      } else if (action === 'rot_pos' || action === 'rot_neg') {
+        const delta = action === 'rot_pos' ? 90 : -90;
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            activeUcsName: 'Custom_Z',
+            settings: {
+              ...prev.settings,
+              ucsAngle: (((prev.settings.ucsAngle || 0) + delta) % 360 + 360) % 360,
+            },
+          }),
+          true
+        );
+        appendLog(`UCS: Rotated Z axis by ${delta > 0 ? '+90°' : '-90°'}.`, 'info');
+      } else if (action === 'toggle_icon') {
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: { ...prev.settings, ucsIconVisible: prev.settings.ucsIconVisible === false },
+          }),
+          false
+        );
+      } else if (action === 'toggle_origin') {
+        updateDocument(
+          (prev) => ({
+            ...prev,
+            settings: { ...prev.settings, ucsIconAtOrigin: !prev.settings.ucsIconAtOrigin },
+          }),
+          false
+        );
+      }
+      scheduleCanvasRender();
+    },
+    onSetVisualStyle2d: (style: string) => {
+      updateDocument(
+        (prev) => ({
+          ...prev,
+          settings: { ...prev.settings, visualStyle: style as DrawingDocument['settings']['visualStyle'] },
+        }),
+        false
+      );
+      appendLog(`VISUALSTYLE: Set 2D style to "${style}".`, 'info');
+    },
+    onSetVisualStyle3d: (style: string) => {
+      if (moduleMode === '2d') changeModuleMode('3d');
+      updateDocument(
+        (prev) => ({
+          ...prev,
+          settings: { ...prev.settings, visualStyle3d: style as Cad3DVisualStyle },
+        }),
+        false
+      );
+      appendLog(`VISUALSTYLE: Set 3D style to "${style}".`, 'info');
+    },
+    onToggleViewCube: () => {
+      updateDocument(
+        (prev) => ({
+          ...prev,
+          settings: { ...prev.settings, viewCubeVisible: prev.settings.viewCubeVisible === false },
+        }),
+        false
+      );
+    },
+    onToggleNavBar: () => {
+      updateDocument(
+        (prev) => ({
+          ...prev,
+          settings: { ...prev.settings, navBarVisible: prev.settings.navBarVisible === false },
+        }),
+        false
+      );
+    },
+    onApplyDrawOrder: (mode: StudioDrawOrderKey) => {
+      if (mode === 'wipeout_back') {
+        updateSpaceEntities((ents) => {
+          const wipes = ents.filter((e) => e.type === 'polyline' && e.wipeout);
+          const rest = ents.filter((e) => !(e.type === 'polyline' && e.wipeout));
+          return [...wipes, ...rest];
+        }, true);
+        scheduleCanvasRender();
+        appendLog('DRAWORDER: Sent wipeouts to back.', 'command');
+        return;
+      }
+      const mapped = mode === 'under' ? 'below' : mode;
+      if (mapped !== 'text_front' && mapped !== 'hatch_back' && selectedIdsRef.current.size === 0) {
+        showSaveToast('Select objects first to change their draw order.', 'error');
+        return;
+      }
+      updateSpaceEntities((ents) => applyDrawOrder(ents, selectedIdsRef.current, mapped), true);
+      scheduleCanvasRender();
+      appendLog(`DRAWORDER: Applied "${mode.replace('_', ' ')}".`, 'command');
+    },
   };
+
+  useEffect(() => {
+    const onToolbarCtx = (ev: Event) => {
+      const detail = (ev as CustomEvent<ToolbarContextMenuState>).detail;
+      if (detail && detail.toolbarId) {
+        setContextMenu(null);
+        setToolbarContextMenu(detail);
+      }
+    };
+    window.addEventListener('cm-toolbar-context-menu', onToolbarCtx);
+    return () => window.removeEventListener('cm-toolbar-context-menu', onToolbarCtx);
+  }, []);
 
   const studioPanelCtx: StudioPanelContextProps = {
     doc,
@@ -16924,13 +17067,13 @@ function CadMasterApp() {
             </button>
             <button
               onClick={() => setStudioRecoveryOpen(true)}
-              className="px-2 py-0.5 bg-[#1e293b] text-[#fde68a] border border-[#f59e0b]/40 rounded"
+              className="px-2 py-0.5 bg-[#0e2036] text-[#fde68a] border border-[#f59e0b]/40 rounded"
             >
               Manage All
             </button>
             <button
               onClick={() => setRecoveryDoc(null)}
-              className="px-2 py-0.5 bg-[#2a313e] text-[#cbd5e1] rounded"
+              className="px-2 py-0.5 bg-[#132844] text-[#cbd5e1] rounded"
             >
               Dismiss
             </button>
@@ -16999,6 +17142,8 @@ function CadMasterApp() {
             onResetLayout={handleResetStudioDockLayout}
             onOpenDimensions={() => setStudioDimensionsOpen(true)}
             onOpenLayouts={() => setStudioLayoutsOpen(true)}
+            onFitFloatingToScreen={handleFitFloatingToScreen}
+            onArrangeFloatingWindows={handleArrangeFloatingWindows}
             onOpenShortcuts={() => setStudioShortcutsOpen(true)}
             onOpenImportExport={(mode) => setStudioImportExportMode(mode)}
             onOpenRecovery={() => setStudioRecoveryOpen(true)}
@@ -17266,16 +17411,20 @@ function CadMasterApp() {
         }
         onOpenModal={(m) => setActiveModal(m)}
         onTogglePanelTab={(tab) => {
-          setPanelDockConfig((prev) =>
-            prev.visible && prev.activeTab === tab
-              ? { ...prev, visible: false }
-              : { ...prev, activeTab: tab, visible: true }
-          );
+          setRightTab(tab);
+          openSeparatePanelForTab(tab, true);
         }}
         onCreateBlock={() => startCommand('BLOCK')}
-        showRightPanels={showRightPanels}
+        showRightPanels={Boolean(
+          RIGHT_STRIP_PANEL_ORDER.some((pid) => {
+            const st = studioDockLayout.items[pid];
+            return st && st.visible && !st.autoHide;
+          })
+        )}
         activeRightTab={rightTab}
-        onToggleRightPanels={() => setShowRightPanels((v) => !v)}
+        onToggleRightPanels={() => {
+          studioDockHandlers.onRightStripCollapseToggle?.();
+        }}
         multiSelectMode={multiSelectMode}
         selectedCount={selectedIds.size}
         onToggleMultiSelect={toggleMultiSelectPickAdd}
@@ -17383,14 +17532,18 @@ function CadMasterApp() {
             )
           )
         }
-        panelDockSide={panelDockConfig.dock}
-        panelCollapsed={Boolean(panelDockConfig.collapsed)}
-        onSetPanelDock={(dock) =>
-          setPanelDockConfig((prev) => ({ ...prev, dock, visible: true }))
-        }
-        onTogglePanelCollapsed={() =>
-          setPanelDockConfig((prev) => ({ ...prev, visible: true, collapsed: !prev.collapsed }))
-        }
+        panelDockSide={(() => {
+          const stripDock = getPanelStripState(studioDockLayout).dock;
+          return stripDock === 'float' ? 'floating' : stripDock;
+        })()}
+        panelCollapsed={Boolean(rightAutoHideMode)}
+        onSetPanelDock={(dock) => {
+          setPanelDockConfig((prev) => ({ ...prev, dock, visible: true }));
+          studioDockHandlers.onPanelStripDockChange?.(dock === 'floating' ? 'float' : dock);
+        }}
+        onTogglePanelCollapsed={() => {
+          studioDockHandlers.onRightStripCollapseToggle?.();
+        }}
         onOpenMultiViewport={() => setActiveModal('multi_viewport')}
         onSwitchLayout={(layoutId) => switchLayout(layoutId)}
         onOpenSystemModal={(m) => openSystemModal(m)}
@@ -17695,7 +17848,7 @@ function CadMasterApp() {
 
       {/* DWG FastView Multi-Drawing Tabs Strip */}
       {showFileTabs && !cleanScreen && (
-      <div className="flex items-center justify-between gap-1 px-1.5 h-7 bg-[#151820] border-b border-[#2b313d] shrink-0 overflow-x-auto cad-scroll">
+      <div className="flex items-center justify-between gap-1 px-1.5 h-7 bg-[#081323] border-b border-[#1b3456] shrink-0 overflow-x-auto cad-scroll">
         <div className="flex items-center gap-1 min-w-0">
           {tabs.map((tab) => {
             const active = tab.id === activeTabId;
@@ -17739,10 +17892,10 @@ function CadMasterApp() {
                   dragFileTabId === tab.id ? 'opacity-50' : ''
                 } ${
                   isDropOver
-                    ? 'border-l-2 border-l-[#38bdf8] bg-[#243044] text-white'
+                    ? 'border-l-2 border-l-[#38bdf8] bg-[#132844] text-white'
                     : active
-                      ? 'bg-[#252b36] border-[#38bdf8]/60 border-b-[#252b36] text-white font-medium'
-                      : 'bg-[#1b2029] border-transparent text-[#94a3b8] hover:text-[#e2e8f0] hover:bg-[#222834]'
+                      ? 'bg-[#0e2036] border-[#38bdf8]/60 border-b-[#1b3456] text-white font-medium'
+                      : 'bg-[#0a1728] border-transparent text-[#94a3b8] hover:text-[#e2e8f0] hover:bg-[#0e2036]'
                 }`}
               >
                 <button
@@ -17767,7 +17920,7 @@ function CadMasterApp() {
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => closeTab(tab.id)}
                   title="Close Drawing Tab"
-                  className="w-4 h-4 rounded-sm flex items-center justify-center text-[#64748b] hover:text-white hover:bg-[#3a4354]"
+                  className="w-4 h-4 rounded-sm flex items-center justify-center text-[#64748b] hover:text-white hover:bg-[#1a3558]"
                 >
                   <X size={11} />
                 </button>
@@ -17788,7 +17941,7 @@ function CadMasterApp() {
 
         <div className="flex items-center gap-1.5 shrink-0">
           <div
-            className="flex items-center bg-[#0f1318] border border-[#343c4a] rounded-sm p-0.5 shrink-0"
+            className="flex items-center bg-[#071120] border border-[#1b3456] rounded-sm p-0.5 shrink-0"
             role="group"
             aria-label="Workspace View Mode"
           >
@@ -17811,7 +17964,7 @@ function CadMasterApp() {
                   className={`px-2 h-4 rounded-[2px] text-[10px] font-semibold transition-colors ${
                     active
                       ? 'bg-[#38bdf8] text-[#0b1018]'
-                      : 'text-[#94a3b8] hover:text-white hover:bg-[#1e242e]'
+                      : 'text-[#94a3b8] hover:text-white hover:bg-[#0e2036]'
                   }`}
                 >
                   {label}
@@ -17826,7 +17979,7 @@ function CadMasterApp() {
             className={`hidden sm:flex items-center gap-1 px-2 h-5 rounded text-[10px] font-semibold border whitespace-nowrap shrink-0 ${
               workspaceMode === 'fastview'
                 ? 'bg-[#22c55e]/15 border-[#22c55e]/60 text-[#4ade80]'
-                : 'bg-[#1e242e] border-[#343c4a] text-[#94a3b8] hover:text-white'
+                : 'bg-[#0e2036] border-[#1b3456] text-[#94a3b8] hover:text-white'
             }`}
           >
             {workspaceMode === 'fastview' ? <Eye size={11} /> : <Edit3 size={11} />}
@@ -17840,8 +17993,8 @@ function CadMasterApp() {
       {resolvedPlatform === 'desktop' && !cleanScreen && uiArch.showQuickAccessBar && workspaceMode !== 'fastview' && (workspacePreset === 'classic' || ribbonCollapsed || !uiArch.showRibbon) && (() => {
         const curLay = doc.layers.find((l) => l.id === doc.activeLayerId) || doc.layers[0];
         return (
-          <div className="flex items-center gap-2 px-2.5 h-6.5 bg-[#242933] border-b border-[#1c2026] text-[11px] shrink-0 overflow-x-auto cad-scroll">
-            <div className="flex items-center gap-1 bg-[#181c24] border border-[#353d4c] rounded-xs px-1.5 h-5">
+          <div className="flex items-center gap-2 px-2.5 h-6.5 bg-[#0e2036] border-b border-[#132844] text-[11px] shrink-0 overflow-x-auto cad-scroll">
+            <div className="flex items-center gap-1 bg-[#0a1728] border border-[#1b3456] rounded-xs px-1.5 h-5">
               <span className="w-2.5 h-2.5 rounded-xs shrink-0" style={{ backgroundColor: curLay?.color || '#ffffff' }} />
               <select
                 value={doc.activeLayerId}
@@ -17850,7 +18003,7 @@ function CadMasterApp() {
                 className="bg-transparent text-[11px] text-white focus:outline-none max-w-[140px]"
               >
                 {doc.layers.map((l) => (
-                  <option key={l.id} value={l.id} className="bg-[#1b1f27] text-white">
+                  <option key={l.id} value={l.id} className="bg-[#0a1728] text-white">
                     {l.name}
                   </option>
                 ))}
@@ -17883,7 +18036,7 @@ function CadMasterApp() {
                 {curLay?.locked ? <Lock size={11} className="text-[#f59e0b]" /> : <Unlock size={11} className="text-[#64748b]" />}
               </button>
             </div>
-            <div className="w-px h-3.5 bg-[#374050]" />
+            <div className="w-px h-3.5 bg-[#132844]" />
             <span className="text-[#94a3b8]">Color:</span>
             <span className="text-[#e2e8f0] font-mono-cad">ByLayer</span>
             <span className="text-[#94a3b8] ml-1">Linetype:</span>
@@ -17895,7 +18048,7 @@ function CadMasterApp() {
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => startCommand('PAN')}
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded-xs hover:bg-[#313847] text-[#cbd5e1]"
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded-xs hover:bg-[#132844] text-[#cbd5e1]"
             >
               <Hand size={11} />
               <span>Pan</span>
@@ -17904,7 +18057,7 @@ function CadMasterApp() {
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => startCommand('ZOOM_EXTENTS')}
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded-xs hover:bg-[#313847] text-[#cbd5e1]"
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded-xs hover:bg-[#132844] text-[#cbd5e1]"
             >
               <Maximize2 size={11} />
               <span>Extents</span>
@@ -17913,7 +18066,7 @@ function CadMasterApp() {
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => startCommand('ZOOM_WINDOW')}
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded-xs hover:bg-[#313847] text-[#cbd5e1]"
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded-xs hover:bg-[#132844] text-[#cbd5e1]"
             >
               <ScanSearch size={11} />
               <span>Window</span>
@@ -17966,6 +18119,7 @@ function CadMasterApp() {
                 }}
                 onOpenPanelTab={(tab) => {
                   setPanelDockConfig((prev) => ({ ...prev, visible: true, collapsed: false, activeTab: tab }));
+                  openSeparatePanelForTab(tab);
                 }}
                 onSelectSolidIds={setSelectedSolidIds}
                 onOpenUnits={() => setActiveModal('units')}
@@ -17976,32 +18130,6 @@ function CadMasterApp() {
               />
             </div>
           )}
-
-        {/* LEFT-SIDE DOCKABLE PALETTE (Layers, Properties, Blocks, Design, Explorer) + LIVE RESIZE SPLITTER */}
-        {uiShell === 'classic' && resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'left' && (
-          <>
-            <div
-              style={{
-                width: panelDockConfig.collapsed
-                  ? 38
-                  : resolvedPlatform === 'tablet'
-                  ? Math.min(panelDockConfig.width, 256)
-                  : panelDockConfig.width,
-              }}
-              className="shrink-0 h-full overflow-hidden"
-            >
-              {renderDockablePalette('left')}
-            </div>
-            {!panelDockConfig.collapsed && !uiArch.lockUi && (
-              <div
-                onPointerDown={(e) => startDockedPaletteResize('left', e)}
-                title="Drag to resize left palette width"
-                aria-label="Resize left palette"
-                className="w-1 shrink-0 cursor-col-resize bg-[#222834] hover:bg-[#38bdf8]/70 transition-colors z-10"
-              />
-            )}
-          </>
-        )}
 
         {/* LEFT-SIDE CUSTOMIZABLE VERTICAL TOOLBARS (Desktop & Tablet in CAD Edit Mode) */}
         {uiShell === 'classic' && resolvedPlatform !== 'phone' && !cleanScreen && workspaceMode !== 'fastview' && (
@@ -18026,8 +18154,8 @@ function CadMasterApp() {
           </div>
         )}
 
-        {/* CAD MASTER STUDIO LEFT DOCK LANE (Toolbars & Panels) */}
-        {uiShell === 'studio' && (
+        {/* UNIFIED SEPARATE PANELS LEFT DOCK LANE (Studio toolbars+panels, Classic panels-only) */}
+        {(uiShell === 'studio' || (resolvedPlatform !== 'phone' && !cleanScreen)) && (
           <StudioLeftDockLane
             layout={studioDockLayout}
             toolbarActions={studioToolbarActions}
@@ -18038,6 +18166,7 @@ function CadMasterApp() {
             activeAutoHide={activeAutoHide}
             selectedRightPanelId={selectedRightPanelId}
             rightAutoHideMode={rightAutoHideMode}
+            panelsOnly={uiShell === 'classic'}
           />
         )}
 
@@ -18115,7 +18244,7 @@ function CadMasterApp() {
                 className={`pointer-events-auto absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded border shadow-xl flex items-center gap-2 text-xs font-medium cad-anim-toast ${
                   saveToast.kind === 'error'
                     ? 'bg-[#2a1519]/95 border-[#ef4444]/60 text-[#fecaca]'
-                    : 'bg-[#11241d]/95 border-[#22c55e]/60 text-[#bbf7d0]'
+                    : 'bg-[#0a1728]/95 border-[#22c55e]/60 text-[#bbf7d0]'
                 }`}
               >
                 {saveToast.kind === 'success' && <Check size={13} className="text-[#4ade80] shrink-0" />}
@@ -18133,7 +18262,7 @@ function CadMasterApp() {
             {anipathState?.active && (
               <div
                 onMouseDown={(e) => e.stopPropagation()}
-                className="pointer-events-auto absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-2.5 py-1.5 rounded-md border border-[#38bdf8]/65 bg-[#121720]/95 shadow-2xl flex items-center gap-2 text-[11px] text-[#e2e8f0] cad-anim-toast"
+                className="pointer-events-auto absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-2.5 py-1.5 rounded-md border border-[#38bdf8]/65 bg-[#081323]/95 shadow-2xl flex items-center gap-2 text-[11px] text-[#e2e8f0] cad-anim-toast"
               >
                 <RotateCw
                   size={13}
@@ -18157,7 +18286,7 @@ function CadMasterApp() {
                     }
                   }}
                   title={anipathState.paused ? 'Resume Motion Path' : 'Pause Motion Path'}
-                  className="p-1 rounded bg-[#232b38] hover:bg-[#313b4d] text-white"
+                  className="p-1 rounded bg-[#0e2036] hover:bg-[#132844] text-white"
                 >
                   {anipathState.paused ? <Play size={12} /> : <Pause size={12} />}
                 </button>
@@ -18173,7 +18302,7 @@ function CadMasterApp() {
                     className={`p-1 rounded border transition-colors ${
                       anipathState.loop
                         ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#7dd3fc]'
-                        : 'bg-[#232b38] border-transparent text-[#94a3b8] hover:text-white'
+                        : 'bg-[#0e2036] border-transparent text-[#94a3b8] hover:text-white'
                     }`}
                   >
                     <Repeat size={12} />
@@ -18194,13 +18323,13 @@ function CadMasterApp() {
             )}
             {importingLabel && (
               <div className="pointer-events-none absolute inset-0 z-30 bg-black/65 flex items-center justify-center">
-                <div className="min-w-[260px] max-w-[380px] px-4 py-3 rounded-md bg-[#161a21] border border-[#38bdf8]/60 shadow-xl flex flex-col gap-2 text-xs text-[#e2e8f0]">
+                <div className="min-w-[260px] max-w-[380px] px-4 py-3 rounded-md bg-[#081323] border border-[#38bdf8]/60 shadow-xl flex flex-col gap-2 text-xs text-[#e2e8f0]">
                   <div className="flex items-center gap-2.5 font-medium">
                     <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-[#38bdf8] border-t-transparent animate-spin shrink-0" />
                     <span className="truncate">{importingLabel}</span>
                   </div>
                   {importingPercent !== null && (
-                    <div className="w-full h-1.5 rounded-full bg-[#242c39] overflow-hidden">
+                    <div className="w-full h-1.5 rounded-full bg-[#0e2036] overflow-hidden">
                       <div
                         className="h-full bg-[#38bdf8] transition-all duration-150"
                         style={{ width: `${Math.max(4, Math.min(100, importingPercent))}%` }}
@@ -18214,8 +18343,8 @@ function CadMasterApp() {
               </div>
             )}
             {isDragOverFile && (
-              <div className="pointer-events-none absolute inset-3 z-30 rounded-md border-2 border-dashed border-[#38bdf8] bg-[#0f172a]/70 flex items-center justify-center">
-                <div className="px-4 py-2 rounded bg-[#161a21] border border-[#38bdf8] text-xs font-semibold text-[#38bdf8]">
+              <div className="pointer-events-none absolute inset-3 z-30 rounded-md border-2 border-dashed border-[#38bdf8] bg-[#081323]/70 flex items-center justify-center">
+                <div className="px-4 py-2 rounded bg-[#081323] border border-[#38bdf8] text-xs font-semibold text-[#38bdf8]">
                   Drop .DWG, .DXF, .SVG, or .CADMASTER file to open
                 </div>
               </div>
@@ -18556,6 +18685,7 @@ function CadMasterApp() {
                     onOpenPropertiesPanel={() => {
                       setRightTab('properties');
                       setShowRightPanels(true);
+                      openSeparatePanel('panel_properties');
                     }}
                     onDeleteSelected={() => startCommand('ERASE')}
                     onDismiss={() => setSpotObjectDismissedSig(sig)}
@@ -18568,9 +18698,9 @@ function CadMasterApp() {
               <div
                 onMouseDown={(e) => e.stopPropagation()}
                 onTouchStart={(e) => e.stopPropagation()}
-                className="absolute bottom-2.5 left-2.5 z-20 max-w-[300px] rounded-md bg-[#161a21]/95 border border-[#22c55e]/60 shadow-xl p-2.5 text-xs space-y-1.5"
+                className="absolute bottom-2.5 left-2.5 z-20 max-w-[300px] rounded-md bg-[#081323]/95 border border-[#22c55e]/60 shadow-xl p-2.5 text-xs space-y-1.5"
               >
-                <div className="flex items-center justify-between gap-2 border-b border-[#2a313f] pb-1">
+                <div className="flex items-center justify-between gap-2 border-b border-[#1b3456] pb-1">
                   <div className="flex items-center gap-1.5 font-semibold text-[#4ade80]">
                     <Ruler size={13} />
                     <span>{measureResult.title}</span>
@@ -18585,7 +18715,7 @@ function CadMasterApp() {
                         window.setTimeout(() => setMeasureCopied(false), 1600);
                       }}
                       title="Copy measurement"
-                      className="px-1.5 py-0.5 rounded bg-[#232934] border border-[#3a4354] text-[#cbd5e1] hover:text-white flex items-center gap-1 text-[10px]"
+                      className="px-1.5 py-0.5 rounded bg-[#0e2036] border border-[#23416b] text-[#cbd5e1] hover:text-white flex items-center gap-1 text-[10px]"
                     >
                       {measureCopied ? <Check size={11} className="text-[#4ade80]" /> : <Copy size={11} />}
                       {measureCopied ? 'Copied' : 'Copy'}
@@ -18595,7 +18725,7 @@ function CadMasterApp() {
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => setMeasureResult(null)}
                       title="Dismiss"
-                      className="p-0.5 rounded text-[#94a3b8] hover:text-white hover:bg-[#2a313f]"
+                      className="p-0.5 rounded text-[#94a3b8] hover:text-white hover:bg-[#132844]"
                     >
                       <X size={13} />
                     </button>
@@ -18622,7 +18752,7 @@ function CadMasterApp() {
                 }`}
               >
                 {resolvedPlatform !== 'phone' && (
-                <div className="flex items-center gap-2.5 px-3 py-1.5 rounded bg-[#161a21]/92 border border-[#38bdf8]/55 shadow-lg text-xs">
+                <div className="flex items-center gap-2.5 px-3 py-1.5 rounded bg-[#081323]/92 border border-[#38bdf8]/55 shadow-lg text-xs">
                   <span className="text-[#e2e8f0] truncate max-w-[440px]">
                     {activePromptInfo.prompt}
                   </span>
@@ -18669,7 +18799,7 @@ function CadMasterApp() {
                               return nextCmd;
                             })
                           }
-                          className="px-2 py-0.5 rounded bg-[#272e3b] border border-[#3e4758] text-[#e2e8f0] text-[11px] hover:bg-[#323b4c] whitespace-nowrap"
+                          className="px-2 py-0.5 rounded bg-[#0e2036] border border-[#23416b] text-[#e2e8f0] text-[11px] hover:bg-[#132844] whitespace-nowrap"
                         >
                           Undo Pt
                         </button>
@@ -18679,7 +18809,7 @@ function CadMasterApp() {
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => finishMultiPointCommand(true)}
-                        className="px-2 py-0.5 rounded bg-[#272e3b] border border-[#3e4758] text-[#fde68a] text-[11px] hover:bg-[#323b4c] whitespace-nowrap"
+                        className="px-2 py-0.5 rounded bg-[#0e2036] border border-[#23416b] text-[#fde68a] text-[11px] hover:bg-[#132844] whitespace-nowrap"
                       >
                         Close
                       </button>
@@ -18717,7 +18847,7 @@ function CadMasterApp() {
                       className={`px-1.5 py-0.5 rounded border text-[11px] font-semibold whitespace-nowrap ${
                         showHudGuide
                           ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc]'
-                          : 'bg-[#272e3b] text-[#cbd5e1] border-[#3e4758] hover:text-white'
+                          : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                       }`}
                     >
                       ?
@@ -18739,7 +18869,7 @@ function CadMasterApp() {
 
                 {/* Live Inline Leader / Multileader Options Bar */}
                 {(activeCommand.id === 'LEADER' || activeCommand.id === 'MLEADER') && (
-                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#141820]/95 border border-[#38bdf8]/50 text-[10.5px] text-[#e2e8f0] shadow">
+                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#081323]/95 border border-[#38bdf8]/50 text-[10.5px] text-[#e2e8f0] shadow">
                     <select
                       aria-label="Leader Style"
                       value={leaderDraftOpts.styleId}
@@ -18758,7 +18888,7 @@ function CadMasterApp() {
                         }));
                         scheduleCanvasRender();
                       }}
-                      className="bg-[#0e1116] border border-[#3a4354] rounded px-1.5 py-0.5 text-white text-[10.5px] max-w-[122px]"
+                      className="bg-[#071120] border border-[#23416b] rounded px-1.5 py-0.5 text-white text-[10.5px] max-w-[122px]"
                     >
                       {(doc.mleaderStyles || []).map((st) => (
                         <option key={st.id} value={st.id}>
@@ -18779,7 +18909,7 @@ function CadMasterApp() {
                       className={`px-1.5 py-0.5 rounded border text-[10px] ${
                         leaderDraftOpts.leaderType === 'spline'
                           ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                          : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354]'
+                          : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b]'
                       }`}
                       title="Toggle Straight / Spline (S)"
                     >
@@ -18803,7 +18933,7 @@ function CadMasterApp() {
                         updateLeaderDraftOpts((prev) => ({ ...prev, contentType: ct }));
                         scheduleCanvasRender();
                       }}
-                      className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                      className="bg-[#071120] border border-[#23416b] rounded px-1 py-0.5 text-white text-[10px]"
                       title="Content type (T/B/N)"
                     >
                       <option value="mtext">MText (T)</option>
@@ -18818,7 +18948,7 @@ function CadMasterApp() {
                           updateLeaderDraftOpts((prev) => ({ ...prev, tagShape: e.target.value as LeaderTagShape }));
                           scheduleCanvasRender();
                         }}
-                        className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                        className="bg-[#071120] border border-[#23416b] rounded px-1 py-0.5 text-white text-[10px]"
                       >
                         <option value="circle">Circle</option>
                         <option value="hexagon">Hexagon</option>
@@ -18857,7 +18987,7 @@ function CadMasterApp() {
                           updateLeaderDraftOpts((prev) => ({ ...prev, doglegLength: v }));
                           scheduleCanvasRender();
                         }}
-                        className="w-12 bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 font-mono-cad text-[10px] text-white"
+                        className="w-12 bg-[#071120] border border-[#23416b] rounded px-1 py-0.5 font-mono-cad text-[10px] text-white"
                         title="Dogleg length"
                       />
                     )}
@@ -18870,7 +19000,7 @@ function CadMasterApp() {
                             updateLeaderDraftOpts((prev) => ({ ...prev, frameStyle: e.target.value as LeaderFrameStyle }));
                             scheduleCanvasRender();
                           }}
-                          className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                          className="bg-[#071120] border border-[#23416b] rounded px-1 py-0.5 text-white text-[10px]"
                           title="Text frame (F)"
                         >
                           <option value="none">No Frame</option>
@@ -18885,7 +19015,7 @@ function CadMasterApp() {
                             updateLeaderDraftOpts((prev) => ({ ...prev, textAttachment: e.target.value as LeaderAttachmentMode }));
                             scheduleCanvasRender();
                           }}
-                          className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                          className="bg-[#071120] border border-[#23416b] rounded px-1 py-0.5 text-white text-[10px]"
                           title="Text attachment"
                         >
                           <option value="top">Top</option>
@@ -18906,7 +19036,7 @@ function CadMasterApp() {
                       className={`px-1.5 py-0.5 rounded border text-[10px] ${
                         leaderDraftOpts.backgroundMask
                           ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                          : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354]'
+                          : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b]'
                       }`}
                       title="Toggle background mask (M)"
                     >
@@ -18923,7 +19053,7 @@ function CadMasterApp() {
                         );
                         scheduleCanvasRender();
                       }}
-                      className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                      className="bg-[#071120] border border-[#23416b] rounded px-1 py-0.5 text-white text-[10px]"
                       title="Pick order (H/L/C)"
                     >
                       <option value="head_first">Head 1st (H)</option>
@@ -18936,7 +19066,7 @@ function CadMasterApp() {
                       onChange={(e) => {
                         updateLeaderDraftOpts((prev) => ({ ...prev, maxPoints: Number(e.target.value) }));
                       }}
-                      className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                      className="bg-[#071120] border border-[#23416b] rounded px-1 py-0.5 text-white text-[10px]"
                       title="Number of picks (2/3/P)"
                     >
                       <option value={2}>2-Pt</option>
@@ -18956,7 +19086,7 @@ function CadMasterApp() {
                           updateLeaderDraftOpts((prev) => ({ ...prev, textHeight: v }));
                           scheduleCanvasRender();
                         }}
-                        className="w-12 bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 font-mono-cad text-[10px] text-white"
+                        className="w-12 bg-[#071120] border border-[#23416b] rounded px-1 py-0.5 font-mono-cad text-[10px] text-white"
                       />
                     </label>
                     <select
@@ -18970,7 +19100,7 @@ function CadMasterApp() {
                         }));
                         scheduleCanvasRender();
                       }}
-                      className="bg-[#0e1116] border border-[#3a4354] rounded px-1 py-0.5 text-white text-[10px]"
+                      className="bg-[#071120] border border-[#23416b] rounded px-1 py-0.5 text-white text-[10px]"
                       title="Approach angle preset"
                     >
                       {LEADER_ANGLE_PRESETS.map((ang) => (
@@ -18991,7 +19121,7 @@ function CadMasterApp() {
                 )}
 
                 {activeCommand.id === 'MLEADER_ALIGN' && activeCommand.step >= 1 && (
-                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#141820]/95 border border-[#38bdf8]/50 text-[10.5px] text-[#e2e8f0] shadow">
+                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#081323]/95 border border-[#38bdf8]/50 text-[10.5px] text-[#e2e8f0] shadow">
                     <span className="text-[#94a3b8]">Axis:</span>
                     {(['vertical', 'horizontal'] as const).map((ax) => (
                       <button
@@ -19005,7 +19135,7 @@ function CadMasterApp() {
                         className={`px-2 py-0.5 rounded border text-[10px] ${
                           (activeCommand.textParam || 'vertical') === ax
                             ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                            : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354]'
+                            : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b]'
                         }`}
                       >
                         {ax === 'vertical' ? 'Vertical (V)' : 'Horizontal (H)'}
@@ -19023,14 +19153,14 @@ function CadMasterApp() {
                           setActiveCommand((prev) => (prev ? { ...prev, numericParam: v } : prev));
                           scheduleCanvasRender();
                         }}
-                        className="w-16 bg-[#0e1116] border border-[#3a4354] rounded px-1.5 py-0.5 font-mono-cad text-[10px] text-white"
+                        className="w-16 bg-[#071120] border border-[#23416b] rounded px-1.5 py-0.5 font-mono-cad text-[10px] text-white"
                       />
                     </label>
                   </div>
                 )}
 
                 {activeCommand.id === 'MLEADER_COLLECT' && activeCommand.step >= 1 && (
-                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#141820]/95 border border-[#fbbf24]/50 text-[10.5px] text-[#e2e8f0] shadow">
+                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#081323]/95 border border-[#fbbf24]/50 text-[10.5px] text-[#e2e8f0] shadow">
                     <span className="text-[#94a3b8]">Separator:</span>
                     {(
                       [
@@ -19050,7 +19180,7 @@ function CadMasterApp() {
                         className={`px-2 py-0.5 rounded border text-[10px] ${
                           (activeCommand.textParam || 'newline') === opt.id
                             ? 'bg-[#fbbf24] text-[#0f172a] border-[#fde68a] font-semibold'
-                            : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354]'
+                            : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b]'
                         }`}
                       >
                         {opt.label}
@@ -19073,7 +19203,7 @@ function CadMasterApp() {
                   (activeCommand.id === 'ROTATE' && activeCommand.step >= 1) ||
                   (activeCommand.id === 'SCALE' && activeCommand.step >= 1) ||
                   (activeCommand.id === 'MIRROR' && activeCommand.step >= 1)) && (
-                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#141820]/95 border border-[#3e4758] text-[11px] shadow">
+                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded bg-[#081323]/95 border border-[#23416b] text-[11px] shadow">
                     {['OFFSET', 'FILLET', 'CHAMFER', 'LENGTHEN', 'POLYGON', 'MLINE', 'HATCH', 'BHATCH', 'GRADIENT'].includes(activeCommand.id) && (
                       <>
                         {activeCommand.id === 'OFFSET' && (
@@ -19088,7 +19218,7 @@ function CadMasterApp() {
                             className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${
                               activeCommand.throughMode
                                 ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                             }`}
                           >
                             Through (T)
@@ -19126,7 +19256,7 @@ function CadMasterApp() {
                                 className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${
                                   (activeCommand.lengthenMode || 'delta') === m.id
                                     ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                    : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                    : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                                 }`}
                               >
                                 {m.label}
@@ -19175,7 +19305,7 @@ function CadMasterApp() {
                                   );
                                 }
                               }}
-                              className="w-16 px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-white font-mono-cad text-[11px]"
+                              className="w-16 px-1.5 py-0.5 rounded bg-[#071120] border border-[#23416b] text-white font-mono-cad text-[11px]"
                             />
                             {activeCommand.id === 'CHAMFER' && (
                               <>
@@ -19189,7 +19319,7 @@ function CadMasterApp() {
                                       setActiveCommand((prev) => (prev ? { ...prev, numericParam2: val } : prev));
                                     }
                                   }}
-                                  className="w-16 px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-white font-mono-cad text-[11px]"
+                                  className="w-16 px-1.5 py-0.5 rounded bg-[#071120] border border-[#23416b] text-white font-mono-cad text-[11px]"
                                 />
                               </>
                             )}
@@ -19205,7 +19335,7 @@ function CadMasterApp() {
                                       setActiveCommand((prev) => (prev ? { ...prev, numericParam2: val } : prev));
                                     }
                                   }}
-                                  className="w-14 px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-white font-mono-cad text-[11px]"
+                                  className="w-14 px-1.5 py-0.5 rounded bg-[#071120] border border-[#23416b] text-white font-mono-cad text-[11px]"
                                 />
                                 <select
                                   aria-label="Hatch pattern selector"
@@ -19218,7 +19348,7 @@ function CadMasterApp() {
                                       false
                                     );
                                   }}
-                                  className="px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-white font-mono-cad text-[11px]"
+                                  className="px-1.5 py-0.5 rounded bg-[#071120] border border-[#23416b] text-white font-mono-cad text-[11px]"
                                 >
                                   {HATCH_CATEGORIES.filter((cat) => cat !== 'All').map((cat) => (
                                     <optgroup key={cat} label={cat}>
@@ -19245,7 +19375,7 @@ function CadMasterApp() {
                                     className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-cad ${
                                       (activeCommand.textParam || 'ANSI31') === pat
                                         ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                        : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                        : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                                     }`}
                                   >
                                     {pat}
@@ -19265,7 +19395,7 @@ function CadMasterApp() {
                                   className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${
                                     activeCommand.multiple ?? doc.settings.hatchDouble
                                       ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                      : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                      : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                                   }`}
                                 >
                                   Double +90°
@@ -19280,7 +19410,7 @@ function CadMasterApp() {
                                       false
                                     );
                                   }}
-                                  className="px-1.5 py-0.5 rounded bg-[#0f1318] border border-[#3a4354] text-[#cbd5e1] text-[10px]"
+                                  className="px-1.5 py-0.5 rounded bg-[#071120] border border-[#23416b] text-[#cbd5e1] text-[10px]"
                                   title="Island Detection Style"
                                 >
                                   <option value={0}>Island: Normal</option>
@@ -19325,7 +19455,7 @@ function CadMasterApp() {
                                   className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-cad ${
                                     activeCommand.numericParam === preset
                                       ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                      : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                      : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                                   }`}
                                 >
                                   {preset}
@@ -19344,7 +19474,7 @@ function CadMasterApp() {
                             className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ml-1 ${
                               activeCommand.multiple
                                 ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                             }`}
                           >
                             Multiple (M)
@@ -19367,7 +19497,7 @@ function CadMasterApp() {
                                 className={`px-1.5 py-0.5 rounded border text-[10px] font-medium ${
                                   (activeCommand.textParam || 'I') === m.id
                                     ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                    : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                    : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                                 }`}
                               >
                                 {m.label}
@@ -19396,7 +19526,7 @@ function CadMasterApp() {
                             className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
                               (activeCommand.textParam || 'R') === m.id
                                 ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                             }`}
                           >
                             {m.label}
@@ -19425,7 +19555,7 @@ function CadMasterApp() {
                             className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
                               Boolean(activeCommand.breakTwoPoint) === m.twoPt
                                 ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                             }`}
                           >
                             {m.label}
@@ -19447,7 +19577,7 @@ function CadMasterApp() {
                           className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
                             activeCommand.rectDimMode
                               ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                              : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                              : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                           }`}
                         >
                           Dimensions (D)
@@ -19469,7 +19599,7 @@ function CadMasterApp() {
                           className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
                             activeCommand.dimSelectObj
                               ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                              : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                              : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                           }`}
                         >
                           Select Object (O)
@@ -19493,7 +19623,7 @@ function CadMasterApp() {
                             className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
                               (activeCommand.textParam || 'CSE') === m.id
                                 ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                             }`}
                           >
                             {m.label}
@@ -19518,7 +19648,7 @@ function CadMasterApp() {
                             className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
                               (activeCommand.textParam || 'NOSCALE') === m.id
                                 ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                             }`}
                           >
                             {m.label}
@@ -19543,7 +19673,7 @@ function CadMasterApp() {
                             className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
                               Boolean(activeCommand.eraseSource) === m.erase
                                 ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                                : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                                : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                             }`}
                           >
                             {m.label}
@@ -19562,7 +19692,7 @@ function CadMasterApp() {
                           className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
                             activeCommand.copyMode
                               ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                              : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                              : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                           }`}
                         >
                           Copy (C)
@@ -19605,7 +19735,7 @@ function CadMasterApp() {
                                   setActiveCommand(null);
                                   appendLog(`ROTATE: Rotated ${selSet.size} object(s) by ${deg}°.`, 'info');
                                 }}
-                                className="px-1.5 py-0.5 rounded bg-[#252a34] border border-[#3a4354] text-[#e2e8f0] hover:bg-[#38bdf8] hover:text-[#0f172a] font-mono-cad text-[10px]"
+                                className="px-1.5 py-0.5 rounded bg-[#0e2036] border border-[#23416b] text-[#e2e8f0] hover:bg-[#38bdf8] hover:text-[#0f172a] font-mono-cad text-[10px]"
                               >
                                 {deg}°
                               </button>
@@ -19625,7 +19755,7 @@ function CadMasterApp() {
                           className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
                             activeCommand.copyMode
                               ? 'bg-[#38bdf8] text-[#0f172a] border-[#7dd3fc] font-semibold'
-                              : 'bg-[#252a34] text-[#cbd5e1] border-[#3a4354] hover:text-white'
+                              : 'bg-[#0e2036] text-[#cbd5e1] border-[#23416b] hover:text-white'
                           }`}
                         >
                           Copy (C)
@@ -19668,7 +19798,7 @@ function CadMasterApp() {
                                   setActiveCommand(null);
                                   appendLog(`SCALE: Scaled ${selSet.size} object(s) by ${fac}x.`, 'info');
                                 }}
-                                className="px-1.5 py-0.5 rounded bg-[#252a34] border border-[#3a4354] text-[#e2e8f0] hover:bg-[#38bdf8] hover:text-[#0f172a] font-mono-cad text-[10px]"
+                                className="px-1.5 py-0.5 rounded bg-[#0e2036] border border-[#23416b] text-[#e2e8f0] hover:bg-[#38bdf8] hover:text-[#0f172a] font-mono-cad text-[10px]"
                               >
                                 {fac}×
                               </button>
@@ -19685,7 +19815,7 @@ function CadMasterApp() {
                     const def = getCommandDefinition(activeCommand.id);
                     if (!def) return null;
                     return (
-                      <div className="w-full max-w-lg rounded bg-[#141820]/95 border border-[#38bdf8]/40 px-3 py-2 text-[11px] text-[#cbd5e1] shadow-xl space-y-1">
+                      <div className="w-full max-w-lg rounded bg-[#081323]/95 border border-[#38bdf8]/40 px-3 py-2 text-[11px] text-[#cbd5e1] shadow-xl space-y-1">
                         <div className="flex items-center justify-between text-[#38bdf8] font-semibold">
                           <span>How to Use: {def.label} ({def.id})</span>
                           <span className="text-[10px] text-[#94a3b8] font-mono-cad">
@@ -19708,7 +19838,7 @@ function CadMasterApp() {
             {findBarOpen && (
               <div
                 onMouseDown={(e) => e.stopPropagation()}
-                className="absolute top-2.5 right-3 z-30 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#161a21]/95 border border-[#38bdf8]/60 shadow-xl text-xs cad-anim-toast"
+                className="absolute top-2.5 right-3 z-30 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#081323]/95 border border-[#38bdf8]/60 shadow-xl text-xs cad-anim-toast"
               >
                 <Search size={13} className="text-[#38bdf8] shrink-0" />
                 <input
@@ -19728,7 +19858,7 @@ function CadMasterApp() {
                     }
                   }}
                   placeholder="Find text in drawing..."
-                  className="w-40 sm:w-52 bg-[#0f1318] border border-[#343b48] rounded px-2 py-0.5 text-white text-[11px] focus:outline-none focus:border-[#38bdf8]"
+                  className="w-40 sm:w-52 bg-[#071120] border border-[#1b3456] rounded px-2 py-0.5 text-white text-[11px] focus:outline-none focus:border-[#38bdf8]"
                 />
                 <span className="font-mono-cad text-[10px] text-[#94a3b8] min-w-[42px] text-center">
                   {findMatches.length > 0 ? `${findMatchIndex + 1}/${findMatches.length}` : '0/0'}
@@ -19738,7 +19868,7 @@ function CadMasterApp() {
                   disabled={findMatches.length === 0}
                   onClick={() => jumpToFindMatch(findMatchIndex - 1)}
                   title="Previous Match"
-                  className="p-1 rounded bg-[#242a35] text-[#e2e8f0] hover:bg-[#313847] disabled:opacity-35"
+                  className="p-1 rounded bg-[#0e2036] text-[#e2e8f0] hover:bg-[#132844] disabled:opacity-35"
                 >
                   <ChevronUp size={13} />
                 </button>
@@ -19747,7 +19877,7 @@ function CadMasterApp() {
                   disabled={findMatches.length === 0}
                   onClick={() => jumpToFindMatch(findMatchIndex + 1)}
                   title="Next Match"
-                  className="p-1 rounded bg-[#242a35] text-[#e2e8f0] hover:bg-[#313847] disabled:opacity-35"
+                  className="p-1 rounded bg-[#0e2036] text-[#e2e8f0] hover:bg-[#132844] disabled:opacity-35"
                 >
                   <ChevronDown size={13} />
                 </button>
@@ -19769,12 +19899,12 @@ function CadMasterApp() {
             {workspaceMode === 'fastview' && resolvedPlatform !== 'phone' && !activeCommand && (
               <div
                 onMouseDown={(e) => e.stopPropagation()}
-                className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#161a21]/92 border border-[#3a4354] shadow-2xl text-[11px]"
+                className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#081323]/92 border border-[#23416b] shadow-2xl text-[11px]"
               >
                 <button
                   type="button"
                   onClick={() => zoomExtents()}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0e2036] hover:bg-[#132844] text-[#e2e8f0]"
                 >
                   <Maximize2 size={12} />
                   <span>Fit</span>
@@ -19782,7 +19912,7 @@ function CadMasterApp() {
                 <button
                   type="button"
                   onClick={() => startCommand('DIST')}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0e2036] hover:bg-[#132844] text-[#e2e8f0]"
                 >
                   <Ruler size={12} />
                   <span>Dist</span>
@@ -19790,14 +19920,14 @@ function CadMasterApp() {
                 <button
                   type="button"
                   onClick={() => startCommand('AREA')}
-                  className="px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                  className="px-2.5 py-1 rounded-full bg-[#0e2036] hover:bg-[#132844] text-[#e2e8f0]"
                 >
                   Area
                 </button>
                 <button
                   type="button"
                   onClick={() => startCommand('ID')}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0e2036] hover:bg-[#132844] text-[#e2e8f0]"
                 >
                   <LocateFixed size={12} />
                   <span>ID</span>
@@ -19805,7 +19935,7 @@ function CadMasterApp() {
                 <button
                   type="button"
                   onClick={() => startCommand('FIND')}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0e2036] hover:bg-[#132844] text-[#e2e8f0]"
                 >
                   <Search size={12} />
                   <span>Find</span>
@@ -19814,9 +19944,9 @@ function CadMasterApp() {
                   type="button"
                   onClick={() => {
                     setRightTab('layers');
-                    setShowRightPanels((v) => !v);
+                    toggleSeparatePanel('panel_layers');
                   }}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0e2036] hover:bg-[#132844] text-[#e2e8f0]"
                 >
                   <Layers size={12} />
                   <span>Layers</span>
@@ -19824,12 +19954,12 @@ function CadMasterApp() {
                 <button
                   type="button"
                   onClick={cycleBackgroundColor}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#242a35] hover:bg-[#313847] text-[#e2e8f0]"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0e2036] hover:bg-[#132844] text-[#e2e8f0]"
                 >
                   <Palette size={12} />
                   <span>BG</span>
                 </button>
-                <div className="w-px h-4 bg-[#343c4a] mx-0.5" />
+                <div className="w-px h-4 bg-[#132844] mx-0.5" />
                 <button
                   type="button"
                   onClick={() => createNewDwgTab()}
@@ -19858,9 +19988,9 @@ function CadMasterApp() {
                   left: Math.max(8, Math.min(selectionCycleMenu.screenX + 12, window.innerWidth - 236)),
                   top: Math.max(8, Math.min(selectionCycleMenu.screenY + 12, window.innerHeight - 240)),
                 }}
-                className="fixed z-50 w-56 bg-[#171b23]/98 border border-[#38bdf8]/65 rounded shadow-2xl overflow-hidden text-xs cad-anim-menu"
+                className="fixed z-50 w-56 bg-[#0a1728]/98 border border-[#38bdf8]/65 rounded shadow-2xl overflow-hidden text-xs cad-anim-menu"
               >
-                <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#1e2430] border-b border-[#2e3543]">
+                <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#0e2036] border-b border-[#1b3456]">
                   <span className="font-semibold text-[11px] text-[#e2e8f0]">
                     Selection ({selectionCycleMenu.hits.length})
                   </span>
@@ -19871,13 +20001,13 @@ function CadMasterApp() {
                       selectionCycleHoverIdRef.current = null;
                       scheduleCanvasRender();
                     }}
-                    className="p-0.5 rounded text-[#94a3b8] hover:text-white hover:bg-[#2d3544]"
+                    className="p-0.5 rounded text-[#94a3b8] hover:text-white hover:bg-[#132844]"
                     aria-label="Close selection picker"
                   >
                     <X size={12} />
                   </button>
                 </div>
-                <div className="max-h-48 overflow-y-auto cad-scroll divide-y divide-[#232936]">
+                <div className="max-h-48 overflow-y-auto cad-scroll divide-y divide-[#1b3456]">
                   {selectionCycleMenu.hits.map((ent) => {
                     const lay = doc.layers.find((l) => l.id === ent.layerId);
                     const swatchColor =
@@ -19913,7 +20043,7 @@ function CadMasterApp() {
                         className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left transition-colors ${
                           isSelected
                             ? 'bg-[#38bdf8]/15 text-[#7dd3fc]'
-                            : 'text-[#e2e8f0] hover:bg-[#262d3b]'
+                            : 'text-[#e2e8f0] hover:bg-[#0e2036]'
                         }`}
                       >
                         <span className="flex items-center gap-2 min-w-0">
@@ -19937,7 +20067,7 @@ function CadMasterApp() {
             {contextMenu && (
               <div
                 style={{ left: Math.min(contextMenu.x, window.innerWidth - 196), top: Math.min(contextMenu.y, window.innerHeight - 320) }}
-                className="fixed z-50 w-52 bg-[#1f242e] border border-[#3c4556] rounded shadow-2xl py-1 text-xs cad-anim-menu"
+                className="fixed z-50 w-52 bg-[#0e2036] border border-[#23416b] rounded shadow-2xl py-1 text-xs cad-anim-menu"
               >
                 <CtxItem
                   label={`Repeat ${lastCommandId}`}
@@ -19992,7 +20122,7 @@ function CadMasterApp() {
                     startCommand('SCYCLE');
                   }}
                 />
-                <div className="my-1 border-t border-[#2f3644]" />
+                <div className="my-1 border-t border-[#1b3456]" />
                 <CtxItem
                   label="Select All (Ctrl+A)"
                   onClick={() => {
@@ -20075,7 +20205,7 @@ function CadMasterApp() {
                   })()}
                 {selectedIds.size > 0 && (
                   <>
-                    <div className="my-1 border-t border-[#2f3644]" />
+                    <div className="my-1 border-t border-[#1b3456]" />
                     <CtxItem
                       label="Select Similar (SS)"
                       onClick={() => {
@@ -20143,7 +20273,7 @@ function CadMasterApp() {
                     const isMax = maximizedViewportId === vpTarget.id;
                     return (
                       <>
-                        <div className="my-1 border-t border-[#2f3644]" />
+                        <div className="my-1 border-t border-[#1b3456]" />
                         <div className="px-2.5 py-0.5 text-[10px] font-semibold text-[#f59e0b] truncate">
                           Viewport: {vpTarget.name || 'Viewport'} ({formatViewportScaleLabel(vpTarget.modelScale)})
                         </div>
@@ -20251,7 +20381,7 @@ function CadMasterApp() {
                                 className={`px-1.5 py-0.5 rounded text-[10px] font-mono-cad border ${
                                   Math.abs(vpTarget.modelScale - opt.modelScale) < 1e-6
                                     ? 'bg-[#38bdf8]/25 border-[#38bdf8] text-[#7dd3fc]'
-                                    : 'bg-[#171b22] border-[#313846] text-[#cbd5e1] hover:text-white'
+                                    : 'bg-[#0a1728] border-[#1b3456] text-[#cbd5e1] hover:text-white'
                                 }`}
                               >
                                 {opt.label}
@@ -20271,12 +20401,13 @@ function CadMasterApp() {
                             setSelectedIds(new Set());
                             setRightTab('properties');
                             setShowRightPanels(true);
+                            openSeparatePanel('panel_properties');
                           }}
                         />
                       </>
                     );
                   })()}
-                <div className="my-1 border-t border-[#2f3644]" />
+                <div className="my-1 border-t border-[#1b3456]" />
                 <CtxItem
                   label="Zoom Extents"
                   onClick={() => {
@@ -20290,6 +20421,42 @@ function CadMasterApp() {
                     setContextMenu(null);
                     setRightTab('properties');
                     setShowRightPanels(true);
+                    openSeparatePanel('panel_properties');
+                  }}
+                />
+                <StudioUniversalContextExtras
+                  visible={Boolean(contextMenu)}
+                  activeCommandId={activeCommand?.id || null}
+                  lastCommandId={lastCommandId}
+                  recentCommands={recentCommands}
+                  selectedCount={selectedIds.size}
+                  canUndo={undoStack.length > 0}
+                  canRedo={redoStack.length > 0}
+                  canCloseChain={Boolean(
+                    activeCommand &&
+                      ['LINE', 'PLINE', '3DPOLY', 'SOLID', 'MLINE', 'SPLINE', 'BOUNDARY', 'WIPEOUT'].includes(
+                        activeCommand.id
+                      ) &&
+                      activeCommand.points.length >= 2
+                  )}
+                  gridOn={Boolean(doc.settings.grid)}
+                  orthoOn={Boolean(doc.settings.ortho)}
+                  polarOn={Boolean(doc.settings.polar)}
+                  osnapOn={Boolean(doc.settings.osnap)}
+                  onClose={() => setContextMenu(null)}
+                  onRunCommand={(cmd) => startCommand(cmd)}
+                  onFinishCommand={() => finishMultiPointCommand(false)}
+                  onCloseChain={() => finishMultiPointCommand(true)}
+                  onCancelCommand={() => setActiveCommand(null)}
+                  onUndo={handleUndo}
+                  onRedo={handleRedo}
+                  onToggleSetting={handleToggleStudioDraftingSetting}
+                  onApplyDrawOrder={(mode) => studioToolbarActions.onApplyDrawOrder?.(mode)}
+                  onOpenOptions={() => setActiveModal('settings')}
+                  onOpenProperties={() => {
+                    setRightTab('properties');
+                    setShowRightPanels(true);
+                    openSeparatePanel('panel_properties');
                   }}
                 />
               </div>
@@ -20308,7 +20475,7 @@ function CadMasterApp() {
                       left: Math.min(layoutContextMenu.x, window.innerWidth - 200),
                       top: Math.max(8, layoutContextMenu.y - 210),
                     }}
-                    className="fixed z-50 w-48 bg-[#1f242e] border border-[#3c4556] rounded shadow-2xl py-1 text-xs cad-anim-menu-up"
+                    className="fixed z-50 w-48 bg-[#0e2036] border border-[#23416b] rounded shadow-2xl py-1 text-xs cad-anim-menu-up"
                   >
                     <CtxItem
                       label="New Layout"
@@ -20384,7 +20551,7 @@ function CadMasterApp() {
                         />
                         {paperLayoutsCount > 1 && (
                           <>
-                            <div className="my-1 border-t border-[#2f3644]" />
+                            <div className="my-1 border-t border-[#1b3456]" />
                             <CtxItem
                               label="Delete Layout"
                               danger
@@ -20418,7 +20585,7 @@ function CadMasterApp() {
             {moduleMode !== '2d' && (
               <div
                 className={`flex-1 relative overflow-hidden min-w-0 min-h-0 ${
-                  moduleMode === 'split' ? 'border-t sm:border-t-0 sm:border-l border-[#2b313d]' : ''
+                  moduleMode === 'split' ? 'border-t sm:border-t-0 sm:border-l border-[#1b3456]' : ''
                 }`}
               >
                 <Viewport3D
@@ -20572,7 +20739,7 @@ function CadMasterApp() {
             />
           )}
           {uiShell === 'classic' && showLayoutTabs && !cleanScreen && (
-          <div className="flex items-center justify-between px-2 h-6 bg-[#171a21] border-t border-[#2e3440] text-[11px] shrink-0">
+          <div className="flex items-center justify-between px-2 h-6 bg-[#081323] border-t border-[#1b3456] text-[11px] shrink-0">
             <div
               ref={layoutTabsScrollRef}
               className="relative flex items-center gap-0.5 overflow-x-auto cad-scroll"
@@ -20619,7 +20786,7 @@ function CadMasterApp() {
                           setEditingLayoutId(null);
                         }
                       }}
-                      className="w-24 h-5 px-1.5 bg-[#0f1318] border border-[#38bdf8] rounded-t text-[11px] text-white focus:outline-none"
+                      className="w-24 h-5 px-1.5 bg-[#071120] border border-[#38bdf8] rounded-t text-[11px] text-white focus:outline-none"
                     />
                   );
                 }
@@ -20692,10 +20859,10 @@ function CadMasterApp() {
                       dragLayoutTabId === lay.id ? 'opacity-50' : ''
                     } ${
                       isDropOverLay
-                        ? 'bg-[#243044] text-white border-l-2 border-l-[#38bdf8]'
+                        ? 'bg-[#132844] text-white border-l-2 border-l-[#38bdf8]'
                         : active
-                          ? 'bg-[#2a313e] text-[#38bdf8]'
-                          : 'text-[#94a3b8] hover:text-white hover:bg-[#222731]'
+                          ? 'bg-[#132844] text-[#38bdf8]'
+                          : 'text-[#94a3b8] hover:text-white hover:bg-[#0e2036]'
                     }`}
                   >
                     {lay.name}
@@ -20711,7 +20878,7 @@ function CadMasterApp() {
                 }}
                 title="Create New Paper Space Layout"
                 aria-label="New Layout"
-                className="w-5 h-5 flex items-center justify-center rounded-t text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#222731]"
+                className="w-5 h-5 flex items-center justify-center rounded-t text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#0e2036]"
               >
                 <Plus size={12} />
               </button>
@@ -20768,41 +20935,6 @@ function CadMasterApp() {
           </div>
         )}
 
-        {/* RIGHT-SIDE DOCKABLE PALETTE (Layers, Properties, Blocks, Design, Explorer) + LIVE RESIZE SPLITTER */}
-        {uiShell === 'classic' &&
-          resolvedPlatform !== 'phone' &&
-          !cleanScreen &&
-          showRightPanels &&
-          panelDockConfig.dock === 'right' &&
-          !(
-            (workspacePreset === 'world3d' || workspaceSystem.activeWorkspaceId === 'world3d') &&
-            civilToolspaceOpen &&
-            rightTab === 'civil3d'
-          ) && (
-            <>
-              {!panelDockConfig.collapsed && !uiArch.lockUi && (
-                <div
-                  onPointerDown={(e) => startDockedPaletteResize('right', e)}
-                  title="Drag to resize right palette width"
-                  aria-label="Resize right palette"
-                  className="w-1 shrink-0 cursor-col-resize bg-[#222834] hover:bg-[#38bdf8]/70 transition-colors z-10"
-                />
-              )}
-              <div
-                style={{
-                  width: panelDockConfig.collapsed
-                    ? 38
-                    : resolvedPlatform === 'tablet'
-                    ? Math.min(panelDockConfig.width, 256)
-                    : panelDockConfig.width,
-                }}
-                className="shrink-0 h-full overflow-hidden"
-              >
-                {renderDockablePalette('right')}
-              </div>
-            </>
-          )}
-
         {/* FAR-RIGHT VERTICAL STRIP (QuickCalc / External References) — hidden by default, user can enable via General menu */}
         {uiShell === 'classic' &&
           resolvedPlatform !== 'phone' &&
@@ -20812,6 +20944,7 @@ function CadMasterApp() {
             <Civil3DRightEdgeStrip
               onOpenPanelTab={(tab) => {
                 setPanelDockConfig((prev) => ({ ...prev, visible: true, collapsed: false, activeTab: tab }));
+                openSeparatePanelForTab(tab);
               }}
               onOpenQuickCalc={() => openSystemModal('quickcalc')}
             />
@@ -20835,52 +20968,6 @@ function CadMasterApp() {
                 locked={uiArch.lockUi}
               />
             ))}
-
-        {/* FLOATING PALETTE WINDOW (Draggable + Resizable + Collapsible) */}
-        {uiShell === 'classic' && resolvedPlatform !== 'phone' && !cleanScreen && showRightPanels && panelDockConfig.dock === 'floating' && (
-          <div
-            style={{
-              left: panelDockConfig.floatX,
-              top: panelDockConfig.floatY,
-              width: panelDockConfig.width,
-              height: panelDockConfig.collapsed ? 'auto' : panelDockConfig.floatHeight,
-            }}
-            onMouseDown={(e) => e.stopPropagation()}
-            className="absolute z-30 max-w-[92vw] max-h-[85vh] overflow-hidden rounded shadow-2xl"
-          >
-            {renderDockablePalette('floating')}
-            {!panelDockConfig.collapsed && (
-              <div
-                title="Resize palette"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const startX = e.clientX;
-                  const startY = e.clientY;
-                  const startW = panelDockConfig.width;
-                  const startH = panelDockConfig.floatHeight;
-                  const onMove = (ev: PointerEvent) => {
-                    const nextW = Math.max(240, Math.min(520, startW + (ev.clientX - startX)));
-                    const nextH = Math.max(240, Math.min(820, startH + (ev.clientY - startY)));
-                    setPanelDockConfig((prev) => ({ ...prev, width: nextW, floatHeight: nextH }));
-                  };
-                  const onUp = () => {
-                    window.removeEventListener('pointermove', onMove);
-                    window.removeEventListener('pointerup', onUp);
-                    window.removeEventListener('pointercancel', onUp);
-                  };
-                  window.addEventListener('pointermove', onMove);
-                  window.addEventListener('pointerup', onUp);
-                  window.addEventListener('pointercancel', onUp);
-                }}
-                className="absolute right-0 bottom-0 w-3.5 h-3.5 cursor-nwse-resize z-40"
-                style={{
-                  background: 'linear-gradient(135deg, transparent 50%, #38bdf8 50%, #38bdf8 65%, transparent 65%, transparent 80%, #38bdf8 80%)',
-                }}
-              />
-            )}
-          </div>
-        )}
 
         {/* LIVE DOCK DROP ZONE OVERLAYS */}
         {activeDockDrag && (
@@ -20938,7 +21025,7 @@ function CadMasterApp() {
                 left: activeDockDrag.pointerX + 14,
                 top: activeDockDrag.pointerY + 14,
               }}
-              className="fixed z-50 px-2.5 py-1 rounded bg-[#161a21]/95 border border-[#38bdf8] text-[11px] font-medium text-white shadow-xl"
+              className="fixed z-50 px-2.5 py-1 rounded bg-[#081323]/95 border border-[#38bdf8] text-[11px] font-medium text-white shadow-xl"
             >
               {activeDockDrag.label} —{' '}
               <span className="text-[#38bdf8] font-semibold">
@@ -20950,8 +21037,8 @@ function CadMasterApp() {
           </div>
         )}
 
-        {/* CAD MASTER STUDIO RIGHT DOCK LANE & FLOATING WINDOWS */}
-        {uiShell === 'studio' && (
+        {/* UNIFIED SEPARATE PANELS RIGHT DOCK LANE & FLOATING WINDOWS (Studio toolbars+panels, Classic panels-only) */}
+        {(uiShell === 'studio' || (resolvedPlatform !== 'phone' && !cleanScreen)) && (
           <>
             <StudioRightDockLane
               layout={studioDockLayout}
@@ -20963,6 +21050,7 @@ function CadMasterApp() {
               activeAutoHide={activeAutoHide}
               selectedRightPanelId={selectedRightPanelId}
               rightAutoHideMode={rightAutoHideMode}
+              panelsOnly={uiShell === 'classic'}
             />
             <StudioFloatingLayer
               layout={studioDockLayout}
@@ -20974,6 +21062,7 @@ function CadMasterApp() {
               activeAutoHide={activeAutoHide}
               selectedRightPanelId={selectedRightPanelId}
               rightAutoHideMode={rightAutoHideMode}
+              panelsOnly={uiShell === 'classic'}
             />
           </>
         )}
@@ -21041,6 +21130,7 @@ function CadMasterApp() {
             onToggleDockItem={handleToggleStudioDockItem}
             onApplyPreset={handleApplyStudioPreset}
             onResetLayout={handleResetStudioDockLayout}
+            onOpenLayouts={() => setStudioLayoutsOpen(true)}
           />
 
           <StudioPaletteModal
@@ -21627,6 +21717,8 @@ function CadMasterApp() {
           showSaveToast('Deleted custom layout.', 'success');
         }}
         onResetDefault={handleResetStudioDockLayout}
+        onFitFloatingToScreen={handleFitFloatingToScreen}
+        onArrangeFloatingWindows={handleArrangeFloatingWindows}
       />
       <StudioShortcutsModal
         open={studioShortcutsOpen}
@@ -21634,6 +21726,18 @@ function CadMasterApp() {
         onShortcutsChanged={(next) => {
           customShortcutsRef.current = next;
         }}
+      />
+      <StudioToolbarContextMenu
+        state={toolbarContextMenu}
+        layout={studioDockLayout}
+        onClose={() => setToolbarContextMenu(null)}
+        onToggleToolbar={(id) => setStudioDockLayout((prev) => toggleDockItemVisibility(prev, id))}
+        onApplyPreset={handleApplyStudioToolbarPreset}
+        onDockChange={(id, dock) => setStudioDockLayout((prev) => moveDockItem(prev, id, dock))}
+        onToggleCollapse={(id) =>
+          setStudioDockLayout((prev) => updateDockItem(prev, id, { collapsed: !prev.items[id].collapsed }))
+        }
+        onToggleLock={() => setStudioDockLayout((prev) => ({ ...prev, locked: !prev.locked }))}
       />
       <StudioRecoveryModal
         open={studioRecoveryOpen}
@@ -22532,7 +22636,7 @@ const CtxItem: React.FC<{ label: string; onClick: () => void; danger?: boolean }
 }) => (
   <button
     onClick={onClick}
-    className={`w-full px-3 py-1.5 text-left hover:bg-[#2c3442] ${
+    className={`w-full px-3 py-1.5 text-left hover:bg-[#132844] ${
       danger ? 'text-[#f87171]' : 'text-[#e2e8f0]'
     }`}
   >
@@ -22562,7 +22666,7 @@ const InlinePromptModal: React.FC<{
           <button
             type="button"
             onClick={onCancel}
-            className="px-3 py-1 rounded bg-[#2c3340] hover:bg-[#384152] text-[#cbd5e1] text-[11px]"
+            className="px-3 py-1 rounded bg-[#132844] hover:bg-[#132844] text-[#cbd5e1] text-[11px]"
           >
             Cancel
           </button>
@@ -22588,7 +22692,7 @@ const InlinePromptModal: React.FC<{
             onConfirm(val);
           }
         }}
-        className="w-full bg-[#13161c] border border-[#343b48] rounded p-2 text-white font-mono-cad focus:outline-none focus:border-[#38bdf8]"
+        className="w-full bg-[#071120] border border-[#1b3456] rounded p-2 text-white font-mono-cad focus:outline-none focus:border-[#38bdf8]"
       />
     </UniversalWindow>
   );
@@ -22622,7 +22726,7 @@ const ArrayPromptModal: React.FC<{
           <button
             type="button"
             onClick={onCancel}
-            className="px-3 py-1 rounded bg-[#2c3340] hover:bg-[#384152] text-[#cbd5e1] text-[11px]"
+            className="px-3 py-1 rounded bg-[#132844] hover:bg-[#132844] text-[#cbd5e1] text-[11px]"
           >
             Cancel
           </button>
@@ -22645,7 +22749,7 @@ const ArrayPromptModal: React.FC<{
             max={50}
             value={rows}
             onChange={(e) => setRows(Math.max(1, Number(e.target.value) || 1))}
-            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white font-mono-cad"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
           />
         </label>
         <label className="space-y-1">
@@ -22656,7 +22760,7 @@ const ArrayPromptModal: React.FC<{
             max={50}
             value={cols}
             onChange={(e) => setCols(Math.max(1, Number(e.target.value) || 1))}
-            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white font-mono-cad"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
           />
         </label>
         <label className="space-y-1">
@@ -22665,7 +22769,7 @@ const ArrayPromptModal: React.FC<{
             type="number"
             value={rowSpace}
             onChange={(e) => setRowSpace(Number(e.target.value) || 0)}
-            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white font-mono-cad"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
           />
         </label>
         <label className="space-y-1">
@@ -22674,7 +22778,7 @@ const ArrayPromptModal: React.FC<{
             type="number"
             value={colSpace}
             onChange={(e) => setColSpace(Number(e.target.value) || 0)}
-            className="w-full bg-[#13161c] border border-[#343b48] rounded px-2 py-1 text-white font-mono-cad"
+            className="w-full bg-[#071120] border border-[#1b3456] rounded px-2 py-1 text-white font-mono-cad"
           />
         </label>
       </div>
