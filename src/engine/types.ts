@@ -433,6 +433,7 @@ export interface MTextEntity extends BaseEntity {
   lineSpacingFactor?: number;
   backgroundMask?: boolean;
   backgroundFillColor?: string;
+  richTextRaw?: string;
   styleId: string;
 }
 
@@ -475,6 +476,7 @@ export interface BlockRefEntity extends BaseEntity {
   stretchX?: number;
   stretchY?: number;
   lookupValue?: string;
+  clipPolygon?: Point2D[];
 }
 
 export type DimensionArrowStyle =
@@ -741,6 +743,26 @@ export interface LayerStateSnapshot {
   }>;
 }
 
+export interface ComplexLinetypeElement {
+  length: number; // >0 dash, <0 gap, 0 dot
+  text?: string;
+  shapeGlyph?: string;
+  scale?: number;
+  rotation?: number; // radians
+  offsetX?: number;
+  offsetY?: number;
+  absoluteRotation?: boolean;
+}
+
+export interface PlotStylePenRule {
+  color?: string;
+  lineweight?: number; // mm
+  screening?: number; // 0..100
+  transparency?: number; // 0..90
+}
+
+export type PlotStylePenMap = Record<string, PlotStylePenRule>;
+
 export interface LinetypeDefinition {
   name: string;
   baseType: LinetypeName;
@@ -777,6 +799,7 @@ export interface ExternalReference {
   clipEnabled?: boolean;
   clipMin?: Point2D;
   clipMax?: Point2D;
+  clipPolygon?: Point2D[];
   entities: CadEntity[];
   layers?: Layer[];
   blocks?: Record<string, BlockDefinition>;
@@ -1007,6 +1030,9 @@ export interface TextStyle {
   vertical?: boolean;
   annotative?: boolean;
   paperTextHeight?: number;
+  fontName?: string;
+  bigFontName?: string;
+  isShx?: boolean;
 }
 
 export interface TitleBlockInfo {
@@ -1536,6 +1562,8 @@ export interface DrawingDocument {
   layers: Layer[];
   activeLayerId: string;
   linetypes?: Record<string, number[]>;
+  complexLinetypes?: Record<string, ComplexLinetypeElement[]>;
+  customPlotStyles?: Record<string, PlotStylePenMap>;
   linetypeDefs?: LinetypeDefinition[];
   layerStates?: LayerStateSnapshot[];
   layerHistoryStack?: LayerStateSnapshot[];
@@ -1644,6 +1672,7 @@ export interface PageSetup {
   scaleUnit?: 'mm' | 'inch';
   scaleLineweights?: boolean;
   plotStyleTable?: PlotStyleTableId;
+  plotStyleFile?: string;
   shadePlot?: ShadePlotMode;
   quality?: PlotQuality;
   dpi?: number;

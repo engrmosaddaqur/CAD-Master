@@ -1,0 +1,346 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildOcsBasis,
+  decodeDwgTransparency,
+  extractAcisWireframeEntities,
+  hasMTextRichMarkup,
+  matchPaperSizeFromMm,
+  parseComplexLinetypeElements,
+  parseCtbPlotStyleText,
+  parseMTextRichLines,
+  resolveCadFontFamily,
+  resolvePlotStylePen,
+  resolveSpatialFilterPolygon,
+  transformOcsPointToWcs,
+} from '../src/engine/dwgNativeSupport';
+import { mapDwgDatabaseToDocument } from '../src/engine/dwg';
+import type { DwgDatabase } from '@mlightcad/libredwg-web';
+
+test('SHX / BigFont font resolver maps AutoCAD SHX and Bengali BigFont names accurately', () => {
+  const simplex = resolveCadFontFamily('simplex.shx');
+  assert.equal(simplex.isShx, true);
+  assert.match(simplex.fontFamily, /JetBrains Mono/i);
+
+  const romans = resolveCadFontFamily('C:\\Fonts\\ROMANS.SHX', 'vrinda.ttf');
+  assert.equal(romans.isShx, true);
+  assert.match(romans.fontFamily, /Noto Sans Bengali/i);
+  assert.equal(romans.bigFontName, 'vrinda.ttf');
+
+  const arial = resolveCadFontFamily('arial.ttf');
+  assert.equal(arial.isShx, false);
+  assert.match(arial.fontFamily, /Arial/i);
+});
+
+test('decodeDwgTransparency decodes DXF group 440 packed alpha, raw bytes, BYLAYER, and BYBLOCK', () => {
+  assert.equal(decodeDwgTransparency(0x02000000 | 255, 3), 0); // 100% opaque
+  assert.equal(decodeDwgTransparency(0x02000000 | 127, 3), 50); // ~50% transparent
+  assert.equal(decodeDwgTransparency(0x02000000 | 0, 3), 90); // clamped max 90%
+  assert.equal(decodeDwgTransparency(40, 3), 40); // percent
+  assert.equal(decodeDwgTransparency(0x02000000 | 100, 0), 0); // BYLAYER
+  assert.equal(decodeDwgTransparency(0x02000000 | 100, 1), 0); // BYBLOCK
+});
+
+test('parseMTextRichLines preserves bold, italic, color, height, underline, and stacked fractions', () => {
+  const raw = '{\\fArial|b1|i1;\\C1;BOLT }\\L1\\H0.7x;\\S1/4;\\l"\\P\\OEND\\o %%d';
+  assert.equal(hasMTextRichMarkup(raw), true);
+  const lines = parseMTextRichLines(raw);
+  assert.equal(lines.length, 2);
+
+  assert.equal(lines[0][0].text, 'BOLT ');
+  assert.equal(lines[0][0].style.bold, true);
+  assert.equal(lines[0][0].style.italic, true);
+  assert.equal(lines[0][0].style.color, '#ff0000');
+
+  const fracTok = lines[0].find((t) => t.fraction);
+  assert.ok(fracTok?.fraction);
+  assert.equal(fracTok.fraction.num, '1');
+  assert.equal(fracTok.fraction.den, '4');
+  assert.equal(fracTok.fraction.kind, 'horizontal');
+
+  assert.equal(lines[1][0].text, 'END');
+  assert.equal(lines[1][0].style.overline, true);
+  assert.match(lines[1][1].text, /°/);
+});
+
+test('parseComplexLinetypeElements extracts embedded text and shape glyphs', () => {
+  const els = parseComplexLinetypeElements([
+    { elementLength: 12.7, elementTypeFlag: 0 },
+    { elementLength: -5.08, elementTypeFlag: 2, text: 'GAS', scale: 2.5, rotation: 0 },
+    { elementLength: -5.08, elementTypeFlag: 4, shapeNumber: 133, scale: 1.5 },
+  ]);
+  assert.equal(els.length, 3);
+  assert.equal(els[1].text, 'GAS');
+  assert.equal(els[1].scale, 2.5);
+  assert.equal(els[2].shapeGlyph, '○');
+});
+
+test('matchPaperSizeFromMm detects canonical sheet sizes and rotated orientations', () => {
+  assert.deepEqual(matchPaperSizeFromMm(210, 297, 0), { paperSize: 'A4', orientation: 'portrait' });
+  assert.deepEqual(matchPaperSizeFromMm(210, 297, 1), { paperSize: 'A4', orientation: 'landscape' });
+  assert.deepEqual(matchPaperSizeFromMm(841, 594, 0), { paperSize: 'A1', orientation: 'landscape' });
+  assert.deepEqual(matchPaperSizeFromMm(420, 297, 0), { paperSize: 'A3', orientation: 'landscape' });
+});
+
+test('parseCtbPlotStyleText parses JSON and CSV pen overrides', () => {
+  const json = parseCtbPlotStyleText(
+    JSON.stringify({ name: 'office.ctb', pens: { '1': { color: '#000000', lineweight: 0.35, screening: 80 } } })
+  );
+  assert.equal(json.name, 'office.ctb');
+  const pen = resolvePlotStylePen(json.pens, 1, '#ff0000');
+  assert.equal(pen?.color, '#000000');
+  assert.equal(pen?.lineweight, 0.35);
+
+  const csv = parseCtbPlotStyleText('7,#111111,0.50,100\n2,#444444,0.18,60', 'site.ctb');
+  assert.equal(csv.pens['2']?.lineweight, 0.18);
+});
+
+test('Arbitrary Axis Algorithm transforms tilted 3D OCS points cleanly', () => {
+  const identity = buildOcsBasis({ x: 0, y: 0, z: 1 });
+  assert.equal(identity.isIdentity, true);
+  assert.deepEqual(transformOcsPointToWcs({ x: 10, y: 20 }, identity), { x: 10, y: 20 });
+
+  const inv = buildOcsBasis({ x: 0, y: 0, z: -1 });
+  assert.equal(inv.isInvertedZ, true);
+  assert.deepEqual(transformOcsPointToWcs({ x: 10, y: 20 }, inv), { x: -10, y: 20 });
+
+  const tilted = buildOcsBasis({ x: 1, y: 0, z: 0 });
+  assert.equal(tilted.isIdentity, false);
+  const pt = transformOcsPointToWcs({ x: 10, y: 5, z: 0 }, tilted);
+  assert.ok(Number.isFinite(pt.x) && Number.isFinite(pt.y));
+});
+
+test('extractAcisWireframeEntities and resolveSpatialFilterPolygon decode real bounds', () => {
+  const sat = 'point $-1 $-1 0 0 0 #\npoint $-1 $-1 100 50 0 #';
+  const acis = extractAcisWireframeEntities(sat, {
+    layerId: '0',
+    color: 'BYLAYER',
+    linetype: 'BYLAYER',
+    lineweight: -1,
+    transparency: 0,
+  });
+  assert.equal(acis.length, 1);
+  assert.equal(acis[0].type, 'polyline');
+
+  const clip = resolveSpatialFilterPolygon({
+    clipBoundaryVisible: true,
+    vertices: [{ x: 0, y: 0 }, { x: 20, y: 10 }],
+    origin: { x: 5, y: 5 },
+  });
+  assert.equal(clip?.length, 4);
+  assert.deepEqual(clip?.[0], { x: 5, y: 5 });
+  assert.deepEqual(clip?.[2], { x: 25, y: 15 });
+});
+
+test('mapDwgDatabaseToDocument preserves transparency, SHX styles, complex linetypes, gradient hatches, native tables, images, and xrefs', () => {
+  const mockDb = {
+    header: { INSUNITS: 4, ACADVER: 'AC1032' },
+    tables: {
+      APPID: { entries: [] },
+      DIMSTYLE: { entries: [] },
+      VPORT: { entries: [] },
+      LTYPE: {
+        entries: [
+          {
+            name: 'GAS_LINE',
+            standardFlag: 0,
+            description: 'Gas line',
+            numberOfLineTypes: 3,
+            totalPatternLength: 20,
+            pattern: [
+              { elementLength: 10, elementTypeFlag: 0 },
+              { elementLength: -5, elementTypeFlag: 2, text: 'GAS', scale: 2 },
+              { elementLength: -5, elementTypeFlag: 0 },
+            ],
+          },
+        ],
+      },
+      LAYER: {
+        entries: [
+          {
+            name: 'A-GLASS',
+            handle: 'L1',
+            standardFlag: 0,
+            colorIndex: 4,
+            color: 0xffffff,
+            transparency: 0x02000000 | 127,
+            lineType: 'GAS_LINE',
+            frozen: false,
+            off: false,
+            frozenInNew: false,
+            locked: false,
+            plotFlag: 1,
+            lineweight: 25,
+          },
+        ],
+      },
+      STYLE: {
+        entries: [
+          {
+            name: 'ROMANS_TITLE',
+            standardFlag: 0,
+            fixedTextHeight: 0,
+            widthFactor: 0.85,
+            obliqueAngle: 0.1,
+            textGenerationFlag: 0,
+            lastHeight: 250,
+            font: 'romans.shx',
+            bigFont: '',
+          },
+        ],
+      },
+      BLOCK_RECORD: {
+        entries: [
+          {
+            name: 'SITE_XREF',
+            flags: 4,
+            basePoint: { x: 0, y: 0, z: 0 },
+            layout: '',
+            insertionUnits: 4,
+            explodability: 1,
+            scalability: 1,
+            entities: [],
+          },
+        ],
+      },
+    },
+    objects: {
+      IMAGEDEF: [
+        { handle: 'IMGDEF1', fileName: 'C:\\Plans\\site.png', size: { x: 1000, y: 500 }, sizeOfOnePixel: { x: 1, y: 1 }, isLoaded: 1, resolutionUnits: 0 },
+      ],
+      ASSOCNETWORK: [],
+      ASSOCACTION: [],
+      ASSOCDEPENDENCY: [],
+      ASSOCARRAYACTIONBODY: [],
+      ASSOCVERTEXACTIONPARAM: [],
+      ASSOCEDGEACTIONPARAM: [],
+      DICTIONARY: [],
+      GROUP: [],
+      LAYER_FILTER: [],
+      LAYER_INDEX: [],
+      LAYOUT: [],
+      MLEADERSTYLE: [],
+      SPATIAL_FILTER: [],
+      XRECORD: [],
+    },
+    classes: [],
+    entities: [
+      {
+        type: 'MTEXT',
+        handle: 'E1',
+        ownerBlockRecordSoftId: '',
+        layer: 'A-GLASS',
+        transparencyType: 3,
+        transparency: 0x02000000 | 127,
+        insertionPoint: { x: 0, y: 0, z: 0 },
+        textHeight: 200,
+        rectWidth: 1000,
+        text: '{\\C1;NOTE }\\S1/2;',
+        styleName: 'ROMANS_TITLE',
+        attachmentPoint: 1,
+        rotation: 0,
+        direction: { x: 1, y: 0, z: 0 },
+      },
+      {
+        type: 'HATCH',
+        handle: 'E2',
+        ownerBlockRecordSoftId: '',
+        layer: 'A-GLASS',
+        transparencyType: 0,
+        patternName: 'SOLID',
+        solidFill: 1,
+        gradientFlag: 1,
+        gradientName: 'SPHERICAL',
+        gradientColorFlag: 0,
+        gradientRotation: 0,
+        gradientColors: [
+          { reservedData: 0, rgb: 0x1e40af },
+          { reservedData: 0, rgb: 0x38bdf8 },
+        ],
+        hatchStyle: 0,
+        boundaryPaths: [
+          {
+            boundaryPathTypeFlag: 2,
+            hasBulge: false,
+            isClosed: true,
+            numberOfVertices: 4,
+            vertices: [
+              { x: 0, y: 0, bulge: 0 },
+              { x: 100, y: 0, bulge: 0 },
+              { x: 100, y: 100, bulge: 0 },
+              { x: 0, y: 100, bulge: 0 },
+            ],
+          },
+        ],
+      },
+      {
+        type: 'ACAD_TABLE',
+        handle: 'E3',
+        ownerBlockRecordSoftId: '',
+        layer: '0',
+        transparencyType: 0,
+        startPoint: { x: 200, y: 200, z: 0 },
+        directionVector: { x: 1, y: 0, z: 0 },
+        rowCount: 2,
+        columnCount: 2,
+        rowHeightArr: [100, 80],
+        columnWidthArr: [300, 200],
+        cells: [
+          { text: 'ITEM', attachmentPoint: 5, textHeight: 30 },
+          { text: 'QTY', attachmentPoint: 5, textHeight: 30 },
+          { text: 'DOOR', attachmentPoint: 4, textHeight: 25 },
+          { text: '4', attachmentPoint: 6, textHeight: 25 },
+        ],
+      },
+      {
+        type: 'IMAGE',
+        handle: 'E4',
+        ownerBlockRecordSoftId: '',
+        layer: '0',
+        transparencyType: 0,
+        position: { x: 0, y: 0, z: 0 },
+        uPixel: { x: 1, y: 0, z: 0 },
+        vPixel: { x: 0, y: 1, z: 0 },
+        imageSize: { x: 1000, y: 500 },
+        imageDefHandle: 'IMGDEF1',
+        fade: 15,
+      },
+    ],
+  } as unknown as DwgDatabase;
+
+  const report = mapDwgDatabaseToDocument(mockDb, 'native-test.dwg', 'R2018');
+  const doc = report.document;
+  assert.ok(doc);
+
+  assert.equal(doc.complexLinetypes?.GAS_LINE?.[1]?.text, 'GAS');
+  const glassLayer = doc.layers.find((l) => l.name === 'A-GLASS');
+  assert.equal(glassLayer?.transparency, 50);
+
+  const romanStyle = doc.textStyles.find((ts) => ts.name === 'ROMANS_TITLE');
+  assert.ok(romanStyle);
+  assert.equal(romanStyle.isShx, true);
+
+  const mtxt = doc.entities.find((e) => e.type === 'mtext');
+  assert.ok(mtxt && mtxt.type === 'mtext');
+  assert.equal(mtxt.transparency, 50);
+  assert.equal(mtxt.richTextRaw, '{\\C1;NOTE }\\S1/2;');
+  assert.equal(mtxt.styleId, romanStyle.id);
+
+  const hatch = doc.entities.find((e) => e.type === 'hatch');
+  assert.ok(hatch && hatch.type === 'hatch');
+  assert.equal(hatch.pattern, 'GRADIENT');
+  assert.equal(hatch.gradientType, 'spherical');
+  assert.equal(hatch.gradientColor1, '#1e40af');
+  assert.equal(hatch.gradientColor2, '#38bdf8');
+
+  const tbl = doc.entities.find((e) => e.type === 'table');
+  assert.ok(tbl && tbl.type === 'table');
+  assert.equal(tbl.rows, 2);
+  assert.equal(tbl.cols, 2);
+  assert.equal(tbl.cells[0][0], 'ITEM');
+  assert.equal(tbl.cellAlignments?.['0:0'], 'center');
+  assert.equal(tbl.cellAlignments?.['1:1'], 'right');
+
+  assert.ok(doc.xrefs?.some((x) => x.refKind === 'image' && x.name === 'site.png'));
+  assert.ok(doc.xrefs?.some((x) => x.refKind === 'dwg' && x.name === 'SITE_XREF'));
+});

@@ -20,19 +20,36 @@ import { mapDxfDimblkToArrowStyle } from './arrowheads';
 import { PAPER_DIMENSIONS_MM } from './pdfPrint';
 import { createBlankMetricDocument } from './templates';
 import { aunitsToFormat, lunitsToFormat } from './units';
+import {
+  buildOcsBasis,
+  decodeDwgTransparency,
+  extractAcisWireframeEntities,
+  hasMTextRichMarkup,
+  matchPaperSizeFromMm,
+  parseComplexLinetypeElements,
+  resolveCadFontFamily,
+  resolveSpatialFilterPolygon,
+  transformOcsPointToWcs,
+} from './dwgNativeSupport';
 import type {
   BlockDefinition,
   CadEntity,
+  ComplexLinetypeElement,
   DimensionArrowStyle,
   DimensionStyle,
   DrawingDocument,
+  ExternalReference,
   HatchDefinitionLine,
   HatchEntity,
+  HatchGradientType,
   Layer,
   LayoutTab,
   LinetypeName,
   PaperViewport,
   Point2D,
+  TableEntity,
+  TableMergedRange,
+  TextStyle,
 } from './types';
 
 let libreDwgPromise: Promise<LibreDwgEx> | null = null;
@@ -314,10 +331,15 @@ interface DwgMappingContext {
   defaultTextHeight: number;
   styleHeights: Map<string, number>;
   styleWidthFactors: Map<string, number>;
+  styleIdsByName: Map<string, string>;
   populatedBlockNames: Set<string>;
   linetypePatterns: Record<string, number[]>;
   dimStylesByName: Map<string, DimensionStyle>;
   defaultDimStyleId: string;
+  imageDefsByHandle: Map<string, { fileName: string; width: number; height: number }>;
+  xrefsCollected: ExternalReference[];
+  spatialFilterByOwner: Map<string, Point2D[]>;
+  mleaderStylesByHandle: Map<string, { arrowSize?: number; doglegLength?: number; leaderLineType?: number; textHeight?: number }>;
   insideBlockDefinition?: boolean;
   insideDimensionBlock?: boolean;
 }
@@ -574,7 +596,10 @@ function mapSingleDwgEntity(
         ? normalizeLinetype(ltClean, ltPattern)
         : 'BYLAYER';
   const rawLtScale = Number(e.lineTypeScale ?? e.linetypeScale);
-  const flipOcsX = isInvertedZExtrusion(e.extrusionDirection);
+  const ocs = buildOcsBasis(e.extrusionDirection);
+  const flipOcsX = ocs.isInvertedZ;
+  const toWcs = (pt: { x?: number; y?: number; z?: number }) => transformOcsPointToWcs(pt, ocs, Number(e.elevation) || 0);
+  const transparency = decodeDwgTransparency(e.transparency, e.transparencyType);
 
   const base = {
     layerId: layer.id,
@@ -583,7 +608,7 @@ function mapSingleDwgEntity(
     ...(ltClean && ltUpper !== 'BYLAYER' && ltUpper !== 'BYBLOCK' ? { rawLinetype: ltClean } : {}),
     ...(Number.isFinite(rawLtScale) && rawLtScale > 0 && rawLtScale !== 1 ? { linetypeScale: rawLtScale } : {}),
     lineweight: mapDwgLineweight(e.lineweight ?? e.lineWeight),
-    transparency: 0,
+    transparency,
   };
 
   switch (ent.type) {
@@ -602,13 +627,13 @@ function mapSingleDwgEntity(
 
     case 'CIRCLE': {
       if (!e.center) return [];
-      const cx = (Number(e.center.x) || 0) * (flipOcsX ? -1 : 1);
+      const wc = toWcs(e.center);
       return [
         {
           ...base,
           id: createId('circle'),
           type: 'circle',
-          center: { x: cx, y: Number(e.center.y) || 0 },
+          center: wc,
           radius: Math.max(0.01, Number(e.radius) || 10),
         },
       ];
@@ -618,16 +643,17 @@ function mapSingleDwgEntity(
       if (!e.center) return [];
       const sa = Number(e.startAngle) || 0;
       const ea = Number(e.endAngle) || Math.PI / 2;
-      const cx = (Number(e.center.x) || 0) * (flipOcsX ? -1 : 1);
+      const wc = toWcs(e.center);
+      const axisAngle = !ocs.isIdentity && !ocs.isInvertedZ ? Math.atan2(ocs.ax[1], ocs.ax[0]) : 0;
       return [
         {
           ...base,
           id: createId('arc'),
           type: 'arc',
-          center: { x: cx, y: Number(e.center.y) || 0 },
+          center: wc,
           radius: Math.max(0.01, Number(e.radius) || 10),
-          startAngle: flipOcsX ? Math.PI - ea : sa,
-          endAngle: flipOcsX ? Math.PI - sa : ea,
+          startAngle: flipOcsX ? Math.PI - ea : sa + axisAngle,
+          endAngle: flipOcsX ? Math.PI - sa : ea + axisAngle,
         },
       ];
     }
@@ -672,7 +698,7 @@ function mapSingleDwgEntity(
       const closed = Boolean(e.closed) || (flag & 1) !== 0 || (flag & 0x200) !== 0;
       let pts = tessellateBulgePolyline(verts, closed);
       if (pts.length < 2) return [];
-      if (flipOcsX) pts = pts.map((pt) => ({ x: -pt.x, y: pt.y }));
+      if (!ocs.isIdentity) pts = pts.map((pt) => toWcs(pt));
       return [
         {
           ...base,
@@ -836,12 +862,13 @@ function mapSingleDwgEntity(
             : undefined;
       const verticalAlign: 'top' | 'middle' | 'bottom' =
         valign === 3 ? 'top' : valign === 2 || (halign === 4 && valign === 0) ? 'middle' : 'bottom';
+      const mappedStyleId = ctx.styleIdsByName.get(styleKey) || 'txt_standard';
       return [
         {
           ...base,
           id: createId('txt'),
           type: 'text',
-          position: { x: (Number(p.x) || 0) * (flipOcsX ? -1 : 1), y: Number(p.y) || 0 },
+          position: toWcs(p),
           height: Math.max(0.01, textHeight),
           text: txt,
           rotation: radToDeg(flipOcsX ? Math.PI - rotationRad : rotationRad),
@@ -853,7 +880,10 @@ function mapSingleDwgEntity(
                 : 'left',
           verticalAlign,
           ...(wf ? { widthFactor: wf } : {}),
-          styleId: 'txt_standard',
+          ...(Number.isFinite(Number(tObj.obliqueAngle ?? e.obliqueAngle)) && Math.abs(Number(tObj.obliqueAngle ?? e.obliqueAngle)) > 0.004
+            ? { obliqueAngle: radToDeg(Number(tObj.obliqueAngle ?? e.obliqueAngle)) }
+            : {}),
+          styleId: mappedStyleId,
         },
       ];
     }
@@ -894,22 +924,28 @@ function mapSingleDwgEntity(
         bgFill === 1 && typeof e.backgroundFillColor === 'number'
           ? rgb24ToHex(e.backgroundFillColor)
           : null;
+      const rawMText = String(e.text ?? '');
+      const hasMarkup = hasMTextRichMarkup(rawMText);
+      const mappedMStyleId = ctx.styleIdsByName.get(styleKey) || 'txt_standard';
+      const lsRaw = Number(e.lineSpacing);
       return [
         {
           ...base,
           id: createId('mtxt'),
           type: 'mtext',
-          position: { x: (Number(p.x) || 0) * (flipOcsX ? -1 : 1), y: Number(p.y) || 0 },
+          position: toWcs(p),
           height: Math.max(0.01, textHeight),
           width: Number.isFinite(rectW) && rectW > 0 ? rectW : 0,
           text: txt,
+          ...(hasMarkup ? { richTextRaw: rawMText } : {}),
+          ...(Number.isFinite(lsRaw) && lsRaw > 0.25 && lsRaw <= 4 ? { lineSpacingFactor: lsRaw } : {}),
           rotation: flipOcsX ? 180 - rot : rot,
           align,
           verticalAlign,
           ...(styleWf && Math.abs(styleWf - 1) > 0.02 ? { widthFactor: styleWf } : {}),
           ...(backgroundMask ? { backgroundMask: true } : {}),
           ...(bgColorHex ? { backgroundFillColor: bgColorHex } : {}),
-          styleId: 'txt_standard',
+          styleId: mappedMStyleId,
         },
       ];
     }
@@ -962,6 +998,10 @@ function mapSingleDwgEntity(
       const rotRad = Number(e.rotation) || 0;
       const rotDeg = radToDeg(rotRad);
       const out: CadEntity[] = [];
+      const clipPoly =
+        ctx.spatialFilterByOwner.get(String(e.ownerDictionaryHardId || '')) ||
+        ctx.spatialFilterByOwner.get(String(e.ownerDictionarySoftId || '')) ||
+        ctx.spatialFilterByOwner.get(String(e.handle || ''));
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const lx = c * colSpace;
@@ -977,6 +1017,7 @@ function mapSingleDwgEntity(
             scaleX: Number(e.xScale) || 1,
             scaleY: Number(e.yScale) || 1,
             rotation: rotDeg,
+            ...(clipPoly ? { clipPolygon: clipPoly } : {}),
           });
         }
       }
@@ -1223,18 +1264,59 @@ function mapSingleDwgEntity(
       const rawScale = Number(e.patternScale);
       const resolvedScale = Number.isFinite(rawScale) && rawScale > 0 ? Math.max(0.05, rawScale) : 100;
 
+      // Support native AutoCAD Gradient Hatch fills (gradientFlag === 1)
+      const isGradient = Number(e.gradientFlag) === 1;
+      const rawGradName = String(e.gradientName || '').trim().toUpperCase();
+      const gradType: HatchGradientType =
+        rawGradName.includes('SPHER')
+          ? 'spherical'
+          : rawGradName.includes('CYLINDER')
+            ? 'cylindrical'
+            : rawGradName.includes('HEMI')
+              ? 'hemispherical'
+              : rawGradName.includes('CURVED')
+                ? 'curved'
+                : 'linear';
+      const gradColorsArr = Array.isArray(e.gradientColors) ? e.gradientColors : [];
+      const resolveGradColor = (gc: { rgb?: number; colorIndex?: number } | undefined, fallback: string): string => {
+        if (!gc) return fallback;
+        if (typeof gc.rgb === 'number' && Number.isFinite(gc.rgb) && gc.rgb > 0) {
+          return rgb24ToHex(gc.rgb) || fallback;
+        }
+        if (typeof gc.colorIndex === 'number' && gc.colorIndex > 0 && gc.colorIndex < 256) {
+          return aciToHex(gc.colorIndex);
+        }
+        return fallback;
+      };
+      const gColor1 = isGradient ? resolveGradColor(gradColorsArr[0], '#2563eb') : undefined;
+      const gColor2 = isGradient ? resolveGradColor(gradColorsArr[1], '#0ea5e9') : undefined;
+      const gradAngleDeg = Number.isFinite(Number(e.gradientRotation))
+        ? radToDeg(Number(e.gradientRotation))
+        : resolvedAngle;
+
       return groups.map<HatchEntity>((grp) => ({
         ...base,
         id: createId('hatch'),
         type: 'hatch',
         boundary: grp.boundary,
         ...(grp.holes.length > 0 ? { holes: grp.holes } : {}),
-        pattern,
+        pattern: isGradient ? 'GRADIENT' : pattern,
         ...(rawPatName ? { patternNameRaw: rawPatName } : {}),
         scale: resolvedScale,
         angle: resolvedAngle,
         ...(defLines.length > 0 ? { definitionLines: defLines } : {}),
         ...(Number.isFinite(Number(e.hatchStyle)) ? { hatchStyle: Number(e.hatchStyle) } : {}),
+        ...(isGradient
+          ? {
+              gradientType: gradType,
+              gradientColor1: gColor1,
+              gradientColor2: gColor2,
+              gradientAngle: gradAngleDeg,
+              gradientCentered: true,
+              gradientOneColor: Number(e.gradientColorFlag) === 1,
+              ...(Number.isFinite(Number(e.colorTint)) ? { gradientTint: Math.round(Number(e.colorTint) * 100) } : {}),
+            }
+          : {}),
       }));
     }
 
@@ -1297,23 +1379,38 @@ function mapSingleDwgEntity(
       if (Array.isArray(e.leaderLines)) {
         leaderLineObjs.push(...e.leaderLines);
       }
+      const mlStyle = ctx.mleaderStylesByHandle.get(String(e.styleId || e.mleaderStyle || ''));
+      const rawArrowSz = Number(e.arrowSize ?? mlStyle?.arrowSize);
+      const rawDogleg = Number(e.doglegLength ?? e.leaderSections?.[0]?.doglegLength ?? mlStyle?.doglegLength);
+      const hasDogleg = Boolean(e.enableDogleg ?? (Number.isFinite(rawDogleg) && rawDogleg > 0));
+      const isSplineLeader = Number(e.leaderLineType ?? mlStyle?.leaderLineType) === 2;
+      const branches: Point2D[][] = [];
       for (const ln of leaderLineObjs) {
         const rawPts = Array.isArray(ln?.points) ? ln.points : Array.isArray(ln?.vertices) ? ln.vertices : [];
         const pts: Point2D[] = rawPts.map((p: { x?: number; y?: number }) => ({
           x: Number(p.x) || 0,
           y: Number(p.y) || 0,
         }));
-        if (pts.length >= 2) {
-          out.push({
-            ...base,
-            id: createId('mlead'),
-            type: 'leader',
-            points: pts,
-            text: out.length === 0 ? txt : '',
-            textHeight: th,
-            isMulti: true,
-          });
-        }
+        if (pts.length >= 2) branches.push(pts);
+      }
+      if (branches.length > 0) {
+        out.push({
+          ...base,
+          id: createId('mlead'),
+          type: 'leader',
+          points: branches[0],
+          ...(branches.length > 1 ? { branches: branches.slice(1) } : {}),
+          text: txt,
+          textHeight: th,
+          isMulti: true,
+          leaderType: isSplineLeader ? 'spline' : 'straight',
+          hasArrowhead: e.enableLanding !== false,
+          ...(Number.isFinite(rawArrowSz) && rawArrowSz > 0 ? { arrowSize: rawArrowSz } : {}),
+          ...(hasDogleg ? { hasDogleg: true, doglegLength: Math.max(0.01, rawDogleg || th) } : {}),
+          ...(Number.isFinite(Number(e.textWidth)) && Number(e.textWidth) > 0 ? { textWidth: Number(e.textWidth) } : {}),
+          ...(Number.isFinite(Number(e.textRotation)) ? { textRotation: radToDeg(Number(e.textRotation)) } : {}),
+          ...(e.hasBlock ? { contentType: 'block' as const } : {}),
+        });
       }
       const anchor = e.textAnchor || e.content?.mtext?.location;
       if (out.length === 0 && txt && anchor) {
@@ -1406,71 +1503,52 @@ function mapSingleDwgEntity(
       const tdx = Number.isFinite(Number(dir.x)) ? Number(dir.x) : 1;
       const tdy = Number.isFinite(Number(dir.y)) ? Number(dir.y) : 0;
       const ang = tdx === 0 && tdy === 0 ? 0 : Math.atan2(tdy, tdx);
-      const cos = Math.cos(ang);
-      const sin = Math.sin(ang);
-      const toWorld = (lx: number, ly: number): Point2D => ({
-        x: ox + lx * cos - ly * sin,
-        y: oy + lx * sin + ly * cos,
-      });
+      const cellGrid: string[][] = [];
+      const cellAlignments: Record<string, 'left' | 'center' | 'right'> = {};
+      const mergedRanges: TableMergedRange[] = [];
+      let avgTextH = ctx.defaultTextHeight;
+      let textHSamples = 0;
 
-      const out: CadEntity[] = [];
-      const totalW = colWidths.slice(0, cols).reduce((s, w) => s + w, 0);
-      const totalH = rowHeights.slice(0, rows).reduce((s, h) => s + h, 0);
-
-      let yAcc = 0;
-      for (let r = 0; r <= rows; r++) {
-        out.push({
-          ...base,
-          id: createId('tbl_h'),
-          type: 'line',
-          p1: toWorld(0, -yAcc),
-          p2: toWorld(totalW, -yAcc),
-        });
-        if (r < rows) yAcc += rowHeights[r] ?? 100;
-      }
-
-      let xAcc = 0;
-      for (let c = 0; c <= cols; c++) {
-        out.push({
-          ...base,
-          id: createId('tbl_v'),
-          type: 'line',
-          p1: toWorld(xAcc, 0),
-          p2: toWorld(xAcc, -totalH),
-        });
-        if (c < cols) xAcc += colWidths[c] ?? 300;
-      }
-
-      if (Array.isArray(e.cells)) {
+      if (Array.isArray(e.cells) && e.cells.length > 0) {
         let cellIdx = 0;
-        let cy = 0;
         for (let r = 0; r < rows; r++) {
-          const rh = rowHeights[r] ?? 100;
-          let cx = 0;
+          const rowArr: string[] = [];
           for (let c = 0; c < cols; c++) {
-            const cw = colWidths[c] ?? 300;
             const cell = e.cells[cellIdx++];
             const textStr = cell?.text ? cleanAutoCadText(String(cell.text)) : '';
-            if (textStr) {
-              const th = Math.max(1, Number(cell.textHeight) || rh * 0.45);
-              out.push({
-                ...base,
-                id: createId('tbl_t'),
-                type: 'text',
-                position: toWorld(cx + cw * 0.1, -(cy + rh * 0.65)),
-                height: th,
-                text: textStr,
-                rotation: radToDeg(ang),
-                align: 'left',
-                styleId: 'txt_standard',
-              });
+            rowArr.push(textStr);
+            const att = Number(cell?.attachmentPoint || 1);
+            if (att === 2 || att === 5 || att === 8) cellAlignments[`${r}:${c}`] = 'center';
+            else if (att === 3 || att === 6 || att === 9) cellAlignments[`${r}:${c}`] = 'right';
+            const th = Number(cell?.textHeight);
+            if (Number.isFinite(th) && th > 0) {
+              avgTextH = textHSamples === 0 ? th : (avgTextH * textHSamples + th) / (textHSamples + 1);
+              textHSamples++;
             }
-            cx += cw;
           }
-          cy += rh;
+          cellGrid.push(rowArr);
         }
+      } else {
+        for (let r = 0; r < rows; r++) cellGrid.push(Array.from({ length: cols }, () => ''));
       }
-      return out;
+
+      const tblEnt: TableEntity = {
+        ...base,
+        id: createId('tbl'),
+        type: 'table',
+        position: { x: ox, y: oy },
+        rows,
+        cols,
+        rowHeights: rowHeights.slice(0, rows),
+        colWidths: colWidths.slice(0, cols),
+        cells: cellGrid,
+        textHeight: Math.max(0.05, avgTextH),
+        rotation: radToDeg(ang),
+        headerRow: rows >= 2,
+        ...(Object.keys(cellAlignments).length > 0 ? { cellAlignments } : {}),
+        ...(mergedRanges.length > 0 ? { mergedRanges } : {}),
+      };
+      return [tblEnt];
     }
 
     case 'WIPEOUT': {
@@ -1531,6 +1609,39 @@ function mapSingleDwgEntity(
       const p2 = { x: p1.x + (Number(u.x) || 0) * w, y: p1.y + (Number(u.y) || 0) * w };
       const p3 = { x: p2.x + (Number(v.x) || 0) * h, y: p2.y + (Number(v.y) || 0) * h };
       const p4 = { x: p1.x + (Number(v.x) || 0) * h, y: p1.y + (Number(v.y) || 0) * h };
+      const imgDef = ctx.imageDefsByHandle.get(String(e.imageDefHandle || ''));
+      const ux = Number(u.x) || 0;
+      const uy = Number(u.y) || 0;
+      const worldW = Math.hypot(ux, uy) * w;
+      const worldH = Math.hypot(Number(v.x) || 0, Number(v.y) || 0) * h;
+      const imgRotDeg = radToDeg(Math.atan2(uy, ux));
+      if (imgDef) {
+        const refName = imgDef.fileName.replace(/\\/g, '/').split('/').pop() || imgDef.fileName;
+        const clipPts = Array.isArray(e.clippingBoundaryPath) && e.clippingBoundaryPath.length >= 3
+          ? e.clippingBoundaryPath.map((cp: { x?: number; y?: number }) => ({
+              x: p1.x + (Number(cp.x) || 0) * ux + (h - (Number(cp.y) || 0)) * (Number(v.x) || 0),
+              y: p1.y + (Number(cp.x) || 0) * uy + (h - (Number(cp.y) || 0)) * (Number(v.y) || 0),
+            }))
+          : undefined;
+        ctx.xrefsCollected.push({
+          id: createId('imgref'),
+          name: refName,
+          fileName: imgDef.fileName,
+          type: 'attach',
+          refKind: 'image',
+          status: 'not_found',
+          position: p1,
+          scaleX: Math.max(0.01, worldW / Math.max(1, imgDef.width || w)),
+          scaleY: Math.max(0.01, worldH / Math.max(1, imgDef.height || h)),
+          rotation: imgRotDeg,
+          fade: Math.max(0, Math.min(90, Number(e.fade) || 0)),
+          imageWidth: imgDef.width || w,
+          imageHeight: imgDef.height || h,
+          ...(clipPts ? { clipEnabled: true, clipPolygon: clipPts } : {}),
+          entities: [],
+          attachedAt: new Date().toISOString(),
+        });
+      }
       return [
         {
           ...base,
@@ -1539,6 +1650,22 @@ function mapSingleDwgEntity(
           points: [p1, p2, p3, p4],
           closed: true,
         },
+        ...(imgDef
+          ? [
+              {
+                ...base,
+                id: createId('imglbl'),
+                type: 'text' as const,
+                position: { x: (p1.x + p3.x) / 2, y: (p1.y + p3.y) / 2 },
+                text: `[IMAGE: ${imgDef.fileName.replace(/\\/g, '/').split('/').pop()}]`,
+                height: Math.max(0.2, Math.min(worldH * 0.08, ctx.defaultTextHeight * 1.2)),
+                rotation: imgRotDeg,
+                align: 'center' as const,
+                verticalAlign: 'middle' as const,
+                styleId: 'txt_standard',
+              },
+            ]
+          : []),
       ];
     }
 
@@ -1629,6 +1756,76 @@ function mapSingleDwgEntity(
       return out;
     }
 
+    case '3DSOLID':
+    case 'REGION':
+    case 'BODY':
+    case 'SURFACE': {
+      const wireframe = extractAcisWireframeEntities(typeof e.data === 'string' ? e.data : undefined, base);
+      if (wireframe.length > 0) return wireframe;
+      skippedTypes[ent.type] = (skippedTypes[ent.type] || 0) + 1;
+      return [];
+    }
+
+    case 'SHAPE': {
+      const p = e.insertionPoint;
+      if (!p) return [];
+      const sz = Math.max(0.1, Number(e.size) || ctx.defaultTextHeight);
+      return [
+        {
+          ...base,
+          id: createId('shape'),
+          type: 'text',
+          position: toWcs(p),
+          text: `#${e.shapeNumber ?? 0}`,
+          height: sz,
+          rotation: radToDeg(Number(e.rotation) || 0),
+          align: 'center',
+          verticalAlign: 'middle',
+          styleId: ctx.styleIdsByName.get(String(e.styleName || '').toUpperCase()) || 'txt_standard',
+        },
+      ];
+    }
+
+    case 'OLE2FRAME':
+    case 'OLEFRAME': {
+      const p1 = e.upperLeftCorner;
+      const p2 = e.lowerRightCorner;
+      if (!p1 || !p2) {
+        skippedTypes[ent.type] = (skippedTypes[ent.type] || 0) + 1;
+        return [];
+      }
+      const x1 = Number(p1.x) || 0;
+      const y1 = Number(p1.y) || 0;
+      const x2 = Number(p2.x) || 0;
+      const y2 = Number(p2.y) || 0;
+      return [
+        {
+          ...base,
+          id: createId('ole'),
+          type: 'polyline',
+          points: [
+            { x: x1, y: y1 },
+            { x: x2, y: y1 },
+            { x: x2, y: y2 },
+            { x: x1, y: y2 },
+          ],
+          closed: true,
+        },
+        {
+          ...base,
+          id: createId('olelbl'),
+          type: 'text',
+          position: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 },
+          text: '[OLE OBJECT]',
+          height: Math.max(0.2, Math.min(Math.abs(y2 - y1) * 0.12, ctx.defaultTextHeight)),
+          rotation: 0,
+          align: 'center',
+          verticalAlign: 'middle',
+          styleId: 'txt_standard',
+        },
+      ];
+    }
+
     case 'ACAD_PROXY_ENTITY': {
       const dxfName = e.originalDxfName ? `:${String(e.originalDxfName)}` : '';
       const key = `ACAD_PROXY_ENTITY${dxfName}`;
@@ -1708,36 +1905,52 @@ export function mapDwgDatabaseToDocument(
     return created;
   };
 
-  // Extract LTYPE dash definitions before mapping layers & entities
+  // Extract LTYPE dash + complex text/shape definitions before mapping layers & entities
   const linetypePatterns: Record<string, number[]> = {};
+  const complexLinetypes: Record<string, ComplexLinetypeElement[]> = {};
   for (const ltEntry of db.tables?.LTYPE?.entries || []) {
     if (!ltEntry?.name) continue;
     const rawPattern = Array.isArray(ltEntry.pattern) ? ltEntry.pattern : [];
+    const key = ltEntry.name.trim().toUpperCase();
     const lens = rawPattern
       .map((el) => Number(el?.elementLength))
       .filter((val) => Number.isFinite(val));
     if (lens.length > 0) {
-      linetypePatterns[ltEntry.name.trim().toUpperCase()] = lens;
+      linetypePatterns[key] = lens;
+    }
+    const hasComplex = rawPattern.some((el) => ((Number(el?.elementTypeFlag) || 0) & 6) !== 0);
+    if (hasComplex) {
+      const complex = parseComplexLinetypeElements(rawPattern);
+      if (complex.length > 0) complexLinetypes[key] = complex;
     }
   }
   if (Object.keys(linetypePatterns).length > 0) {
     doc.linetypes = linetypePatterns;
   }
+  if (Object.keys(complexLinetypes).length > 0) {
+    doc.complexLinetypes = complexLinetypes;
+  }
 
   let importedLayers = 0;
+  const layerIdByHandle = new Map<string, string>();
   for (const l of db.tables?.LAYER?.entries || []) {
     if (!l?.name) continue;
     const target = ensureLayer(l.name);
+    if (l.handle) layerIdByHandle.set(String(l.handle), target.id);
     const stdFlag = Number((l as { standardFlag?: number }).standardFlag || 0);
     target.color = resolveLayerColor(l);
     target.visible = !l.off && (l.colorIndex ?? 7) >= 0;
     target.frozen = Boolean(l.frozen) || (stdFlag & 1) !== 0;
     target.locked = Boolean(l.locked) || (stdFlag & 4) !== 0;
+    target.transparency = decodeDwgTransparency((l as { transparency?: number }).transparency, 3);
     const cleanLayerLt = l.lineType ? String(l.lineType).trim() : 'Continuous';
     target.rawLinetype = cleanLayerLt;
     target.linetype = normalizeLinetype(cleanLayerLt, linetypePatterns[cleanLayerLt.toUpperCase()]);
     const mappedLw = mapDwgLineweight((l as { lineweight?: number; lineWeight?: number }).lineweight ?? (l as { lineWeight?: number }).lineWeight);
     target.lineweight = mappedLw > 0 ? mappedLw : 0.25;
+    if (typeof (l as { plotFlag?: number }).plotFlag === 'number') {
+      target.plot = (l as { plotFlag?: number }).plotFlag !== 0;
+    }
     importedLayers++;
   }
 
@@ -1756,12 +1969,21 @@ export function mapDwgDatabaseToDocument(
 
   const styleHeights = new Map<string, number>();
   const styleWidthFactors = new Map<string, number>();
+  const styleIdsByName = new Map<string, string>();
   for (const st of db.tables?.STYLE?.entries || []) {
     if (!st?.name) continue;
     const key = st.name.toUpperCase();
     const fh = Number((st as { fixedTextHeight?: number }).fixedTextHeight);
     const lh = Number((st as { lastHeight?: number }).lastHeight);
     const wf = Number((st as { widthFactor?: number }).widthFactor);
+    const obliqueRad = Number((st as { obliqueAngle?: number }).obliqueAngle) || 0;
+    const genFlag = Number((st as { textGenerationFlag?: number }).textGenerationFlag) || 0;
+    const stdFlag = Number((st as { standardFlag?: number }).standardFlag) || 0;
+    const resolvedFont = resolveCadFontFamily(
+      (st as { font?: string }).font,
+      (st as { bigFont?: string }).bigFont,
+      (st as { extendedFont?: string }).extendedFont
+    );
     if (Number.isFinite(fh) && fh > 0) {
       styleHeights.set(key, fh);
     } else if (Number.isFinite(lh) && lh > 0) {
@@ -1770,6 +1992,28 @@ export function mapDwgDatabaseToDocument(
     if (Number.isFinite(wf) && wf > 0.1 && wf <= 10) {
       styleWidthFactors.set(key, wf);
     }
+    const styleId = key === 'STANDARD' ? 'txt_standard' : `txt_${st.name.replace(/[^a-z0-9_]/gi, '_')}`;
+    const tsObj: TextStyle = {
+      id: styleId,
+      name: st.name,
+      fontFamily: resolvedFont.fontFamily,
+      height: Number.isFinite(fh) && fh > 0 ? fh : 0,
+      widthFactor:
+        Number.isFinite(wf) && wf > 0.1 && wf <= 10
+          ? wf
+          : resolvedFont.defaultWidthFactor ?? 1,
+      obliqueAngle: radToDeg(obliqueRad),
+      backwards: (genFlag & 2) !== 0,
+      upsideDown: (genFlag & 4) !== 0,
+      vertical: (stdFlag & 4) !== 0,
+      fontName: resolvedFont.baseFontName,
+      ...(resolvedFont.bigFontName ? { bigFontName: resolvedFont.bigFontName } : {}),
+      isShx: resolvedFont.isShx,
+    };
+    const existingIdx = doc.textStyles.findIndex((t) => t.id === styleId);
+    if (existingIdx >= 0) doc.textStyles[existingIdx] = tsObj;
+    else doc.textStyles.push(tsObj);
+    styleIdsByName.set(key, styleId);
   }
 
   const hdrTextSize = Number((db.header as { TEXTSIZE?: number } | undefined)?.TEXTSIZE);
@@ -1865,16 +2109,53 @@ export function mapDwgDatabaseToDocument(
   const isSpaceBlockName = (name: string) =>
     /^\*(model_space|paper_space\d*)$/i.test(name.trim());
 
+  const imageDefsByHandle = new Map<string, { fileName: string; width: number; height: number }>();
+  for (const imgDef of (db.objects as { IMAGEDEF?: Array<{ handle?: string; fileName?: string; size?: { x?: number; y?: number } }> } | undefined)?.IMAGEDEF || []) {
+    if (imgDef?.handle && imgDef.fileName) {
+      imageDefsByHandle.set(String(imgDef.handle), {
+        fileName: String(imgDef.fileName),
+        width: Number(imgDef.size?.x) || 100,
+        height: Number(imgDef.size?.y) || 100,
+      });
+    }
+  }
+
+  const spatialFilterByOwner = new Map<string, Point2D[]>();
+  for (const sf of (db.objects as { SPATIAL_FILTER?: Array<{ ownerDictionaryHardId?: string; ownerDictionarySoftId?: string; ownerObjectId?: string; clipBoundaryVisible?: boolean; vertices?: Array<{ x?: number; y?: number }>; origin?: { x?: number; y?: number }; matrix?: number[] }> } | undefined)?.SPATIAL_FILTER || []) {
+    const poly = resolveSpatialFilterPolygon(sf);
+    if (!poly) continue;
+    const owner = String(sf.ownerObjectId || sf.ownerDictionaryHardId || sf.ownerDictionarySoftId || '');
+    if (owner) spatialFilterByOwner.set(owner, poly);
+  }
+
+  const mleaderStylesByHandle = new Map<string, { arrowSize?: number; doglegLength?: number; leaderLineType?: number; textHeight?: number }>();
+  for (const mls of (db.objects as { MLEADERSTYLE?: Array<{ handle?: string; arrowHeadSize?: number; doglegLength?: number; leaderType?: number; defaultMText?: { textHeight?: number } }> } | undefined)?.MLEADERSTYLE || []) {
+    if (mls?.handle) {
+      mleaderStylesByHandle.set(String(mls.handle), {
+        arrowSize: Number(mls.arrowHeadSize),
+        doglegLength: Number(mls.doglegLength),
+        leaderLineType: Number(mls.leaderType),
+        textHeight: Number(mls.defaultMText?.textHeight),
+      });
+    }
+  }
+
+  const xrefsCollected: ExternalReference[] = [];
   const blockEntries = db.tables?.BLOCK_RECORD?.entries || [];
   const populatedBlockNames = new Set<string>();
   const ctx: DwgMappingContext = {
     defaultTextHeight,
     styleHeights,
     styleWidthFactors,
+    styleIdsByName,
     populatedBlockNames,
     linetypePatterns,
     dimStylesByName,
     defaultDimStyleId: doc.dimStyles[0]?.id || 'dim_iso25',
+    imageDefsByHandle,
+    xrefsCollected,
+    spatialFilterByOwner,
+    mleaderStylesByHandle,
   };
 
   // Preserve named blocks AND anonymous blocks (*U..., *D..., *X..., *T...) except space blocks
@@ -1902,6 +2183,25 @@ export function mapDwgDatabaseToDocument(
     };
     doc.blocks[blkRec.name] = def;
     if (childEnts.length > 0) populatedBlockNames.add(blkRec.name);
+    // Register XREF block definitions (flags bit 4 = xref, bit 8 = overlay)
+    const blkFlags = Number(blkRec.flags || 0);
+    if ((blkFlags & 4) !== 0 || (blkFlags & 8) !== 0) {
+      xrefsCollected.push({
+        id: createId('xref'),
+        name: blkRec.name,
+        fileName: `${blkRec.name}.dwg`,
+        type: (blkFlags & 8) !== 0 ? 'overlay' : 'attach',
+        refKind: 'dwg',
+        status: childEnts.length > 0 ? 'loaded' : 'not_found',
+        position: { x: 0, y: 0 },
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        fade: 0,
+        entities: [],
+        attachedAt: new Date().toISOString(),
+      });
+    }
     importedBlocks++;
   }
 
@@ -1952,13 +2252,16 @@ export function mapDwgDatabaseToDocument(
     targetPoint?: { x?: number; y?: number };
     viewHeight?: number;
     viewTwistAngle?: number;
+    frozenLayerIds?: string[];
+    clippingBoundaryId?: string;
   }
 
   const mapRawViewportList = (
     rawVps: RawDwgViewport[],
     psEnts: CadEntity[],
     paperSize: LayoutTab['paperSize'],
-    orientation: LayoutTab['orientation']
+    orientation: LayoutTab['orientation'],
+    ownerRawForClips?: DwgEntity[]
   ): { mappedEntities: CadEntity[]; mappedViewports: PaperViewport[] } => {
     const validVps = rawVps.filter((vp) => {
       const idNum = Number(vp.viewportId);
@@ -2051,6 +2354,28 @@ export function mapDwgDatabaseToDocument(
           : h / modelHeightFallback;
 
       const flags = Number(vp.statusBitFlags || 0);
+      const hiddenLayerIds = Array.isArray(vp.frozenLayerIds) && vp.frozenLayerIds.length > 0
+        ? vp.frozenLayerIds
+            .map((h) => layerIdByHandle.get(String(h)))
+            .filter((id): id is string => Boolean(id))
+        : undefined;
+
+      // Resolve non-rectangular viewport clip boundary entity when present
+      let clipPolygon: Point2D[] | undefined;
+      if ((flags & 0x10000) !== 0 && vp.clippingBoundaryId && ownerRawForClips) {
+        const clipSrc = ownerRawForClips.find((ce) => String(ce.handle || '') === String(vp.clippingBoundaryId));
+        if (clipSrc) {
+          const clipMapped = mapSingleDwgEntity(clipSrc, ensureLayer, skippedTypes, ctx);
+          const clipPolyEnt = clipMapped.find((m) => m.type === 'polyline' && m.points.length >= 3);
+          if (clipPolyEnt && clipPolyEnt.type === 'polyline') {
+            clipPolygon = clipPolyEnt.points.map((pt) => ({
+              x: pt.x * fitScale + offsetX,
+              y: sheetH - (pt.y * fitScale + offsetY),
+            }));
+          }
+        }
+      }
+
       return {
         id: createId(`vp_${idx + 1}`),
         name: `Viewport ${idx + 1}`,
@@ -2062,7 +2387,9 @@ export function mapDwgDatabaseToDocument(
         modelScale: Math.max(1e-6, modelScale),
         locked: (flags & 0x4000) !== 0,
         showBorder: true,
-        twistAngle: Number(vp.viewTwistAngle) || 0,
+        twistAngle: radToDeg(Number(vp.viewTwistAngle) || 0),
+        ...(hiddenLayerIds && hiddenLayerIds.length > 0 ? { hiddenLayerIds } : {}),
+        ...(clipPolygon && clipPolygon.length >= 3 ? { clipPolygon } : {}),
       };
     });
 
@@ -2123,9 +2450,37 @@ export function mapDwgDatabaseToDocument(
             for (let k = 0; k < mapped.length; k++) psEnts.push(mapped[k]);
           }
         }
-        const paperSize: LayoutTab['paperSize'] = 'A3';
-        const orientation: LayoutTab['orientation'] = 'landscape';
-        const { mappedEntities, mappedViewports } = mapRawViewportList(rawVps, psEnts, paperSize, orientation);
+        // Detect original layout paper size & orientation from DWG plot settings / limits when present
+        const lAny = lDef as unknown as {
+          minLimit?: { x?: number; y?: number };
+          maxLimit?: { x?: number; y?: number };
+          paperWidth?: number;
+          paperHeight?: number;
+          plotRotation?: number;
+          marginLeft?: number;
+          marginTop?: number;
+          marginRight?: number;
+          marginBottom?: number;
+          currentStyleSheet?: string;
+        };
+        const rawPaperW = Number(lAny.paperWidth) || ((Number(lAny.maxLimit?.x) || 0) - (Number(lAny.minLimit?.x) || 0));
+        const rawPaperH = Number(lAny.paperHeight) || ((Number(lAny.maxLimit?.y) || 0) - (Number(lAny.minLimit?.y) || 0));
+        const matchedSheet =
+          rawPaperW >= 150 && rawPaperH >= 150 && rawPaperW <= 2000 && rawPaperH <= 2000
+            ? matchPaperSizeFromMm(rawPaperW, rawPaperH, lAny.plotRotation)
+            : { paperSize: 'A3' as LayoutTab['paperSize'], orientation: 'landscape' as LayoutTab['orientation'] };
+        const paperSize = matchedSheet.paperSize;
+        const orientation = matchedSheet.orientation;
+        const margins =
+          Number.isFinite(Number(lAny.marginLeft)) && Number(lAny.marginLeft) >= 0
+            ? {
+                left: Number(lAny.marginLeft),
+                top: Number(lAny.marginTop ?? 10),
+                right: Number(lAny.marginRight ?? 10),
+                bottom: Number(lAny.marginBottom ?? 10),
+              }
+            : { left: 20, top: 10, right: 10, bottom: 10 };
+        const { mappedEntities, mappedViewports } = mapRawViewportList(rawVps, psEnts, paperSize, orientation, ownerRaw);
         if (mappedEntities.length === 0 && mappedViewports.length === 0) continue;
         builtPaperLayouts.push({
           id: `dwg_layout_${i + 1}`,
@@ -2142,7 +2497,8 @@ export function mapDwgDatabaseToDocument(
             customScale: 1,
             colorMode: 'color',
             useLineweights: true,
-            margins: { left: 20, top: 10, right: 10, bottom: 10 },
+            margins,
+            ...(lAny.currentStyleSheet ? { plotStyleFile: String(lAny.currentStyleSheet) } : {}),
           },
           titleBlock: {
             ...(doc.layouts[1]?.titleBlock || doc.layouts[0].titleBlock),
@@ -2208,6 +2564,10 @@ export function mapDwgDatabaseToDocument(
         vp.modelScale = Math.min((vp.width * 0.85) / mw, (vp.height * 0.85) / mh);
       }
     }
+  }
+
+  if (xrefsCollected.length > 0) {
+    doc.xrefs = [...(doc.xrefs || []), ...xrefsCollected];
   }
 
   // Match grid spacing to imported drawing units/extents cleanly

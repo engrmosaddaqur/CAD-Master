@@ -16,6 +16,7 @@ import {
 import { resolveGradientStops } from './hatchPatterns';
 import { buildTagShapePolygon, computeLeaderLayout } from './leaderGeometry';
 import { buildArrowheadPrimitives } from './arrowheads';
+import { resolvePlotStylePen } from './dwgNativeSupport';
 import type {
   CadEntity,
   DimensionArrowStyle,
@@ -24,6 +25,7 @@ import type {
   Layer,
   PageSetup,
   PaperSizeName,
+  PlotStylePenMap,
   Point2D,
 } from './types';
 
@@ -153,8 +155,21 @@ function escapePdfText(s: string): string {
 
 function resolvePlotStyleColor(
   rawRgb: [number, number, number],
-  setup: PageSetup
+  setup: PageSetup,
+  hexColor?: string,
+  customPens?: PlotStylePenMap
 ): [number, number, number] {
+  if (setup.plotWithStyles !== false && customPens && hexColor) {
+    const pen = resolvePlotStylePen(customPens, undefined, hexColor);
+    if (pen) {
+      let out = pen.color ? hexToRgbNorm(pen.color) : rawRgb;
+      if (typeof pen.screening === 'number' && pen.screening >= 0 && pen.screening < 100) {
+        const s = pen.screening / 100;
+        out = [1 - (1 - out[0]) * s, 1 - (1 - out[1]) * s, 1 - (1 - out[2]) * s];
+      }
+      return out;
+    }
+  }
   const effectiveTable =
     setup.plotWithStyles === false
       ? 'none'
@@ -175,7 +190,8 @@ function resolvePlotStyleColor(
 function resolveEntityColor(
   ent: CadEntity,
   layerMap: Map<string, Layer>,
-  setup: PageSetup
+  setup: PageSetup,
+  customPens?: PlotStylePenMap
 ): [number, number, number] {
   const hex = ent.color === 'BYLAYER' ? layerMap.get(ent.layerId)?.color || '#000000' : ent.color;
   // White entities in dark Model Space plot as dark ink on white PDF paper
@@ -186,7 +202,7 @@ function resolveEntityColor(
           const [r, g, b] = hexToRgbNorm(hex);
           return [r * 0.85, g * 0.85, b * 0.85];
         })();
-  return resolvePlotStyleColor(base, setup);
+  return resolvePlotStyleColor(base, setup, hex, customPens);
 }
 
 function resolveEntityAlpha(
@@ -235,6 +251,12 @@ function buildPdfPageContent(
   for (const l of doc.layers) layerMap.set(l.id, l);
   const dimStyleMap = new Map<string, DimensionStyle>();
   for (const s of doc.dimStyles) dimStyleMap.set(s.id, s);
+  const plotStyleKey = setup.plotStyleFile || activeLayout?.pageSetup?.plotStyleFile;
+  const customPens =
+    setup.plotWithStyles !== false && plotStyleKey && doc.customPlotStyles
+      ? doc.customPlotStyles[plotStyleKey] ||
+        doc.customPlotStyles[plotStyleKey.toLowerCase()]
+      : undefined;
 
   const visibleEntities = doc.entities.filter((e) => {
     if (e.isMarkup && doc.settings.showMarkups === false) return false;
@@ -290,10 +312,21 @@ function buildPdfPageContent(
     };
 
     const renderEntity = (ent: CadEntity) => {
-      const [r, g, b] = resolveEntityColor(ent, layerMap, setup);
-      const alpha = resolveEntityAlpha(ent, layerMap, plotTrans);
+      const entityHex = ent.color === 'BYLAYER' ? layerMap.get(ent.layerId)?.color || '#000000' : ent.color;
+      const penRule = customPens ? resolvePlotStylePen(customPens, undefined, entityHex) : null;
+      const [r, g, b] = resolveEntityColor(ent, layerMap, setup, customPens);
+      const baseAlpha = resolveEntityAlpha(ent, layerMap, plotTrans);
+      const alpha =
+        plotTrans && typeof penRule?.transparency === 'number'
+          ? Math.max(0.1, Number((1 - Math.max(0, Math.min(90, penRule.transparency)) / 100).toFixed(2)))
+          : baseAlpha;
       const gsKey = ensureAlphaState(alpha);
-      const lwMm = ent.lineweight > 0 ? ent.lineweight : layerMap.get(ent.layerId)?.lineweight ?? 0.25;
+      const lwMm =
+        typeof penRule?.lineweight === 'number' && penRule.lineweight > 0
+          ? penRule.lineweight
+          : ent.lineweight > 0
+            ? ent.lineweight
+            : layerMap.get(ent.layerId)?.lineweight ?? 0.25;
       const lwPt = setup.useLineweights ? Math.max(0.35, lwMm * lwScaleFactor * MM_TO_PT * 0.9) : 0.6;
       ops.push(`/${gsKey} gs ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} RG ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg ${lwPt.toFixed(2)} w`);
 
@@ -364,12 +397,12 @@ function buildPdfPageContent(
         const [lr, lg, lb] = isMono
           ? [0, 0, 0]
           : layout.leaderColor
-            ? resolvePlotStyleColor(hexToRgbNorm(layout.leaderColor), setup)
+            ? resolvePlotStyleColor(hexToRgbNorm(layout.leaderColor), setup, layout.leaderColor, customPens)
             : [r, g, b];
         const [tr, tg, tb] = isMono
           ? [0, 0, 0]
           : layout.textColor
-            ? resolvePlotStyleColor(hexToRgbNorm(layout.textColor), setup)
+            ? resolvePlotStyleColor(hexToRgbNorm(layout.textColor), setup, layout.textColor, customPens)
             : [r, g, b];
         const pushPdfArrowhead = (
           fromWorld: Point2D,

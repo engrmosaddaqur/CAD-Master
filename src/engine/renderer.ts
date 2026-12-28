@@ -38,9 +38,11 @@ import { PAPER_DIMENSIONS_MM } from './pdfPrint';
 import { formatViewportScaleLabel } from './multiViewport';
 import type { CadCursorMode } from './commands';
 import { formatAngleValue, formatLinearValue } from './units';
+import { parseMTextRichLines } from './dwgNativeSupport';
 import type {
   BBox,
   CadEntity,
+  ComplexLinetypeElement,
   DimensionArrowStyle,
   DimensionEntity,
   DimensionStyle,
@@ -444,6 +446,70 @@ function resolveScreenLineDash(
   }
 
   return getLineDash(lt, totalScale * Math.max(0.75, Math.min(1.5, camera.zoom > 0.2 ? 1 : 0.85)));
+}
+
+function drawComplexLinetypeOverlay(
+  ctx: CanvasRenderingContext2D,
+  screenPts: Point2D[],
+  closed: boolean,
+  elements: ComplexLinetypeElement[],
+  totalScale: number,
+  zoom: number,
+  color: string
+): void {
+  const glyphs = elements.filter((el) => el.text || el.shapeGlyph);
+  if (glyphs.length === 0 || screenPts.length < 2) return;
+
+  const periodWorld = elements.reduce((sum, el) => sum + Math.max(0.01, Math.abs(el.length)), 0);
+  const periodPx = periodWorld * Math.max(0.1, totalScale) * zoom;
+  if (periodPx < 16) return;
+
+  const stepPx = Math.max(24, Math.min(220, periodPx));
+  const segCount = closed ? screenPts.length : screenPts.length - 1;
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  let distAcc = stepPx * 0.5;
+  let glyphIdx = 0;
+  let drawn = 0;
+  const maxGlyphs = 180;
+
+  for (let i = 0; i < segCount && drawn < maxGlyphs; i++) {
+    const a = screenPts[i];
+    const b = screenPts[(i + 1) % screenPts.length];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const segLen = Math.hypot(dx, dy);
+    if (segLen < stepPx * 0.35) continue;
+    const angle = Math.atan2(dy, dx);
+    let pos = distAcc;
+    while (pos < segLen && drawn < maxGlyphs) {
+      const g = glyphs[glyphIdx % glyphs.length];
+      glyphIdx++;
+      const t = pos / segLen;
+      const px = a.x + dx * t;
+      const py = a.y + dy * t;
+      const label = g.text || g.shapeGlyph || '';
+      const fontPx = Math.max(7, Math.min(16, (g.scale || 1) * Math.max(8, Math.min(12, stepPx * 0.16))));
+      const rot = g.absoluteRotation
+        ? -(g.rotation || 0)
+        : Math.abs(angle) > Math.PI / 2
+          ? angle + Math.PI
+          : angle;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(rot);
+      ctx.font = `600 ${fontPx}px "JetBrains Mono", monospace`;
+      ctx.fillText(label, 0, 0);
+      ctx.restore();
+      drawn++;
+      pos += stepPx;
+    }
+    distAcc = Math.max(stepPx * 0.25, pos - segLen);
+  }
+  ctx.restore();
 }
 
 export function resolveVisualStyleBg(doc: DrawingDocument, styleOverride?: VisualStyleId): string {
@@ -1857,6 +1923,21 @@ function drawEntity(
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
+      if (!fastLod && doc.complexLinetypes) {
+        const rawLt = (ent.linetype === 'BYLAYER' || ent.linetype === 'BYBLOCK' ? layer?.rawLinetype : ent.rawLinetype) || '';
+        const cDef = rawLt ? doc.complexLinetypes[rawLt.toUpperCase()] : undefined;
+        if (cDef && cDef.length > 0) {
+          drawComplexLinetypeOverlay(
+            ctx,
+            [a, b],
+            false,
+            cDef,
+            (doc.settings.ltscale || 1) * (ent.linetypeScale || 1),
+            camera.zoom,
+            String(ctx.strokeStyle)
+          );
+        }
+      }
       break;
     }
     case 'polyline': {
@@ -1950,6 +2031,25 @@ function drawEntity(
         ctx.restore();
       }
       ctx.stroke();
+      if (!fastLod && doc.complexLinetypes && drawPts.length >= 2) {
+        const rawLt = (ent.linetype === 'BYLAYER' || ent.linetype === 'BYBLOCK' ? layer?.rawLinetype : ent.rawLinetype) || '';
+        const cDef = rawLt ? doc.complexLinetypes[rawLt.toUpperCase()] : undefined;
+        if (cDef && cDef.length > 0) {
+          const scrPts = drawPts.map((pt) => ({
+            x: panX + pt.x * zoom,
+            y: panY - pt.y * zoom,
+          }));
+          drawComplexLinetypeOverlay(
+            ctx,
+            scrPts,
+            ent.closed,
+            cDef,
+            (doc.settings.ltscale || 1) * (ent.linetypeScale || 1),
+            zoom,
+            String(ctx.strokeStyle)
+          );
+        }
+      }
       break;
     }
     case 'table': {
@@ -2695,7 +2795,7 @@ function drawEntity(
       const rawParagraphs = ent.text.split('\n');
       const style = textStyleMap?.get(ent.styleId) || doc.textStyles.find((ts) => ts.id === ent.styleId) || doc.textStyles[0];
       const baseFont =
-        !style || style.id === 'txt_standard'
+        !style || (style.id === 'txt_standard' && !style.fontName)
           ? '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif'
           : style.fontFamily || 'sans-serif';
 
@@ -2791,6 +2891,100 @@ function drawEntity(
         ctx.fillStyle = textFill;
       }
 
+      if (ent.type === 'mtext' && ent.richTextRaw) {
+        const richLines = parseMTextRichLines(ent.richTextRaw);
+        const totalRich = richLines.length;
+        const baseFill = ctx.fillStyle;
+        const getRichY = (idx: number) =>
+          vAlign === 'middle'
+            ? (idx - (totalRich - 1) / 2) * lineStep
+            : vAlign === 'bottom'
+              ? -(totalRich - 1 - idx) * lineStep
+              : idx * lineStep;
+
+        richLines.forEach((tokens, li) => {
+          const yBase = getRichY(li);
+          const widths = tokens.map((tok) => {
+            const fPx = Math.max(1, px * tok.style.heightScale);
+            const fFam = tok.style.fontFamily || baseFont;
+            const fw = tok.style.bold ? 700 : fontWeight;
+            const fi = tok.style.italic ? 'italic ' : '';
+            ctx.font = `${fi}${fw} ${fPx}px ${fFam}`;
+            if (tok.fraction) {
+              ctx.font = `${fi}${fw} ${Math.max(1, fPx * 0.65)}px ${fFam}`;
+              return Math.max(ctx.measureText(tok.fraction.num).width, ctx.measureText(tok.fraction.den).width) + fPx * 0.25;
+            }
+            return ctx.measureText(tok.text).width;
+          });
+          const lineW = widths.reduce((a, b) => a + b, 0);
+          let curX = hAlign === 'center' ? -lineW / 2 : hAlign === 'right' ? -lineW : 0;
+
+          if (ent.backgroundMask && lineW > 0) {
+            ctx.fillStyle = ent.backgroundFillColor || resolveVisualStyleBg(doc);
+            ctx.fillRect(curX - px * 0.15, yBase - px * 0.1, lineW + px * 0.3, px * 1.15);
+            ctx.fillStyle = baseFill;
+          }
+
+          tokens.forEach((tok, ti) => {
+            const w = widths[ti];
+            const fPx = Math.max(1, px * tok.style.heightScale);
+            const fFam = tok.style.fontFamily || baseFont;
+            const fw = tok.style.bold ? 700 : fontWeight;
+            const fi = tok.style.italic ? 'italic ' : '';
+            ctx.fillStyle = tok.style.color || baseFill;
+            ctx.textAlign = 'left';
+
+            if (tok.fraction) {
+              const fracPx = Math.max(1, fPx * 0.65);
+              ctx.font = `${fi}${fw} ${fracPx}px ${fFam}`;
+              const cx = curX + w / 2;
+              const yMid = vAlign === 'top' ? yBase + fPx * 0.5 : vAlign === 'bottom' ? yBase - fPx * 0.5 : yBase;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'bottom';
+              ctx.fillText(tok.fraction.num, cx, yMid - 0.5);
+              ctx.textBaseline = 'top';
+              ctx.fillText(tok.fraction.den, cx, yMid + 0.5);
+              if (tok.fraction.kind !== 'tolerance') {
+                ctx.beginPath();
+                ctx.strokeStyle = String(ctx.fillStyle);
+                ctx.lineWidth = Math.max(0.6, fPx * 0.05);
+                ctx.moveTo(curX + 1, yMid);
+                ctx.lineTo(curX + w - 1, yMid);
+                ctx.stroke();
+              }
+              ctx.textBaseline = vAlign === 'top' ? 'top' : vAlign === 'middle' ? 'middle' : 'bottom';
+            } else {
+              ctx.font = `${fi}${fw} ${fPx}px ${fFam}`;
+              ctx.fillText(tok.text, curX, yBase);
+              if (tok.style.underline || tok.style.overline || tok.style.strikethrough) {
+                ctx.beginPath();
+                ctx.strokeStyle = String(ctx.fillStyle);
+                ctx.lineWidth = Math.max(0.6, fPx * 0.06);
+                if (tok.style.underline) {
+                  const uy = vAlign === 'top' ? yBase + fPx * 1.02 : vAlign === 'middle' ? yBase + fPx * 0.52 : yBase + 1;
+                  ctx.moveTo(curX, uy);
+                  ctx.lineTo(curX + w, uy);
+                }
+                if (tok.style.overline) {
+                  const oy = vAlign === 'top' ? yBase - 1 : vAlign === 'middle' ? yBase - fPx * 0.52 : yBase - fPx * 1.02;
+                  ctx.moveTo(curX, oy);
+                  ctx.lineTo(curX + w, oy);
+                }
+                if (tok.style.strikethrough) {
+                  const sy = vAlign === 'top' ? yBase + fPx * 0.5 : vAlign === 'middle' ? yBase : yBase - fPx * 0.5;
+                  ctx.moveTo(curX, sy);
+                  ctx.lineTo(curX + w, sy);
+                }
+                ctx.stroke();
+              }
+            }
+            curX += w;
+          });
+        });
+        ctx.restore();
+        break;
+      }
+
       wrappedLines.forEach((line, idx) => {
         ctx.fillText(line, 0, getYOff(idx));
       });
@@ -2839,6 +3033,19 @@ function drawEntity(
             }
           : ent;
       const shouldCullChildren = Boolean(viewBBox) && visibleChildren.length > 12;
+      const hasXClip = Boolean(ent.clipPolygon && ent.clipPolygon.length >= 3);
+      if (hasXClip) {
+        ctx.save();
+        ctx.beginPath();
+        const cp0 = worldToScreen(ent.clipPolygon![0], camera);
+        ctx.moveTo(cp0.x, cp0.y);
+        for (let ci = 1; ci < ent.clipPolygon!.length; ci++) {
+          const cpi = worldToScreen(ent.clipPolygon![ci], camera);
+          ctx.lineTo(cpi.x, cpi.y);
+        }
+        ctx.closePath();
+        ctx.clip();
+      }
       for (let ci = 0; ci < visibleChildren.length; ci++) {
         const child = visibleChildren[ci];
         if (child.type === 'attdef') continue;
@@ -2876,6 +3083,9 @@ function drawEntity(
           fastLod,
           textStyleMap
         );
+      }
+      if (hasXClip) {
+        ctx.restore();
       }
 
       // Render block attributes (if block defines attributes or instance overrides exist)

@@ -114,7 +114,10 @@ export class WebGL2CadLayer {
       const layer = layerMap.get(e.layerId);
       if (layer && (!layer.visible || layer.frozen)) continue;
       const stroke = e.color && e.color !== 'BYLAYER' ? e.color : layer?.color || '#ffffff';
-      const rgba = hexToRgba(stroke, lightBg);
+      const baseRgba = hexToRgba(stroke, lightBg);
+      const trans = e.transparency > 0 ? e.transparency : layer?.transparency || 0;
+      const alpha = Math.max(0.1, 1 - Math.max(0, Math.min(90, trans)) / 100);
+      const rgba: [number, number, number, number] = [baseRgba[0], baseRgba[1], baseRgba[2], alpha];
 
       if (e.type === 'line') {
         pushSeg(e.p1.x, e.p1.y, e.p2.x, e.p2.y, rgba);
@@ -165,10 +168,69 @@ export class WebGL2CadLayer {
             rgba
           );
         }
+      } else if (e.type === 'arc') {
+        let sweep = e.endAngle - e.startAngle;
+        while (sweep <= 0) sweep += Math.PI * 2;
+        const segs = Math.max(8, Math.min(48, Math.ceil((sweep / (Math.PI * 2)) * 40)));
+        for (let i = 0; i < segs; i++) {
+          const a1 = e.startAngle + (sweep * i) / segs;
+          const a2 = e.startAngle + (sweep * (i + 1)) / segs;
+          pushSeg(
+            e.center.x + Math.cos(a1) * e.radius,
+            e.center.y + Math.sin(a1) * e.radius,
+            e.center.x + Math.cos(a2) * e.radius,
+            e.center.y + Math.sin(a2) * e.radius,
+            rgba
+          );
+        }
+      } else if (e.type === 'ellipse') {
+        const sa = e.startAngle ?? 0;
+        const ea = e.endAngle ?? Math.PI * 2;
+        const cos = Math.cos(e.rotation || 0);
+        const sin = Math.sin(e.rotation || 0);
+        const segs = 36;
+        for (let i = 0; i < segs; i++) {
+          const t1 = sa + ((ea - sa) * i) / segs;
+          const t2 = sa + ((ea - sa) * (i + 1)) / segs;
+          const lx1 = Math.cos(t1) * e.rx;
+          const ly1 = Math.sin(t1) * e.ry;
+          const lx2 = Math.cos(t2) * e.rx;
+          const ly2 = Math.sin(t2) * e.ry;
+          pushSeg(
+            e.center.x + lx1 * cos - ly1 * sin,
+            e.center.y + lx1 * sin + ly1 * cos,
+            e.center.x + lx2 * cos - ly2 * sin,
+            e.center.y + lx2 * sin + ly2 * cos,
+            rgba
+          );
+        }
+      } else if (e.type === 'polygon' && e.sides >= 3) {
+        const step = (Math.PI * 2) / e.sides;
+        for (let i = 0; i < e.sides; i++) {
+          const a1 = (e.rotation || 0) + step * i;
+          const a2 = (e.rotation || 0) + step * (i + 1);
+          pushSeg(
+            e.center.x + Math.cos(a1) * e.radius,
+            e.center.y + Math.sin(a1) * e.radius,
+            e.center.x + Math.cos(a2) * e.radius,
+            e.center.y + Math.sin(a2) * e.radius,
+            rgba
+          );
+        }
+      } else if (e.type === 'spline' && e.controlPoints.length >= 2) {
+        const pts = e.controlPoints;
+        for (let i = 0; i < pts.length - 1; i++) {
+          pushSeg(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, rgba);
+        }
+        if (e.closed) {
+          pushSeg(pts[pts.length - 1].x, pts[pts.length - 1].y, pts[0].x, pts[0].y, rgba);
+        }
       }
     }
 
     const gl = this.gl;
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
     this.vertexCount = verts.length / 6;
