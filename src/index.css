@@ -3,8 +3,8 @@
 
 @layer base {
   :root {
-    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    --font-mono: 'JetBrains Mono', 'Consolas', 'Courier New', monospace;
+    --font-sans: 'Plus Jakarta Sans', 'Noto Sans Bengali', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', 'Noto Sans Symbols', 'Noto Sans Math', 'Consolas', 'Courier New', monospace;
 
     /* CAD MASTER Studio — Light Theme (Precision Daylight Blueprint) */
     --cm-bg: #eef2f7;

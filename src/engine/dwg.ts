@@ -23,6 +23,7 @@ import { aunitsToFormat, lunitsToFormat } from './units';
 import {
   buildOcsBasis,
   decodeDwgTransparency,
+  evaluateCadFieldExpression,
   extractAcisWireframeEntities,
   hasMTextRichMarkup,
   matchPaperSizeFromMm,
@@ -340,6 +341,8 @@ interface DwgMappingContext {
   xrefsCollected: ExternalReference[];
   spatialFilterByOwner: Map<string, Point2D[]>;
   mleaderStylesByHandle: Map<string, { arrowSize?: number; doglegLength?: number; leaderLineType?: number; textHeight?: number }>;
+  filename?: string;
+  units?: string;
   insideBlockDefinition?: boolean;
   insideDimensionBlock?: boolean;
 }
@@ -833,7 +836,10 @@ function mapSingleDwgEntity(
           : typeof tObj.text === 'string' && tObj.text.trim() !== ''
             ? tObj.text
             : e.defaultValue ?? e.tag ?? '';
-      const txt = cleanAutoCadText(String(rawText));
+      const txt = evaluateCadFieldExpression(cleanAutoCadText(String(rawText)), {
+        filename: ctx.filename,
+        units: ctx.units,
+      });
       if (!txt) return [];
 
       const halign = Number(tObj.halign ?? e.halign ?? 0) || 0;
@@ -890,7 +896,10 @@ function mapSingleDwgEntity(
 
     case 'MTEXT': {
       const p = e.insertionPoint || { x: 0, y: 0 };
-      const txt = cleanAutoCadText(String(e.text ?? ''));
+      const txt = evaluateCadFieldExpression(cleanAutoCadText(String(e.text ?? '')), {
+        filename: ctx.filename,
+        units: ctx.units,
+      });
       if (!txt) return [];
       const dx = Number(e.direction?.x);
       const dy = Number(e.direction?.y);
@@ -1826,10 +1835,133 @@ function mapSingleDwgEntity(
       ];
     }
 
+    case 'PDFUNDERLAY':
+    case 'DWFUNDERLAY':
+    case 'DGNUNDERLAY':
+    case 'UNDERLAY': {
+      const uKind: 'pdf' | 'dwf' | 'dgn' =
+        ent.type === 'DWFUNDERLAY' ? 'dwf' : ent.type === 'DGNUNDERLAY' ? 'dgn' : 'pdf';
+      const pos = e.insertionPoint || e.position || { x: 0, y: 0 };
+      const p1 = toWcs({ x: Number(pos.x) || 0, y: Number(pos.y) || 0 });
+      const sx = Math.max(0.01, Math.abs(Number(e.scaleX ?? e.scale?.x) || 1));
+      const sy = Math.max(0.01, Math.abs(Number(e.scaleY ?? e.scale?.y) || sx));
+      const rotRad = Number(e.rotation) || 0;
+      const rotDeg = radToDeg(rotRad);
+      const uW = (Number(e.width) || 210) * sx;
+      const uH = (Number(e.height) || 297) * sy;
+      const cosR = Math.cos(rotRad);
+      const sinR = Math.sin(rotRad);
+      const p2 = { x: p1.x + uW * cosR, y: p1.y + uW * sinR };
+      const p3 = { x: p2.x - uH * sinR, y: p2.y + uH * cosR };
+      const p4 = { x: p1.x - uH * sinR, y: p1.y + uH * cosR };
+      const rawFile = String(e.fileName || e.name || `${uKind.toUpperCase()}_Underlay.${uKind}`);
+      const shortName = rawFile.replace(/\\/g, '/').split('/').pop() || rawFile;
+      const clipPts = Array.isArray(e.clipBoundary) && e.clipBoundary.length >= 3
+        ? e.clipBoundary.map((cp: { x?: number; y?: number }) => ({
+            x: p1.x + (Number(cp.x) || 0) * sx * cosR - (Number(cp.y) || 0) * sy * sinR,
+            y: p1.y + (Number(cp.x) || 0) * sx * sinR + (Number(cp.y) || 0) * sy * cosR,
+          }))
+        : undefined;
+      ctx.xrefsCollected.push({
+        id: createId('ulref'),
+        name: shortName,
+        fileName: rawFile,
+        type: 'attach',
+        refKind: uKind,
+        status: 'not_found',
+        position: p1,
+        scaleX: sx,
+        scaleY: sy,
+        rotation: rotDeg,
+        fade: Math.max(0, Math.min(90, Number(e.fade) || 25)),
+        imageWidth: Number(e.width) || 210,
+        imageHeight: Number(e.height) || 297,
+        ...(clipPts ? { clipEnabled: true, clipPolygon: clipPts } : {}),
+        entities: [],
+        attachedAt: new Date().toISOString(),
+      });
+      return [
+        {
+          ...base,
+          id: createId('ulframe'),
+          type: 'polyline',
+          linetype: 'Dashed',
+          points: [p1, p2, p3, p4],
+          closed: true,
+        },
+        {
+          ...base,
+          id: createId('ullbl'),
+          type: 'text',
+          position: { x: (p1.x + p3.x) / 2, y: (p1.y + p3.y) / 2 },
+          text: `[${uKind.toUpperCase()}: ${shortName}]`,
+          height: Math.max(0.2, Math.min(uH * 0.06, ctx.defaultTextHeight * 1.1)),
+          rotation: rotDeg,
+          align: 'center',
+          verticalAlign: 'middle',
+          styleId: 'txt_standard',
+        },
+      ];
+    }
+
     case 'ACAD_PROXY_ENTITY': {
-      const dxfName = e.originalDxfName ? `:${String(e.originalDxfName)}` : '';
-      const key = `ACAD_PROXY_ENTITY${dxfName}`;
+      const dxfName = e.originalDxfName ? String(e.originalDxfName) : '';
+      const key = `ACAD_PROXY_ENTITY${dxfName ? `:${dxfName}` : ''}`;
       skippedTypes[key] = (skippedTypes[key] || 0) + 1;
+      const extMin = e.extents?.min || e.minPoint || e.corner1;
+      const extMax = e.extents?.max || e.maxPoint || e.corner2;
+      const ins = e.insertionPoint || e.position;
+      if (extMin && extMax) {
+        const x1 = Number(extMin.x) || 0;
+        const y1 = Number(extMin.y) || 0;
+        const x2 = Number(extMax.x) || 0;
+        const y2 = Number(extMax.y) || 0;
+        if (Math.abs(x2 - x1) > 1e-4 && Math.abs(y2 - y1) > 1e-4) {
+          return [
+            {
+              ...base,
+              id: createId('proxybox'),
+              type: 'polyline',
+              linetype: 'Dashed',
+              points: [
+                { x: x1, y: y1 },
+                { x: x2, y: y1 },
+                { x: x2, y: y2 },
+                { x: x1, y: y2 },
+              ],
+              closed: true,
+            },
+            {
+              ...base,
+              id: createId('proxylbl'),
+              type: 'text',
+              position: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 },
+              text: `[PROXY: ${dxfName || 'CUSTOM'}]`,
+              height: Math.max(0.2, Math.min(Math.abs(y2 - y1) * 0.14, ctx.defaultTextHeight)),
+              rotation: 0,
+              align: 'center',
+              verticalAlign: 'middle',
+              styleId: 'txt_standard',
+            },
+          ];
+        }
+      } else if (ins && isNonZeroPt(ins)) {
+        const pt = toWcs(ins);
+        return [
+          {
+            ...base,
+            id: createId('proxylbl'),
+            type: 'text',
+            position: pt,
+            text: `[PROXY: ${dxfName || 'CUSTOM'}]`,
+            height: ctx.defaultTextHeight,
+            rotation: 0,
+            align: 'center',
+            verticalAlign: 'middle',
+            styleId: 'txt_standard',
+          },
+        ];
+      }
       return [];
     }
 
@@ -2156,6 +2288,8 @@ export function mapDwgDatabaseToDocument(
     xrefsCollected,
     spatialFilterByOwner,
     mleaderStylesByHandle,
+    filename,
+    units: doc.settings.units,
   };
 
   // Preserve named blocks AND anonymous blocks (*U..., *D..., *X..., *T...) except space blocks

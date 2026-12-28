@@ -3,18 +3,22 @@ import assert from 'node:assert/strict';
 import {
   buildOcsBasis,
   decodeDwgTransparency,
+  evaluateCadFieldExpression,
   extractAcisWireframeEntities,
   hasMTextRichMarkup,
   matchPaperSizeFromMm,
   parseComplexLinetypeElements,
   parseCtbPlotStyleText,
   parseMTextRichLines,
+  registerCustomFontAlias,
   resolveCadFontFamily,
   resolvePlotStylePen,
   resolveSpatialFilterPolygon,
   transformOcsPointToWcs,
 } from '../src/engine/dwgNativeSupport';
 import { mapDwgDatabaseToDocument } from '../src/engine/dwg';
+import { generateVectorPdf } from '../src/engine/pdfPrint';
+import { createBlankMetricDocument } from '../src/engine/templates';
 import type { DwgDatabase } from '@mlightcad/libredwg-web';
 
 test('SHX / BigFont font resolver maps AutoCAD SHX and Bengali BigFont names accurately', () => {
@@ -343,4 +347,178 @@ test('mapDwgDatabaseToDocument preserves transparency, SHX styles, complex linet
 
   assert.ok(doc.xrefs?.some((x) => x.refKind === 'image' && x.name === 'site.png'));
   assert.ok(doc.xrefs?.some((x) => x.refKind === 'dwg' && x.name === 'SITE_XREF'));
+});
+
+test('evaluateCadFieldExpression and custom font alias registration resolve cleanly', () => {
+  const txt = evaluateCadFieldExpression(
+    'File: %<\\AcVar Filename>% | Date: %<\\AcVar Date>% | Sum: %<\\AcExpr 2*(10+5)>% | Sheet: %<\\AcSm Sheet.Number>%',
+    { filename: 'FloorPlan.dwg', date: new Date('2026-12-28T00:00:00Z') }
+  );
+  assert.equal(txt, 'File: FloorPlan.dwg | Date: 2026-12-28 | Sum: 30 | Sheet: 1');
+
+  registerCustomFontAlias('MySiteTitle.shx', '"CustomGeoFont", monospace');
+  const resolved = resolveCadFontFamily('MySiteTitle.shx');
+  assert.equal(resolved.fontFamily, '"CustomGeoFont", monospace');
+  assert.equal(resolved.isShx, true);
+});
+
+test('mapDwgDatabaseToDocument handles PDF/DWF/DGN underlays, bounded ACAD_PROXY_ENTITY, and FIELD text', () => {
+  const mockDb = {
+    header: { INSUNITS: 4 },
+    tables: { LAYER: { entries: [{ name: '0', colorIndex: 7, lineType: 'Continuous' }] } },
+    objects: {},
+    entities: [
+      {
+        type: 'PDFUNDERLAY',
+        handle: 'U1',
+        ownerBlockRecordSoftId: '',
+        layer: '0',
+        insertionPoint: { x: 0, y: 0, z: 0 },
+        width: 420,
+        height: 297,
+        fileName: 'C:\\Plans\\Survey.pdf',
+      },
+      {
+        type: 'DWFUNDERLAY',
+        handle: 'U2',
+        ownerBlockRecordSoftId: '',
+        layer: '0',
+        insertionPoint: { x: 500, y: 0, z: 0 },
+        width: 210,
+        height: 297,
+        fileName: 'Markup.dwf',
+      },
+      {
+        type: 'ACAD_PROXY_ENTITY',
+        handle: 'P1',
+        ownerBlockRecordSoftId: '',
+        layer: '0',
+        originalDxfName: 'AECC_TIN_SURFACE',
+        extents: { min: { x: 0, y: 0 }, max: { x: 200, y: 100 } },
+      },
+      {
+        type: 'TEXT',
+        handle: 'T1',
+        ownerBlockRecordSoftId: '',
+        layer: '0',
+        text: 'DWG=%<\\AcVar Filename>%',
+        startPoint: { x: 10, y: 10, z: 0 },
+        textHeight: 5,
+      },
+    ],
+  } as unknown as DwgDatabase;
+
+  const report = mapDwgDatabaseToDocument(mockDb, 'UnderlayTest.dwg', 'R2018');
+  const doc = report.document;
+  assert.ok(doc);
+  assert.ok(doc.xrefs?.some((x) => x.refKind === 'pdf' && x.name === 'Survey.pdf'));
+  assert.ok(doc.xrefs?.some((x) => x.refKind === 'dwf' && x.name === 'Markup.dwf'));
+  assert.ok(doc.entities.some((e) => e.type === 'text' && e.text === '[PROXY: AECC_TIN_SURFACE]'));
+  assert.ok(doc.entities.some((e) => e.type === 'text' && e.text === 'DWG=UnderlayTest.dwg'));
+});
+
+test('generateVectorPdf emits Helvetica Bold/Oblique fonts, ACI CTB overrides, complex linetypes, rich MTEXT, and block XCLIP', () => {
+  const doc = createBlankMetricDocument('PdfFidelity.dwg');
+  doc.complexLinetypes = {
+    GAS_LINE: [
+      { length: 12 },
+      { length: -4, text: 'GAS', scale: 1, rotation: 0, offsetX: 0, offsetY: 0, absoluteRotation: false },
+    ],
+  };
+  doc.customPlotStyles = {
+    'custom.ctb': {
+      '1': { color: '#0000ff', lineweight: 0.5 },
+    },
+  };
+  doc.blocks['CLIPBLK'] = {
+    name: 'CLIPBLK',
+    basePoint: { x: 0, y: 0 },
+    entities: [
+      {
+        id: 'bl1',
+        type: 'line',
+        layerId: '0',
+        color: 'BYLAYER',
+        linetype: 'BYLAYER',
+        lineweight: -1,
+        transparency: 0,
+        p1: { x: 0, y: 0 },
+        p2: { x: 100, y: 100 },
+      },
+    ],
+  };
+  doc.entities = [
+    {
+      id: 'ln1',
+      type: 'line',
+      layerId: '0',
+      color: '#ff0000', // ACI 1 -> overridden to blue (#0000ff)
+      linetype: 'Dashed',
+      rawLinetype: 'GAS_LINE',
+      lineweight: -1,
+      transparency: 0,
+      p1: { x: 0, y: 0 },
+      p2: { x: 200, y: 0 },
+    },
+    {
+      id: 'mt1',
+      type: 'mtext',
+      layerId: '0',
+      color: '#000000',
+      linetype: 'BYLAYER',
+      lineweight: -1,
+      transparency: 0,
+      position: { x: 10, y: 40 },
+      height: 10,
+      width: 120,
+      text: 'BOLD 1/2',
+      richTextRaw: '{\\fArial|b1|i1;BOLD }\\S1/2;',
+      rotation: 0,
+      align: 'left',
+      verticalAlign: 'top',
+      styleId: 'txt_standard',
+    },
+    {
+      id: 'br1',
+      type: 'blockref',
+      layerId: '0',
+      color: '#000000',
+      linetype: 'BYLAYER',
+      lineweight: -1,
+      transparency: 0,
+      blockName: 'CLIPBLK',
+      position: { x: 10, y: 10 },
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      clipPolygon: [
+        { x: 10, y: 10 },
+        { x: 60, y: 10 },
+        { x: 60, y: 60 },
+        { x: 10, y: 60 },
+      ],
+    },
+  ];
+
+  const pdfBytes = generateVectorPdf(doc, {
+    paperSize: 'A3',
+    orientation: 'landscape',
+    plotArea: 'extents',
+    scaleMode: 'fit',
+    customScale: 1,
+    colorMode: 'color',
+    useLineweights: true,
+    plotWithStyles: true,
+    plotStyleFile: 'custom.ctb',
+    centerPlot: true,
+  });
+  const pdfText = new TextDecoder().decode(pdfBytes);
+  assert.ok(pdfText.includes('/BaseFont /Helvetica-Bold'), 'declares /F2 Helvetica-Bold');
+  assert.ok(pdfText.includes('/BaseFont /Helvetica-Oblique'), 'declares /F3 Helvetica-Oblique');
+  assert.ok(pdfText.includes('/BaseFont /Helvetica-BoldOblique'), 'declares /F4 Helvetica-BoldOblique');
+  assert.ok(pdfText.includes('0.000 0.000 1.000 RG'), 'applies ACI 1 CTB blue pen override');
+  assert.ok(pdfText.includes('(GAS) Tj'), 'renders complex linetype GAS text glyph in PDF');
+  assert.ok(pdfText.includes('/F4'), 'renders bold+italic MTEXT run with /F4');
+  assert.ok(pdfText.includes('(1) Tj') && pdfText.includes('(2) Tj'), 'renders stacked fraction numerator and denominator');
+  assert.ok(pdfText.includes('W n'), 'emits PDF clip path for block XCLIP');
 });

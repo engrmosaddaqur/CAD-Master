@@ -35,11 +35,16 @@ import {
   isPdfExtension,
   isSvgExtension,
   isTextPreviewExtension,
+  loadOpenDialogPreferences,
+  makeFavoriteId,
   pickLocalDirectoryHandle,
   resolveFilenameInput,
+  saveOpenDialogPreferences,
+  toggleOpenDialogFavorite,
   type BrowserDirectoryHandle,
   type BrowserFileSystemFileHandle,
   type OpenBrowserEntry,
+  type OpenDialogFavorite,
   type OpenDialogNavNode,
   type OpenFileFilterId,
   type OpenLocationId,
@@ -57,6 +62,8 @@ import {
   createRailwayLayoutDocument,
 } from '../../engine/templates';
 import { importFromDxf } from '../../engine/dxf';
+import { importFromDwgAsync } from '../../engine/dwg';
+import { registerUploadedCadFont } from '../../engine/dwgNativeSupport';
 import type { FileSaveTarget } from '../../engine/localFile';
 import { inferEditableDiskFormat } from '../../engine/localFile';
 import type { DrawingDocument } from '../../engine/types';
@@ -134,8 +141,16 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
   onDeleteRecent,
   onBrowseNativeOs,
 }) => {
+  const initialPrefs = useMemo(() => loadOpenDialogPreferences(), []);
   const [navHistory, setNavHistory] = useState<OpenDialogNavNode[]>([
-    { location: 'recent', subPath: [], label: 'Recent Files' },
+    {
+      location: initialPrefs.lastLocation === 'local_root' ? 'recent' : initialPrefs.lastLocation,
+      subPath: [],
+      label:
+        LOCATION_LABELS[
+          initialPrefs.lastLocation === 'local_root' ? 'recent' : initialPrefs.lastLocation
+        ],
+    },
   ]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const currentNav = navHistory[historyIndex] || {
@@ -144,14 +159,29 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
     label: 'Recent Files',
   };
 
-  const [filterId, setFilterId] = useState<OpenFileFilterId>('all_cad');
+  const [filterId, setFilterId] = useState<OpenFileFilterId>(initialPrefs.filterId);
   const [searchQuery, setSearchQuery] = useState('');
   const [filenameInput, setFilenameInput] = useState('');
-  const [viewMode, setViewMode] = useState<'details' | 'grid'>('details');
+  const [viewMode, setViewMode] = useState<'details' | 'grid'>(initialPrefs.viewMode);
   const [sortBy, setSortBy] = useState<OpenSortField>('name');
   const [sortDir, setSortDir] = useState<OpenSortDir>('asc');
-  const [showPreview, setShowPreview] = useState(true);
+  const [showPreview, setShowPreview] = useState(initialPrefs.showPreview);
   const [previewWidth, setPreviewWidth] = useState(292);
+  const [previewLightBg, setPreviewLightBg] = useState(initialPrefs.previewLightBg);
+  const [favorites, setFavorites] = useState<OpenDialogFavorite[]>(initialPrefs.favorites);
+  const [pathInputMode, setPathInputMode] = useState(false);
+  const [pathInputValue, setPathInputValue] = useState('');
+
+  useEffect(() => {
+    saveOpenDialogPreferences({
+      filterId,
+      viewMode,
+      showPreview,
+      previewLightBg,
+      lastLocation: currentNav.location,
+      favorites,
+    });
+  }, [filterId, viewMode, showPreview, previewLightBg, currentNav.location, favorites]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -172,7 +202,14 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const multiFileInputRef = useRef<HTMLInputElement | null>(null);
   const filenameInputRef = useRef<HTMLInputElement | null>(null);
+  const pathInputRef = useRef<HTMLInputElement | null>(null);
   const previewUrlRef = useRef<string | null>(null);
+  const dwgPreviewCacheRef = useRef<
+    Map<
+      string,
+      { svg: string; entities: number; layers: number; blocks: number; layouts: number; version?: string }
+    >
+  >(new Map());
 
   const [preview, setPreview] = useState<PreviewState>({
     loading: false,
@@ -746,22 +783,100 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
           return;
         }
 
-        // Binary AutoCAD .DWG inspection
+        // Binary AutoCAD .DWG inspection + live vector SVG preview (for files <= 8 MB)
         if (ext === 'dwg') {
           const headBuf = await file.slice(0, 64).arrayBuffer();
           const dwgVersion = detectDwgHeaderVersion(new Uint8Array(headBuf));
           if (cancelled) return;
+          const cacheKey = `${file.name}|${file.size}|${file.lastModified}`;
+          const cached = dwgPreviewCacheRef.current.get(cacheKey);
+          if (cached) {
+            const url = URL.createObjectURL(new Blob([cached.svg], { type: 'image/svg+xml' }));
+            setPreviewUrl(url);
+            setPreview({
+              loading: false,
+              kind: 'svg_url',
+              url,
+              dwgVersion: cached.version || dwgVersion,
+              subtitle: cached.version || dwgVersion || 'AutoCAD .DWG preview',
+              details: [
+                ...baseDetails,
+                ...(cached.version || dwgVersion
+                  ? [{ label: 'Format', value: cached.version || dwgVersion || 'DWG' }]
+                  : []),
+                { label: 'Entities', value: `${cached.entities.toLocaleString()}` },
+                { label: 'Layers', value: `${cached.layers}` },
+                { label: 'Blocks', value: `${cached.blocks}` },
+                { label: 'Layouts', value: `${cached.layouts}` },
+              ],
+            });
+            return;
+          }
+
           setPreviewUrl(undefined);
           setPreview({
             loading: false,
             kind: 'dwg_info',
             dwgVersion,
-            subtitle: dwgVersion || 'Binary CAD drawing',
+            subtitle:
+              file.size <= 8 * 1024 * 1024
+                ? `${dwgVersion || 'Binary CAD drawing'} · rendering preview…`
+                : dwgVersion || 'Binary CAD drawing',
             details: [
               ...baseDetails,
               ...(dwgVersion ? [{ label: 'Format', value: dwgVersion }] : []),
             ],
           });
+
+          if (file.size <= 8 * 1024 * 1024) {
+            try {
+              const fullBuf = await file.arrayBuffer();
+              if (cancelled) return;
+              const report = await importFromDwgAsync(fullBuf, file.name);
+              if (cancelled) return;
+              const dwgDoc = report.document;
+              const svg = dwgDoc ? buildPreviewSvgForDoc(dwgDoc) : null;
+              if (dwgDoc && svg) {
+                dwgPreviewCacheRef.current.set(cacheKey, {
+                  svg,
+                  entities: dwgDoc.entities.length,
+                  layers: dwgDoc.layers.length,
+                  blocks: Object.keys(dwgDoc.blocks || {}).length,
+                  layouts: dwgDoc.layouts.length,
+                  version: report.dwgVersion || dwgVersion || undefined,
+                });
+                const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+                setPreviewUrl(url);
+                setPreview({
+                  loading: false,
+                  kind: 'svg_url',
+                  url,
+                  dwgVersion: report.dwgVersion || dwgVersion,
+                  subtitle: `${report.dwgVersion || dwgVersion || 'DWG'} (${dwgDoc.entities.length} objects)`,
+                  details: [
+                    ...baseDetails,
+                    ...(report.dwgVersion || dwgVersion
+                      ? [{ label: 'Format', value: report.dwgVersion || dwgVersion || 'DWG' }]
+                      : []),
+                    { label: 'Entities', value: `${dwgDoc.entities.length.toLocaleString()}` },
+                    { label: 'Layers', value: `${dwgDoc.layers.length}` },
+                    { label: 'Blocks', value: `${Object.keys(dwgDoc.blocks || {}).length}` },
+                    { label: 'Layouts', value: `${dwgDoc.layouts.length}` },
+                  ],
+                });
+                return;
+              }
+            } catch {
+              // Keep graceful dwg_info fallback if worker decode fails.
+            }
+          }
+          if (!cancelled) {
+            setPreview((prev) =>
+              prev.kind === 'dwg_info'
+                ? { ...prev, subtitle: dwgVersion || 'Binary CAD drawing' }
+                : prev
+            );
+          }
           return;
         }
 
@@ -935,6 +1050,41 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
           return;
         }
         if (entry.fileHandle) {
+          // Best-effort auto-load companion .shx / .ttf / .otf fonts from the active folder & Fonts/ subfolder
+          const activeDir =
+            currentNav.location === 'local_root'
+              ? currentNav.subPath.length > 0
+                ? localDirCacheRef.current.get(currentNav.subPath.join('/')) || localDirRoot
+                : localDirRoot
+              : null;
+          if (activeDir) {
+            void (async () => {
+              const registerFromDir = async (dir: BrowserDirectoryHandle, allowSub = true) => {
+                for await (const item of dir.values()) {
+                  if (item.kind === 'file') {
+                    const ext = getFileExtension(item.name);
+                    if (ext === 'shx' || ext === 'ttf' || ext === 'otf' || ext === 'woff' || ext === 'woff2') {
+                      try {
+                        const f = await item.getFile();
+                        if (f.size <= 12 * 1024 * 1024) {
+                          await registerUploadedCadFont(f.name, await f.arrayBuffer());
+                        }
+                      } catch {
+                        // Skip unreadable font files
+                      }
+                    }
+                  } else if (allowSub && item.kind === 'directory' && /^fonts?$/i.test(item.name)) {
+                    await registerFromDir(item, false);
+                  }
+                }
+              };
+              try {
+                await registerFromDir(activeDir);
+              } catch {
+                // Ignore folder permission errors
+              }
+            })();
+          }
           const file = await entry.fileHandle.getFile();
           const fmt = inferEditableDiskFormat(file.name);
           const target: FileSaveTarget | null = fmt
@@ -952,7 +1102,7 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
         setBusyMessage(null);
       }
     },
-    [currentNav.subPath, navigateTo, onClose, onLoadTemplate, onOpenDocument, onOpenFileObject, onSwitchTab]
+    [currentNav.location, currentNav.subPath, localDirRoot, navigateTo, onClose, onLoadTemplate, onOpenDocument, onOpenFileObject, onSwitchTab]
   );
 
   const handleConfirmOpen = () => {
@@ -1011,7 +1161,22 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        if (pathInputMode) {
+          setPathInputMode(false);
+          return;
+        }
         onClose();
+        return;
+      }
+      if ((e.altKey && e.key.toLowerCase() === 'd') || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l')) {
+        e.preventDefault();
+        const currentLabel =
+          currentNav.location === 'local_root'
+            ? [localDirRoot?.name || virtualRoot?.name || 'Local Computer', ...currentNav.subPath].join('/')
+            : LOCATION_LABELS[currentNav.location];
+        setPathInputValue(currentLabel);
+        setPathInputMode(true);
+        requestAnimationFrame(() => pathInputRef.current?.select());
         return;
       }
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -1022,17 +1187,21 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
         goUp();
         return;
       }
-      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && visibleEntries.length > 0 && tag !== 'SELECT') {
+      const arrowHit =
+        e.key === 'ArrowDown' ||
+        e.key === 'ArrowUp' ||
+        (viewMode === 'grid' && !inInput && (e.key === 'ArrowRight' || e.key === 'ArrowLeft'));
+      if (arrowHit && visibleEntries.length > 0 && tag !== 'SELECT' && !pathInputMode) {
         e.preventDefault();
         const idx = visibleEntries.findIndex((x) => x.id === selectedId);
-        const nextIdx =
-          e.key === 'ArrowDown'
-            ? idx < 0
-              ? 0
-              : Math.min(visibleEntries.length - 1, idx + 1)
-            : idx <= 0
-              ? 0
-              : idx - 1;
+        const forward = e.key === 'ArrowDown' || e.key === 'ArrowRight';
+        const nextIdx = forward
+          ? idx < 0
+            ? 0
+            : Math.min(visibleEntries.length - 1, idx + 1)
+          : idx <= 0
+            ? 0
+            : idx - 1;
         const entry = visibleEntries[nextIdx];
         if (entry) {
           setSelectedId(entry.id);
@@ -1153,7 +1322,7 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
         } text-[var(--cm-text)] shadow-[var(--cm-shadow)] overflow-hidden cad-anim-window`}
       >
         {/* Title Bar */}
-        <div className="h-9 px-3 flex items-center justify-between gap-2 border-b border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/85 shrink-0 select-none">
+        <div className="h-9 px-3 flex items-center justify-between gap-2 border-b border-[var(--cm-border)] bg-[var(--cm-surface-muted)] shrink-0 select-none">
           <div className="flex items-center gap-2 min-w-0">
             <CmOpenFileIcon size={15} className="text-[var(--cm-cyan)] shrink-0" />
             <h2 className="text-[12.5px] font-semibold tracking-tight truncate">Open</h2>
@@ -1222,36 +1391,92 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
             </button>
           </div>
 
-          {/* Clickable Breadcrumb Address Bar */}
-          <div
-            aria-label="Current directory path"
-            className="flex-1 min-w-0 h-7 px-2 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/60 flex items-center gap-1 overflow-x-auto no-scrollbar text-[11.5px]"
-          >
-            <CmFolderIcon size={12} className="text-[var(--cm-cyan)] shrink-0" />
-            <span className="text-[var(--cm-text-subtle)] shrink-0">CAD MASTER</span>
-            {breadcrumbs.map((crumb, idx) => (
-              <React.Fragment key={`${crumb.label}_${idx}`}>
-                <span className="text-[var(--cm-text-subtle)] shrink-0">›</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigateTo({
-                      location: currentNav.location,
-                      subPath: crumb.subPath,
-                      label: crumb.label,
-                    })
-                  }
-                  className={`px-1 rounded whitespace-nowrap transition-colors ${
-                    idx === breadcrumbs.length - 1
-                      ? 'text-[var(--cm-text)] font-semibold'
-                      : 'text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
-                  }`}
-                >
-                  {crumb.label}
-                </button>
-              </React.Fragment>
-            ))}
-          </div>
+          {/* Clickable Breadcrumb / Editable Address Bar (Alt+D) */}
+          {pathInputMode ? (
+            <form
+              className="flex-1 min-w-0"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const raw = pathInputValue.trim();
+                const low = raw.toLowerCase();
+                if (/^(open|tabs|open drawings)/.test(low)) {
+                  navigateTo({ location: 'open_tabs', subPath: [], label: LOCATION_LABELS.open_tabs });
+                } else if (/^recent/.test(low)) {
+                  navigateTo({ location: 'recent', subPath: [], label: LOCATION_LABELS.recent });
+                } else if (/^(saved|workspace|indexeddb)/.test(low)) {
+                  navigateTo({ location: 'indexeddb', subPath: [], label: LOCATION_LABELS.indexeddb });
+                } else if (/^template/.test(low)) {
+                  navigateTo({ location: 'templates', subPath: [], label: LOCATION_LABELS.templates });
+                } else if (raw) {
+                  const parts = raw
+                    .replace(/\\/g, '/')
+                    .split('/')
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  const rootName = (localDirRoot?.name || virtualRoot?.name || '').toLowerCase();
+                  const subParts =
+                    parts.length > 0 && rootName && parts[0].toLowerCase() === rootName
+                      ? parts.slice(1)
+                      : parts;
+                  navigateTo({
+                    location: 'local_root',
+                    subPath: subParts,
+                    label: subParts[subParts.length - 1] || localDirRoot?.name || virtualRoot?.name || 'Local Computer',
+                  });
+                }
+                setPathInputMode(false);
+              }}
+            >
+              <input
+                ref={pathInputRef}
+                type="text"
+                value={pathInputValue}
+                onChange={(e) => setPathInputValue(e.target.value)}
+                onBlur={() => setPathInputMode(false)}
+                placeholder="Type folder path or Recent / Templates / Open Drawings…"
+                aria-label="Edit directory path"
+                className="w-full h-7 px-2 rounded-md border border-[var(--cm-accent)] bg-[var(--cm-surface-solid)] text-[11.5px] font-mono-cad text-[var(--cm-text)] focus:outline-none"
+              />
+            </form>
+          ) : (
+            <div
+              aria-label="Current directory path"
+              title="Click empty area or press Alt+D to type a path"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setPathInputValue(breadcrumbs.map((b) => b.label).join('/'));
+                  setPathInputMode(true);
+                  requestAnimationFrame(() => pathInputRef.current?.select());
+                }
+              }}
+              className="flex-1 min-w-0 h-7 px-2 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] flex items-center gap-1 overflow-x-auto no-scrollbar text-[11.5px] cursor-text"
+            >
+              <CmFolderIcon size={12} className="text-[var(--cm-cyan)] shrink-0 pointer-events-none" />
+              <span className="text-[var(--cm-text-subtle)] shrink-0 pointer-events-none">CAD MASTER</span>
+              {breadcrumbs.map((crumb, idx) => (
+                <React.Fragment key={`${crumb.label}_${idx}`}>
+                  <span className="text-[var(--cm-text-subtle)] shrink-0 pointer-events-none">›</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateTo({
+                        location: currentNav.location,
+                        subPath: crumb.subPath,
+                        label: crumb.label,
+                      })
+                    }
+                    className={`px-1 rounded whitespace-nowrap transition-colors ${
+                      idx === breadcrumbs.length - 1
+                        ? 'text-[var(--cm-text)] font-semibold'
+                        : 'text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+                    }`}
+                  >
+                    {crumb.label}
+                  </button>
+                </React.Fragment>
+              ))}
+            </div>
+          )}
 
           {/* Search box */}
           <div className="relative w-44 sm:w-52 shrink-0 hidden md:flex items-center">
@@ -1265,7 +1490,7 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={`Search ${LOCATION_LABELS[currentNav.location]}`}
               aria-label="Search current directory"
-              className="w-full h-7 pl-7 pr-6 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/60 text-[11.5px] text-[var(--cm-text)] placeholder:text-[var(--cm-text-subtle)] focus:outline-none focus:border-[var(--cm-accent)]"
+              className="w-full h-7 pl-7 pr-6 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] text-[11.5px] text-[var(--cm-text)] placeholder:text-[var(--cm-text-subtle)] focus:outline-none focus:border-[var(--cm-accent)]"
             />
             {searchQuery && (
               <button
@@ -1320,6 +1545,35 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
             >
               <CmPreviewIcon size={14} />
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                const label =
+                  currentNav.location === 'local_root'
+                    ? currentNav.subPath[currentNav.subPath.length - 1] ||
+                      localDirRoot?.name ||
+                      virtualRoot?.name ||
+                      'Local Folder'
+                    : LOCATION_LABELS[currentNav.location];
+                setFavorites((prev) =>
+                  toggleOpenDialogFavorite(prev, currentNav.location, currentNav.subPath, label)
+                );
+              }}
+              title={
+                favorites.some((f) => f.id === makeFavoriteId(currentNav.location, currentNav.subPath))
+                  ? 'Remove from Favorites'
+                  : 'Pin current location to Favorites'
+              }
+              className={`w-7 h-7 flex items-center justify-center rounded-md text-[13px] transition-colors ${
+                favorites.some((f) => f.id === makeFavoriteId(currentNav.location, currentNav.subPath))
+                  ? 'bg-[var(--cm-accent-soft)] text-amber-400'
+                  : 'text-[var(--cm-text-muted)] hover:bg-[var(--cm-surface-hover)]'
+              }`}
+            >
+              {favorites.some((f) => f.id === makeFavoriteId(currentNav.location, currentNav.subPath))
+                ? '★'
+                : '☆'}
+            </button>
           </div>
         </div>
 
@@ -1328,7 +1582,7 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
           {/* Left Quick-Access Places Sidebar */}
           <aside
             aria-label="File Locations"
-            className="w-44 sm:w-48 shrink-0 border-r border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/40 p-2 flex flex-col gap-1 overflow-y-auto cad-scroll"
+            className="w-44 sm:w-48 shrink-0 border-r border-[var(--cm-border)] bg-[var(--cm-surface-muted)] p-2 flex flex-col gap-1 overflow-y-auto cad-scroll"
           >
             <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--cm-text-subtle)]">
               Places
@@ -1366,6 +1620,44 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
                 </button>
               );
             })}
+
+            {favorites.length > 0 && (
+              <>
+                <div className="h-px bg-[var(--cm-border)] my-1.5" />
+                <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--cm-text-subtle)]">
+                  Favorites
+                </div>
+                {favorites.map((fav) => (
+                  <div
+                    key={fav.id}
+                    className="group flex items-center gap-1 px-1.5 py-1 rounded-md hover:bg-[var(--cm-surface-hover)]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigateTo({
+                          location: fav.location,
+                          subPath: fav.subPath,
+                          label: fav.label,
+                        })
+                      }
+                      className="flex-1 min-w-0 flex items-center gap-1.5 text-left text-[11px] text-[var(--cm-text-muted)] group-hover:text-[var(--cm-text)]"
+                    >
+                      <span className="text-amber-400 text-[10px] shrink-0">★</span>
+                      <span className="truncate">{fav.label}</span>
+                    </button>
+                    <button
+                      type="button"
+                      title="Unpin favorite"
+                      onClick={() => setFavorites((prev) => prev.filter((x) => x.id !== fav.id))}
+                      className="opacity-0 group-hover:opacity-100 text-[10px] text-[var(--cm-text-subtle)] hover:text-[var(--cm-danger)] px-1"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </>
+            )}
 
             <div className="h-px bg-[var(--cm-border)] my-1.5" />
             <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--cm-text-subtle)]">
@@ -1615,22 +1907,36 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
               <aside
                 aria-label="File Preview"
                 style={{ width: previewWidth }}
-                className="hidden sm:flex shrink-0 flex-col border-l border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/35 overflow-hidden"
+                className="hidden sm:flex shrink-0 flex-col border-l border-[var(--cm-border)] bg-[var(--cm-surface-muted)] overflow-hidden"
               >
-                <div className="h-7 px-3 flex items-center justify-between border-b border-[var(--cm-border)] shrink-0">
+                <div className="h-7 px-3 flex items-center justify-between gap-2 border-b border-[var(--cm-border)] shrink-0">
                   <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--cm-text-subtle)]">
                     Preview
                   </span>
-                  {selectedEntry && (
-                    <span className="font-mono-cad text-[10px] uppercase text-[var(--cm-cyan)]">
-                      {selectedEntry.kind === 'folder' ? 'DIR' : selectedEntry.extension || 'FILE'}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewLightBg((v) => !v)}
+                      title="Toggle preview background"
+                      className="h-4 px-1.5 rounded text-[9.5px] font-medium border border-[var(--cm-border)] bg-[var(--cm-surface-solid)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)]"
+                    >
+                      {previewLightBg ? 'Light' : 'Dark'}
+                    </button>
+                    {selectedEntry && (
+                      <span className="font-mono-cad text-[10px] uppercase text-[var(--cm-cyan)]">
+                        {selectedEntry.kind === 'folder' ? 'DIR' : selectedEntry.extension || 'FILE'}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex-1 min-h-0 overflow-y-auto cad-scroll p-3 space-y-3">
                   {/* Visual Preview Stage */}
-                  <div className="aspect-[4/3] w-full rounded-lg border border-[var(--cm-border)] bg-[#071120] overflow-hidden flex items-center justify-center relative">
+                  <div
+                    className={`aspect-[4/3] w-full rounded-lg border border-[var(--cm-border)] overflow-hidden flex items-center justify-center relative transition-colors ${
+                      previewLightBg ? 'bg-slate-100' : 'bg-[#071120]'
+                    }`}
+                  >
                     {preview.loading ? (
                       <span className="text-[11px] text-[var(--cm-text-subtle)] animate-pulse">
                         Generating preview…
@@ -1740,7 +2046,7 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
             e.preventDefault();
             handleConfirmOpen();
           }}
-          className="px-3 py-2.5 border-t border-[var(--cm-border)] bg-[var(--cm-surface-muted)]/75 flex flex-col gap-2 shrink-0"
+          className="px-3 py-2.5 border-t border-[var(--cm-border)] bg-[var(--cm-surface-muted)] flex flex-col gap-2 shrink-0"
         >
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_240px] gap-2">
             <label className="flex items-center gap-2 min-w-0">
@@ -1801,6 +2107,10 @@ export const StudioOpenFileDialog: React.FC<StudioOpenFileDialogProps> = ({
               >
                 Browse OS…
               </button>
+              <span className="hidden md:inline text-[10.5px] font-mono-cad text-[var(--cm-text-subtle)] pl-1.5">
+                {visibleEntries.length} item{visibleEntries.length === 1 ? '' : 's'}
+                {selectedEntry?.sizeBytes !== undefined ? ` · ${formatBytes(selectedEntry.sizeBytes)}` : ''}
+              </span>
             </div>
 
             <div className="flex items-center gap-2">

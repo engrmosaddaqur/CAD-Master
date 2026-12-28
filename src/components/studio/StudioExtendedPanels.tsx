@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   CmAttributeIcon,
   CmCheckIcon,
@@ -71,6 +71,18 @@ import {
   generateMultiLayoutVectorPdf,
   generateVectorPdf,
 } from '../../engine/pdfPrint';
+import {
+  deleteGlobalPlotStylePreset,
+  getRegisteredCustomFonts,
+  loadGlobalPlotStyleLibrary,
+  parseBinaryPlotStyleBuffer,
+  registerCustomFontAlias,
+  registerUploadedCadFont,
+  removeCustomFontAlias,
+  saveGlobalPlotStylePreset,
+} from '../../engine/dwgNativeSupport';
+import { importFromDwgAsync } from '../../engine/dwg';
+import { importFromDxf } from '../../engine/dxf';
 import { generateBatchPlotBookHtml } from '../../engine/batchPlotBook';
 import {
   buildDelaunayTin,
@@ -465,6 +477,77 @@ export const StudioXrefsPanelBody: React.FC<StudioPanelContextProps> = ({
   const [newName, setNewName] = useState('');
   const [refKind, setRefKind] = useState<'dwg' | 'pdf' | 'image' | 'dgn' | 'dwf'>('dwg');
   const [refType, setRefType] = useState<'attach' | 'overlay'>('attach');
+  const [relinkTargetId, setRelinkTargetId] = useState<string | null>(null);
+  const [xrefStatusMsg, setXrefStatusMsg] = useState<string | null>(null);
+  const relinkInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleRelinkFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const targetId = relinkTargetId;
+    setRelinkTargetId(null);
+    if (!file || !targetId) return;
+    const ext = file.name.toLowerCase().split('.').pop() || '';
+    try {
+      if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'].includes(ext)) {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Could not read image'));
+          reader.readAsDataURL(file);
+        });
+        const dims = await new Promise<{ w: number; h: number }>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve({ w: img.naturalWidth || 1000, h: img.naturalHeight || 750 });
+          img.onerror = () => resolve({ w: 1000, h: 750 });
+          img.src = dataUrl;
+        });
+        updateXref(targetId, {
+          fileName: file.name,
+          refKind: 'image',
+          imageDataUrl: dataUrl,
+          imageWidth: dims.w,
+          imageHeight: dims.h,
+          status: 'loaded',
+        });
+        setXrefStatusMsg(`Loaded image ${file.name} (${dims.w}×${dims.h})`);
+      } else if (ext === 'dxf') {
+        const text = await file.text();
+        const rep = importFromDxf(text, file.name);
+        if (rep.document) {
+          updateXref(targetId, {
+            fileName: file.name,
+            refKind: 'dwg',
+            entities: rep.document.entities,
+            layers: rep.document.layers,
+            status: 'loaded',
+          });
+          setXrefStatusMsg(`Linked DXF ${file.name} (${rep.document.entities.length} objects)`);
+        } else {
+          setXrefStatusMsg('Could not parse DXF reference.');
+        }
+      } else if (ext === 'dwg') {
+        const buf = await file.arrayBuffer();
+        const rep = await importFromDwgAsync(buf, file.name);
+        if (rep.document) {
+          updateXref(targetId, {
+            fileName: file.name,
+            refKind: 'dwg',
+            entities: rep.document.entities,
+            layers: rep.document.layers,
+            status: 'loaded',
+          });
+          setXrefStatusMsg(`Linked DWG ${file.name} (${rep.document.entities.length} objects)`);
+        } else {
+          setXrefStatusMsg('Could not parse DWG reference.');
+        }
+      } else {
+        setXrefStatusMsg(`Unsupported reference type: .${ext} (use DWG/DXF/PNG/JPG/SVG)`);
+      }
+    } catch (err) {
+      setXrefStatusMsg(err instanceof Error ? err.message : 'Failed to relink reference.');
+    }
+  };
 
   const updateXref = (id: string, patch: Partial<ExternalReference>) => {
     onUpdateDocument(
@@ -562,6 +645,18 @@ export const StudioXrefsPanelBody: React.FC<StudioPanelContextProps> = ({
           <CmRefreshIcon size={11} /> Reload
         </button>
       </div>
+      <input
+        ref={relinkInputRef}
+        type="file"
+        accept=".dwg,.dxf,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg"
+        className="hidden"
+        onChange={handleRelinkFile}
+      />
+      {xrefStatusMsg && (
+        <div className="px-2 py-1 rounded border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] text-[10px] text-[var(--cm-text-muted)]">
+          {xrefStatusMsg}
+        </div>
+      )}
 
       <PanelSection title="Attach Reference">
         <button type="button" onClick={onImportBlockFile} className={`${btnPrimaryCls} w-full`}>
@@ -691,6 +786,17 @@ export const StudioXrefsPanelBody: React.FC<StudioPanelContextProps> = ({
                   >
                     {xr.clipEnabled ? 'Unclip' : 'Clip'}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRelinkTargetId(xr.id);
+                      relinkInputRef.current?.click();
+                    }}
+                    className={btnGhostCls}
+                    title="Attach the local DWG, DXF, or raster image file for this reference"
+                  >
+                    Relink…
+                  </button>
                   <button type="button" onClick={() => handleBindXref(xr)} className={btnGhostCls}>
                     Bind
                   </button>
@@ -733,6 +839,36 @@ export const StudioTextStylePanelBody: React.FC<StudioPanelContextProps> = ({
   const styles = doc.textStyles;
   const activeStyle = styles.find((s) => s.id === doc.activeTextStyleId) ?? styles[0];
   const [newStyleName, setNewStyleName] = useState('');
+  const [fontMsg, setFontMsg] = useState<string | null>(null);
+  const [aliasSource, setAliasSource] = useState('');
+  const [aliasTarget, setAliasTarget] = useState('Arial');
+  const [customAliases, setCustomAliases] = useState(() => getRegisteredCustomFonts());
+  const fontInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleLoadFontFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeStyle) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const res = await registerUploadedCadFont(file.name, buf);
+      updateStyle(activeStyle.id, {
+        fontFamily: res.fontFamily,
+        fontName: file.name,
+        isShx: res.isShx,
+      });
+      setFontMsg(
+        res.isShx
+          ? res.glyphCount && res.glyphCount > 0
+            ? `Loaded SHX vector font ${file.name} (${res.glyphCount} glyphs, ${res.format})`
+            : `Registered SHX alias for ${file.name} (fallback font)`
+          : `Loaded font ${file.name}`
+      );
+      setCustomAliases(getRegisteredCustomFonts());
+    } catch (err) {
+      setFontMsg(err instanceof Error ? err.message : 'Failed to load font.');
+    }
+  };
 
   const updateStyle = (id: string, patch: Partial<TextStyle>) => {
     onUpdateDocument(
@@ -878,8 +1014,92 @@ export const StudioTextStylePanelBody: React.FC<StudioPanelContextProps> = ({
               {CAD_FONT_FAMILIES.map((f) => (
                 <option key={f} value={f}>{f}</option>
               ))}
+              {!CAD_FONT_FAMILIES.includes(activeStyle.fontFamily) && (
+                <option value={activeStyle.fontFamily}>{activeStyle.fontName || activeStyle.fontFamily}</option>
+              )}
             </select>
           </FieldRow>
+          <div className="flex items-center gap-1.5">
+            <input
+              ref={fontInputRef}
+              type="file"
+              accept=".ttf,.otf,.woff,.woff2,.shx"
+              className="hidden"
+              onChange={handleLoadFontFile}
+            />
+            <button
+              type="button"
+              onClick={() => fontInputRef.current?.click()}
+              className={`${btnGhostCls} w-full`}
+              title="Load a local TrueType/OpenType/WOFF2 font or register an SHX font alias"
+            >
+              Load Font (.ttf / .otf / .woff2 / .shx)…
+            </button>
+          </div>
+          {fontMsg && (
+            <div className="text-[9.5px] text-[var(--cm-cyan)] px-1">{fontMsg}</div>
+          )}
+          <div className="rounded border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] p-1.5 space-y-1">
+            <div className="text-[9.5px] font-semibold text-[var(--cm-text-muted)]">
+              Missing Font Alias (.shx / .ttf → substitute)
+            </div>
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                value={aliasSource}
+                onChange={(e) => setAliasSource(e.target.value)}
+                placeholder="e.g. romans.shx"
+                className={`${inputCls} flex-1 min-w-0`}
+              />
+              <select
+                value={aliasTarget}
+                onChange={(e) => setAliasTarget(e.target.value)}
+                className={`${inputCls} w-24 shrink-0`}
+              >
+                {CAD_FONT_FAMILIES.map((f) => (
+                  <option key={f} value={f}>{f}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  const src = aliasSource.trim();
+                  if (!src) return;
+                  registerCustomFontAlias(src, aliasTarget);
+                  setCustomAliases(getRegisteredCustomFonts());
+                  setFontMsg(`Mapped "${src}" → ${aliasTarget}`);
+                  setAliasSource('');
+                }}
+                className={btnGhostCls}
+              >
+                Map
+              </button>
+            </div>
+            {customAliases.length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-0.5 max-h-16 overflow-y-auto">
+                {customAliases.map((a) => (
+                  <span
+                    key={a.stem}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[var(--cm-border)] cm-surface-solid text-[9px] font-mono-cad"
+                    title={`${a.stem} → ${a.family}`}
+                  >
+                    <span className="truncate max-w-[90px]">{a.stem}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        removeCustomFontAlias(a.stem);
+                        setCustomAliases(getRegisteredCustomFonts());
+                      }}
+                      className="text-[var(--cm-text-subtle)] hover:text-rose-400"
+                      title="Remove alias"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
           <FieldRow label="Height">
             <input
               type="number"
@@ -1855,6 +2075,115 @@ export const StudioPrintManagerPanelBody: React.FC<StudioPanelContextProps> = ({
   };
   const [setupName, setSetupName] = useState('');
   const [status, setStatus] = useState<string | null>(null);
+  const [showPenEditor, setShowPenEditor] = useState(false);
+  const [newPenKey, setNewPenKey] = useState('1');
+  const [globalLib, setGlobalLib] = useState(() => loadGlobalPlotStyleLibrary());
+  const ctbInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeStyleFile = setup.plotStyleFile || 'custom_acad.ctb';
+  const activePenMap = doc.customPlotStyles?.[activeStyleFile] || {};
+  const activePenKeys = Object.keys(activePenMap).sort((a, b) => {
+    const na = parseInt(a, 10);
+    const nb = parseInt(b, 10);
+    if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
+    return a.localeCompare(b);
+  });
+
+  const updatePenRule = (
+    key: string,
+    patch: Partial<{ color?: string; lineweight?: number; screening?: number }>
+  ) => {
+    const current = activePenMap[key] || {};
+    const nextRule = { ...current, ...patch };
+    onUpdateDocument(
+      (prev) => ({
+        ...prev,
+        customPlotStyles: {
+          ...(prev.customPlotStyles || {}),
+          [activeStyleFile]: {
+            ...(prev.customPlotStyles?.[activeStyleFile] || {}),
+            [key]: nextRule,
+          },
+        },
+        layouts: prev.layouts.map((l) =>
+          l.id === activeLayout.id
+            ? { ...l, pageSetup: { ...setup, plotStyleFile: activeStyleFile, plotWithStyles: true } }
+            : l
+        ),
+      }),
+      false
+    );
+  };
+
+  const removePenRule = (key: string) => {
+    onUpdateDocument(
+      (prev) => {
+        const nextMap = { ...(prev.customPlotStyles?.[activeStyleFile] || {}) };
+        delete nextMap[key];
+        return {
+          ...prev,
+          customPlotStyles: {
+            ...(prev.customPlotStyles || {}),
+            [activeStyleFile]: nextMap,
+          },
+        };
+      },
+      true
+    );
+  };
+
+  const exportActivePlotStyleJson = () => {
+    const payload = JSON.stringify({ name: activeStyleFile, pens: activePenMap }, null, 2);
+    const outName = activeStyleFile.endsWith('.json') ? activeStyleFile : `${activeStyleFile}.json`;
+    triggerDownloadBlob(payload, outName, 'application/json');
+    setStatus(`Exported ${outName} (${activePenKeys.length} pen rules).`);
+  };
+
+  const exportActivePlotStyleCsv = () => {
+    const lines = ['# ACI/Style,Color,Lineweight(mm),Screening(%)'];
+    for (const k of activePenKeys) {
+      const r = activePenMap[k];
+      lines.push(`${k},${r.color || ''},${r.lineweight ?? ''},${r.screening ?? ''}`);
+    }
+    const outName = `${activeStyleFile.replace(/\.(ctb|stb|json|csv)$/i, '')}.csv`;
+    triggerDownloadBlob(lines.join('\n'), outName, 'text/csv');
+    setStatus(`Exported ${outName}.`);
+  };
+
+  const handleLoadCtbFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = await parseBinaryPlotStyleBuffer(buf, file.name);
+      const ruleCount = Object.keys(parsed.pens).length;
+      if (ruleCount === 0) {
+        setStatus(`No readable pen overrides in ${file.name} (supports binary/JSON/CSV CTB/STB).`);
+        return;
+      }
+      onUpdateDocument(
+        (prev) => ({
+          ...prev,
+          customPlotStyles: {
+            ...(prev.customPlotStyles || {}),
+            [parsed.name]: parsed.pens,
+          },
+          layouts: prev.layouts.map((l) =>
+            l.id === activeLayout.id
+              ? { ...l, pageSetup: { ...setup, plotStyleFile: parsed.name, plotWithStyles: true } }
+              : l
+          ),
+        }),
+        true
+      );
+      setStatus(
+        `Loaded ${parsed.binary ? 'binary ' : ''}${parsed.name} (${ruleCount} pen rules).`
+      );
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : 'Could not load plot style file.');
+    }
+  };
 
   const patchSetup = (patch: Partial<PageSetup>) => {
     const next = { ...setup, ...patch };
@@ -2072,6 +2401,191 @@ export const StudioPrintManagerPanelBody: React.FC<StudioPanelContextProps> = ({
             ))}
           </select>
         </FieldRow>
+        <div className="flex items-center justify-between gap-1.5">
+          <input
+            ref={ctbInputRef}
+            type="file"
+            accept=".ctb,.stb,.json,.csv,.txt"
+            className="hidden"
+            onChange={handleLoadCtbFile}
+          />
+          <button
+            type="button"
+            onClick={() => ctbInputRef.current?.click()}
+            className={`${btnGhostCls} flex-1`}
+          >
+            Load .CTB / .STB…
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowPenEditor((v) => !v)}
+            className={`${btnGhostCls} shrink-0`}
+            title="Open Plot Style Pen Editor"
+          >
+            {showPenEditor ? 'Hide Editor' : `Edit Pens (${activePenKeys.length})`}
+          </button>
+        </div>
+        {setup.plotStyleFile && (
+          <div className="text-[9.5px] font-mono-cad text-[var(--cm-cyan)] truncate" title={setup.plotStyleFile}>
+            Active: {setup.plotStyleFile}
+          </div>
+        )}
+        {showPenEditor && (
+          <div className="rounded border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] p-1.5 space-y-1.5">
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                value={newPenKey}
+                onChange={(e) => setNewPenKey(e.target.value)}
+                placeholder="ACI (1-255) or Style"
+                className={`${inputCls} flex-1 min-w-0`}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const k = newPenKey.trim();
+                  if (!k) return;
+                  if (!activePenMap[k]) {
+                    updatePenRule(k, { color: '#000000', lineweight: 0.25, screening: 100 });
+                  }
+                }}
+                className={btnGhostCls}
+              >
+                + Pen
+              </button>
+            </div>
+            <div className="max-h-36 overflow-y-auto space-y-1">
+              {activePenKeys.length === 0 ? (
+                <div className="text-[10px] text-[var(--cm-text-subtle)] py-1 text-center">
+                  No custom pen overrides yet. Click “+ Pen” or load a .CTB/.STB file.
+                </div>
+              ) : (
+                activePenKeys.map((k) => {
+                  const r = activePenMap[k];
+                  return (
+                    <div key={k} className="flex items-center gap-1 text-[10px]">
+                      <span className="font-mono-cad w-10 truncate text-[var(--cm-text)]" title={k}>
+                        {k}
+                      </span>
+                      <input
+                        type="color"
+                        value={r.color && /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#000000'}
+                        onChange={(e) => updatePenRule(k, { color: e.target.value })}
+                        className="w-5 h-5 rounded border border-[var(--cm-border)] bg-transparent cursor-pointer shrink-0"
+                        title="Plot color"
+                      />
+                      <input
+                        type="number"
+                        step="0.05"
+                        min="0"
+                        max="2.11"
+                        value={r.lineweight ?? 0.25}
+                        onChange={(e) => updatePenRule(k, { lineweight: Number(e.target.value) })}
+                        className={`${inputCls} w-14 text-right`}
+                        title="Lineweight (mm)"
+                      />
+                      <input
+                        type="number"
+                        step="5"
+                        min="0"
+                        max="100"
+                        value={r.screening ?? 100}
+                        onChange={(e) => updatePenRule(k, { screening: Number(e.target.value) })}
+                        className={`${inputCls} w-12 text-right`}
+                        title="Screening (%)"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removePenRule(k)}
+                        className="px-1 text-[var(--cm-text-subtle)] hover:text-rose-400"
+                        title="Remove pen rule"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            <div className="flex items-center gap-1 pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextLib = saveGlobalPlotStylePreset(activeStyleFile, activePenMap);
+                  setGlobalLib(nextLib);
+                  setStatus(`Saved "${activeStyleFile}" to global Plot Style library.`);
+                }}
+                className={`${btnGhostCls} flex-1`}
+                title="Save this plot style table globally for all drawings"
+              >
+                Save Global
+              </button>
+              <button type="button" onClick={exportActivePlotStyleJson} className={`${btnGhostCls} flex-1`}>
+                Export JSON
+              </button>
+              <button type="button" onClick={exportActivePlotStyleCsv} className={`${btnGhostCls} flex-1`}>
+                Export CSV
+              </button>
+            </div>
+            {Object.keys(globalLib).length > 0 && (
+              <div className="pt-1 border-t border-[var(--cm-border)] space-y-1">
+                <div className="text-[9px] text-[var(--cm-text-subtle)] uppercase tracking-wide">
+                  Global Library ({Object.keys(globalLib).length})
+                </div>
+                <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto">
+                  {Object.keys(globalLib).map((presetName) => (
+                    <span
+                      key={presetName}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[var(--cm-border)] cm-surface-solid text-[9.5px]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const pens = globalLib[presetName];
+                          onUpdateDocument(
+                            (prev) => ({
+                              ...prev,
+                              customPlotStyles: {
+                                ...(prev.customPlotStyles || {}),
+                                [presetName]: pens,
+                              },
+                              layouts: prev.layouts.map((l) =>
+                                l.id === activeLayout.id
+                                  ? {
+                                      ...l,
+                                      pageSetup: {
+                                        ...setup,
+                                        plotStyleFile: presetName,
+                                        plotWithStyles: true,
+                                      },
+                                    }
+                                  : l
+                              ),
+                            }),
+                            true
+                          );
+                          setStatus(`Loaded global preset "${presetName}".`);
+                        }}
+                        className="hover:text-[var(--cm-cyan)] truncate max-w-[110px]"
+                        title={`Apply "${presetName}"`}
+                      >
+                        {presetName}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGlobalLib(deleteGlobalPlotStylePreset(presetName))}
+                        className="text-[var(--cm-text-subtle)] hover:text-rose-400"
+                        title={`Delete "${presetName}" from global library`}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         <FieldRow label="Quality">
           <select
             value={setup.quality || 'normal'}

@@ -1,6 +1,7 @@
 import { aciToHex } from './dxf';
 import { createId } from './math';
 import { PAPER_DIMENSIONS_MM } from './pdfPrint';
+import { parseShxFont, registerShxFont } from './shxFont';
 import type {
   CadEntity,
   ComplexLinetypeElement,
@@ -72,6 +73,24 @@ function stripFontPathAndExt(raw?: string): { clean: string; stem: string; isShx
   return { clean: trimmed, stem, isShx };
 }
 
+const CUSTOM_FONT_REGISTRY = new Map<string, string>();
+
+export function registerCustomFontAlias(fontOrFileName: string, cssFamily: string): void {
+  const { stem } = stripFontPathAndExt(fontOrFileName);
+  if (stem && cssFamily) {
+    CUSTOM_FONT_REGISTRY.set(stem, cssFamily);
+  }
+}
+
+export function getRegisteredCustomFonts(): Array<{ stem: string; family: string }> {
+  return Array.from(CUSTOM_FONT_REGISTRY.entries()).map(([stem, family]) => ({ stem, family }));
+}
+
+export function removeCustomFontAlias(fontOrFileName: string): void {
+  const { stem } = stripFontPathAndExt(fontOrFileName);
+  if (stem) CUSTOM_FONT_REGISTRY.delete(stem);
+}
+
 export function resolveCadFontFamily(
   font?: string,
   bigFont?: string,
@@ -79,6 +98,19 @@ export function resolveCadFontFamily(
 ): ResolvedCadFont {
   const primary = stripFontPathAndExt(extendedFont || font);
   const big = stripFontPathAndExt(bigFont);
+
+  const customMatch =
+    (primary.stem && CUSTOM_FONT_REGISTRY.get(primary.stem)) ||
+    (big.stem && CUSTOM_FONT_REGISTRY.get(big.stem));
+  if (customMatch) {
+    return {
+      fontFamily: customMatch,
+      isShx: primary.isShx,
+      defaultWidthFactor: 1,
+      baseFontName: primary.clean || big.clean || '',
+      ...(big.clean ? { bigFontName: big.clean } : {}),
+    };
+  }
 
   const bigStack =
     big.stem && BIGFONT_FALLBACK_MAP[big.stem]
@@ -516,6 +548,55 @@ export function parseCtbPlotStyleText(text: string, fallbackName = 'custom.ctb')
     return { name: parsed.name || name, pens };
   }
 
+  // AutoCAD PIAFILEVERSION decompressed plot_style{ ... } text format
+  if (/plot_style\s*\{/i.test(trimmed)) {
+    const blockRe = /(\d+)\s*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g;
+    const styleSection = trimmed.match(/plot_style\s*\{([\s\S]*)\}/i)?.[1] || trimmed;
+    let m: RegExpExecArray | null;
+    while ((m = blockRe.exec(styleSection)) !== null) {
+      const idx = parseInt(m[1], 10);
+      const body = m[2];
+      const rule: PlotStylePenRule = {};
+      const nameMatch = body.match(/name\s*=\s*"([^"]+)"/i);
+      const colorMatch = body.match(/custom_color\s*=\s*(-?\d+)/i);
+      const colorPolMatch = body.match(/color_policy\s*=\s*(\d+)/i);
+      const lwMatch = body.match(/lineweight\s*=\s*(\d+)/i);
+      const screenMatch = body.match(/screening\s*=\s*(\d+)/i);
+      // AutoCAD stores RGB packed as signed 32-bit int: 0x00RRGGBB (or -1 / 0xC2... for ACI)
+      if (colorMatch) {
+        const raw = parseInt(colorMatch[1], 10);
+        if (raw >= 0 && raw <= 0xffffff) {
+          const r = (raw >> 16) & 0xff;
+          const g = (raw >> 8) & 0xff;
+          const b = raw & 0xff;
+          rule.color = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+        }
+      } else if (colorPolMatch && parseInt(colorPolMatch[1], 10) === 1) {
+        rule.color = '#000000';
+      }
+      if (lwMatch) {
+        // AutoCAD CTB lineweight index maps to mm table
+        const lwIdx = parseInt(lwMatch[1], 10);
+        const lwTable = [
+          0.0, 0.05, 0.09, 0.1, 0.13, 0.15, 0.18, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45,
+          0.5, 0.53, 0.6, 0.65, 0.7, 0.8, 0.9, 1.0, 1.06, 1.2, 1.4, 1.58, 2.0, 2.11,
+        ];
+        if (lwIdx >= 1 && lwIdx <= lwTable.length) {
+          rule.lineweight = lwTable[lwIdx - 1];
+        }
+      }
+      if (screenMatch) {
+        const sc = parseInt(screenMatch[1], 10);
+        if (sc >= 0 && sc <= 100) rule.screening = sc;
+      }
+      if (rule.color || rule.lineweight !== undefined || rule.screening !== undefined) {
+        const aciKey = nameMatch ? nameMatch[1].replace(/^Color_/i, '') : String(idx + 1);
+        pens[aciKey] = rule;
+      }
+    }
+    return { name, pens };
+  }
+
   // AutoCAD ASCII plot style table (.ctb/.stb text dump or CSV: aci,color,lineweight,screening)
   const lines = trimmed.split(/\r?\n/);
   for (const line of lines) {
@@ -532,6 +613,42 @@ export function parseCtbPlotStyleText(text: string, fallbackName = 'custom.ctb')
     }
   }
   return { name, pens };
+}
+
+/**
+ * Parses either a native binary zlib-compressed AutoCAD .CTB/.STB file
+ * (PIAFILEVERSION header + 60-byte preamble + zlib stream) or plain JSON/CSV text.
+ */
+export async function parseBinaryPlotStyleBuffer(
+  buffer: ArrayBuffer,
+  fallbackName = 'custom.ctb'
+): Promise<{ name: string; pens: PlotStylePenMap; binary: boolean }> {
+  const bytes = new Uint8Array(buffer);
+  const headAscii = new TextDecoder('ascii', { fatal: false }).decode(bytes.subarray(0, 64));
+  if (headAscii.includes('PIAFILEVERSION')) {
+    // AutoCAD stores the zlib header (0x78 0x9C / 0x78 0xDA / 0x78 0x01) right after the 60-byte header
+    let zlibOffset = -1;
+    for (let i = 48; i < Math.min(bytes.length - 2, 128); i++) {
+      if (bytes[i] === 0x78 && (bytes[i + 1] === 0x9c || bytes[i + 1] === 0xda || bytes[i + 1] === 0x01)) {
+        zlibOffset = i;
+        break;
+      }
+    }
+    if (zlibOffset >= 0 && typeof DecompressionStream !== 'undefined') {
+      try {
+        const compressed = bytes.subarray(zlibOffset);
+        const ds = new DecompressionStream('deflate');
+        const stream = new Blob([compressed]).stream().pipeThrough(ds);
+        const text = await new Response(stream).text();
+        const parsed = parseCtbPlotStyleText(text, fallbackName);
+        return { ...parsed, binary: true };
+      } catch {
+        // Fall through to plain text parse
+      }
+    }
+  }
+  const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  return { ...parseCtbPlotStyleText(text, fallbackName), binary: false };
 }
 
 export function resolvePlotStylePen(
@@ -723,3 +840,210 @@ export function resolveSpatialFilterPolygon(filter: {
 
   return verts.map((v) => tx(Number(v.x) || 0, Number(v.y) || 0));
 }
+
+/* ── 10. Dynamic AutoCAD FIELD Expression Evaluator ─────────────────────── */
+
+export interface CadFieldContext {
+  filename?: string;
+  author?: string;
+  layoutName?: string;
+  units?: string;
+  entityCount?: number;
+  date?: Date;
+}
+
+function safeEvalSimpleMath(expr: string): number | null {
+  const clean = expr.replace(/\s+/g, '');
+  if (!/^[0-9+\-*/().]+$/.test(clean) || clean.length === 0 || clean.length > 120) {
+    return null;
+  }
+  try {
+    // Recursive-descent arithmetic evaluator (no eval/Function)
+    let pos = 0;
+    const parseExpr = (): number => {
+      let val = parseTerm();
+      while (pos < clean.length && (clean[pos] === '+' || clean[pos] === '-')) {
+        const op = clean[pos++];
+        const rhs = parseTerm();
+        val = op === '+' ? val + rhs : val - rhs;
+      }
+      return val;
+    };
+    const parseTerm = (): number => {
+      let val = parseFactor();
+      while (pos < clean.length && (clean[pos] === '*' || clean[pos] === '/')) {
+        const op = clean[pos++];
+        const rhs = parseFactor();
+        val = op === '*' ? val * rhs : rhs !== 0 ? val / rhs : NaN;
+      }
+      return val;
+    };
+    const parseFactor = (): number => {
+      if (clean[pos] === '+') {
+        pos++;
+        return parseFactor();
+      }
+      if (clean[pos] === '-') {
+        pos++;
+        return -parseFactor();
+      }
+      if (clean[pos] === '(') {
+        pos++;
+        const v = parseExpr();
+        if (clean[pos] === ')') pos++;
+        return v;
+      }
+      const start = pos;
+      while (pos < clean.length && /[0-9.]/.test(clean[pos])) pos++;
+      return Number(clean.slice(start, pos));
+    };
+    const res = parseExpr();
+    return Number.isFinite(res) && pos === clean.length ? res : null;
+  } catch {
+    return null;
+  }
+}
+
+export function evaluateCadFieldExpression(raw: string, ctx: CadFieldContext = {}): string {
+  if (!raw || !raw.includes('%<')) return raw;
+  const now = ctx.date || new Date();
+  return raw.replace(/%<([^>]+)>%/g, (_full, innerRaw: string) => {
+    const inner = String(innerRaw || '').trim();
+    const acVar = inner.match(/^\\AcVar\s+([A-Za-z0-9_]+)/i);
+    if (acVar) {
+      const key = acVar[1].toLowerCase();
+      if (key === 'filename') return ctx.filename || 'Drawing.dwg';
+      if (key === 'date' || key === 'savedate' || key === 'createdate' || key === 'plotdate') {
+        return now.toISOString().slice(0, 10);
+      }
+      if (key === 'ctab' || key === 'layout') return ctx.layoutName || 'Model';
+      if (key === 'author' || key === 'login') return ctx.author || 'User';
+      if (key === 'insunits' || key === 'units') return ctx.units || 'mm';
+      if (key === 'entitycount') return String(ctx.entityCount ?? 0);
+      return key.toUpperCase();
+    }
+    const acExpr = inner.match(/^\\AcExpr\s+(.+?)(?:\s+\\f\s+"([^"]*)")?$/i);
+    if (acExpr) {
+      const evalNum = safeEvalSimpleMath(acExpr[1]);
+      if (evalNum !== null) {
+        return Number.isInteger(evalNum) ? String(evalNum) : evalNum.toFixed(3).replace(/\.?0+$/, '');
+      }
+      return acExpr[1].trim();
+    }
+    const acSm = inner.match(/^\\AcSm\s+([A-Za-z0-9_.]+)/i);
+    if (acSm) {
+      const prop = acSm[1].split('.').pop() || acSm[1];
+      if (/number/i.test(prop)) return '1';
+      if (/title/i.test(prop)) return ctx.layoutName || ctx.filename || 'Sheet';
+      return prop;
+    }
+    // Strip formatting suffix from unresolved %<\AcObjProp ...>%
+    const objProp = inner.match(/^\\AcObjProp\s+[^.]*\.([A-Za-z0-9_]+)/i);
+    if (objProp) return `[${objProp[1]}]`;
+    return '';
+  });
+}
+
+/* ── 11. Browser Custom Font Loader (.TTF / .OTF / .WOFF2 / .SHX alias) ─── */
+
+export async function registerUploadedCadFont(
+  fileName: string,
+  data: ArrayBuffer
+): Promise<{
+  fontFamily: string;
+  stem: string;
+  isShx: boolean;
+  loaded: boolean;
+  glyphCount?: number;
+  format?: 'unifont' | 'shapes' | 'bigfont';
+}> {
+  const { clean, stem, isShx } = stripFontPathAndExt(fileName);
+  const safeFamily = `CAD_${(stem || 'custom').replace(/[^a-zA-Z0-9_]/g, '_')}`;
+  if (isShx) {
+    // Parse authentic binary AutoCAD SHX vector stroke bytecode and register it
+    // for Canvas/PDF stroke rendering, while keeping a CSS fallback alias for
+    // any characters outside the SHX glyph table.
+    const mapped = SHX_FONT_MAP[stem]?.family || '"Space Grotesk", "Consolas", monospace';
+    registerCustomFontAlias(clean, mapped);
+    try {
+      const parsed = parseShxFont(data, clean);
+      if (parsed.glyphs.size > 0) {
+        registerShxFont(parsed);
+        return {
+          fontFamily: mapped,
+          stem,
+          isShx: true,
+          loaded: true,
+          glyphCount: parsed.glyphs.size,
+          format: parsed.format,
+        };
+      }
+    } catch {
+      // Fall back to alias-only mode if file is corrupt or unsupported.
+    }
+    return { fontFamily: mapped, stem, isShx: true, loaded: true, glyphCount: 0 };
+  }
+  if (typeof FontFace !== 'undefined' && typeof document !== 'undefined' && document.fonts) {
+    const face = new FontFace(safeFamily, data);
+    await face.load();
+    document.fonts.add(face);
+    registerCustomFontAlias(clean, `"${safeFamily}", sans-serif`);
+    return { fontFamily: `"${safeFamily}", sans-serif`, stem, isShx: false, loaded: true };
+  }
+  registerCustomFontAlias(clean, `"${safeFamily}", sans-serif`);
+  return { fontFamily: `"${safeFamily}", sans-serif`, stem, isShx: false, loaded: false };
+}
+
+/* ── Global Persistent Plot Style Table (.CTB / .STB) Library ── */
+
+const GLOBAL_PLOT_STYLES_KEY = 'cadmaster.plotStyles.v1';
+
+export function loadGlobalPlotStyleLibrary(storage?: Storage): Record<string, PlotStylePenMap> {
+  try {
+    const s = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+    if (!s) return {};
+    const raw = s.getItem(GLOBAL_PLOT_STYLES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, PlotStylePenMap>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveGlobalPlotStylePreset(
+  name: string,
+  pens: PlotStylePenMap,
+  storage?: Storage
+): Record<string, PlotStylePenMap> {
+  const cleanName = name.trim();
+  const lib = loadGlobalPlotStyleLibrary(storage);
+  if (!cleanName) return lib;
+  const next = { ...lib, [cleanName]: pens };
+  try {
+    const s = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+    s?.setItem(GLOBAL_PLOT_STYLES_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore quota errors
+  }
+  return next;
+}
+
+export function deleteGlobalPlotStylePreset(
+  name: string,
+  storage?: Storage
+): Record<string, PlotStylePenMap> {
+  const lib = loadGlobalPlotStyleLibrary(storage);
+  const next = { ...lib };
+  delete next[name];
+  try {
+    const s = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+    s?.setItem(GLOBAL_PLOT_STYLES_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore quota errors
+  }
+  return next;
+}
+

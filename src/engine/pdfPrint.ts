@@ -16,9 +16,12 @@ import {
 import { resolveGradientStops } from './hatchPatterns';
 import { buildTagShapePolygon, computeLeaderLayout } from './leaderGeometry';
 import { buildArrowheadPrimitives } from './arrowheads';
-import { resolvePlotStylePen } from './dwgNativeSupport';
+import { hexToNearestAci } from './aciPalette';
+import { parseMTextRichLines, resolvePlotStylePen } from './dwgNativeSupport';
+import { getShxFont, layoutShxGlyphRuns } from './shxFont';
 import type {
   CadEntity,
+  ComplexLinetypeElement,
   DimensionArrowStyle,
   DimensionStyle,
   DrawingDocument,
@@ -160,7 +163,8 @@ function resolvePlotStyleColor(
   customPens?: PlotStylePenMap
 ): [number, number, number] {
   if (setup.plotWithStyles !== false && customPens && hexColor) {
-    const pen = resolvePlotStylePen(customPens, undefined, hexColor);
+    const aci = hexToNearestAci(hexColor);
+    const pen = resolvePlotStylePen(customPens, aci, hexColor);
     if (pen) {
       let out = pen.color ? hexToRgbNorm(pen.color) : rawRgb;
       if (typeof pen.screening === 'number' && pen.screening >= 0 && pen.screening < 100) {
@@ -311,9 +315,57 @@ function buildPdfPageContent(
       ops.push('h');
     };
 
+    const emitComplexLinetypePdf = (
+      pts: Point2D[],
+      elements: ComplexLinetypeElement[] | undefined,
+      closed: boolean
+    ) => {
+      if (!elements || elements.length === 0 || pts.length < 2) return;
+      const glyphs = elements.filter((el) => Boolean(el.text || el.shapeGlyph));
+      if (glyphs.length === 0) return;
+      const loopPts = closed ? [...pts, pts[0]] : pts;
+      const cyclePt = Math.max(18, glyphs.length * 24);
+      let accPt = 0;
+      let nextGlyphPt = cyclePt * 0.5;
+      let glyphIdx = 0;
+      for (let i = 0; i < loopPts.length - 1; i++) {
+        const [x1, y1] = toPdf(loopPts[i]);
+        const [x2, y2] = toPdf(loopPts[i + 1]);
+        const segLen = Math.hypot(x2 - x1, y2 - y1);
+        if (segLen < 1) continue;
+        const ux = (x2 - x1) / segLen;
+        const uy = (y2 - y1) / segLen;
+        let angle = Math.atan2(uy, ux);
+        if (angle > Math.PI / 2 || angle < -Math.PI / 2) angle += Math.PI;
+        const c = Math.cos(angle);
+        const s = Math.sin(angle);
+        while (accPt + segLen >= nextGlyphPt) {
+          const t = (nextGlyphPt - accPt) / segLen;
+          const gx = x1 + (x2 - x1) * t;
+          const gy = y1 + (y2 - y1) * t;
+          const el = glyphs[glyphIdx % glyphs.length];
+          const label = el.text || el.shapeGlyph || '';
+          if (label) {
+            const fPt = Math.max(4.5, Math.min(10, (el.scale || 1) * 5.5));
+            const approxW = label.length * fPt * 0.55;
+            ops.push(
+              `q 1 1 1 rg ${(gx - approxW * 0.55 * c).toFixed(2)} ${(gy - approxW * 0.55 * s).toFixed(2)} m ${(gx + approxW * 0.55 * c).toFixed(2)} ${(gy + approxW * 0.55 * s).toFixed(2)} l ${fPt.toFixed(1)} w 1 1 1 RG S Q`
+            );
+            ops.push(
+              `BT /F1 ${fPt.toFixed(2)} Tf ${c.toFixed(4)} ${s.toFixed(4)} ${(-s).toFixed(4)} ${c.toFixed(4)} ${(gx - approxW * 0.5 * c + fPt * 0.34 * s).toFixed(2)} ${(gy - approxW * 0.5 * s - fPt * 0.34 * c).toFixed(2)} Tm (${escapePdfText(label)}) Tj ET`
+            );
+          }
+          glyphIdx++;
+          nextGlyphPt += cyclePt;
+        }
+        accPt += segLen;
+      }
+    };
+
     const renderEntity = (ent: CadEntity) => {
       const entityHex = ent.color === 'BYLAYER' ? layerMap.get(ent.layerId)?.color || '#000000' : ent.color;
-      const penRule = customPens ? resolvePlotStylePen(customPens, undefined, entityHex) : null;
+      const entityAci = hexToNearestAci(entityHex);
+      const penRule = customPens ? resolvePlotStylePen(customPens, entityAci, entityHex) : null;
       const [r, g, b] = resolveEntityColor(ent, layerMap, setup, customPens);
       const baseAlpha = resolveEntityAlpha(ent, layerMap, plotTrans);
       const alpha =
@@ -358,6 +410,12 @@ function buildPdfPageContent(
             ops.push(`${xi.toFixed(2)} ${yi.toFixed(2)} l`);
           }
           ops.push(ent.closed ? 'h S' : 'S');
+          if (doc.complexLinetypes) {
+            const rawLt = (ent.rawLinetype || (ent.linetype === 'BYLAYER' || ent.linetype === 'BYBLOCK' ? layerMap.get(ent.layerId)?.rawLinetype : undefined) || lt || '').toUpperCase();
+            if (rawLt && doc.complexLinetypes[rawLt]) {
+              emitComplexLinetypePdf(pts, doc.complexLinetypes[rawLt], Boolean(ent.closed));
+            }
+          }
         }
         return;
       }
@@ -559,6 +617,12 @@ function buildPdfPageContent(
       const segs = getEntitySegments(ent);
       if (segs.length > 0 && ent.type !== 'hatch') {
         for (const [p1, p2] of segs) drawSegment(p1, p2);
+        if (ent.type === 'line' && doc.complexLinetypes) {
+          const rawLt = (ent.rawLinetype || (ent.linetype === 'BYLAYER' || ent.linetype === 'BYBLOCK' ? layerMap.get(ent.layerId)?.rawLinetype : undefined) || lt || '').toUpperCase();
+          if (rawLt && doc.complexLinetypes[rawLt]) {
+            emitComplexLinetypePdf([ent.p1, ent.p2], doc.complexLinetypes[rawLt], false);
+          }
+        }
         return;
       }
 
@@ -618,13 +682,145 @@ function buildPdfPageContent(
         case 'mtext': {
           const [tx, ty] = toPdf(ent.position);
           const fontPt = Math.max(5, Math.min(28, ent.height * scalePtPerUnit));
-          const firstLine = ent.text.split('\n')[0] || '';
           const rad = (ent.rotation * Math.PI) / 180;
           const c = Math.cos(rad);
           const s = Math.sin(rad);
-          ops.push(
-            `BT /F1 ${fontPt.toFixed(2)} Tf ${c.toFixed(4)} ${s.toFixed(4)} ${(-s).toFixed(4)} ${c.toFixed(4)} ${tx.toFixed(2)} ${ty.toFixed(2)} Tm (${escapePdfText(firstLine)}) Tj ET`
-          );
+          const lineStepPt = fontPt * ((ent.type === 'mtext' && ent.lineSpacingFactor ? ent.lineSpacingFactor : 1.35) * 1.15);
+
+          if (ent.type === 'mtext' && ent.richTextRaw) {
+            const richLines = parseMTextRichLines(ent.richTextRaw);
+            richLines.forEach((rLine, li) => {
+              let cursorPt = 0;
+              const yOff = -li * lineStepPt;
+              for (const tok of rLine) {
+                const st = tok.style;
+                const runFontPt = Math.max(4, Math.min(34, fontPt * (st.heightScale || 1)));
+                const fontKey =
+                  st.bold && st.italic ? '/F4' : st.bold ? '/F2' : st.italic ? '/F3' : '/F1';
+                const [rr, rg, rb] =
+                  st.color && !isMono
+                    ? resolvePlotStyleColor(hexToRgbNorm(st.color), setup, st.color, customPens)
+                    : [r, g, b];
+                if (tok.fraction) {
+                  const fPt = Math.max(3.5, runFontPt * 0.62);
+                  const wNum = tok.fraction.num.length * fPt * 0.56;
+                  const wDen = tok.fraction.den.length * fPt * 0.56;
+                  const fracW = Math.max(wNum, wDen) + 2;
+                  const fx = tx + cursorPt * c - yOff * s;
+                  const fy = ty + cursorPt * s + yOff * c;
+                  ops.push(`q ${rr.toFixed(3)} ${rg.toFixed(3)} ${rb.toFixed(3)} rg ${rr.toFixed(3)} ${rg.toFixed(3)} ${rb.toFixed(3)} RG`);
+                  ops.push(
+                    `BT ${fontKey} ${fPt.toFixed(2)} Tf ${c.toFixed(4)} ${s.toFixed(4)} ${(-s).toFixed(4)} ${c.toFixed(4)} ${(fx - (fPt * 0.55) * s).toFixed(2)} ${(fy + (fPt * 0.55) * c).toFixed(2)} Tm (${escapePdfText(tok.fraction.num)}) Tj ET`
+                  );
+                  ops.push(
+                    `BT ${fontKey} ${fPt.toFixed(2)} Tf ${c.toFixed(4)} ${s.toFixed(4)} ${(-s).toFixed(4)} ${c.toFixed(4)} ${(fx + (fPt * 0.55) * s).toFixed(2)} ${(fy - (fPt * 0.55) * c).toFixed(2)} Tm (${escapePdfText(tok.fraction.den)}) Tj ET`
+                  );
+                  ops.push(
+                    `0.5 w ${fx.toFixed(2)} ${fy.toFixed(2)} m ${(fx + fracW * c).toFixed(2)} ${(fy + fracW * s).toFixed(2)} l S Q`
+                  );
+                  cursorPt += fracW + 1.5;
+                } else if (tok.text) {
+                  const rx = tx + cursorPt * c - yOff * s;
+                  const ry = ty + cursorPt * s + yOff * c;
+                  const advPt = tok.text.length * runFontPt * 0.56;
+                  ops.push(`q ${rr.toFixed(3)} ${rg.toFixed(3)} ${rb.toFixed(3)} rg ${rr.toFixed(3)} ${rg.toFixed(3)} ${rb.toFixed(3)} RG`);
+                  ops.push(
+                    `BT ${fontKey} ${runFontPt.toFixed(2)} Tf ${c.toFixed(4)} ${s.toFixed(4)} ${(-s).toFixed(4)} ${c.toFixed(4)} ${rx.toFixed(2)} ${ry.toFixed(2)} Tm (${escapePdfText(tok.text)}) Tj ET`
+                  );
+                  if (st.underline) {
+                    const dy = -runFontPt * 0.16;
+                    ops.push(`0.45 w ${(rx - dy * s).toFixed(2)} ${(ry + dy * c).toFixed(2)} m ${(rx + advPt * c - dy * s).toFixed(2)} ${(ry + advPt * s + dy * c).toFixed(2)} l S`);
+                  }
+                  if (st.overline) {
+                    const dy = runFontPt * 0.85;
+                    ops.push(`0.45 w ${(rx - dy * s).toFixed(2)} ${(ry + dy * c).toFixed(2)} m ${(rx + advPt * c - dy * s).toFixed(2)} ${(ry + advPt * s + dy * c).toFixed(2)} l S`);
+                  }
+                  if (st.strikethrough) {
+                    const dy = runFontPt * 0.34;
+                    ops.push(`0.45 w ${(rx - dy * s).toFixed(2)} ${(ry + dy * c).toFixed(2)} m ${(rx + advPt * c - dy * s).toFixed(2)} ${(ry + advPt * s + dy * c).toFixed(2)} l S`);
+                  }
+                  ops.push('Q');
+                  cursorPt += advPt;
+                }
+              }
+            });
+          } else {
+            const textStyle =
+              doc.textStyles.find((ts) => ts.id === ent.styleId) || doc.textStyles[0];
+            const shxFont = getShxFont(textStyle?.fontName) || getShxFont(textStyle?.fontFamily);
+            const wf = Math.max(0.25, Math.min(4, ent.widthFactor ?? textStyle?.widthFactor ?? 1));
+            const oblique = ent.obliqueAngle ?? textStyle?.obliqueAngle ?? 0;
+            const sx = (ent.type === 'text' && ent.backwards) || textStyle?.backwards ? -1 : 1;
+            const sy = textStyle?.upsideDown ? -1 : 1;
+
+            let hAlign: 'left' | 'center' | 'right' = ent.align || 'left';
+            let vAlign: 'top' | 'middle' | 'bottom' =
+              ent.verticalAlign || (ent.type === 'mtext' ? 'top' : 'bottom');
+            if (ent.justify) {
+              if (ent.justify.endsWith('L')) hAlign = 'left';
+              else if (ent.justify.endsWith('C')) hAlign = 'center';
+              else if (ent.justify.endsWith('R')) hAlign = 'right';
+              if (ent.justify.startsWith('T')) vAlign = 'top';
+              else if (ent.justify.startsWith('M')) vAlign = 'middle';
+              else if (ent.justify.startsWith('B')) vAlign = 'bottom';
+            }
+
+            const lines = ent.text.split('\n');
+            const totalLines = lines.length;
+            lines.forEach((line, li) => {
+              if (!line) return;
+              const yOff =
+                vAlign === 'top'
+                  ? -(li + 1) * fontPt - li * (lineStepPt - fontPt)
+                  : vAlign === 'middle'
+                    ? ((totalLines - 1) / 2 - li) * lineStepPt - fontPt * 0.35
+                    : (totalLines - 1 - li) * lineStepPt;
+
+              if (shxFont && shxFont.glyphs.size > 0) {
+                const layout = layoutShxGlyphRuns(shxFont, line, fontPt, wf, oblique);
+                if (layout.shxGlyphCount > 0) {
+                  const xShift =
+                    hAlign === 'center' ? -layout.width / 2 : hAlign === 'right' ? -layout.width : 0;
+                  const lx = tx + xShift * sx * c - yOff * sy * s;
+                  const ly = ty + xShift * sx * s + yOff * sy * c;
+                  const strokeW = Math.max(0.25, Math.min(1.8, fontPt * 0.055));
+                  ops.push(`q ${strokeW.toFixed(2)} w 1 J 1 j`);
+                  for (const run of layout.runs) {
+                    if (run.kind === 'shx') {
+                      for (const poly of run.polylines) {
+                        if (poly.length < 2) continue;
+                        const path = poly
+                          .map((pt, idx) => {
+                            const rx = pt.x * sx;
+                            const ry = pt.y * sy;
+                            const gx = lx + rx * c - ry * s;
+                            const gy = ly + rx * s + ry * c;
+                            return `${gx.toFixed(2)} ${gy.toFixed(2)} ${idx === 0 ? 'm' : 'l'}`;
+                          })
+                          .join(' ');
+                        ops.push(`${path} S`);
+                      }
+                    } else if (run.text.trim().length > 0) {
+                      const fx = lx + run.startX * sx * c;
+                      const fy = ly + run.startX * sx * s;
+                      ops.push(
+                        `BT /F1 ${fontPt.toFixed(2)} Tf ${(c * sx).toFixed(4)} ${(s * sx).toFixed(4)} ${(-s * sy).toFixed(4)} ${(c * sy).toFixed(4)} ${fx.toFixed(2)} ${fy.toFixed(2)} Tm (${escapePdfText(run.text)}) Tj ET`
+                      );
+                    }
+                  }
+                  ops.push('Q');
+                  return;
+                }
+              }
+              const estW = line.length * fontPt * 0.56 * wf;
+              const xShift = hAlign === 'center' ? -estW / 2 : hAlign === 'right' ? -estW : 0;
+              const lx = tx + xShift * sx * c - yOff * sy * s;
+              const ly = ty + xShift * sx * s + yOff * sy * c;
+              ops.push(
+                `BT /F1 ${fontPt.toFixed(2)} Tf ${(c * sx).toFixed(4)} ${(s * sx).toFixed(4)} ${(-s * sy).toFixed(4)} ${(c * sy).toFixed(4)} ${lx.toFixed(2)} ${ly.toFixed(2)} Tm (${escapePdfText(line)}) Tj ET`
+              );
+            });
+          }
           break;
         }
         case 'dimension': {
@@ -796,6 +992,12 @@ function buildPdfPageContent(
               y: ent.position.y + lx * sin + ly * cos,
             };
           };
+          const hasXClip = Boolean(ent.clipPolygon && ent.clipPolygon.length >= 3);
+          if (hasXClip) {
+            ops.push('q');
+            tracePolygonPath(ent.clipPolygon!);
+            ops.push('W n');
+          }
           for (const child of def.entities) {
             for (const [a, b] of getEntitySegments(child)) {
               drawSegment(transform(a), transform(b));
@@ -838,6 +1040,9 @@ function buildPdfPageContent(
               const fontPt = Math.max(5, Math.min(20, (defAttr.height || 150) * Math.abs(ent.scaleY || 1) * scalePtPerUnit));
               ops.push(`BT /F1 ${fontPt.toFixed(2)} Tf ${ax.toFixed(2)} ${ay.toFixed(2)} Td (${escapePdfText(val)}) Tj ET`);
             }
+          }
+          if (hasXClip) {
+            ops.push('Q');
           }
           break;
         }
@@ -1088,7 +1293,7 @@ export function generateMultiLayoutVectorPdf(
 
   const encoder = new TextEncoder();
   const fontObjId = 3;
-  const firstPageObjId = 4;
+  const firstPageObjId = 7;
   const pageObjIds: number[] = [];
   const pageObjects: string[] = [];
 
@@ -1098,7 +1303,7 @@ export function generateMultiLayoutVectorPdf(
     pageObjIds.push(pageId);
     const streamBytes = encoder.encode(pg.contentStream);
     pageObjects.push(
-      `${pageId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pg.pageWpt.toFixed(2)} ${pg.pageHpt.toFixed(2)}] /Resources << /Font << /F1 ${fontObjId} 0 R >> /ExtGState << ${extGStateEntries} >> >> /Contents ${contentId} 0 R >>\nendobj\n`
+      `${pageId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pg.pageWpt.toFixed(2)} ${pg.pageHpt.toFixed(2)}] /Resources << /Font << /F1 ${fontObjId} 0 R /F2 ${fontObjId + 1} 0 R /F3 ${fontObjId + 2} 0 R /F4 ${fontObjId + 3} 0 R >> /ExtGState << ${extGStateEntries} >> >> /Contents ${contentId} 0 R >>\nendobj\n`
     );
     pageObjects.push(
       `${contentId} 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n${pg.contentStream}\nendstream\nendobj\n`
@@ -1109,6 +1314,9 @@ export function generateMultiLayoutVectorPdf(
     '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
     `2 0 obj\n<< /Type /Pages /Kids [${pageObjIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageObjIds.length} >>\nendobj\n`,
     '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>\nendobj\n',
+    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-BoldOblique >>\nendobj\n',
     ...pageObjects,
   ];
 
@@ -1148,9 +1356,12 @@ export function generateVectorPdf(doc: DrawingDocument, setup: PageSetup): Uint8
   const objects: string[] = [
     '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
     '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWpt.toFixed(2)} ${pageHpt.toFixed(2)}] /Resources << /Font << /F1 4 0 R >> /ExtGState << ${extGStateEntries} >> >> /Contents 5 0 R >>\nendobj\n`,
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWpt.toFixed(2)} ${pageHpt.toFixed(2)}] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R /F4 7 0 R >> /ExtGState << ${extGStateEntries} >> >> /Contents 8 0 R >>\nendobj\n`,
     '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
-    `5 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n${contentStream}\nendstream\nendobj\n`,
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>\nendobj\n',
+    '7 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-BoldOblique >>\nendobj\n',
+    `8 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n${contentStream}\nendstream\nendobj\n`,
   ];
 
   let body = '%PDF-1.4\n';

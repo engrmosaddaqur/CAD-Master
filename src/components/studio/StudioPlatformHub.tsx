@@ -142,6 +142,8 @@ export const StudioPlatformHub: React.FC<StudioPlatformHubProps> = ({
   const [revisions, setRevisions] = useState<StoredRevisionRecord[]>([]);
   const [revLabel, setRevLabel] = useState('');
   const [diffReport, setDiffReport] = useState<DrawingDiffReport | null>(null);
+  const [diffFilter, setDiffFilter] = useState<'all' | 'added' | 'removed' | 'modified'>('all');
+  const [diffIndex, setDiffIndex] = useState(0);
 
   const [shortcuts, setShortcuts] = useState<CustomShortcutEntry[]>(() => loadCustomShortcuts());
   const [macros, setMacros] = useState<CommandMacroEntry[]>(() => loadCommandMacros());
@@ -247,6 +249,8 @@ export const StudioPlatformHub: React.FC<StudioPlatformHubProps> = ({
   const handleCompareRevision = (rev: StoredRevisionRecord) => {
     const report = compareDrawings(rev.doc, doc);
     setDiffReport(report);
+    setDiffIndex(0);
+    setDiffFilter('all');
     onStatusToast(report.summary);
   };
 
@@ -279,6 +283,18 @@ export const StudioPlatformHub: React.FC<StudioPlatformHubProps> = ({
       };
     }, true);
     onStatusToast(`Added ${overlays.length} diff overlay entities on DIFF-COMPARE layer.`);
+  };
+
+  const handleClearDiffOverlay = () => {
+    onUpdateDocument(
+      (prev) => ({
+        ...prev,
+        entities: prev.entities.filter((e) => e.layerId !== 'DIFF-COMPARE'),
+        layers: prev.layers.filter((l) => l.id !== 'DIFF-COMPARE'),
+      }),
+      true
+    );
+    onStatusToast('Cleared DIFF-COMPARE overlay entities.');
   };
 
   const handleExportGeoJson = () => {
@@ -634,18 +650,142 @@ export const StudioPlatformHub: React.FC<StudioPlatformHubProps> = ({
                 </button>
               </div>
 
-              {diffReport && (
-                <div className="p-3.5 rounded-xl bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] flex flex-wrap items-center justify-between gap-3">
-                  <div className="font-mono-cad text-[12px]">{diffReport.summary}</div>
-                  <button
-                    type="button"
-                    onClick={handleApplyDiffOverlay}
-                    className="h-8 px-3 rounded-lg bg-[var(--cm-surface-solid)] border border-[var(--cm-border-strong)] text-[11.5px] font-semibold hover:bg-[var(--cm-surface-hover)]"
-                  >
-                    Overlay on Canvas
-                  </button>
-                </div>
-              )}
+              {diffReport && (() => {
+                type DiffEntry =
+                  | { kind: 'added'; id: string; type: string; entity: typeof diffReport.added[number] }
+                  | { kind: 'removed'; id: string; type: string; entity: typeof diffReport.removed[number] }
+                  | { kind: 'modified'; id: string; type: string; before: typeof diffReport.modified[number]['before']; after: typeof diffReport.modified[number]['after'] };
+                const entries: DiffEntry[] = [
+                  ...(diffFilter === 'all' || diffFilter === 'added'
+                    ? diffReport.added.map((e) => ({ kind: 'added' as const, id: e.id, type: e.type, entity: e }))
+                    : []),
+                  ...(diffFilter === 'all' || diffFilter === 'removed'
+                    ? diffReport.removed.map((e) => ({ kind: 'removed' as const, id: e.id, type: e.type, entity: e }))
+                    : []),
+                  ...(diffFilter === 'all' || diffFilter === 'modified'
+                    ? diffReport.modified.map((m) => ({ kind: 'modified' as const, id: m.id, type: m.after.type, before: m.before, after: m.after }))
+                    : []),
+                ];
+                const safeIdx = entries.length > 0 ? Math.min(diffIndex, entries.length - 1) : 0;
+                const active = entries[safeIdx];
+                const revertEntry = (item: DiffEntry) => {
+                  onUpdateDocument((prev) => {
+                    if (item.kind === 'added') {
+                      return { ...prev, entities: prev.entities.filter((e) => e.id !== item.id) };
+                    }
+                    if (item.kind === 'removed') {
+                      return prev.entities.some((e) => e.id === item.id)
+                        ? prev
+                        : { ...prev, entities: [...prev.entities, item.entity] };
+                    }
+                    return {
+                      ...prev,
+                      entities: prev.entities.map((e) => (e.id === item.id ? item.before : e)),
+                    };
+                  }, true);
+                  onStatusToast(`Reverted ${item.kind} ${item.type.toUpperCase()} (${item.id}).`);
+                };
+                return (
+                  <div className="p-3.5 rounded-xl bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-mono-cad text-[12px]">{diffReport.summary}</div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleApplyDiffOverlay}
+                          className="h-8 px-3 rounded-lg bg-[var(--cm-surface-solid)] border border-[var(--cm-border-strong)] text-[11.5px] font-semibold hover:bg-[var(--cm-surface-hover)]"
+                        >
+                          Overlay on Canvas
+                        </button>
+                        {doc.entities.some((e) => e.layerId === 'DIFF-COMPARE') && (
+                          <button
+                            type="button"
+                            onClick={handleClearDiffOverlay}
+                            className="h-8 px-3 rounded-lg bg-[var(--cm-surface-solid)] border border-rose-500/40 text-rose-400 text-[11.5px] font-semibold hover:bg-[var(--cm-surface-hover)]"
+                          >
+                            Clear Overlay
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1">
+                        {([
+                          { id: 'all', label: `All (${diffReport.added.length + diffReport.removed.length + diffReport.modified.length})` },
+                          { id: 'added', label: `Added (${diffReport.added.length})` },
+                          { id: 'removed', label: `Removed (${diffReport.removed.length})` },
+                          { id: 'modified', label: `Modified (${diffReport.modified.length})` },
+                        ] as const).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => {
+                              setDiffFilter(f.id);
+                              setDiffIndex(0);
+                            }}
+                            className={`h-6 px-2 rounded border text-[10.5px] ${
+                              diffFilter === f.id
+                                ? 'border-[var(--cm-cyan)] bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)] font-semibold'
+                                : 'border-[var(--cm-border)] cm-surface-solid text-[var(--cm-text-muted)]'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+                      {entries.length > 0 && (
+                        <div className="flex items-center gap-1.5 text-[10.5px]">
+                          <button
+                            type="button"
+                            onClick={() => setDiffIndex((i) => (i - 1 + entries.length) % entries.length)}
+                            className="h-6 px-2 rounded border border-[var(--cm-border)] cm-surface-solid hover:bg-[var(--cm-surface-hover)]"
+                          >
+                            Prev
+                          </button>
+                          <span className="font-mono-cad tabular-nums text-[var(--cm-text-muted)]">
+                            {safeIdx + 1} / {entries.length}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setDiffIndex((i) => (i + 1) % entries.length)}
+                            className="h-6 px-2 rounded border border-[var(--cm-border)] cm-surface-solid hover:bg-[var(--cm-surface-hover)]"
+                          >
+                            Next
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    {active && (
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-[var(--cm-border)] cm-surface-solid text-[11px]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold uppercase ${
+                              active.kind === 'added'
+                                ? 'bg-emerald-500/20 text-emerald-400'
+                                : active.kind === 'removed'
+                                  ? 'bg-rose-500/20 text-rose-400'
+                                  : 'bg-amber-500/20 text-amber-400'
+                            }`}
+                          >
+                            {active.kind}
+                          </span>
+                          <span className="font-semibold uppercase">{active.type}</span>
+                          <span className="font-mono-cad text-[10px] text-[var(--cm-text-subtle)] truncate">
+                            {active.id}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => revertEntry(active)}
+                          className="h-6 px-2.5 rounded border border-[var(--cm-border)] text-[10.5px] hover:bg-[var(--cm-surface-hover)] shrink-0"
+                        >
+                          Revert
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="space-y-1.5">
                 {revisions.length === 0 ? (

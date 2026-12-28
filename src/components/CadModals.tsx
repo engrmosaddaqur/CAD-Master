@@ -101,6 +101,7 @@ import type {
   ShadePlotMode,
   UnitName,
 } from '../engine/types';
+import { parseBinaryPlotStyleBuffer } from '../engine/dwgNativeSupport';
 
 export type ActiveModalType =
   | null
@@ -1815,6 +1816,7 @@ export const PrintPlotModal: React.FC<{
       scaleUnit: saved?.scaleUnit || 'mm',
       scaleLineweights: saved?.scaleLineweights ?? false,
       plotStyleTable: saved?.plotStyleTable || 'acad',
+      ...(saved?.plotStyleFile ? { plotStyleFile: saved.plotStyleFile } : {}),
       shadePlot: saved?.shadePlot || 'as_displayed',
       quality: saved?.quality || 'normal',
       dpi: saved?.dpi ?? 300,
@@ -2514,6 +2516,49 @@ export const PrintPlotModal: React.FC<{
                     </option>
                   ))}
                 </select>
+                <div className="mt-1.5 flex items-center justify-between gap-1.5">
+                  <label className="cursor-pointer px-2 py-0.5 rounded border border-[#1b3456] bg-[#0a1728] hover:bg-[#132844] text-[10.5px] text-[#cbd5e1] whitespace-nowrap">
+                    Load .CTB / .STB…
+                    <input
+                      type="file"
+                      accept=".ctb,.stb,.json,.csv,.txt"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const parsed = await parseBinaryPlotStyleBuffer(await file.arrayBuffer(), file.name);
+                          const count = Object.keys(parsed.pens).length;
+                          if (count === 0) {
+                            setPdfStatus(`No pen overrides found in ${file.name}.`);
+                            return;
+                          }
+                          onUpdate?.((prev) => ({
+                            ...prev,
+                            customPlotStyles: {
+                              ...(prev.customPlotStyles || {}),
+                              [parsed.name]: parsed.pens,
+                            },
+                          }));
+                          setSetup((prev) => ({
+                            ...prev,
+                            plotStyleFile: parsed.name,
+                            plotWithStyles: true,
+                          }));
+                          setPdfStatus(`Loaded ${parsed.binary ? 'binary ' : ''}${parsed.name} (${count} pen rules).`);
+                        } catch (err) {
+                          setPdfStatus(err instanceof Error ? err.message : 'Failed to parse plot style.');
+                        }
+                      }}
+                    />
+                  </label>
+                  {setup.plotStyleFile && (
+                    <span className="text-[10px] font-mono-cad text-[#38bdf8] truncate max-w-[130px]" title={setup.plotStyleFile}>
+                      {setup.plotStyleFile}
+                    </span>
+                  )}
+                </div>
               </fieldset>
 
               <fieldset className="border border-[#1b3456] rounded px-2.5 pt-1 pb-2 bg-[#081323] space-y-1.5">

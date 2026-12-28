@@ -33,6 +33,7 @@ import { getCachedSpatialIndex } from './spatialIndex';
 import { buildTagShapePolygon, computeLeaderLayout } from './leaderGeometry';
 import { buildArrowheadPrimitives } from './arrowheads';
 import { getTableGridAndTextGeometry, tessellatePolylinePoints } from './drawingTools';
+import { getShxFont, layoutShxGlyphRuns } from './shxFont';
 import { getVisibleBlockEntitiesForRef } from './advancedDrafting';
 import { PAPER_DIMENSIONS_MM } from './pdfPrint';
 import { formatViewportScaleLabel } from './multiViewport';
@@ -1683,7 +1684,17 @@ function drawDocumentEntities(
       if (xref.status !== 'loaded') continue;
       if (xref.entities.length === 0 && !xref.imageDataUrl) continue;
       ctx.save();
-      if (xref.clipEnabled && xref.clipMin && xref.clipMax) {
+      if (xref.clipEnabled && xref.clipPolygon && xref.clipPolygon.length >= 3) {
+        const cp0 = worldToScreen(xref.clipPolygon[0], camera);
+        ctx.beginPath();
+        ctx.moveTo(cp0.x, cp0.y);
+        for (let ci = 1; ci < xref.clipPolygon.length; ci++) {
+          const cpi = worldToScreen(xref.clipPolygon[ci], camera);
+          ctx.lineTo(cpi.x, cpi.y);
+        }
+        ctx.closePath();
+        ctx.clip();
+      } else if (xref.clipEnabled && xref.clipMin && xref.clipMax) {
         const c1 = worldToScreen(xref.clipMin, camera);
         const c2 = worldToScreen(xref.clipMax, camera);
         ctx.beginPath();
@@ -1865,7 +1876,7 @@ function drawEntity(
   const visualStyle = doc.settings.visualStyle || '2d_wireframe';
   const lightBg = isLightHexColor(resolveVisualStyleBg(doc));
   const color = resolveColor(ent, layer, isSelected, doc.settings.selectionColor, lightBg, visualStyle);
-  const lineWidth = resolveLineWidth(ent, layer, doc.settings.lineweightDisplay, isSelected || isHovered, visualStyle);
+  const lineWidth = resolveLineWidth(ent, layer, doc.settings.lineweightDisplay, isSelected, visualStyle);
   const rawLt =
     ent.linetype === 'BYLAYER' || ent.linetype === 'BYBLOCK'
       ? layer?.linetype || 'Continuous'
@@ -1894,12 +1905,12 @@ function drawEntity(
     ctx.lineWidth = lineWidth + 1.6;
   } else if (isHovered && !isSelected) {
     if (allowSelectionGlow) {
-      ctx.shadowColor = '#38bdf8';
-      ctx.shadowBlur = 7;
+      ctx.shadowColor = lightBg ? 'rgba(15, 23, 42, 0.42)' : 'rgba(255, 255, 255, 0.72)';
+      ctx.shadowBlur = 10;
     }
-    ctx.strokeStyle = '#7dd3fc';
-    ctx.fillStyle = '#7dd3fc';
-    ctx.lineWidth = lineWidth + 1.5;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lineWidth + 0.4;
   } else {
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
@@ -2981,6 +2992,76 @@ function drawEntity(
             curX += w;
           });
         });
+        ctx.restore();
+        break;
+      }
+
+      const shxFont = getShxFont(style?.fontName) || getShxFont(style?.fontFamily);
+      if (shxFont && shxFont.glyphs.size > 0) {
+        const prevStroke = ctx.strokeStyle;
+        const prevLineWidth = ctx.lineWidth;
+        const prevCap = ctx.lineCap;
+        const prevJoin = ctx.lineJoin;
+        const prevDash = ctx.getLineDash();
+        ctx.strokeStyle = ctx.fillStyle;
+        ctx.lineWidth = Math.max(0.8, Math.min(2.2, px * 0.06));
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.setLineDash([]);
+
+        const complexScriptRe = /[\u0980-\u09FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F]/;
+
+        wrappedLines.forEach((line, idx) => {
+          const yOff = getYOff(idx);
+          if (!line) return;
+          // Preserve complex-script shaping (e.g. Bengali/Arabic) via font fallback.
+          if (complexScriptRe.test(line)) {
+            ctx.fillText(line, 0, yOff);
+            return;
+          }
+          // widthFactor and oblique are already applied on the canvas transform.
+          const layout = layoutShxGlyphRuns(shxFont, line, px, 1, 0);
+          if (layout.shxGlyphCount > 0) {
+            const startX =
+              hAlign === 'center' ? -layout.width / 2 : hAlign === 'right' ? -layout.width : 0;
+            const baselineY =
+              vAlign === 'top' ? yOff + px : vAlign === 'middle' ? yOff + px * 0.5 : yOff;
+            const prevAlign = ctx.textAlign;
+            const prevBaseline = ctx.textBaseline;
+            ctx.beginPath();
+            for (const run of layout.runs) {
+              if (run.kind === 'shx') {
+                for (const poly of run.polylines) {
+                  if (poly.length < 2) continue;
+                  ctx.moveTo(startX + poly[0].x, baselineY - poly[0].y);
+                  for (let k = 1; k < poly.length; k++) {
+                    ctx.lineTo(startX + poly[k].x, baselineY - poly[k].y);
+                  }
+                }
+              }
+            }
+            ctx.stroke();
+            if (layout.missingCount > 0) {
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'alphabetic';
+              for (const run of layout.runs) {
+                if (run.kind === 'fallback' && run.text.trim().length > 0) {
+                  ctx.fillText(run.text, startX + run.startX, baselineY);
+                }
+              }
+              ctx.textAlign = prevAlign;
+              ctx.textBaseline = prevBaseline;
+            }
+          } else {
+            ctx.fillText(line, 0, yOff);
+          }
+        });
+
+        ctx.strokeStyle = prevStroke;
+        ctx.lineWidth = prevLineWidth;
+        ctx.lineCap = prevCap;
+        ctx.lineJoin = prevJoin;
+        ctx.setLineDash(prevDash);
         ctx.restore();
         break;
       }
@@ -4690,3 +4771,83 @@ function drawDynamicHud(
   }
   ctx.restore();
 }
+
+const CONSTRAINT_GLYPH_MAP: Record<string, { label: string; color: string }> = {
+  horizontal: { label: 'H', color: '#38bdf8' },
+  vertical: { label: 'V', color: '#38bdf8' },
+  parallel: { label: '//', color: '#a78bfa' },
+  perpendicular: { label: '⊥', color: '#a78bfa' },
+  equal: { label: '=', color: '#34d399' },
+  concentric: { label: '◎', color: '#f59e0b' },
+  coincident: { label: '•', color: '#fb7185' },
+  tangent: { label: 'T', color: '#22d3ee' },
+  fix: { label: 'FIX', color: '#f97316' },
+  symmetric: { label: '⇄', color: '#e879f9' },
+};
+
+/**
+ * Renders subtle AutoCAD-style constraint indicator badges near constrained entities.
+ */
+export function drawGeometricConstraintGlyphs(
+  ctx: CanvasRenderingContext2D,
+  doc: DrawingDocument,
+  camera: ViewportCamera,
+  viewW: number,
+  viewH: number,
+  lightBg = false
+): void {
+  const constraints = doc.geometricConstraints;
+  if (!constraints || constraints.length === 0) return;
+
+  const entityMap = new Map<string, CadEntity>();
+  for (const e of doc.entities) entityMap.set(e.id, e);
+
+  ctx.save();
+  ctx.font = '700 9.5px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Track screen offsets per entity so multiple badges on the same object stack cleanly
+  const countByEnt = new Map<string, number>();
+
+  for (const c of constraints) {
+    if (!c.active) continue;
+    const spec = CONSTRAINT_GLYPH_MAP[c.type] || { label: c.type.slice(0, 2).toUpperCase(), color: '#94a3b8' };
+    for (const id of c.entityIds) {
+      const ent = entityMap.get(id);
+      if (!ent) continue;
+      let anchor: Point2D | null = null;
+      if (ent.type === 'line') {
+        anchor = { x: (ent.p1.x + ent.p2.x) * 0.5, y: (ent.p1.y + ent.p2.y) * 0.5 };
+      } else if (ent.type === 'circle' || ent.type === 'arc' || ent.type === 'ellipse' || ent.type === 'polygon') {
+        anchor = { x: ent.center.x, y: ent.center.y + (ent.type === 'ellipse' ? ent.ry : ent.radius) };
+      } else if (ent.type === 'rect') {
+        anchor = { x: (ent.p1.x + ent.p2.x) * 0.5, y: Math.max(ent.p1.y, ent.p2.y) };
+      } else if (ent.type === 'polyline' && ent.points.length > 0) {
+        anchor = ent.points[Math.floor(ent.points.length / 2)];
+      }
+      if (!anchor) continue;
+      const scr = worldToScreen(anchor, camera);
+      if (scr.x < -30 || scr.x > viewW + 30 || scr.y < -30 || scr.y > viewH + 30) continue;
+      const slot = countByEnt.get(id) ?? 0;
+      countByEnt.set(id, slot + 1);
+      const bx = scr.x + slot * 20;
+      const by = scr.y - 14;
+      const bw = spec.label.length > 1 ? 22 : 16;
+      const bh = 14;
+
+      ctx.fillStyle = lightBg ? 'rgba(255, 255, 255, 0.92)' : 'rgba(15, 23, 42, 0.9)';
+      ctx.strokeStyle = spec.color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(bx - bw / 2, by - bh / 2, bw, bh, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = spec.color;
+      ctx.fillText(spec.label, bx, by + 0.5);
+    }
+  }
+  ctx.restore();
+}
+

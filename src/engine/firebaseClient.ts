@@ -10,6 +10,7 @@ import {
 } from 'firebase/auth';
 import {
   getFirestore,
+  initializeFirestore,
   collection,
   doc,
   getDoc,
@@ -67,7 +68,18 @@ function ensureFirebaseInitialized(): { app: FirebaseApp; auth: Auth; db: Firest
     cachedAuth = getAuth(cachedApp);
   }
   if (!cachedDb) {
-    cachedDb = getFirestore(cachedApp, firebaseConfig.firestoreDatabaseId);
+    try {
+      cachedDb = initializeFirestore(
+        cachedApp,
+        {
+          experimentalForceLongPolling: true,
+          ignoreUndefinedProperties: true,
+        },
+        firebaseConfig.firestoreDatabaseId
+      );
+    } catch {
+      cachedDb = getFirestore(cachedApp, firebaseConfig.firestoreDatabaseId);
+    }
   }
   return { app: cachedApp, auth: cachedAuth, db: cachedDb };
 }
@@ -112,7 +124,9 @@ export async function testConnection(): Promise<void> {
     await getDocFromServer(doc(firestore, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        console.error('Please check your Firebase configuration.');
+      }
     }
     // Initialization / connectivity verified; permission errors on denied probe path are expected.
   }

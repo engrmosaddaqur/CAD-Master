@@ -645,3 +645,87 @@ export async function pickWritableLocalDirectoryHandle(): Promise<
   }
 }
 
+/* ── Persistent Open File Dialog Preferences & Favorites ── */
+
+export interface OpenDialogFavorite {
+  id: string;
+  label: string;
+  location: OpenLocationId;
+  subPath: string[];
+}
+
+export interface OpenDialogPreferences {
+  filterId: OpenFileFilterId;
+  viewMode: 'details' | 'grid';
+  showPreview: boolean;
+  previewLightBg: boolean;
+  lastLocation: OpenLocationId;
+  favorites: OpenDialogFavorite[];
+}
+
+const OPEN_DIALOG_PREFS_KEY = 'cadmaster.openDialogPrefs.v1';
+
+const DEFAULT_OPEN_DIALOG_PREFS: OpenDialogPreferences = {
+  filterId: 'all_cad',
+  viewMode: 'details',
+  showPreview: true,
+  previewLightBg: false,
+  lastLocation: 'recent',
+  favorites: [],
+};
+
+export function loadOpenDialogPreferences(): OpenDialogPreferences {
+  try {
+    if (typeof localStorage === 'undefined') return { ...DEFAULT_OPEN_DIALOG_PREFS, favorites: [] };
+    const raw = localStorage.getItem(OPEN_DIALOG_PREFS_KEY);
+    if (!raw) return { ...DEFAULT_OPEN_DIALOG_PREFS, favorites: [] };
+    const parsed = JSON.parse(raw) as Partial<OpenDialogPreferences>;
+    return {
+      filterId: OPEN_FILE_FILTERS.some((f) => f.id === parsed.filterId)
+        ? (parsed.filterId as OpenFileFilterId)
+        : DEFAULT_OPEN_DIALOG_PREFS.filterId,
+      viewMode: parsed.viewMode === 'grid' ? 'grid' : 'details',
+      showPreview: typeof parsed.showPreview === 'boolean' ? parsed.showPreview : true,
+      previewLightBg: Boolean(parsed.previewLightBg),
+      lastLocation:
+        parsed.lastLocation === 'open_tabs' ||
+        parsed.lastLocation === 'recent' ||
+        parsed.lastLocation === 'indexeddb' ||
+        parsed.lastLocation === 'templates' ||
+        parsed.lastLocation === 'local_root'
+          ? parsed.lastLocation
+          : 'recent',
+      favorites: Array.isArray(parsed.favorites) ? parsed.favorites.slice(0, 12) : [],
+    };
+  } catch {
+    return { ...DEFAULT_OPEN_DIALOG_PREFS, favorites: [] };
+  }
+}
+
+export function saveOpenDialogPreferences(prefs: OpenDialogPreferences): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(OPEN_DIALOG_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function makeFavoriteId(location: OpenLocationId, subPath: string[]): string {
+  return `${location}::${subPath.join('/')}`;
+}
+
+export function toggleOpenDialogFavorite(
+  favorites: OpenDialogFavorite[],
+  location: OpenLocationId,
+  subPath: string[],
+  label: string
+): OpenDialogFavorite[] {
+  const id = makeFavoriteId(location, subPath);
+  if (favorites.some((f) => f.id === id)) {
+    return favorites.filter((f) => f.id !== id);
+  }
+  return [{ id, label, location, subPath: [...subPath] }, ...favorites].slice(0, 12);
+}
+
+

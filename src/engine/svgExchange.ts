@@ -735,6 +735,9 @@ function parseSvgPathData(d: string): Array<{ points: Point2D[]; closed: boolean
   let cy = 0;
   let sx = 0;
   let sy = 0;
+  let lastCtrlX = 0;
+  let lastCtrlY = 0;
+  let lastCmd = '';
   let cmd = '';
   let i = 0;
 
@@ -813,6 +816,37 @@ function parseSvgPathData(d: string): Array<{ points: Point2D[]; closed: boolean
               y: mt * mt * mt * y0 + 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t * y3,
             });
           }
+          lastCtrlX = x2;
+          lastCtrlY = y2;
+          lastCmd = 'C';
+          cx = x3;
+          cy = y3;
+        }
+        break;
+      }
+      case 'S':
+      case 's': {
+        const rel = cmd === 's';
+        while (isNumNext()) {
+          const x0 = cx;
+          const y0 = cy;
+          const x1 = lastCmd === 'C' || lastCmd === 'S' ? 2 * x0 - lastCtrlX : x0;
+          const y1 = lastCmd === 'C' || lastCmd === 'S' ? 2 * y0 - lastCtrlY : y0;
+          const x2 = nextNum() + (rel ? x0 : 0);
+          const y2 = nextNum() + (rel ? y0 : 0);
+          const x3 = nextNum() + (rel ? x0 : 0);
+          const y3 = nextNum() + (rel ? y0 : 0);
+          for (let s = 1; s <= 10; s++) {
+            const t = s / 10;
+            const mt = 1 - t;
+            current.push({
+              x: mt * mt * mt * x0 + 3 * mt * mt * t * x1 + 3 * mt * t * t * x2 + t * t * t * x3,
+              y: mt * mt * mt * y0 + 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t * y3,
+            });
+          }
+          lastCtrlX = x2;
+          lastCtrlY = y2;
+          lastCmd = 'S';
           cx = x3;
           cy = y3;
         }
@@ -836,8 +870,110 @@ function parseSvgPathData(d: string): Array<{ points: Point2D[]; closed: boolean
               y: mt * mt * y0 + 2 * mt * t * y1 + t * t * y2,
             });
           }
+          lastCtrlX = x1;
+          lastCtrlY = y1;
+          lastCmd = 'Q';
           cx = x2;
           cy = y2;
+        }
+        break;
+      }
+      case 'T':
+      case 't': {
+        const rel = cmd === 't';
+        while (isNumNext()) {
+          const x0 = cx;
+          const y0 = cy;
+          const x1 = lastCmd === 'Q' || lastCmd === 'T' ? 2 * x0 - lastCtrlX : x0;
+          const y1 = lastCmd === 'Q' || lastCmd === 'T' ? 2 * y0 - lastCtrlY : y0;
+          const x2 = nextNum() + (rel ? x0 : 0);
+          const y2 = nextNum() + (rel ? y0 : 0);
+          for (let s = 1; s <= 8; s++) {
+            const t = s / 8;
+            const mt = 1 - t;
+            current.push({
+              x: mt * mt * x0 + 2 * mt * t * x1 + t * t * x2,
+              y: mt * mt * y0 + 2 * mt * t * y1 + t * t * y2,
+            });
+          }
+          lastCtrlX = x1;
+          lastCtrlY = y1;
+          lastCmd = 'T';
+          cx = x2;
+          cy = y2;
+        }
+        break;
+      }
+      case 'A':
+      case 'a': {
+        const rel = cmd === 'a';
+        while (isNumNext()) {
+          let rx = Math.abs(nextNum());
+          let ry = Math.abs(nextNum());
+          const xAxisRotDeg = nextNum();
+          const largeArc = nextNum() !== 0;
+          const sweep = nextNum() !== 0;
+          const x2 = nextNum() + (rel ? cx : 0);
+          const y2 = nextNum() + (rel ? cy : 0);
+          const x1 = cx;
+          const y1 = cy;
+          if (Math.hypot(x2 - x1, y2 - y1) > 1e-6 && rx > 1e-6 && ry > 1e-6) {
+            // W3C SVG endpoint-to-center parameterization
+            const phi = (xAxisRotDeg * Math.PI) / 180;
+            const cosP = Math.cos(phi);
+            const sinP = Math.sin(phi);
+            const dx2 = (x1 - x2) / 2;
+            const dy2 = (y1 - y2) / 2;
+            const x1p = cosP * dx2 + sinP * dy2;
+            const y1p = -sinP * dx2 + cosP * dy2;
+            const lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+            if (lam > 1) {
+              const sLam = Math.sqrt(lam);
+              rx *= sLam;
+              ry *= sLam;
+            }
+            const rx2 = rx * rx;
+            const ry2 = ry * ry;
+            const x1p2 = x1p * x1p;
+            const y1p2 = y1p * y1p;
+            const num = Math.max(0, rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2);
+            const den = Math.max(1e-12, rx2 * y1p2 + ry2 * x1p2);
+            const factor = (largeArc === sweep ? -1 : 1) * Math.sqrt(num / den);
+            const cxp = factor * ((rx * y1p) / ry);
+            const cyp = factor * (-(ry * x1p) / rx);
+            const acx = cosP * cxp - sinP * cyp + (x1 + x2) / 2;
+            const acy = sinP * cxp + cosP * cyp + (y1 + y2) / 2;
+            const vecAng = (ux: number, uy: number, vx: number, vy: number) => {
+              const dot = ux * vx + uy * vy;
+              const mag = Math.max(1e-12, Math.hypot(ux, uy) * Math.hypot(vx, vy));
+              const a = Math.acos(Math.max(-1, Math.min(1, dot / mag)));
+              return ux * vy - uy * vx < 0 ? -a : a;
+            };
+            const th1 = vecAng(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+            let dTh = vecAng(
+              (x1p - cxp) / rx,
+              (y1p - cyp) / ry,
+              (-x1p - cxp) / rx,
+              (-y1p - cyp) / ry
+            );
+            if (!sweep && dTh > 0) dTh -= Math.PI * 2;
+            if (sweep && dTh < 0) dTh += Math.PI * 2;
+            const segs = Math.max(6, Math.min(36, Math.ceil((Math.abs(dTh) / (Math.PI * 2)) * 24)));
+            for (let s = 1; s <= segs; s++) {
+              const ang = th1 + (dTh * s) / segs;
+              const ex = rx * Math.cos(ang);
+              const ey = ry * Math.sin(ang);
+              current.push({
+                x: acx + cosP * ex - sinP * ey,
+                y: acy + sinP * ex + cosP * ey,
+              });
+            }
+          } else {
+            current.push({ x: x2, y: y2 });
+          }
+          cx = x2;
+          cy = y2;
+          lastCmd = 'A';
         }
         break;
       }
@@ -849,11 +985,11 @@ function parseSvgPathData(d: string): Array<{ points: Point2D[]; closed: boolean
         cx = sx;
         cy = sy;
         current = [];
+        lastCmd = 'Z';
         cmd = '';
         break;
       }
       default: {
-        // Consume numbers for unsupported commands (A, S, T)
         while (isNumNext()) nextNum();
         break;
       }

@@ -34,6 +34,7 @@ import {
 import { saveLocalFileWithPicker } from '../engine/localFile';
 import {
   deleteCloudProject,
+  getCloudProjectById,
   listAccessibleCloudProjects,
   normalizeSharedEmails,
   saveDrawingToCloud,
@@ -43,6 +44,15 @@ import {
   updateCloudCollaborators,
   type CloudCadProjectRecord,
 } from '../engine/firebaseClient';
+import {
+  detectRevisionConflict,
+  enqueueSyncJob,
+  flushSyncQueue,
+  listPendingSyncJobs,
+  removeSyncJob,
+  type ConflictReport,
+  type SyncJobRecord,
+} from '../engine/syncQueue';
 
 /* ============================================================================
  * 1. BATCH PUBLISH MULTI-SHEET PDF MODAL (PUBLISH)
@@ -771,6 +781,12 @@ export const CloudCollabModal: React.FC<{
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [newCollabEmail, setNewCollabEmail] = useState('');
   const [draftSharedEmails, setDraftSharedEmails] = useState<string[]>([]);
+  const [pendingJobs, setPendingJobs] = useState<SyncJobRecord[]>(() => listPendingSyncJobs());
+  const [activeConflict, setActiveConflict] = useState<{
+    report: ConflictReport;
+    target: CloudCadProjectRecord;
+    remote: CloudCadProjectRecord;
+  } | null>(null);
 
   const loadProjects = async (activeUser: User) => {
     setLoadingList(true);
@@ -831,6 +847,68 @@ export const CloudCollabModal: React.FC<{
     }
   };
 
+  const handleFlushQueue = async (activeUser?: User | null) => {
+    const u = activeUser ?? user;
+    if (!u) return;
+    setBusyAction('flush_queue');
+    try {
+      const res = await flushSyncQueue(
+        async (job) => {
+          const target = projects.find((p) => p.projectId === job.docKey);
+          const updated = await saveDrawingToCloud(doc, u, {
+            existingProject: target,
+            nameOverride: job.filename,
+          });
+          setProjects((prev) =>
+            prev.some((p) => p.projectId === updated.projectId)
+              ? prev.map((p) => (p.projectId === updated.projectId ? updated : p))
+              : [updated, ...prev]
+          );
+          return { ok: true, remoteRevision: updated.revision };
+        },
+        async (docKey) => {
+          const remote = await getCloudProjectById(docKey, u.uid);
+          return remote?.revision ?? 0;
+        }
+      );
+      setPendingJobs(listPendingSyncJobs());
+      if (res.conflicts.length > 0) {
+        const c = res.conflicts[0];
+        const target = projects.find((p) => p.projectId === c.docKey);
+        const remote = await getCloudProjectById(c.docKey, u.uid);
+        if (target && remote) setActiveConflict({ report: c, target, remote });
+        onNotify?.(`${res.conflicts.length} sync conflict(s) detected. Review to continue.`, 'error');
+      } else if (res.synced.length > 0) {
+        onNotify?.(`Flushed ${res.synced.length} queued cloud sync job(s).`, 'success');
+      } else if (res.failed.length > 0) {
+        onNotify?.(res.failed[0].error, 'error');
+      }
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  useEffect(() => {
+    const onOnline = () => {
+      if (user && listPendingSyncJobs().length > 0) {
+        void handleFlushQueue(user);
+      }
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [user, projects]);
+
+  const isOfflineError = (err: unknown) => {
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    return (
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      msg.includes('offline') ||
+      msg.includes('network') ||
+      msg.includes('unavailable') ||
+      msg.includes('failed to fetch')
+    );
+  };
+
   const handleSaveNew = async () => {
     if (!user) return;
     setBusyAction('save_new');
@@ -844,29 +922,80 @@ export const CloudCollabModal: React.FC<{
       setSelectedProjectId(saved.projectId);
       onNotify?.(`Saved "${saved.name}" (Rev ${saved.revision}) to Firestore Cloud.`, 'success');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Cloud save failed.';
-      setErrorMsg(msg);
-      onNotify?.(msg, 'error');
+      if (isOfflineError(err)) {
+        const queued = enqueueSyncJob({
+          docKey: `new_${(saveName || doc.metadata.filename || 'Drawing').trim()}`,
+          filename: saveName || doc.metadata.filename || 'Drawing1.dwg',
+          baseRevision: 0,
+          localRevision: 1,
+        });
+        setPendingJobs(queued);
+        onNotify?.('Offline detected — queued drawing save for automatic retry.', 'error');
+      } else {
+        const msg = err instanceof Error ? err.message : 'Cloud save failed.';
+        setErrorMsg(msg);
+        onNotify?.(msg, 'error');
+      }
     } finally {
       setBusyAction(null);
     }
   };
 
-  const handleOverwriteProject = async (target: CloudCadProjectRecord) => {
+  const handleOverwriteProject = async (target: CloudCadProjectRecord, forceKeepLocal = false) => {
     if (!user) return;
     setBusyAction(`overwrite_${target.projectId}`);
     setErrorMsg(null);
     try {
+      if (!forceKeepLocal) {
+        const remote = await getCloudProjectById(target.projectId, user.uid);
+        if (remote) {
+          const report = detectRevisionConflict(
+            {
+              docKey: target.projectId,
+              filename: target.name,
+              baseRevision: target.revision,
+              localRevision: target.revision + 1,
+            },
+            remote.revision
+          );
+          if (report.hasConflict) {
+            setActiveConflict({ report, target, remote });
+            onNotify?.(
+              `Revision conflict on "${target.name}" (local base Rev ${target.revision}, cloud Rev ${remote.revision}).`,
+              'error'
+            );
+            return;
+          }
+        }
+      }
+      const baseTarget =
+        forceKeepLocal && activeConflict?.target.projectId === target.projectId
+          ? activeConflict.remote
+          : target;
       const updated = await saveDrawingToCloud(doc, user, {
-        existingProject: target,
-        nameOverride: saveName.trim() || target.name,
+        existingProject: baseTarget,
+        nameOverride: saveName.trim() || baseTarget.name,
       });
+      removeSyncJob(target.projectId);
+      setPendingJobs(listPendingSyncJobs());
+      setActiveConflict(null);
       setProjects((prev) => prev.map((p) => (p.projectId === updated.projectId ? updated : p)));
       onNotify?.(`Synced "${updated.name}" to Rev ${updated.revision}.`, 'success');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Cloud sync update failed.';
-      setErrorMsg(msg);
-      onNotify?.(msg, 'error');
+      if (isOfflineError(err)) {
+        const queued = enqueueSyncJob({
+          docKey: target.projectId,
+          filename: saveName.trim() || target.name,
+          baseRevision: target.revision,
+          localRevision: target.revision + 1,
+        });
+        setPendingJobs(queued);
+        onNotify?.(`Offline — queued "${target.name}" for sync when back online.`, 'error');
+      } else {
+        const msg = err instanceof Error ? err.message : 'Cloud sync update failed.';
+        setErrorMsg(msg);
+        onNotify?.(msg, 'error');
+      }
     } finally {
       setBusyAction(null);
     }
@@ -1032,6 +1161,73 @@ export const CloudCollabModal: React.FC<{
       {errorMsg && (
         <div className="px-3 py-2 rounded bg-[#2b151a] border border-[#b91c1c]/60 text-[#fecaca] text-[11px] break-words">
           {errorMsg}
+        </div>
+      )}
+
+      {pendingJobs.length > 0 && (
+        <div className="px-3 py-2 rounded bg-[#1b2434] border border-[#f59e0b]/50 text-[#fde68a] text-[11px] flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {pendingJobs.length} offline sync job{pendingJobs.length === 1 ? '' : 's'} queued — will retry automatically when online.
+          </span>
+          <div className="flex items-center gap-1.5">
+            {user && (
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void handleFlushQueue(user)}
+                className="px-2 py-0.5 rounded bg-[#f59e0b] text-[#0b1018] font-semibold hover:bg-[#fbbf24]"
+              >
+                Retry Now
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                pendingJobs.forEach((j) => removeSyncJob(j.docKey));
+                setPendingJobs([]);
+              }}
+              className="px-2 py-0.5 rounded border border-[#f59e0b]/40 text-[#fde68a] hover:bg-[#2a3346]"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeConflict && (
+        <div className="px-3 py-2.5 rounded bg-[#2b1d12] border border-[#f97316]/70 text-[#fed7aa] text-[11px] space-y-2">
+          <div className="font-semibold">
+            Revision Conflict: “{activeConflict.report.filename}” changed remotely (base Rev {activeConflict.report.baseRevision} → cloud Rev {activeConflict.report.remoteRevision}).
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void handleOverwriteProject(activeConflict.target, true)}
+              className="px-2.5 py-1 rounded bg-[#f97316] text-[#0b1018] font-semibold hover:bg-[#fb923c]"
+            >
+              Keep Local (Save as Rev {activeConflict.report.remoteRevision + 1})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                handleLoadProject(activeConflict.remote);
+                removeSyncJob(activeConflict.target.projectId);
+                setPendingJobs(listPendingSyncJobs());
+                setActiveConflict(null);
+              }}
+              className="px-2.5 py-1 rounded bg-[#0e2036] border border-[#38bdf8]/50 text-[#bae6fd] hover:bg-[#132844]"
+            >
+              Keep Remote (Load Rev {activeConflict.report.remoteRevision})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveConflict(null)}
+              className="px-2 py-1 rounded border border-[#94a3b8]/40 text-[#cbd5e1]"
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       )}
 

@@ -571,6 +571,9 @@ import {
   StudioPlatformHub,
   type PlatformHubTab,
 } from './components/studio/StudioPlatformHub';
+import { StudioWebGL2Overlay } from './components/studio/StudioWebGL2Overlay';
+import { DeltaUndoStack } from './engine/deltaHistory';
+import { listPendingSyncJobs } from './engine/syncQueue';
 import {
   DEFAULT_MODEL_WORKSPACE_BG,
   STUDIO_PAPER_BACKDROP,
@@ -2664,9 +2667,33 @@ function CadMasterApp() {
   const tabsRef = useRef<DrawingTab[]>(tabs);
   tabsRef.current = tabs;
   const undoStackRef = useRef<DrawingDocument[]>(undoStack);
+  const deltaUndoByTabRef = useRef<Map<string, DeltaUndoStack>>(new Map());
+  const getActiveDeltaUndo = useCallback(() => {
+    const id = activeTabIdRef.current || '__default__';
+    let stack = deltaUndoByTabRef.current.get(id);
+    if (!stack) {
+      stack = new DeltaUndoStack(150);
+      deltaUndoByTabRef.current.set(id, stack);
+    }
+    return stack;
+  }, []);
   undoStackRef.current = undoStack;
   const redoStackRef = useRef<DrawingDocument[]>(redoStack);
   redoStackRef.current = redoStack;
+
+  useEffect(() => {
+    const onOnline = () => {
+      const queued = listPendingSyncJobs();
+      if (queued.length > 0) {
+        showSaveToast(
+          `Back online: ${queued.length} queued cloud sync job(s) ready in Cloud Sync.`,
+          'success'
+        );
+      }
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, []);
   const isDirtyRef = useRef<boolean>(isDirty);
   isDirtyRef.current = isDirty;
   const cameraRef = useRef<ViewportCamera>(camera);
@@ -3542,6 +3569,7 @@ function CadMasterApp() {
       }
 
       tabFileTargetsRef.current.delete(targetId);
+      deltaUndoByTabRef.current.delete(targetId);
       void deleteTabFileHandle(targetId);
       if (currentTabs.length <= 1) {
         const nextNum = dwgCounterRef.current++;
@@ -3608,12 +3636,17 @@ function CadMasterApp() {
       setDoc(next);
       setIsDirty(true);
       if (recordUndo) {
-        const undoLimit = prev.entities.length > 100000 ? 3 : prev.entities.length > 25000 ? 8 : MAX_UNDO;
-        const nextUndo = [...undoStackRef.current.slice(-(undoLimit - 1)), prev];
-        undoStackRef.current = nextUndo;
-        redoStackRef.current = [];
-        setUndoStack(nextUndo);
-        setRedoStack([]);
+        if (prev.entities.length >= 2000) {
+          // Use per-tab compact entity-level delta patches on large drawings
+          getActiveDeltaUndo().record(prev, next);
+        } else {
+          const undoLimit = prev.entities.length > 100000 ? 3 : prev.entities.length > 25000 ? 8 : MAX_UNDO;
+          const nextUndo = [...undoStackRef.current.slice(-(undoLimit - 1)), prev];
+          undoStackRef.current = nextUndo;
+          redoStackRef.current = [];
+          setUndoStack(nextUndo);
+          setRedoStack([]);
+        }
       }
     },
     []
@@ -4548,13 +4581,23 @@ function CadMasterApp() {
   }, [appendLog]);
 
   const handleUndo = useCallback(() => {
+    const curr = docRef.current;
+    if (curr.entities.length >= 2000) {
+      const patched = getActiveDeltaUndo().undo(curr);
+      if (patched) {
+        docRef.current = patched;
+        setDoc(patched);
+        setSelectedIds(new Set());
+        appendLog('Undo completed (delta).', 'command');
+        return;
+      }
+    }
     const stack = undoStackRef.current;
     if (stack.length === 0) {
       appendLog('Nothing to undo.', 'info');
       return;
     }
     const prev = stack[stack.length - 1];
-    const curr = docRef.current;
     const nextUndo = stack.slice(0, -1);
     const nextRedo = [...redoStackRef.current, curr];
     undoStackRef.current = nextUndo;
@@ -4565,16 +4608,26 @@ function CadMasterApp() {
     setDoc(prev);
     setSelectedIds(new Set());
     appendLog('Undo completed.', 'command');
-  }, [appendLog]);
+  }, [appendLog, getActiveDeltaUndo]);
 
   const handleRedo = useCallback(() => {
+    const curr = docRef.current;
+    if (curr.entities.length >= 2000) {
+      const patched = getActiveDeltaUndo().redo(curr);
+      if (patched) {
+        docRef.current = patched;
+        setDoc(patched);
+        setSelectedIds(new Set());
+        appendLog('Redo completed (delta).', 'command');
+        return;
+      }
+    }
     const stack = redoStackRef.current;
     if (stack.length === 0) {
       appendLog('Nothing to redo.', 'info');
       return;
     }
     const next = stack[stack.length - 1];
-    const curr = docRef.current;
     const nextRedo = stack.slice(0, -1);
     const nextUndo = [...undoStackRef.current, curr];
     redoStackRef.current = nextRedo;
@@ -4585,7 +4638,7 @@ function CadMasterApp() {
     setDoc(next);
     setSelectedIds(new Set());
     appendLog('Redo completed.', 'command');
-  }, [appendLog]);
+  }, [appendLog, getActiveDeltaUndo]);
 
   const zoomExtents = useCallback(
     (targetDoc?: DrawingDocument, immediate = false) => {
@@ -18522,6 +18575,17 @@ function CadMasterApp() {
                 onOpenMultiViewport={() => setActiveModal('multi_viewport')}
               />
             )}
+            <StudioWebGL2Overlay
+              enabled={doc.entities.length >= 5000 && Boolean(doc.layouts.find((l) => l.id === doc.activeLayoutId)?.isModel)}
+              visible={isPanning}
+              entities={doc.entities}
+              layers={doc.layers}
+              blocks={doc.blocks}
+              linetypeScale={doc.settings.ltscale}
+              lightBg={isLightWorkspaceColor(resolveModelWorkspaceBg(modelWorkspaceBg))}
+              bgColor={resolveModelWorkspaceBg(modelWorkspaceBg)}
+              camera={camera}
+            />
             <canvas
               ref={slideGhostCanvasRef}
               aria-hidden="true"
@@ -21208,11 +21272,19 @@ function CadMasterApp() {
             onUpdateDocument={updateDocument}
             onExecuteCommand={startCommand}
             onStatusToast={(msg) => showSaveToast(msg, 'success')}
-            deltaStats={{
-              undoDepth: undoStack.length,
-              redoDepth: redoStack.length,
-              storedEntityPatches: undoStack.length + redoStack.length,
-            }}
+            deltaStats={
+              doc.entities.length >= 2000
+                ? deltaUndoByTabRef.current.get(activeTabId)?.getStats() || {
+                    undoDepth: 0,
+                    redoDepth: 0,
+                    storedEntityPatches: 0,
+                  }
+                : {
+                    undoDepth: undoStack.length,
+                    redoDepth: redoStack.length,
+                    storedEntityPatches: undoStack.length + redoStack.length,
+                  }
+            }
           />
 
           {studioRailToolModal && (

@@ -490,8 +490,14 @@ test('DWG mapper fixes black-on-black contrast, layer ACI colors, aligned TEXT/A
     assert.ok(Math.abs(childTransformed.rotation - 180) < 1e-4);
   }
 
-  // Table produced grid lines + 2 cell texts
-  assert.ok(report.document.entities.some((e) => e.type === 'text' && e.text === 'C1'));
+  // Table produced native table entity (with grid lines + cells) or text cell fallback
+  assert.ok(
+    report.document.entities.some(
+      (e) =>
+        (e.type === 'table' && e.cells.some((row) => row.includes('C1'))) ||
+        (e.type === 'text' && e.text === 'C1')
+    )
+  );
 
   // Paper Space fallback when Model Space has 0 entities
   const paperOnly = mapDwgDatabaseToDocument(
