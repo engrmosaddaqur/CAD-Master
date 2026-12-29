@@ -1,11 +1,23 @@
 import { getDimensionGeometry, getEntitySegments, getSplinePoints } from './math';
 import { generateHatchWorldSegments, getTableGridAndTextGeometry } from './drawingTools';
-import type { BlockDefinition, CadEntity, Layer, LinetypeName, Point2D, ViewportCamera } from './types';
+import { getShxFont, layoutShxGlyphRuns } from './shxFont';
+import type {
+  BlockDefinition,
+  CadEntity,
+  Layer,
+  LinetypeName,
+  Point2D,
+  TextStyle,
+  ViewportCamera,
+} from './types';
 
 export interface WebGL2UploadOptions {
   blocks?: Record<string, BlockDefinition>;
+  textStyles?: TextStyle[];
   linetypeScale?: number;
   maxHatchSegments?: number;
+  selectedIds?: ReadonlySet<string>;
+  selectionColor?: string;
 }
 
 const LINETYPE_DASH_PATTERNS: Partial<Record<LinetypeName, number[]>> = {
@@ -128,24 +140,73 @@ export class WebGL2CadLayer {
     const blocks = options.blocks;
     const ltScale = Math.max(0.05, options.linetypeScale ?? 1);
     const maxHatchSegs = options.maxHatchSegments ?? 600;
+    const selectedIds = options.selectedIds;
+    const selRgbaBase = hexToRgba(options.selectionColor || '#38bdf8', false);
+    const selRgba: [number, number, number, number] = [selRgbaBase[0], selRgbaBase[1], selRgbaBase[2], 1];
 
     const pushRawSeg = (x1: number, y1: number, x2: number, y2: number, rgba: [number, number, number, number]) => {
       verts.push(x1, y1, rgba[0], rgba[1], rgba[2], rgba[3]);
       verts.push(x2, y2, rgba[0], rgba[1], rgba[2], rgba[3]);
     };
 
-    const pushFilledPoly = (pts: Point2D[], rgba: [number, number, number, number]) => {
+    const pushFilledPoly = (
+      pts: Point2D[],
+      rgba1: [number, number, number, number],
+      rgba2?: [number, number, number, number],
+      gradAngleDeg = 0,
+      holes?: Point2D[][]
+    ) => {
       if (pts.length < 3 || pts.length > 256) return;
-      const indices = triangulateSimplePolygon(pts);
+      const validHoles = (holes || []).filter((h) => h.length >= 3);
+      const triMesh =
+        validHoles.length > 0
+          ? triangulatePolygonWithHoles(pts, validHoles)
+          : { vertices: pts, indices: triangulateSimplePolygon(pts) };
+      const meshPts = triMesh.vertices;
+      const indices = triMesh.indices;
+      if (indices.length < 3) return;
+      let minP = 0;
+      let span = 1;
+      let dirX = 1;
+      let dirY = 0;
+      if (rgba2) {
+        const rad = (gradAngleDeg * Math.PI) / 180;
+        dirX = Math.cos(rad);
+        dirY = Math.sin(rad);
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (const p of pts) {
+          const proj = p.x * dirX + p.y * dirY;
+          if (proj < lo) lo = proj;
+          if (proj > hi) hi = proj;
+        }
+        minP = lo;
+        span = Math.max(1e-6, hi - lo);
+      }
+      const vertexColor = (p: Point2D): [number, number, number, number] => {
+        if (!rgba2) return rgba1;
+        const t = Math.max(0, Math.min(1, (p.x * dirX + p.y * dirY - minP) / span));
+        return [
+          rgba1[0] + (rgba2[0] - rgba1[0]) * t,
+          rgba1[1] + (rgba2[1] - rgba1[1]) * t,
+          rgba1[2] + (rgba2[2] - rgba1[2]) * t,
+          rgba1[3] + (rgba2[3] - rgba1[3]) * t,
+        ];
+      };
       for (let i = 0; i + 2 < indices.length; i += 3) {
-        const a = pts[indices[i]];
-        const b = pts[indices[i + 1]];
-        const c = pts[indices[i + 2]];
-        triVerts.push(a.x, a.y, rgba[0], rgba[1], rgba[2], rgba[3]);
-        triVerts.push(b.x, b.y, rgba[0], rgba[1], rgba[2], rgba[3]);
-        triVerts.push(c.x, c.y, rgba[0], rgba[1], rgba[2], rgba[3]);
+        const a = meshPts[indices[i]];
+        const b = meshPts[indices[i + 1]];
+        const c = meshPts[indices[i + 2]];
+        if (!a || !b || !c) continue;
+        const ca = vertexColor(a);
+        const cb = vertexColor(b);
+        const cc = vertexColor(c);
+        triVerts.push(a.x, a.y, ca[0], ca[1], ca[2], ca[3]);
+        triVerts.push(b.x, b.y, cb[0], cb[1], cb[2], cb[3]);
+        triVerts.push(c.x, c.y, cc[0], cc[1], cc[2], cc[3]);
       }
     };
+    const textStyleMap = new Map((options.textStyles || []).map((s) => [s.id, s]));
 
     const pushStyledSeg = (
       x1: number,
@@ -153,7 +214,8 @@ export class WebGL2CadLayer {
       x2: number,
       y2: number,
       rgba: [number, number, number, number],
-      linetype?: LinetypeName
+      linetype?: LinetypeName,
+      entityLtScale = 1
     ) => {
       const pattern = linetype ? LINETYPE_DASH_PATTERNS[linetype] : undefined;
       if (!pattern || pattern.length < 2) {
@@ -162,7 +224,8 @@ export class WebGL2CadLayer {
       }
       const len = Math.hypot(x2 - x1, y2 - y1);
       if (len < 1e-4) return;
-      const period = pattern.reduce((a, b) => a + b, 0) * ltScale;
+      const effLtScale = Math.max(0.05, ltScale * Math.max(0.05, entityLtScale));
+      const period = pattern.reduce((a, b) => a + b, 0) * effLtScale;
       if (len / period > 250) {
         // Avoid excessive vertex explosion on ultra-long lines
         pushRawSeg(x1, y1, x2, y2, rgba);
@@ -173,7 +236,7 @@ export class WebGL2CadLayer {
       let dist = 0;
       let pIdx = 0;
       while (dist < len) {
-        const step = pattern[pIdx % pattern.length] * ltScale;
+        const step = pattern[pIdx % pattern.length] * effLtScale;
         const end = Math.min(len, dist + step);
         if (pIdx % 2 === 0 && end > dist) {
           pushRawSeg(x1 + ux * dist, y1 + uy * dist, x1 + ux * end, y1 + uy * end, rgba);
@@ -188,10 +251,12 @@ export class WebGL2CadLayer {
       transformPt: (p: Point2D) => Point2D,
       scaleMag: number,
       depth: number,
-      parentColor?: string
+      parentColor?: string,
+      parentSelected = false
     ) => {
       const layer = layerMap.get(e.layerId);
       if (layer && (!layer.visible || layer.frozen)) return;
+      const isSelected = parentSelected || Boolean(selectedIds && selectedIds.has(e.id));
       const resolvedColor =
         e.color === 'BYBLOCK'
           ? parentColor || '#ffffff'
@@ -201,16 +266,19 @@ export class WebGL2CadLayer {
       const baseRgba = hexToRgba(resolvedColor, lightBg);
       const trans = e.transparency > 0 ? e.transparency : layer?.transparency || 0;
       const alpha = Math.max(0.1, 1 - Math.max(0, Math.min(90, trans)) / 100);
-      const rgba: [number, number, number, number] = [baseRgba[0], baseRgba[1], baseRgba[2], alpha];
+      const rgba: [number, number, number, number] = isSelected
+        ? selRgba
+        : [baseRgba[0], baseRgba[1], baseRgba[2], alpha];
       const effLt: LinetypeName =
         e.linetype === 'BYLAYER' || e.linetype === 'BYBLOCK'
           ? layer?.linetype || 'Continuous'
           : e.linetype;
+      const entLtScale = e.linetypeScale ?? 1;
 
       const pushSeg = (a: Point2D, b: Point2D) => {
         const ta = transformPt(a);
         const tb = transformPt(b);
-        pushStyledSeg(ta.x, ta.y, tb.x, tb.y, rgba, effLt);
+        pushStyledSeg(ta.x, ta.y, tb.x, tb.y, rgba, effLt, entLtScale);
       };
 
       if (e.type === 'line') {
@@ -317,13 +385,32 @@ export class WebGL2CadLayer {
         for (let i = 0; i < e.boundary.length; i++) {
           pushSeg(e.boundary[i], e.boundary[(i + 1) % e.boundary.length]);
         }
+        if (e.holes) {
+          for (const hole of e.holes) {
+            for (let i = 0; i < hole.length; i++) {
+              pushSeg(hole[i], hole[(i + 1) % hole.length]);
+            }
+          }
+        }
         if (e.pattern === 'SOLID' || e.pattern === 'GRADIENT') {
           const fillPts = e.boundary.map((p) => transformPt(p));
-          const fillColor =
+          const holePts = e.holes?.map((h) => h.map((p) => transformPt(p)));
+          const c1 =
             e.pattern === 'GRADIENT' && e.gradientColor1
               ? hexToRgba(e.gradientColor1, lightBg)
               : rgba;
-          pushFilledPoly(fillPts, [fillColor[0], fillColor[1], fillColor[2], Math.min(rgba[3], 0.85)]);
+          const c2 =
+            e.pattern === 'GRADIENT' && e.gradientColor2
+              ? hexToRgba(e.gradientColor2, lightBg)
+              : undefined;
+          const alphaFill = Math.min(rgba[3], 0.85);
+          pushFilledPoly(
+            fillPts,
+            [c1[0], c1[1], c1[2], alphaFill],
+            c2 ? [c2[0], c2[1], c2[2], alphaFill] : undefined,
+            e.gradientAngle ?? 0,
+            holePts
+          );
         } else if (scaleMag > 0) {
           const hatchSegs = generateHatchWorldSegments(e, maxHatchSegs);
           for (const [a, b] of hatchSegs) {
@@ -331,6 +418,43 @@ export class WebGL2CadLayer {
             const tb = transformPt(b);
             pushRawSeg(ta.x, ta.y, tb.x, tb.y, rgba);
           }
+        }
+      } else if ((e.type === 'text' || e.type === 'mtext') && e.text) {
+        const st = e.styleId ? textStyleMap.get(e.styleId) : undefined;
+        const shxFont = getShxFont(st?.fontName) || getShxFont(st?.fontFamily);
+        if (shxFont && shxFont.glyphs.size > 0) {
+          const h = Math.max(0.1, e.height || st?.height || 2.5);
+          const wf = e.widthFactor ?? st?.widthFactor ?? 1;
+          const ob = e.obliqueAngle ?? st?.obliqueAngle ?? 0;
+          const rotRad = ((e.rotation || 0) * Math.PI) / 180;
+          const cos = Math.cos(rotRad);
+          const sin = Math.sin(rotRad);
+          const lines = e.text.split('\n');
+          const lineStep = h * (e.type === 'mtext' ? (e.lineSpacingFactor ?? 1.5) : 1.5);
+          lines.forEach((line, li) => {
+            if (!line) return;
+            const layout = layoutShxGlyphRuns(shxFont, line, h, wf, ob);
+            const yOff = e.type === 'mtext' ? -(li + 1) * h - li * (lineStep - h) : (lines.length - 1 - li) * lineStep;
+            const xOff = e.align === 'center' ? -layout.width * 0.5 : e.align === 'right' ? -layout.width : 0;
+            for (const run of layout.runs) {
+              if (run.kind !== 'shx') continue;
+              for (const poly of run.polylines) {
+                for (let k = 0; k < poly.length - 1; k++) {
+                  const p1 = poly[k];
+                  const p2 = poly[k + 1];
+                  const a = transformPt({
+                    x: e.position.x + (p1.x + xOff) * cos - (p1.y + yOff) * sin,
+                    y: e.position.y + (p1.x + xOff) * sin + (p1.y + yOff) * cos,
+                  });
+                  const b = transformPt({
+                    x: e.position.x + (p2.x + xOff) * cos - (p2.y + yOff) * sin,
+                    y: e.position.y + (p2.x + xOff) * sin + (p2.y + yOff) * cos,
+                  });
+                  pushRawSeg(a.x, a.y, b.x, b.y, rgba);
+                }
+              }
+            }
+          });
         }
       } else if (e.type === 'blockref' && blocks && depth < 4) {
         const def = blocks[e.blockName];
@@ -347,7 +471,7 @@ export class WebGL2CadLayer {
           });
         };
         for (const child of def.entities) {
-          emitEntity(child, childTx, scaleMag * Math.abs(e.scaleX || 1), depth + 1, resolvedColor);
+          emitEntity(child, childTx, scaleMag * Math.abs(e.scaleX || 1), depth + 1, resolvedColor, isSelected);
         }
       }
     };
@@ -433,11 +557,14 @@ export function triangulateSimplePolygon(rawPts: Point2D[]): number[] {
   const cross = (o: Point2D, a: Point2D, b: Point2D) =>
     (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
 
+  const samePt = (p: Point2D, q: Point2D) =>
+    Math.abs(p.x - q.x) <= 1e-8 && Math.abs(p.y - q.y) <= 1e-8;
+
   const pointInTri = (p: Point2D, a: Point2D, b: Point2D, c: Point2D) => {
     const d1 = cross(p, a, b);
     const d2 = cross(p, b, c);
     const d3 = cross(p, c, a);
-    return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+    return !((d1 < -1e-9 || d2 < -1e-9 || d3 < -1e-9) && (d1 > 1e-9 || d2 > 1e-9 || d3 > 1e-9));
   };
 
   let guard = n * n;
@@ -455,7 +582,10 @@ export function triangulateSimplePolygon(rawPts: Point2D[]): number[] {
       for (let j = 0; j < verts.length; j++) {
         const vj = verts[j];
         if (vj === iPrev || vj === iCur || vj === iNext) continue;
-        if (pointInTri(rawPts[vj], a, b, c)) {
+        const p = rawPts[vj];
+        // Ignore duplicate coordinates introduced by hole-to-outer visibility bridges
+        if (samePt(p, a) || samePt(p, b) || samePt(p, c)) continue;
+        if (pointInTri(p, a, b, c)) {
           containsAny = true;
           break;
         }
@@ -477,3 +607,130 @@ export function triangulateSimplePolygon(rawPts: Point2D[]): number[] {
   return tris;
 }
 
+function signedPolygonArea(pts: Point2D[]): number {
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    area += a.x * b.y - b.x * a.y;
+  }
+  return area * 0.5;
+}
+
+/**
+ * Triangulates a polygon with one or more inner hole rings by connecting each hole
+ * (rightmost-first) to the outer boundary via a visibility bridge and then ear-clipping.
+ */
+export function triangulatePolygonWithHoles(
+  outerRing: Point2D[],
+  holeRings: Point2D[][]
+): { vertices: Point2D[]; indices: number[] } {
+  const validHoles = holeRings.filter((h) => h.length >= 3);
+  if (outerRing.length < 3) return { vertices: [], indices: [] };
+  if (validHoles.length === 0) {
+    return { vertices: outerRing, indices: triangulateSimplePolygon(outerRing) };
+  }
+
+  // Ensure outer ring is CCW and every hole ring is CW
+  let poly: Point2D[] =
+    signedPolygonArea(outerRing) >= 0 ? outerRing.map((p) => ({ ...p })) : [...outerRing].reverse().map((p) => ({ ...p }));
+
+  const holesMeta = validHoles
+    .map((raw) => {
+      const hole = signedPolygonArea(raw) <= 0 ? raw.map((p) => ({ ...p })) : [...raw].reverse().map((p) => ({ ...p }));
+      let maxIdx = 0;
+      for (let i = 1; i < hole.length; i++) {
+        if (hole[i].x > hole[maxIdx].x) maxIdx = i;
+      }
+      return { hole, maxIdx, maxX: hole[maxIdx].x };
+    })
+    .sort((a, b) => b.maxX - a.maxX);
+
+  const cross = (o: Point2D, a: Point2D, b: Point2D) =>
+    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+
+  const pointInTri = (p: Point2D, a: Point2D, b: Point2D, c: Point2D) => {
+    const d1 = cross(p, a, b);
+    const d2 = cross(p, b, c);
+    const d3 = cross(p, c, a);
+    return !((d1 < -1e-9 || d2 < -1e-9 || d3 < -1e-9) && (d1 > 1e-9 || d2 > 1e-9 || d3 > 1e-9));
+  };
+
+  for (const { hole, maxIdx } of holesMeta) {
+    const M = hole[maxIdx];
+    // Cast horizontal ray +X from M against edges of current outer polygon
+    let bestIntersectX = Infinity;
+    let bestEdgeIdx = -1;
+    let candidateIdx = -1;
+
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      if ((a.y <= M.y && b.y > M.y) || (b.y <= M.y && a.y > M.y)) {
+        const t = (M.y - a.y) / (b.y - a.y);
+        const ix = a.x + t * (b.x - a.x);
+        if (ix >= M.x - 1e-9 && ix < bestIntersectX) {
+          bestIntersectX = ix;
+          bestEdgeIdx = i;
+          if (Math.abs(ix - a.x) < 1e-9 && Math.abs(M.y - a.y) < 1e-9) candidateIdx = i;
+          else candidateIdx = a.x >= b.x ? i : (i + 1) % poly.length;
+        }
+      }
+    }
+
+    if (candidateIdx === -1) {
+      // Fallback: nearest outer vertex to the right of M (or globally closest)
+      let bestDist = Infinity;
+      for (let i = 0; i < poly.length; i++) {
+        const dx = poly[i].x - M.x;
+        const dy = poly[i].y - M.y;
+        const d = dx * dx + dy * dy;
+        if (d < bestDist) {
+          bestDist = d;
+          candidateIdx = i;
+        }
+      }
+    } else if (bestEdgeIdx >= 0) {
+      const P = poly[candidateIdx];
+      const I = { x: bestIntersectX, y: M.y };
+      // Check if any reflex vertex inside triangle (M, I, P) offers a closer visible bridge
+      let bestAngle = Infinity;
+      let bestDist = Infinity;
+      for (let i = 0; i < poly.length; i++) {
+        if (i === candidateIdx) continue;
+        const R = poly[i];
+        if (R.x < M.x - 1e-9) continue;
+        const prev = poly[(i + poly.length - 1) % poly.length];
+        const next = poly[(i + 1) % poly.length];
+        const isReflex = cross(prev, R, next) < 0;
+        if (!isReflex) continue;
+        if (pointInTri(R, M, I, P)) {
+          const dx = R.x - M.x;
+          const dy = Math.abs(R.y - M.y);
+          const angle = Math.atan2(dy, Math.max(1e-9, dx));
+          const d = dx * dx + dy * dy;
+          if (angle < bestAngle - 1e-7 || (Math.abs(angle - bestAngle) <= 1e-7 && d < bestDist)) {
+            bestAngle = angle;
+            bestDist = d;
+            candidateIdx = i;
+          }
+        }
+      }
+    }
+
+    // Splice rotated hole into outer polygon with double-edge zero-width bridge
+    const rotatedHole: Point2D[] = [];
+    for (let i = 0; i < hole.length; i++) {
+      rotatedHole.push(hole[(maxIdx + i) % hole.length]);
+    }
+    const bridgePoly: Point2D[] = [];
+    for (let i = 0; i <= candidateIdx; i++) bridgePoly.push(poly[i]);
+    for (let i = 0; i < rotatedHole.length; i++) bridgePoly.push(rotatedHole[i]);
+    bridgePoly.push(rotatedHole[0]); // close hole back to M
+    bridgePoly.push(poly[candidateIdx]); // return bridge to outer vertex
+    for (let i = candidateIdx + 1; i < poly.length; i++) bridgePoly.push(poly[i]);
+    poly = bridgePoly;
+  }
+
+  return { vertices: poly, indices: triangulateSimplePolygon(poly) };
+}

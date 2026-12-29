@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { WebGL2CadLayer, isWebGL2Supported } from '../../engine/webgl2Renderer';
-import type { BlockDefinition, CadEntity, Layer, ViewportCamera } from '../../engine/types';
+import type { BlockDefinition, CadEntity, Layer, TextStyle, ViewportCamera } from '../../engine/types';
 
 interface StudioWebGL2OverlayProps {
   /** Keeps the WebGL2 context and GPU vertex buffer warm (e.g., >= 5000 entities in Model space). */
@@ -10,7 +10,10 @@ interface StudioWebGL2OverlayProps {
   entities: CadEntity[];
   layers: Layer[];
   blocks?: Record<string, BlockDefinition>;
+  textStyles?: TextStyle[];
   linetypeScale?: number;
+  selectedIds?: ReadonlySet<string>;
+  selectionColor?: string;
   lightBg: boolean;
   bgColor?: string;
   camera: ViewportCamera;
@@ -26,7 +29,10 @@ export const StudioWebGL2Overlay: React.FC<StudioWebGL2OverlayProps> = ({
   entities,
   layers,
   blocks,
+  textStyles,
   linetypeScale,
+  selectedIds,
+  selectionColor,
   lightBg,
   bgColor,
   camera,
@@ -71,11 +77,17 @@ export const StudioWebGL2Overlay: React.FC<StudioWebGL2OverlayProps> = ({
   useEffect(() => {
     const glLayer = layerRef.current;
     if (!enabled || !glReady || !glLayer || !glLayer.active) return;
-    glLayer.uploadEntities(entities, layers, lightBg, { blocks, linetypeScale });
+    glLayer.uploadEntities(entities, layers, lightBg, {
+      blocks,
+      textStyles,
+      linetypeScale,
+      selectedIds,
+      selectionColor,
+    });
     if (visible) {
       glLayer.render(camera, size.width, size.height);
     }
-  }, [enabled, glReady, entities, layers, blocks, linetypeScale, lightBg]);
+  }, [enabled, glReady, entities, layers, blocks, textStyles, linetypeScale, selectedIds, selectionColor, lightBg]);
 
   useEffect(() => {
     const glLayer = layerRef.current;

@@ -1,8 +1,5 @@
 import React, { useRef, useState } from 'react';
 import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   ChevronUp,
   Lock,
   RotateCw,
@@ -300,26 +297,6 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
             {locked ? <Lock size={10} className="shrink-0" /> : <CmGripLineIcon size={16} orientation="horizontal" />}
           </button>
         </div>
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            toggleCollapsed();
-          }}
-          title={collapsed ? `Expand ${displayLabel} Toolbar` : `Collapse ${displayLabel} Toolbar`}
-          aria-label={collapsed ? `Expand ${displayLabel} toolbar` : `Collapse ${displayLabel} toolbar`}
-          aria-expanded={!collapsed}
-          className="flex items-center justify-center h-3.5 w-full border-t border-[#1b3456] text-[#7c8aa0] hover:text-[#38bdf8] hover:bg-[#0e2036] transition-colors"
-        >
-          {side === 'left' ? (
-            collapsed ? <ChevronRight size={9} /> : <ChevronLeft size={9} />
-          ) : collapsed ? (
-            <ChevronLeft size={9} />
-          ) : (
-            <ChevronRight size={9} />
-          )}
-        </button>
       </div>
 
       {collapsed ? (
@@ -464,15 +441,6 @@ export const HorizontalToolbarStrip: React.FC<{
     }
   };
 
-  const CollapseIcon =
-    dockSide === 'bottom'
-      ? collapsed
-        ? ChevronUp
-        : ChevronDown
-      : collapsed
-        ? ChevronDown
-        : ChevronUp;
-
   return (
     <div
       ref={stripRef}
@@ -510,18 +478,6 @@ export const HorizontalToolbarStrip: React.FC<{
         }`}
       >
         {locked ? <Lock size={10} className="text-[#f59e0b]/80" /> : <CmGripLineIcon size={14} orientation="vertical" className="text-[#64748b]" />}
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={toggleCollapsed}
-          title={collapsed ? `Expand ${displayLabel} Toolbar` : `Collapse ${displayLabel} Toolbar`}
-          aria-label={collapsed ? `Expand ${displayLabel} toolbar` : `Collapse ${displayLabel} toolbar`}
-          aria-expanded={!collapsed}
-          className="text-[#94a3b8] hover:text-[#38bdf8] px-0.5"
-        >
-          <CollapseIcon size={11} />
-        </button>
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
@@ -701,20 +657,6 @@ export const FloatingToolbarWindow: React.FC<{
           {locked ? <Lock size={10} className="text-[#f59e0b]/80" /> : <CmGripLineIcon size={16} orientation="vertical" className="text-[#8a97ad]" />}
         </div>
 
-        {/* Expand / Collapse Button for Floating Horizontal Strip */}
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={toggleCollapsed}
-          title={collapsed ? `Expand ${displayLabel} Toolbar` : `Collapse ${displayLabel} Toolbar`}
-          aria-label={collapsed ? `Expand ${displayLabel} toolbar` : `Collapse ${displayLabel} toolbar`}
-          aria-expanded={!collapsed}
-          className="w-4 h-5 flex items-center justify-center rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#132844] shrink-0"
-        >
-          {collapsed ? <ChevronRight size={11} /> : <ChevronLeft size={11} />}
-        </button>
-
         {collapsed ? (
           <button
             type="button"
@@ -881,17 +823,6 @@ export const FloatingToolbarWindow: React.FC<{
           {collapsed && <CadToolIcon command={leadIconCmd} size={12} />}
         </div>
         <div className="flex items-center gap-0.5" onPointerDown={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={toggleCollapsed}
-            title={collapsed ? `Expand ${displayLabel} Toolbar` : `Collapse ${displayLabel} Toolbar`}
-            aria-label={collapsed ? `Expand ${displayLabel} toolbar` : `Collapse ${displayLabel} toolbar`}
-            aria-expanded={!collapsed}
-            className="p-0.5 rounded-xs text-[#94a3b8] hover:text-[#38bdf8] hover:bg-[#132844]"
-          >
-            {collapsed ? <ChevronDown size={10} /> : <ChevronUp size={10} />}
-          </button>
           {!collapsed && (
             <button
               type="button"

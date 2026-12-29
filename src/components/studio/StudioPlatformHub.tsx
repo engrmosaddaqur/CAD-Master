@@ -55,9 +55,13 @@ import {
 } from '../../engine/batchPlotBook';
 import {
   buildDiffOverlayEntities,
+  buildDiffRevisionClouds,
   compareDrawings,
+  formatDiffReportCsv,
+  formatDiffReportJson,
   type DrawingDiffReport,
 } from '../../engine/drawingDiff';
+import { importFromDxf, parseNativeDocument } from '../../engine/dxf';
 import {
   loadCommandMacros,
   loadCustomShortcuts,
@@ -68,7 +72,7 @@ import {
 } from '../../engine/macroShortcuts';
 import { triggerBrowserDownload } from '../../engine/localFile';
 import type { CadCommandId } from '../../engine/commands';
-import type { DrawingDocument } from '../../engine/types';
+import type { CadEntity, DrawingDocument } from '../../engine/types';
 
 export type PlatformHubTab =
   | 'performance'
@@ -87,6 +91,7 @@ interface StudioPlatformHubProps {
   onUpdateDocument: (updater: (prev: DrawingDocument) => DrawingDocument, pushHistory?: boolean) => void;
   onExecuteCommand: (cmd: CadCommandId) => void;
   onStatusToast: (msg: string) => void;
+  onZoomToEntity?: (entity: CadEntity) => void;
   deltaStats: { undoDepth: number; redoDepth: number; storedEntityPatches: number };
 }
 
@@ -108,6 +113,7 @@ export const StudioPlatformHub: React.FC<StudioPlatformHubProps> = ({
   onUpdateDocument,
   onExecuteCommand,
   onStatusToast,
+  onZoomToEntity,
   deltaStats,
 }) => {
   const [tab, setTab] = useState<PlatformHubTab>(initialTab);
@@ -295,6 +301,91 @@ export const StudioPlatformHub: React.FC<StudioPlatformHubProps> = ({
       true
     );
     onStatusToast('Cleared DIFF-COMPARE overlay entities.');
+  };
+
+  const handleApplyDiffClouds = () => {
+    if (!diffReport) return;
+    const clouds = buildDiffRevisionClouds(diffReport, 'DIFF-CLOUDS');
+    onUpdateDocument((prev) => {
+      const hasLayer = prev.layers.some((l) => l.id === 'DIFF-CLOUDS');
+      const layers = hasLayer
+        ? prev.layers
+        : [
+            ...prev.layers,
+            {
+              id: 'DIFF-CLOUDS',
+              name: 'DIFF-CLOUDS',
+              color: '#10b981',
+              linetype: 'Continuous' as const,
+              lineweight: 0.35,
+              transparency: 0,
+              visible: true,
+              frozen: false,
+              locked: false,
+              plot: true,
+            },
+          ];
+      return {
+        ...prev,
+        layers,
+        entities: [...prev.entities.filter((e) => e.layerId !== 'DIFF-CLOUDS'), ...clouds],
+      };
+    }, true);
+    onStatusToast(`Added ${clouds.length} revision cloud(s) on DIFF-CLOUDS layer.`);
+  };
+
+  const handleClearDiffClouds = () => {
+    onUpdateDocument(
+      (prev) => ({
+        ...prev,
+        entities: prev.entities.filter((e) => e.layerId !== 'DIFF-CLOUDS'),
+        layers: prev.layers.filter((l) => l.id !== 'DIFF-CLOUDS'),
+      }),
+      true
+    );
+    onStatusToast('Cleared DIFF-CLOUDS revision clouds.');
+  };
+
+  const handleExportDiffCsv = () => {
+    if (!diffReport) return;
+    const base = (doc.metadata?.filename || 'Drawing').replace(/\.[^.]+$/, '');
+    triggerBrowserDownload(new Blob([formatDiffReportCsv(diffReport)], { type: 'text/csv;charset=utf-8' }), `${base}_diff.csv`);
+    onStatusToast('Exported Drawing Compare CSV report.');
+  };
+
+  const handleExportDiffJson = () => {
+    if (!diffReport) return;
+    const base = (doc.metadata?.filename || 'Drawing').replace(/\.[^.]+$/, '');
+    triggerBrowserDownload(new Blob([formatDiffReportJson(diffReport)], { type: 'application/json' }), `${base}_diff.json`);
+    onStatusToast('Exported Drawing Compare JSON report.');
+  };
+
+  const handleCompareExternalFile = async (file: File) => {
+    try {
+      const lower = file.name.toLowerCase();
+      let baseDoc: DrawingDocument | null = null;
+      if (lower.endsWith('.cadmaster') || lower.endsWith('.json') || lower.endsWith('.cmd')) {
+        baseDoc = parseNativeDocument(await file.text());
+      } else if (lower.endsWith('.dxf')) {
+        const rep = importFromDxf(await file.text(), file.name);
+        baseDoc = rep.document ?? null;
+      } else if (lower.endsWith('.dwg')) {
+        const { importFromDwgAsync } = await import('../../engine/dwg');
+        const rep = await importFromDwgAsync(await file.arrayBuffer(), file.name);
+        baseDoc = rep.document ?? null;
+      }
+      if (!baseDoc) {
+        onStatusToast(`Could not parse "${file.name}" for comparison.`);
+        return;
+      }
+      const report = compareDrawings(baseDoc, doc);
+      setDiffReport(report);
+      setDiffIndex(0);
+      setDiffFilter('all');
+      onStatusToast(`Compared vs "${file.name}": ${report.summary}`);
+    } catch (err) {
+      onStatusToast(`Compare failed: ${err instanceof Error ? err.message : 'invalid file'}`);
+    }
   };
 
   const handleExportGeoJson = () => {
@@ -648,6 +739,22 @@ export const StudioPlatformHub: React.FC<StudioPlatformHubProps> = ({
                 >
                   Save Snapshot
                 </button>
+                <label
+                  className="h-9 px-3 rounded-xl border border-[var(--cm-border-strong)] hover:bg-[var(--cm-surface-hover)] text-[12px] font-medium flex items-center whitespace-nowrap cursor-pointer"
+                  title="Compare open drawing against a .cadmaster, .dxf, or .dwg file from disk"
+                >
+                  Compare File…
+                  <input
+                    type="file"
+                    accept=".cadmaster,.json,.dxf,.dwg"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleCompareExternalFile(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
               </div>
 
               {diffReport && (() => {
@@ -689,25 +796,97 @@ export const StudioPlatformHub: React.FC<StudioPlatformHubProps> = ({
                   <div className="p-3.5 rounded-xl bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="font-mono-cad text-[12px]">{diffReport.summary}</div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           onClick={handleApplyDiffOverlay}
-                          className="h-8 px-3 rounded-lg bg-[var(--cm-surface-solid)] border border-[var(--cm-border-strong)] text-[11.5px] font-semibold hover:bg-[var(--cm-surface-hover)]"
+                          className="h-7 px-2.5 rounded-lg bg-[var(--cm-surface-solid)] border border-[var(--cm-border-strong)] text-[11px] font-semibold hover:bg-[var(--cm-surface-hover)]"
                         >
-                          Overlay on Canvas
+                          Overlay
                         </button>
                         {doc.entities.some((e) => e.layerId === 'DIFF-COMPARE') && (
                           <button
                             type="button"
                             onClick={handleClearDiffOverlay}
-                            className="h-8 px-3 rounded-lg bg-[var(--cm-surface-solid)] border border-rose-500/40 text-rose-400 text-[11.5px] font-semibold hover:bg-[var(--cm-surface-hover)]"
+                            className="h-7 px-2.5 rounded-lg bg-[var(--cm-surface-solid)] border border-rose-500/40 text-rose-400 text-[11px] font-semibold hover:bg-[var(--cm-surface-hover)]"
                           >
                             Clear Overlay
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={handleApplyDiffClouds}
+                          className="h-7 px-2.5 rounded-lg bg-[var(--cm-surface-solid)] border border-emerald-500/40 text-emerald-400 text-[11px] font-semibold hover:bg-[var(--cm-surface-hover)]"
+                          title="Add scalloped revision clouds around every changed entity"
+                        >
+                          Add Clouds
+                        </button>
+                        {doc.entities.some((e) => e.layerId === 'DIFF-CLOUDS') && (
+                          <button
+                            type="button"
+                            onClick={handleClearDiffClouds}
+                            className="h-7 px-2.5 rounded-lg bg-[var(--cm-surface-solid)] border border-rose-500/40 text-rose-400 text-[11px] font-semibold hover:bg-[var(--cm-surface-hover)]"
+                          >
+                            Clear Clouds
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleExportDiffCsv}
+                          className="h-7 px-2 rounded-lg bg-[var(--cm-surface-solid)] border border-[var(--cm-border)] text-[10.5px] font-medium hover:bg-[var(--cm-surface-hover)]"
+                        >
+                          CSV
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleExportDiffJson}
+                          className="h-7 px-2 rounded-lg bg-[var(--cm-surface-solid)] border border-[var(--cm-border)] text-[10.5px] font-medium hover:bg-[var(--cm-surface-hover)]"
+                        >
+                          JSON
+                        </button>
                       </div>
                     </div>
+                    {(diffReport.layerChanges.added.length > 0 ||
+                      diffReport.layerChanges.removed.length > 0 ||
+                      diffReport.layerChanges.modified.length > 0 ||
+                      diffReport.blockChanges.added.length > 0 ||
+                      diffReport.blockChanges.removed.length > 0 ||
+                      diffReport.blockChanges.modified.length > 0) && (
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 px-2.5 py-1.5 rounded-lg border border-[var(--cm-border)] cm-surface-solid text-[10.5px] font-mono-cad">
+                        {(diffReport.layerChanges.added.length > 0 ||
+                          diffReport.layerChanges.removed.length > 0 ||
+                          diffReport.layerChanges.modified.length > 0) && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[var(--cm-text-subtle)] uppercase">Layers:</span>
+                            {diffReport.layerChanges.added.map((n) => (
+                              <span key={`la_${n}`} className="text-emerald-400">+{n}</span>
+                            ))}
+                            {diffReport.layerChanges.removed.map((n) => (
+                              <span key={`lr_${n}`} className="text-rose-400">-{n}</span>
+                            ))}
+                            {diffReport.layerChanges.modified.map((n) => (
+                              <span key={`lm_${n}`} className="text-amber-400">~{n}</span>
+                            ))}
+                          </div>
+                        )}
+                        {(diffReport.blockChanges.added.length > 0 ||
+                          diffReport.blockChanges.removed.length > 0 ||
+                          diffReport.blockChanges.modified.length > 0) && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[var(--cm-text-subtle)] uppercase">Blocks:</span>
+                            {diffReport.blockChanges.added.map((n) => (
+                              <span key={`ba_${n}`} className="text-emerald-400">+{n}</span>
+                            ))}
+                            {diffReport.blockChanges.removed.map((n) => (
+                              <span key={`br_${n}`} className="text-rose-400">-{n}</span>
+                            ))}
+                            {diffReport.blockChanges.modified.map((n) => (
+                              <span key={`bm_${n}`} className="text-amber-400">~{n}</span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-1">
                         {([
@@ -774,13 +953,28 @@ export const StudioPlatformHub: React.FC<StudioPlatformHubProps> = ({
                             {active.id}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => revertEntry(active)}
-                          className="h-6 px-2.5 rounded border border-[var(--cm-border)] text-[10.5px] hover:bg-[var(--cm-surface-hover)] shrink-0"
-                        >
-                          Revert
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {onZoomToEntity && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetEnt = active.kind === 'modified' ? active.after : active.entity;
+                                onZoomToEntity(targetEnt);
+                              }}
+                              className="h-6 px-2 rounded border border-[var(--cm-cyan)]/50 text-[var(--cm-cyan)] text-[10.5px] hover:bg-[var(--cm-accent-soft)]"
+                              title="Pan and zoom canvas to this entity"
+                            >
+                              Zoom
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => revertEntry(active)}
+                            className="h-6 px-2.5 rounded border border-[var(--cm-border)] text-[10.5px] hover:bg-[var(--cm-surface-hover)]"
+                          >
+                            Revert
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>

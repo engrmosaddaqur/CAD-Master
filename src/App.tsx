@@ -74,12 +74,20 @@ import {
 } from './engine/math';
 import {
   applyPickToSelection,
+  computeEffectivePickTolerancePx,
   expandSelectionIdsWithGroups,
+  filterSelectableEntities,
+  formatEntityHoverSummary,
   matchSimilarEntities,
+  resolveClickSelectionCandidate,
+  resolveEmptyReleaseAction,
   summarizeSelection,
+  type EntityHoverSummary,
+  type LastPickClickState,
   type PickAddMode,
   type PickDragMode,
   type SelectionPreviewMode,
+  type SelectionTypeFilter,
 } from './engine/selectionSystem';
 import {
   applyMatchPropertiesToEntity,
@@ -2091,6 +2099,8 @@ function CadMasterApp() {
 
   const [camera, setCamera] = useState<ViewportCamera>(initialActiveTab.camera);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectionTypeFilter, setSelectionTypeFilter] = useState<SelectionTypeFilter>('all');
+  const selectionTypeFilterRef = useRef<SelectionTypeFilter>('all');
   const [isolatedHiddenIds, setIsolatedHiddenIds] = useState<Set<string>>(() => new Set());
   const [activeViewportId, setActiveViewportId] = useState<string | null>(null);
   const [selectedViewportId, setSelectedViewportId] = useState<string | null>(null);
@@ -2638,6 +2648,7 @@ function CadMasterApp() {
   const [multiSelectMode, setMultiSelectMode] = useState(() => initialActiveTab.doc.settings.pickAdd !== 0);
   const [showHudGuide, setShowHudGuide] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
+  const [isWheelZooming, setIsWheelZooming] = useState(false);
   const [measureResult, setMeasureResult] = useState<{
     title: string;
     metrics: Array<{ label: string; value: string }>;
@@ -2650,6 +2661,13 @@ function CadMasterApp() {
     hits: CadEntity[];
     additive: boolean;
     inCmdSelect: boolean;
+  } | null>(null);
+  const [hoverTooltip, setHoverTooltip] = useState<{
+    screenX: number;
+    screenY: number;
+    summary: EntityHoverSummary;
+    overlapIndex: number;
+    overlapTotal: number;
   } | null>(null);
   const [contextOverlapHits, setContextOverlapHits] = useState<CadEntity[]>([]);
 
@@ -2783,6 +2801,18 @@ function CadMasterApp() {
   const previousSelectionIdsRef = useRef<Set<string>>(new Set());
   const prevActiveSelectionSnapshotRef = useRef<Set<string>>(new Set());
   const selectionCycleIndexRef = useRef<number>(0);
+  const lastPickClickRef = useRef<LastPickClickState | null>(null);
+  const lastHoverTooltipIdRef = useRef<string | null>(null);
+  const bodyDragMoveRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    startScreen: Point2D;
+    startWorld: Point2D;
+    snapshotDoc: DrawingDocument;
+    entityIds: Set<string>;
+    isModelSpace: boolean;
+    layoutId: string;
+  } | null>(null);
   const touchAnchorScreenRef = useRef<Point2D | null>(null);
   const isPanningRef = useRef<boolean>(false);
   const isWheelZoomingRef = useRef<boolean>(false);
@@ -4821,13 +4851,15 @@ function CadMasterApp() {
             activeBox.forceCrossing !== undefined
               ? activeBox.forceCrossing
               : activeBox.currentScreen.x < activeBox.startScreen.x;
-          for (const ent of selectEntitiesInBox(visEnts, worldBox, isCrossing, currentDoc.blocks)) {
+          const selectable = filterSelectableEntities(visEnts, selectionTypeFilterRef.current);
+          for (const ent of selectEntitiesInBox(selectable, worldBox, isCrossing, currentDoc.blocks)) {
             mergedHighlightIds.add(ent.id);
           }
         }
       } else if (activeLasso && activeLasso.pointsScreen.length >= 3) {
         const worldPoly = activeLasso.pointsScreen.map((p) => screenToWorld(p, effCam));
-        for (const ent of selectEntitiesInPolygon(visEnts, worldPoly, activeLasso.isCrossing, currentDoc.blocks)) {
+        const selectable = filterSelectableEntities(visEnts, selectionTypeFilterRef.current);
+        for (const ent of selectEntitiesInPolygon(selectable, worldPoly, activeLasso.isCrossing, currentDoc.blocks)) {
           mergedHighlightIds.add(ent.id);
         }
       }
@@ -11788,7 +11820,8 @@ function CadMasterApp() {
       } else if (c.id === 'WPOLYGON' || c.id === 'CPOLYGON') {
         if (c.points.length >= 3) {
           const isCrossing = c.id === 'CPOLYGON';
-          const matched = selectEntitiesInPolygon(visibleEntities, c.points, isCrossing, docRef.current.blocks);
+          const selectable = filterSelectableEntities(visibleEntities, selectionTypeFilterRef.current);
+          const matched = selectEntitiesInPolygon(selectable, c.points, isCrossing, docRef.current.blocks);
           const next = new Set(multiSelectMode ? selectedIdsRef.current : []);
           for (const ent of matched) next.add(ent.id);
           selectedIdsRef.current = next;
@@ -12328,11 +12361,12 @@ function CadMasterApp() {
             const minPts = subMode === 'fence' ? 2 : 3;
             if (activeCommand.points.length >= minPts) {
               const currentDoc = docRef.current;
+              const selectable = filterSelectableEntities(visibleEntities, selectionTypeFilterRef.current);
               const matched =
                 subMode === 'fence'
-                  ? visibleEntities.filter((ent) => entityIntersectsFence(ent, activeCommand.points, currentDoc.blocks))
+                  ? selectable.filter((ent) => entityIntersectsFence(ent, activeCommand.points, currentDoc.blocks))
                   : selectEntitiesInPolygon(
-                      visibleEntities,
+                      selectable,
                       activeCommand.points,
                       subMode === 'cpolygon',
                       currentDoc.blocks
@@ -13047,6 +13081,15 @@ function CadMasterApp() {
           scheduleCanvasRender();
           return;
         }
+        if (bodyDragMoveRef.current?.active) {
+          const snapDoc = bodyDragMoveRef.current.snapshotDoc;
+          bodyDragMoveRef.current = null;
+          docRef.current = snapDoc;
+          setDoc(snapDoc);
+          appendLog('** MOVE ** Drag cancelled.', 'info');
+          scheduleCanvasRender();
+          return;
+        }
         if (activeCommand) {
           setActiveCommand(null);
           appendLog('Command cancelled (*Cancel*).', 'info');
@@ -13059,33 +13102,50 @@ function CadMasterApp() {
         return;
       }
 
-      if (e.key === 'Tab' && !inInput && !activeModal && !leaderEditorState && !textModalPrompt && !arrayModalOpen && (!activeCommand || isSelectionPhase(activeCommand))) {
+      if (
+        (e.key === 'Tab' || (e.key === ' ' && e.shiftKey)) &&
+        !inInput &&
+        !activeModal &&
+        !leaderEditorState &&
+        !textModalPrompt &&
+        !arrayModalOpen &&
+        (!activeCommand || isSelectionPhase(activeCommand))
+      ) {
         const currentDoc = docRef.current;
         const effCam = getEffectiveCamera(currentDoc, cameraRef.current, activeViewportIdRef.current);
-        const hits = hitTestAllEntities(cursorWorldRef.current, visibleEntities, 12 / effCam.zoom, currentDoc.blocks);
+        const pickPx = computeEffectivePickTolerancePx(currentDoc.settings.pickboxSize, false);
+        const selectable = filterSelectableEntities(visibleEntities, selectionTypeFilterRef.current);
+        const hits = hitTestAllEntities(cursorWorldRef.current, selectable, pickPx / effCam.zoom, currentDoc.blocks);
         if (hits.length > 0) {
           e.preventDefault();
-          const idx = selectionCycleIndexRef.current % hits.length;
-          const picked = hits[idx];
-          selectionCycleIndexRef.current = (idx + 1) % hits.length;
+          const currentPreviewId = selectionCycleHoverIdRef.current || hoveredIdRef.current;
+          const curIdx = currentPreviewId ? hits.findIndex((h) => h.id === currentPreviewId) : -1;
+          const nextIdx = curIdx >= 0 ? (curIdx + 1) % hits.length : 0;
+          const picked = hits[nextIdx];
+          selectionCycleIndexRef.current = nextIdx;
+          selectionCycleHoverIdRef.current = picked.id;
           hoveredIdRef.current = picked.id;
-          const next = new Set(e.shiftKey || multiSelectMode ? selectedIdsRef.current : []);
-          if (hits.length > 1) {
-            // In overlapping stack, replace the previously cycled sibling so Tab cleanly steps through candidates
-            for (const h of hits) {
-              if (h.id !== picked.id) next.delete(h.id);
-            }
-          }
-          next.add(picked.id);
-          selectedIdsRef.current = next;
-          setSelectedIds(next);
-          if (activeCommand && isSelectionPhase(activeCommand)) {
-            const updatedCmd = { ...activeCommand, selectedIdsAtStart: Array.from(next) };
-            activeCommandRef.current = updatedCmd;
-            setActiveCommand(updatedCmd);
+          overlapCountRef.current = hits.length;
+          lastHoverTooltipIdRef.current = picked.id;
+          const layerObj = currentDoc.layers.find((l) => l.id === picked.layerId);
+          const layerName = layerObj?.name || picked.layerId;
+          const isLocked = Boolean(layerObj?.locked);
+          const scr = cursorScreenRef.current || { x: 80, y: 80 };
+          const rect = canvasRef.current?.getBoundingClientRect();
+          if (currentDoc.settings.hoverTooltipEnabled !== false) {
+            setHoverTooltip({
+              screenX: (rect?.left ?? 0) + scr.x,
+              screenY: (rect?.top ?? 0) + scr.y,
+              summary: formatEntityHoverSummary(picked, layerName, currentDoc.settings.units, currentDoc.blocks, isLocked),
+              overlapIndex: nextIdx + 1,
+              overlapTotal: hits.length,
+            });
           }
           scheduleCanvasRender();
-          appendLog(`Selection Cycle (${idx + 1}/${hits.length}): ${picked.type.toUpperCase()} on layer "${picked.layerId}".`, 'info');
+          appendLog(
+            `Preview (${nextIdx + 1}/${hits.length}): ${picked.type.toUpperCase()} on "${layerName}" — left-click to select.`,
+            'info'
+          );
           return;
         }
       }
@@ -13540,7 +13600,7 @@ function CadMasterApp() {
 
   const updatePointerAndSnap = (scr: Point2D, hitPx?: number) => {
     const currentDoc = docRef.current;
-    const resolvedHitPx = hitPx ?? currentDoc.settings.pickboxSize ?? 10;
+    const resolvedHitPx = hitPx ?? computeEffectivePickTolerancePx(currentDoc.settings.pickboxSize, false);
     const effCam = getEffectiveCamera(currentDoc, cameraRef.current, activeViewportIdRef.current);
     cursorScreenRef.current = scr;
     const w = screenToWorld(scr, effCam);
@@ -13573,12 +13633,51 @@ function CadMasterApp() {
     updateCoordDom(snap ? snap.point : w, currentDoc.settings);
 
     if (isSelectionPreviewAllowed(currentDoc, cmd) && (!cmd || isSelectionPhase(cmd) || PICK_TARGET_COMMANDS.has(cmd.id))) {
-      const hits = hitTestAllEntities(w, visibleEntities, resolvedHitPx / effCam.zoom, currentDoc.blocks);
-      hoveredIdRef.current = hits[0]?.id || null;
+      const selectable = filterSelectableEntities(visibleEntities, selectionTypeFilterRef.current);
+      const hits = hitTestAllEntities(w, selectable, resolvedHitPx / effCam.zoom, currentDoc.blocks);
+      const prevCycleId = selectionCycleHoverIdRef.current;
+      const matchedCycle = prevCycleId ? hits.find((h) => h.id === prevCycleId) : undefined;
+      const activeHit = matchedCycle || hits[0] || null;
+      if (!matchedCycle) {
+        selectionCycleHoverIdRef.current = null;
+      }
+      hoveredIdRef.current = activeHit?.id || null;
       overlapCountRef.current = hits.length;
+
+      const suppressTooltip =
+        currentDoc.settings.hoverTooltipEnabled === false ||
+        Boolean(selectionBoxRef.current) ||
+        Boolean(selectionLassoRef.current) ||
+        Boolean(gripDragRef.current?.active) ||
+        Boolean(viewportGripDragRef.current?.active) ||
+        Boolean(bodyDragMoveRef.current?.active);
+
+      if (activeHit && !suppressTooltip) {
+        const activeIdx = Math.max(0, hits.findIndex((h) => h.id === activeHit.id));
+        const rect = canvasRef.current?.getBoundingClientRect();
+        const layerObj = currentDoc.layers.find((l) => l.id === activeHit.layerId);
+        const layerName = layerObj?.name || activeHit.layerId;
+        const isLocked = Boolean(layerObj?.locked);
+        lastHoverTooltipIdRef.current = activeHit.id;
+        setHoverTooltip({
+          screenX: (rect?.left ?? 0) + scr.x,
+          screenY: (rect?.top ?? 0) + scr.y,
+          summary: formatEntityHoverSummary(activeHit, layerName, currentDoc.settings.units, currentDoc.blocks, isLocked),
+          overlapIndex: activeIdx + 1,
+          overlapTotal: hits.length,
+        });
+      } else if (lastHoverTooltipIdRef.current !== null) {
+        lastHoverTooltipIdRef.current = null;
+        setHoverTooltip(null);
+      }
     } else {
       hoveredIdRef.current = null;
       overlapCountRef.current = 0;
+      selectionCycleHoverIdRef.current = null;
+      if (lastHoverTooltipIdRef.current !== null) {
+        lastHoverTooltipIdRef.current = null;
+        setHoverTooltip(null);
+      }
     }
 
     scheduleCanvasRender();
@@ -13603,7 +13702,8 @@ function CadMasterApp() {
       maxY: Math.max(w1.y, w2.y),
     };
     const isCrossing = forceCrossing !== undefined ? forceCrossing : endScr.x < startScr.x;
-    const matched = selectEntitiesInBox(visibleEntities, box, isCrossing, currentDoc.blocks);
+    const selectable = filterSelectableEntities(visibleEntities, selectionTypeFilterRef.current);
+    const matched = selectEntitiesInBox(selectable, box, isCrossing, currentDoc.blocks);
     const matchedGroupExpanded = expandSelectionIdsWithGroups(
       matched.map((m) => m.id),
       currentDoc.groups,
@@ -13675,7 +13775,8 @@ function CadMasterApp() {
     const currentDoc = docRef.current;
     const effCam = getEffectiveCamera(currentDoc, cameraRef.current, activeViewportIdRef.current);
     const worldPoly = pointsScr.map((p) => screenToWorld(p, effCam));
-    const matched = selectEntitiesInPolygon(visibleEntities, worldPoly, isCrossing, currentDoc.blocks);
+    const selectable = filterSelectableEntities(visibleEntities, selectionTypeFilterRef.current);
+    const matched = selectEntitiesInPolygon(selectable, worldPoly, isCrossing, currentDoc.blocks);
     const expanded = expandSelectionIdsWithGroups(
       matched.map((m) => m.id),
       currentDoc.groups,
@@ -13943,9 +14044,20 @@ function CadMasterApp() {
         startBoxOrLasso(activeCommand.subSelectMode);
         return;
       }
-      const pickPx = currentDoc.settings.pickboxSize ?? 10;
-      const hits = hitTestAllEntities(w, visibleEntities, (pickPx + 1) / effCam.zoom, currentDoc.blocks);
-      if (hits.length > 1 && currentDoc.settings.selectionCycling !== false && !e.altKey) {
+      const clickPickPx = computeEffectivePickTolerancePx(currentDoc.settings.pickboxSize, true);
+      const selectable = filterSelectableEntities(visibleEntities, selectionTypeFilterRef.current);
+      const hits = hitTestAllEntities(w, selectable, clickPickPx / effCam.zoom, currentDoc.blocks);
+      const outcome = resolveClickSelectionCandidate({
+        hits,
+        screenX: e.clientX,
+        screenY: e.clientY,
+        nowMs: Date.now(),
+        selectionCyclingEnabled: currentDoc.settings.selectionCycling !== false,
+        explicitPopupRequested: (e.ctrlKey || e.metaKey) && e.shiftKey,
+        lastClick: lastPickClickRef.current,
+      });
+      lastPickClickRef.current = outcome.nextLastClick;
+      if (outcome.kind === 'cycle_menu') {
         setSelectionCycleMenu({
           screenX: e.clientX,
           screenY: e.clientY,
@@ -13954,8 +14066,16 @@ function CadMasterApp() {
           inCmdSelect: true,
         });
         scheduleCanvasRender();
-      } else if (hits[0]) {
-        selectEntityViaPick(hits[0].id, e.shiftKey, true, e.altKey);
+      } else if (outcome.kind === 'pick') {
+        if (outcome.cycled && hits.length > 1) {
+          const prevHit = hits[(outcome.nextLastClick.cycleIndex - 1 + hits.length) % hits.length];
+          const next = new Set(selectedIdsRef.current);
+          next.delete(prevHit.id);
+          selectedIdsRef.current = next;
+          setSelectedIds(next);
+          appendLog(`Selection cycled (${outcome.nextLastClick.cycleIndex + 1}/${hits.length}): ${outcome.entity.type.toUpperCase()}.`, 'info');
+        }
+        selectEntityViaPick(outcome.entity.id, e.shiftKey, true, e.altKey);
       } else {
         startBoxOrLasso();
       }
@@ -14045,10 +14165,73 @@ function CadMasterApp() {
     }
 
     // Otherwise hit-test entity (with Selection Cycling for overlaps), Paper Viewport border, or start Box/Lasso selection
-    const pickPx = currentDoc.settings.pickboxSize ?? 10;
-    const hits = hitTestAllEntities(w, visibleEntities, pickPx / effCam.zoom, currentDoc.blocks);
+    const preCycleId = selectionCycleHoverIdRef.current;
+    const clickPickPx = computeEffectivePickTolerancePx(currentDoc.settings.pickboxSize, true);
+    const selectable = filterSelectableEntities(visibleEntities, selectionTypeFilterRef.current);
+    const hits = hitTestAllEntities(w, selectable, clickPickPx / effCam.zoom, currentDoc.blocks);
     const shiftHeld = e.shiftKey || e.ctrlKey || e.metaKey;
-    if (hits.length > 1 && currentDoc.settings.selectionCycling !== false && !e.altKey) {
+
+    // Optional click-and-drag body move: when enabled and left-clicking an already-selected unlocked entity
+    // (without holding Shift/Ctrl/Alt), allow dragging its body directly to move the active selection.
+    if (
+      currentDoc.settings.dragMoveSelected &&
+      !shiftHeld &&
+      !e.altKey &&
+      hits.length > 0 &&
+      selectedIdsRef.current.size > 0
+    ) {
+      const hitSelected = hits.find((h) => selectedIdsRef.current.has(h.id) && !isLayerLocked(h.layerId));
+      if (hitSelected) {
+        const movableIds = new Set<string>();
+        for (const ent of spaceEnts) {
+          if (selectedIdsRef.current.has(ent.id) && !isLayerLocked(ent.layerId)) {
+            movableIds.add(ent.id);
+          }
+        }
+        if (movableIds.size > 0) {
+          bodyDragMoveRef.current = {
+            active: true,
+            moved: false,
+            startScreen: { ...scr },
+            startWorld: { ...w },
+            snapshotDoc: currentDoc,
+            entityIds: movableIds,
+            isModelSpace: !inPaperSpace,
+            layoutId: lay.id,
+          };
+          setHoverTooltip(null);
+          lastHoverTooltipIdRef.current = null;
+          return;
+        }
+      }
+    }
+
+    // If user cycled a pre-click preview with Tab/Shift+Space, honor that exact candidate on left-click.
+    const preCycledHit = preCycleId ? hits.find((h) => h.id === preCycleId) : undefined;
+    if (preCycledHit && !(e.ctrlKey || e.metaKey)) {
+      selectionCycleHoverIdRef.current = null;
+      lastPickClickRef.current = {
+        screenX: e.clientX,
+        screenY: e.clientY,
+        timestamp: Date.now(),
+        cycleIndex: Math.max(0, hits.findIndex((h) => h.id === preCycledHit.id)),
+        hitIdsKey: hits.map((h) => h.id).join(','),
+      };
+      selectEntityViaPick(preCycledHit.id, shiftHeld, false);
+      return;
+    }
+
+    const outcome = resolveClickSelectionCandidate({
+      hits,
+      screenX: e.clientX,
+      screenY: e.clientY,
+      nowMs: Date.now(),
+      selectionCyclingEnabled: currentDoc.settings.selectionCycling !== false,
+      explicitPopupRequested: (e.ctrlKey || e.metaKey) && e.shiftKey,
+      lastClick: lastPickClickRef.current,
+    });
+    lastPickClickRef.current = outcome.nextLastClick;
+    if (outcome.kind === 'cycle_menu') {
       setSelectionCycleMenu({
         screenX: e.clientX,
         screenY: e.clientY,
@@ -14057,8 +14240,16 @@ function CadMasterApp() {
         inCmdSelect: false,
       });
       scheduleCanvasRender();
-    } else if (hits[0]) {
-      selectEntityViaPick(hits[0].id, shiftHeld, false);
+    } else if (outcome.kind === 'pick') {
+      if (outcome.cycled && hits.length > 1) {
+        const prevHit = hits[(outcome.nextLastClick.cycleIndex - 1 + hits.length) % hits.length];
+        const next = new Set(selectedIdsRef.current);
+        next.delete(prevHit.id);
+        selectedIdsRef.current = next;
+        setSelectedIds(next);
+        appendLog(`Selection cycled (${outcome.nextLastClick.cycleIndex + 1}/${hits.length}): ${outcome.entity.type.toUpperCase()}.`, 'info');
+      }
+      selectEntityViaPick(outcome.entity.id, shiftHeld && !outcome.cycled, false);
     } else if (inPaperSpace) {
       const { height: sheetH } = getPaperSheetSizeMm(lay);
       const hitVp = hitTestPaperViewportBorder(w, lay, sheetH, 10 / cameraRef.current.zoom);
@@ -14213,6 +14404,42 @@ function CadMasterApp() {
       return;
     }
 
+    if (bodyDragMoveRef.current?.active) {
+      const drag = bodyDragMoveRef.current;
+      const movedPx = Math.hypot(scr.x - drag.startScreen.x, scr.y - drag.startScreen.y);
+      if (drag.moved || movedPx >= 5) {
+        drag.moved = true;
+        const delta = { x: w.x - drag.startWorld.x, y: w.y - drag.startWorld.y };
+        const baseDoc = drag.snapshotDoc;
+        if (drag.isModelSpace) {
+          docRef.current = {
+            ...baseDoc,
+            entities: syncAssociativeDimensions(
+              baseDoc.entities.map((ent) => (drag.entityIds.has(ent.id) ? translateEntity(ent, delta) : ent))
+            ),
+          };
+        } else {
+          docRef.current = {
+            ...baseDoc,
+            layouts: baseDoc.layouts.map((l) =>
+              l.id === drag.layoutId
+                ? {
+                    ...l,
+                    paperEntities: syncAssociativeDimensions(
+                      (l.paperEntities || []).map((ent) =>
+                        drag.entityIds.has(ent.id) ? translateEntity(ent, delta) : ent
+                      )
+                    ),
+                  }
+                : l
+            ),
+          };
+        }
+        scheduleCanvasRender();
+        return;
+      }
+    }
+
     // Highlight hovered grip handle when idle so user gets instant AutoCAD hot-grip feedback in ALL workspace modes
     let gripHoverChanged = false;
     const lay = currentDoc.layouts.find((l) => l.id === currentDoc.activeLayoutId) || currentDoc.layouts[0];
@@ -14342,6 +14569,22 @@ function CadMasterApp() {
       return;
     }
 
+    if (bodyDragMoveRef.current?.active) {
+      const drag = bodyDragMoveRef.current;
+      bodyDragMoveRef.current = null;
+      if (drag.moved) {
+        const snapDoc = drag.snapshotDoc;
+        setDoc(docRef.current);
+        const undoLimit = snapDoc.entities.length > 100000 ? 3 : snapDoc.entities.length > 25000 ? 8 : MAX_UNDO;
+        setUndoStack((u) => [...u.slice(-(undoLimit - 1)), snapDoc]);
+        setRedoStack([]);
+        setIsDirty(true);
+        appendLog(`** MOVE ** Dragged ${drag.entityIds.size} object(s).`, 'command');
+        scheduleCanvasRender();
+      }
+      return;
+    }
+
     if (selectionBoxIgnoreNextMouseUpRef.current) {
       selectionBoxIgnoreNextMouseUpRef.current = false;
       return;
@@ -14382,36 +14625,35 @@ function CadMasterApp() {
       const keepExisting = e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode || inCmdSel;
       const effSubtract = Boolean(inCmdSel && activeCommand?.selectRemoveMode ? !e.altKey : e.altKey);
 
-      if (pickDrag === 0) {
-        // PICKDRAG=0: Always use 2-click selection (Click 2 finishes)
+      const emptyAction = resolveEmptyReleaseAction({
+        pickDrag,
+        isDragging: selectionBoxDraggingRef.current,
+        movedPx,
+        hasSelection: selectedIdsRef.current.size > 0 || Boolean(selectedViewportIdRef.current),
+        inCmdSelect: inCmdSel,
+        hasModifier: e.shiftKey || e.ctrlKey || e.metaKey || e.altKey,
+      });
+
+      if (emptyAction === 'box') {
+        applyBoxSelectionRange(box.startScreen, box.currentScreen, keepExisting, effSubtract, box.forceCrossing);
+        selectionBoxRef.current = null;
         selectionBoxDraggingRef.current = false;
-      } else if (pickDrag === 1) {
-        // PICKDRAG=1: Require press-and-drag; short click cancels box without entering 2-click mode
-        if (selectionBoxDraggingRef.current && movedPx >= 6) {
-          applyBoxSelectionRange(box.startScreen, box.currentScreen, keepExisting, effSubtract, box.forceCrossing);
-        } else if (!inCmdSel && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
-          selectedIdsRef.current = new Set();
-          setSelectedIds(new Set());
-          if (selectedViewportIdRef.current) {
-            selectedViewportIdRef.current = null;
-            setSelectedViewportId(null);
-          }
+        setIsTwoClickBoxSelecting(false);
+        scheduleCanvasRender();
+      } else if (emptyAction === 'clear') {
+        selectedIdsRef.current = new Set();
+        setSelectedIds(new Set());
+        if (selectedViewportIdRef.current) {
+          selectedViewportIdRef.current = null;
+          setSelectedViewportId(null);
         }
+        lastPickClickRef.current = null;
         selectionBoxRef.current = null;
         selectionBoxDraggingRef.current = false;
         setIsTwoClickBoxSelecting(false);
         scheduleCanvasRender();
       } else {
-        // PICKDRAG=2: Hybrid drag (>= 10px) OR 2-click box
-        if (selectionBoxDraggingRef.current && movedPx >= 10) {
-          applyBoxSelectionRange(box.startScreen, box.currentScreen, keepExisting, effSubtract, box.forceCrossing);
-          selectionBoxRef.current = null;
-          selectionBoxDraggingRef.current = false;
-          setIsTwoClickBoxSelecting(false);
-          scheduleCanvasRender();
-        } else {
-          selectionBoxDraggingRef.current = false;
-        }
+        selectionBoxDraggingRef.current = false;
       }
     }
   };
@@ -14492,6 +14734,13 @@ function CadMasterApp() {
       } else {
         openSystemModal('bedit', { blockName: hit.blockName });
       }
+    } else if (hit) {
+      setSelectedIds(new Set([hit.id]));
+      selectedIdsRef.current = new Set([hit.id]);
+      setRightTab('properties');
+      const layerName = currentDoc.layers.find((l) => l.id === hit.layerId)?.name || hit.layerId;
+      appendLog(`Inspecting ${hit.type.toUpperCase()} on layer "${layerName}".`, 'info');
+      scheduleCanvasRender();
     }
   };
 
@@ -14501,15 +14750,19 @@ function CadMasterApp() {
     const scr = getCanvasPoint(e.clientX, e.clientY);
     const factor = e.deltaY < 0 ? 1.14 : 0.87;
     if (docRef.current.entities.length > 3500) {
-      isWheelZoomingRef.current = true;
+      if (!isWheelZoomingRef.current) {
+        isWheelZoomingRef.current = true;
+        setIsWheelZooming(true);
+      }
       if (wheelThrottleTimerRef.current !== null) {
         window.clearTimeout(wheelThrottleTimerRef.current);
       }
       wheelThrottleTimerRef.current = window.setTimeout(() => {
         wheelThrottleTimerRef.current = null;
         isWheelZoomingRef.current = false;
+        setIsWheelZooming(false);
         scheduleCanvasRender();
-      }, 140);
+      }, 150);
     }
     zoomByFactor(factor, scr);
   };
@@ -18577,11 +18830,14 @@ function CadMasterApp() {
             )}
             <StudioWebGL2Overlay
               enabled={doc.entities.length >= 5000 && Boolean(doc.layouts.find((l) => l.id === doc.activeLayoutId)?.isModel)}
-              visible={isPanning}
+              visible={isPanning || isWheelZooming}
               entities={doc.entities}
               layers={doc.layers}
               blocks={doc.blocks}
+              textStyles={doc.textStyles}
               linetypeScale={doc.settings.ltscale}
+              selectedIds={selectedIds}
+              selectionColor={doc.settings.selectionColor}
               lightBg={isLightWorkspaceColor(resolveModelWorkspaceBg(modelWorkspaceBg))}
               bgColor={resolveModelWorkspaceBg(modelWorkspaceBg)}
               camera={camera}
@@ -18604,11 +18860,24 @@ function CadMasterApp() {
                 hoveredIdRef.current = null;
                 overlapCountRef.current = 0;
                 snapResultRef.current = null;
+                lastHoverTooltipIdRef.current = null;
+                setHoverTooltip(null);
                 if (!gripDragRef.current?.active) {
                   hotGripRef.current = null;
                 }
                 if (!viewportGripDragRef.current?.active) {
                   hotViewportGripRef.current = null;
+                }
+                if (bodyDragMoveRef.current?.active) {
+                  if (bodyDragMoveRef.current.moved) {
+                    const snapDoc = bodyDragMoveRef.current.snapshotDoc;
+                    setDoc(docRef.current);
+                    const undoLimit = snapDoc.entities.length > 100000 ? 3 : snapDoc.entities.length > 25000 ? 8 : MAX_UNDO;
+                    setUndoStack((u) => [...u.slice(-(undoLimit - 1)), snapDoc]);
+                    setRedoStack([]);
+                    setIsDirty(true);
+                  }
+                  bodyDragMoveRef.current = null;
                 }
                 if (panStateRef.current.active) {
                   panStateRef.current.active = false;
@@ -20043,6 +20312,45 @@ function CadMasterApp() {
               </div>
             )}
 
+            {/* Hover Quick-Info Entity Tooltip */}
+            {hoverTooltip && !selectionCycleMenu && !isPanning && !isWheelZooming && doc.settings.hoverTooltipEnabled !== false && (
+              <div
+                aria-hidden="true"
+                style={{
+                  left: Math.max(8, Math.min(hoverTooltip.screenX + 18, window.innerWidth - 256)),
+                  top: Math.max(8, Math.min(hoverTooltip.screenY - 52, window.innerHeight - 68)),
+                }}
+                className="pointer-events-none fixed z-40 px-2.5 py-1.5 rounded border border-[var(--cm-border)] cm-surface-solid shadow-xl text-[10.5px] leading-tight text-[var(--cm-text)] max-w-[248px]"
+              >
+                <div className="flex items-center justify-between gap-2 font-semibold truncate">
+                  <span className="truncate">{hoverTooltip.summary.title}</span>
+                  <span className="flex items-center gap-1 shrink-0">
+                    {hoverTooltip.summary.locked && (
+                      <span className="px-1 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[8.5px] font-mono-cad text-amber-300 leading-none">
+                        LOCKED
+                      </span>
+                    )}
+                    {hoverTooltip.overlapTotal > 1 && (
+                      <span className="text-[9.5px] font-mono-cad text-[var(--cm-cyan)]">
+                        {hoverTooltip.overlapIndex}/{hoverTooltip.overlapTotal} · Tab
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center gap-1.5 text-[9.5px] text-[var(--cm-text-muted)] font-mono-cad truncate">
+                  <span className="truncate">{hoverTooltip.summary.layer}</span>
+                  <span>·</span>
+                  <span>{hoverTooltip.summary.color}</span>
+                  {hoverTooltip.summary.metric && (
+                    <>
+                      <span>·</span>
+                      <span className="text-[var(--cm-cyan)]">{hoverTooltip.summary.metric}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Selection Cycling Overlapping Object Picker */}
             {selectionCycleMenu && (
               <div
@@ -21157,14 +21465,55 @@ function CadMasterApp() {
             isMovingVertex={Boolean(gripDragRef.current?.active)}
             coordRef={coordReadoutRef}
             dockLayout={studioDockLayout}
+            selectionTypeFilter={selectionTypeFilter}
+            onChangeSelectionTypeFilter={(f) => {
+              selectionTypeFilterRef.current = f;
+              setSelectionTypeFilter(f);
+            }}
+            onIsolateSelectedLayers={() => startCommand('LAYISO')}
+            onRestoreIsolatedLayers={() => startCommand('LAYUNISO')}
+            onSelectAllVisible={() => {
+              const selectable = filterSelectableEntities(visibleEntities, selectionTypeFilterRef.current);
+              const next = new Set(selectable.map((e) => e.id));
+              selectedIdsRef.current = next;
+              setSelectedIds(next);
+              appendLog(`Selected ${next.size} visible object(s).`, 'info');
+            }}
+            onInvertSelection={() => {
+              const selectable = filterSelectableEntities(visibleEntities, selectionTypeFilterRef.current);
+              const cur = selectedIdsRef.current;
+              const next = new Set<string>();
+              for (const ent of selectable) {
+                if (!cur.has(ent.id)) next.add(ent.id);
+              }
+              selectedIdsRef.current = next;
+              setSelectedIds(next);
+              appendLog(`Inverted selection: ${next.size} object(s) selected.`, 'info');
+            }}
+            onChangeUnits={(u, scaleGeometry) =>
+              handleApplyUnitSystem({
+                targetUnit: u,
+                scaleGeometry,
+                scaleAnnotationStyles: scaleGeometry,
+                rescaleGridAndSnap: scaleGeometry,
+                settingsPatch: { units: u },
+              })
+            }
             onToggleSetting={(key) => {
-              updateDocument(
-                (prev) => ({
+              updateDocument((prev) => {
+                const nextVal =
+                  key === 'selectionCycling' || key === 'hoverTooltipEnabled'
+                    ? prev.settings[key] === false
+                    : !prev.settings[key];
+                if (key === 'hoverTooltipEnabled' && !nextVal) {
+                  lastHoverTooltipIdRef.current = null;
+                  setHoverTooltip(null);
+                }
+                return {
                   ...prev,
-                  settings: { ...prev.settings, [key]: !prev.settings[key] },
-                }),
-                false
-              );
+                  settings: { ...prev.settings, [key]: nextVal },
+                };
+              }, false);
             }}
             onSelectActiveLayer={(layerId) =>
               updateDocument((prev) => ({ ...prev, activeLayerId: layerId }), false)
@@ -21272,6 +21621,7 @@ function CadMasterApp() {
             onUpdateDocument={updateDocument}
             onExecuteCommand={startCommand}
             onStatusToast={(msg) => showSaveToast(msg, 'success')}
+            onZoomToEntity={zoomToEntity}
             deltaStats={
               doc.entities.length >= 2000
                 ? deltaUndoByTabRef.current.get(activeTabId)?.getStats() || {

@@ -101,7 +101,7 @@ import type {
   ShadePlotMode,
   UnitName,
 } from '../engine/types';
-import { parseBinaryPlotStyleBuffer } from '../engine/dwgNativeSupport';
+import { loadGlobalPlotStyleLibrary, parseBinaryPlotStyleBuffer } from '../engine/dwgNativeSupport';
 
 export type ActiveModalType =
   | null
@@ -2559,6 +2559,42 @@ export const PrintPlotModal: React.FC<{
                     </span>
                   )}
                 </div>
+                {(() => {
+                  const globalLib = loadGlobalPlotStyleLibrary();
+                  const names = Object.keys(globalLib);
+                  if (names.length === 0) return null;
+                  return (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                      <span className="text-[9.5px] text-[#94a3b8]">Global:</span>
+                      {names.map((presetName) => (
+                        <button
+                          key={presetName}
+                          type="button"
+                          onClick={() => {
+                            const pens = globalLib[presetName];
+                            onUpdate?.((prev) => ({
+                              ...prev,
+                              customPlotStyles: {
+                                ...(prev.customPlotStyles || {}),
+                                [presetName]: pens,
+                              },
+                            }));
+                            setSetup((prev) => ({
+                              ...prev,
+                              plotStyleFile: presetName,
+                              plotWithStyles: true,
+                            }));
+                            setPdfStatus(`Applied global plot style "${presetName}".`);
+                          }}
+                          className="px-1.5 py-0.5 rounded border border-[#1b3456] bg-[#0a1728] hover:bg-[#132844] text-[9.5px] text-[#38bdf8] truncate max-w-[120px]"
+                          title={`Apply global preset "${presetName}"`}
+                        >
+                          {presetName}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
               </fieldset>
 
               <fieldset className="border border-[#1b3456] rounded px-2.5 pt-1 pb-2 bg-[#081323] space-y-1.5">
@@ -2824,6 +2860,7 @@ export const WorkspaceSettingsModal: React.FC<{
     pickAdd: doc.settings.pickAdd ?? (multiSelectMode ? 2 : 0),
     pickAuto: doc.settings.pickAuto !== false,
     pickDrag: doc.settings.pickDrag ?? 2,
+    dragMoveSelected: Boolean(doc.settings.dragMoveSelected),
     selectSimilarSettings: normalizeSelectSimilarSettings(doc.settings.selectSimilarSettings),
   }));
   const [draftPreset, setDraftPreset] = useState<'drafting' | 'classic' | 'modeling3d' | 'world3d'>(workspacePreset);
@@ -3443,6 +3480,14 @@ export const WorkspaceSettingsModal: React.FC<{
                       onChange={(e) => patchDraft({ lassoSelect: e.target.checked })}
                     />
                     <span>Press-and-drag Freehand Lasso (Space flips Box/Lasso)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draftSettings.dragMoveSelected)}
+                      onChange={(e) => patchDraft({ dragMoveSelected: e.target.checked })}
+                    />
+                    <span>Click-and-drag selected object body to move</span>
                   </label>
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     <Field label="Box Drag (PICKDRAG)">

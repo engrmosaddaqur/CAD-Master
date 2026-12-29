@@ -1139,6 +1139,8 @@ export interface DraftingSettings {
   pickAdd?: 0 | 1 | 2; // PICKADD (0=Shift to add, 1/2=Additive click, Shift removes)
   pickAuto?: boolean; // PICKAUTO (Implied Window/Crossing on empty click)
   pickDrag?: 0 | 1 | 2; // PICKDRAG (0=2-click, 1=Press-and-drag, 2=Hybrid)
+  dragMoveSelected?: boolean; // Optional mouse-first: drag already-selected body to move
+  hoverTooltipEnabled?: boolean; // Show compact hover quick-info tooltip (default true)
   selectSimilarSettings?: SelectSimilarSettings;
   applySolidFill?: boolean;
   selectionColor: string;

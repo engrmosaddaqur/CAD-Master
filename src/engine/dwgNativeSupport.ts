@@ -74,6 +74,7 @@ function stripFontPathAndExt(raw?: string): { clean: string; stem: string; isShx
 }
 
 const CUSTOM_FONT_REGISTRY = new Map<string, string>();
+const CUSTOM_FONT_FILES = new Map<string, { fileName: string; bytes: Uint8Array }>();
 
 export function registerCustomFontAlias(fontOrFileName: string, cssFamily: string): void {
   const { stem } = stripFontPathAndExt(fontOrFileName);
@@ -86,9 +87,20 @@ export function getRegisteredCustomFonts(): Array<{ stem: string; family: string
   return Array.from(CUSTOM_FONT_REGISTRY.entries()).map(([stem, family]) => ({ stem, family }));
 }
 
+export function getRegisteredCustomFontFiles(): Array<{ stem: string; fileName: string; bytes: Uint8Array }> {
+  return Array.from(CUSTOM_FONT_FILES.entries()).map(([stem, entry]) => ({
+    stem,
+    fileName: entry.fileName,
+    bytes: entry.bytes,
+  }));
+}
+
 export function removeCustomFontAlias(fontOrFileName: string): void {
   const { stem } = stripFontPathAndExt(fontOrFileName);
-  if (stem) CUSTOM_FONT_REGISTRY.delete(stem);
+  if (stem) {
+    CUSTOM_FONT_REGISTRY.delete(stem);
+    CUSTOM_FONT_FILES.delete(stem);
+  }
 }
 
 export function resolveCadFontFamily(
@@ -958,6 +970,9 @@ export async function registerUploadedCadFont(
   format?: 'unifont' | 'shapes' | 'bigfont';
 }> {
   const { clean, stem, isShx } = stripFontPathAndExt(fileName);
+  if (stem && clean && data.byteLength > 0) {
+    CUSTOM_FONT_FILES.set(stem, { fileName: clean, bytes: new Uint8Array(data.slice(0)) });
+  }
   const safeFamily = `CAD_${(stem || 'custom').replace(/[^a-zA-Z0-9_]/g, '_')}`;
   if (isShx) {
     // Parse authentic binary AutoCAD SHX vector stroke bytecode and register it

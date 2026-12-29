@@ -64,6 +64,17 @@ import {
   renderHatchSwatchSvgPath,
 } from '../../engine/hatchPatterns';
 import {
+  buildSheetIndexTableEntity,
+  evaluatePaperSheetFields,
+  refreshSheetTitleBlockLabels,
+  syncSheetIndexTables,
+} from '../../engine/sheetSet';
+import {
+  buildETransmitPackageCompressed,
+  importETransmitPackageAuto,
+  previewETransmitPackage,
+} from '../../engine/etransmit';
+import {
   PAPER_DIMENSIONS_MM,
   PAPER_SIZE_OPTIONS,
   PLOT_SCALE_PRESETS,
@@ -2079,6 +2090,18 @@ export const StudioPrintManagerPanelBody: React.FC<StudioPanelContextProps> = ({
   const [newPenKey, setNewPenKey] = useState('1');
   const [globalLib, setGlobalLib] = useState(() => loadGlobalPlotStyleLibrary());
   const ctbInputRef = useRef<HTMLInputElement | null>(null);
+  const etransmitInputRef = useRef<HTMLInputElement | null>(null);
+  const [checkedSheetIds, setCheckedSheetIds] = useState<Set<string>>(
+    () => new Set(doc.layouts.filter((l) => !l.isModel).map((l) => l.id))
+  );
+  const [etOpts, setEtOpts] = useState({
+    includeDxf: true,
+    includePdf: true,
+    includeFonts: true,
+    includePlotStyles: true,
+  });
+  const [etDropActive, setEtDropActive] = useState(false);
+  const etPreview = useMemo(() => previewETransmitPackage(doc, etOpts), [doc, etOpts]);
 
   const activeStyleFile = setup.plotStyleFile || 'custom_acad.ctb';
   const activePenMap = doc.customPlotStyles?.[activeStyleFile] || {};
@@ -2265,7 +2288,8 @@ export const StudioPrintManagerPanelBody: React.FC<StudioPanelContextProps> = ({
 
   const handleExportPdf = () => {
     try {
-      const pdfBytes = generateVectorPdf(doc, setup);
+      const prepared = evaluatePaperSheetFields(doc).doc;
+      const pdfBytes = generateVectorPdf(prepared, setup);
       const base = (doc.metadata.filename || 'drawing').replace(/\.[^.]+$/, '');
       triggerDownloadBlob(new Uint8Array(pdfBytes), `${base}_${activeLayout.name}.pdf`, 'application/pdf');
       setStatus(`Exported ${activeLayout.name} vector PDF.`);
@@ -2276,12 +2300,15 @@ export const StudioPrintManagerPanelBody: React.FC<StudioPanelContextProps> = ({
 
   const handleExportMultiPdf = () => {
     try {
-      const paperLayouts = doc.layouts.filter((l) => !l.isModel);
-      const layoutIds = (paperLayouts.length > 0 ? paperLayouts : doc.layouts).map((l) => l.id);
-      const pdfBytes = generateMultiLayoutVectorPdf(doc, setup, layoutIds);
+      const prepared = evaluatePaperSheetFields(doc).doc;
+      const paperLayouts = prepared.layouts.filter((l) => !l.isModel);
+      const checked = paperLayouts.filter((l) => checkedSheetIds.has(l.id));
+      const targets = checked.length > 0 ? checked : paperLayouts.length > 0 ? paperLayouts : prepared.layouts;
+      const layoutIds = targets.map((l) => l.id);
+      const pdfBytes = generateMultiLayoutVectorPdf(prepared, setup, layoutIds);
       const base = (doc.metadata.filename || 'drawing').replace(/\.[^.]+$/, '');
       triggerDownloadBlob(new Uint8Array(pdfBytes), `${base}_book.pdf`, 'application/pdf');
-      setStatus(`Exported multi-sheet PDF book.`);
+      setStatus(`Exported PDF book (${layoutIds.length} sheet${layoutIds.length === 1 ? '' : 's'}).`);
     } catch (err) {
       setStatus(`Batch PDF error: ${err instanceof Error ? err.message : 'failed'}`);
     }
@@ -2292,6 +2319,121 @@ export const StudioPrintManagerPanelBody: React.FC<StudioPanelContextProps> = ({
     const base = (doc.metadata.filename || 'drawing').replace(/\.[^.]+$/, '');
     triggerDownloadBlob(manifest, `${base}_plot_book.html`, 'text/html');
     setStatus('Downloaded Batch Plot Book HTML.');
+  };
+
+  const handleInsertSheetIndex = () => {
+    const activePaper = doc.layouts.find((l) => l.id === activeLayout.id && !l.isModel);
+    const tableEnt = buildSheetIndexTableEntity(doc, {
+      position: activePaper ? { x: 18, y: activePaper.orientation === 'portrait' ? 240 : 180 } : { x: 0, y: 0 },
+      layerId: doc.activeLayerId || '0',
+      scale: activePaper ? 0.65 : 1,
+    });
+    onUpdateDocument(
+      (prev) => ({
+        ...prev,
+        entities: [...prev.entities, tableEnt],
+      }),
+      true
+    );
+    setStatus(`Inserted Sheet Index table (${Math.max(1, tableEnt.rows - 2)} sheets).`);
+  };
+
+  const handleSyncSheetIndex = () => {
+    let updatedCount = 0;
+    let updatedTexts = 0;
+    onUpdateDocument((prev) => {
+      const refreshedLayouts = refreshSheetTitleBlockLabels(prev.layouts);
+      const synced = syncSheetIndexTables({ ...prev, layouts: refreshedLayouts });
+      const fielded = evaluatePaperSheetFields(synced.doc);
+      updatedCount = synced.updatedTables;
+      updatedTexts = fielded.updatedTexts;
+      return fielded.doc;
+    }, true);
+    const notes: string[] = [];
+    if (updatedCount > 0) notes.push(`${updatedCount} index table(s)`);
+    if (updatedTexts > 0) notes.push(`${updatedTexts} field text(s)`);
+    setStatus(
+      notes.length > 0
+        ? `Synced ${notes.join(' + ')} and title-block labels.`
+        : 'Refreshed title-block labels (no index tables or field tokens found).'
+    );
+  };
+
+  const handleExportETransmit = async () => {
+    try {
+      const pkg = await buildETransmitPackageCompressed(doc, etOpts);
+      triggerDownloadBlob(new Uint8Array(pkg.zipBytes), pkg.filename, 'application/zip');
+      const kb = (pkg.zipBytes.byteLength / 1024).toFixed(1);
+      const extras: string[] = [];
+      if (pkg.manifest.bundledPdf) extras.push('PDF book');
+      if (pkg.manifest.bundledFonts.length > 0) extras.push(`${pkg.manifest.bundledFonts.length} font(s)`);
+      const extraNote = extras.length > 0 ? ` · ${extras.join(' + ')}` : '';
+      setStatus(
+        `Exported ${pkg.filename} (${kb} KB${pkg.compressed ? ' zip' : ''}, ${pkg.fileCount} files${extraNote}).`
+      );
+    } catch (err) {
+      setStatus(`E-Transmit error: ${err instanceof Error ? err.message : 'failed'}`);
+    }
+  };
+
+  const importETransmitFile = async (file: File) => {
+    try {
+      const buf = await file.arrayBuffer();
+      const restored = await importETransmitPackageAuto(new Uint8Array(buf));
+      onUpdateDocument(() => restored.doc, true);
+      setGlobalLib(loadGlobalPlotStyleLibrary());
+      setCheckedSheetIds(new Set(restored.doc.layouts.filter((l) => !l.isModel).map((l) => l.id)));
+      const parts: string[] = [`${restored.doc.entities.length} objs`];
+      if (restored.restoredFonts.length > 0) parts.push(`${restored.restoredFonts.length} font(s)`);
+      if (restored.restoredPlotStyles.length > 0) parts.push(`${restored.restoredPlotStyles.length} plot style(s)`);
+      setStatus(`Restored E-Transmit "${file.name}" (${parts.join(', ')}).`);
+    } catch (err) {
+      setStatus(`E-Transmit import error: ${err instanceof Error ? err.message : 'invalid ZIP'}`);
+    }
+  };
+
+  const handleImportETransmit = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await importETransmitFile(file);
+  };
+
+  const handleInsertSheetFieldToken = (token: string) => {
+    const activePaper = doc.layouts.find((l) => l.id === activeLayout.id && !l.isModel);
+    if (!activePaper) {
+      navigator.clipboard?.writeText(token).catch(() => {});
+      setStatus(`Copied field token "${token}" — switch to a paper sheet to place it.`);
+      return;
+    }
+    const offset = ((activePaper.paperEntities?.length || 0) % 6) * 8;
+    const textEnt = {
+      id: createId('sft'),
+      type: 'text' as const,
+      layerId: doc.activeLayerId || '0',
+      color: 'BYLAYER',
+      linetype: 'BYLAYER' as const,
+      lineweight: -1,
+      transparency: 0,
+      position: { x: 20, y: 20 + offset },
+      height: 4,
+      text: token,
+      rotation: 0,
+      align: 'left' as const,
+      styleId: doc.textStyles?.[0]?.id || 'txt_standard',
+    };
+    onUpdateDocument(
+      (prev) => ({
+        ...prev,
+        layouts: prev.layouts.map((l) =>
+          l.id === activePaper.id
+            ? { ...l, paperEntities: [...(l.paperEntities || []), textEnt] }
+            : l
+        ),
+      }),
+      true
+    );
+    setStatus(`Inserted ${token} on "${activePaper.name}" — press Sync to evaluate.`);
   };
 
   const paperDim = PAPER_DIMENSIONS_MM[setup.paperSize] || PAPER_DIMENSIONS_MM.A3;
@@ -2309,28 +2451,206 @@ export const StudioPrintManagerPanelBody: React.FC<StudioPanelContextProps> = ({
       </div>
 
       <PanelSection title="Layouts & Sheets" badge={doc.layouts.length}>
-        <div className="space-y-1 max-h-28 overflow-y-auto">
-          {doc.layouts.map((lay) => (
+        <div className="flex items-center justify-between gap-1 text-[9.5px] text-[var(--cm-text-subtle)] px-0.5">
+          <span>Batch PDF selection:</span>
+          <span className="flex items-center gap-1">
             <button
-              key={lay.id}
               type="button"
-              onClick={() => onSwitchLayout(lay.id)}
-              className={`w-full px-2 py-1 rounded border text-left text-[11px] flex items-center justify-between ${
-                lay.id === activeLayout.id
-                  ? 'border-[var(--cm-cyan)]/60 bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)] font-semibold'
-                  : 'border-[var(--cm-border)] text-[var(--cm-text-muted)] hover:bg-[var(--cm-surface-hover)]'
-              }`}
+              onClick={() =>
+                setCheckedSheetIds(new Set(doc.layouts.filter((l) => !l.isModel).map((l) => l.id)))
+              }
+              className="px-1.5 py-0.5 rounded border border-[var(--cm-border)] hover:text-[var(--cm-cyan)]"
             >
-              <span className="truncate">{lay.name}</span>
-              <span className="text-[9.5px] font-mono-cad opacity-75">
-                {lay.isModel ? 'MODEL' : `${lay.paperSize} ${lay.orientation[0].toUpperCase()}`}
-              </span>
+              All
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setCheckedSheetIds(new Set())}
+              className="px-1.5 py-0.5 rounded border border-[var(--cm-border)] hover:text-[var(--cm-cyan)]"
+            >
+              None
+            </button>
+          </span>
         </div>
-        <button type="button" onClick={handleAddLayout} className={`${btnGhostCls} w-full flex items-center justify-center gap-1`}>
-          <CmPlusIcon size={11} /> New Paper Layout
-        </button>
+        <div className="space-y-1 max-h-32 overflow-y-auto">
+          {doc.layouts.map((lay, idx) => {
+            const canMoveUp = !lay.isModel && idx > 0 && !doc.layouts[idx - 1].isModel;
+            const canMoveDown = !lay.isModel && idx < doc.layouts.length - 1;
+            const moveLayout = (delta: number) => {
+              onUpdateDocument((prev) => {
+                const next = [...prev.layouts];
+                const target = idx + delta;
+                if (target < 0 || target >= next.length) return prev;
+                [next[idx], next[target]] = [next[target], next[idx]];
+                const relabeled = refreshSheetTitleBlockLabels(next);
+                const synced = syncSheetIndexTables({ ...prev, layouts: relabeled });
+                return evaluatePaperSheetFields(synced.doc).doc;
+              }, true);
+            };
+            const duplicateLayout = () => {
+              const newId = createId('lay');
+              onUpdateDocument((prev) => {
+                const clone: LayoutTab = {
+                  ...lay,
+                  id: newId,
+                  name: `${lay.name} Copy`,
+                  viewports: lay.viewports.map((vp) => ({ ...vp, id: createId('vp') })),
+                  paperEntities: (lay.paperEntities || []).map((pe) => ({ ...pe, id: createId(pe.type) })),
+                  titleBlock: { ...lay.titleBlock },
+                  pageSetup: lay.pageSetup ? { ...lay.pageSetup } : undefined,
+                };
+                const next = [...prev.layouts];
+                next.splice(idx + 1, 0, clone);
+                const relabeled = refreshSheetTitleBlockLabels(next);
+                const synced = syncSheetIndexTables({ ...prev, layouts: relabeled });
+                return evaluatePaperSheetFields(synced.doc).doc;
+              }, true);
+              setCheckedSheetIds((prev) => {
+                const next = new Set(prev);
+                next.add(newId);
+                return next;
+              });
+              onSwitchLayout(newId);
+              setStatus(`Duplicated "${lay.name}".`);
+            };
+            return (
+              <div
+                key={lay.id}
+                className={`w-full px-1.5 py-1 rounded border text-[11px] flex items-center justify-between gap-1 ${
+                  lay.id === activeLayout.id
+                    ? 'border-[var(--cm-cyan)]/60 bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)] font-semibold'
+                    : 'border-[var(--cm-border)] text-[var(--cm-text-muted)] hover:bg-[var(--cm-surface-hover)]'
+                }`}
+              >
+                {!lay.isModel && (
+                  <input
+                    type="checkbox"
+                    checked={checkedSheetIds.has(lay.id)}
+                    onChange={(e) => {
+                      setCheckedSheetIds((prev) => {
+                        const next = new Set(prev);
+                        if (e.target.checked) next.add(lay.id);
+                        else next.delete(lay.id);
+                        return next;
+                      });
+                    }}
+                    title="Include sheet in Multi-Sheet PDF export"
+                    className="w-3 h-3 shrink-0 cursor-pointer accent-[var(--cm-accent)]"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => onSwitchLayout(lay.id)}
+                  className="flex-1 min-w-0 text-left flex items-center justify-between gap-1.5"
+                >
+                  <span className="truncate">{lay.name}</span>
+                  <span className="text-[9.5px] font-mono-cad opacity-75 shrink-0">
+                    {lay.isModel ? 'MODEL' : `${lay.paperSize} ${lay.orientation[0].toUpperCase()}`}
+                  </span>
+                </button>
+                {!lay.isModel && (
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={duplicateLayout}
+                      className="w-4 h-4 rounded border border-[var(--cm-border)] text-[9px] leading-none hover:text-[var(--cm-cyan)]"
+                      title="Duplicate layout"
+                    >
+                      ⧉
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canMoveUp}
+                      onClick={() => moveLayout(-1)}
+                      className="w-4 h-4 rounded border border-[var(--cm-border)] text-[9px] leading-none disabled:opacity-30"
+                      title="Move sheet up"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canMoveDown}
+                      onClick={() => moveLayout(1)}
+                      className="w-4 h-4 rounded border border-[var(--cm-border)] text-[9px] leading-none disabled:opacity-30"
+                      title="Move sheet down"
+                    >
+                      ↓
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button type="button" onClick={handleAddLayout} className={`${btnGhostCls} flex-1 flex items-center justify-center gap-1`}>
+            <CmPlusIcon size={11} /> New Paper Layout
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const paperIds = doc.layouts.filter((l) => !l.isModel).map((l) => l.id);
+              if (paperIds.length === 0) return;
+              let syncedTables = 0;
+              onUpdateDocument(
+                (prev) => {
+                  const relabeled = refreshSheetTitleBlockLabels(prev.layouts, { updateDrawingNo: true });
+                  const synced = syncSheetIndexTables({ ...prev, layouts: relabeled });
+                  syncedTables = synced.updatedTables;
+                  return evaluatePaperSheetFields(synced.doc).doc;
+                },
+                true
+              );
+              const syncNote = syncedTables > 0 ? ` & synced ${syncedTables} index table(s)` : '';
+              setStatus(`Auto-numbered ${paperIds.length} paper sheet(s) (A-101…A-${100 + paperIds.length})${syncNote}.`);
+            }}
+            className={`${btnGhostCls} shrink-0`}
+            title="Auto-number paper layout title blocks (A-101, A-102, ...) and sync Sheet Index"
+          >
+            Auto-#
+          </button>
+          <button
+            type="button"
+            onClick={handleInsertSheetIndex}
+            className={`${btnGhostCls} shrink-0`}
+            title="Insert auto-populated Sheet Index table into the active drawing"
+          >
+            Index
+          </button>
+          <button
+            type="button"
+            onClick={handleSyncSheetIndex}
+            className={`${btnGhostCls} shrink-0`}
+            title="Refresh existing Sheet Index tables, Sheet i of N labels, and field tokens"
+          >
+            Sync
+          </button>
+        </div>
+        <div className="pt-1 border-t border-[var(--cm-border)] space-y-1">
+          <div className="text-[9px] uppercase tracking-wide text-[var(--cm-text-subtle)]">
+            Insert Sheet Field Token
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {[
+              '%SheetNo%',
+              '%SheetName%',
+              '%SheetScale%',
+              '%SheetRev%',
+              '%SheetIndex%/%SheetCount%',
+              '%Date%',
+            ].map((tok) => (
+              <button
+                key={tok}
+                type="button"
+                onClick={() => handleInsertSheetFieldToken(tok)}
+                className="px-1.5 py-0.5 rounded border border-[var(--cm-border)] cm-surface-solid text-[9px] font-mono-cad text-[var(--cm-text-muted)] hover:text-[var(--cm-cyan)]"
+                title={`Place ${tok} on active paper sheet (click Sync to evaluate)`}
+              >
+                {tok}
+              </button>
+            ))}
+          </div>
+        </div>
       </PanelSection>
 
       <PanelSection title={`Page Setup (${paperDim.width}×${paperDim.height}mm)`}>
@@ -2653,17 +2973,107 @@ export const StudioPrintManagerPanelBody: React.FC<StudioPanelContextProps> = ({
         )}
       </PanelSection>
 
-      <div className="space-y-1">
+      <div className="space-y-1.5">
         <button type="button" onClick={handleExportPdf} className={`${btnPrimaryCls} w-full`}>
           Export Current Sheet PDF
         </button>
         <div className="grid grid-cols-2 gap-1">
-          <button type="button" onClick={handleExportMultiPdf} className={btnGhostCls}>
-            Multi-Sheet PDF
+          <button
+            type="button"
+            onClick={handleExportMultiPdf}
+            className={btnGhostCls}
+            title="Export checked paper sheets (or all sheets if none checked) into a bookmarked PDF"
+          >
+            Publish PDF ({doc.layouts.filter((l) => !l.isModel && checkedSheetIds.has(l.id)).length || doc.layouts.filter((l) => !l.isModel).length || 1})
           </button>
           <button type="button" onClick={handleExportPlotBookHtml} className={btnGhostCls}>
             Batch Plot Book
           </button>
+        </div>
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!etDropActive) setEtDropActive(true);
+          }}
+          onDragLeave={() => setEtDropActive(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setEtDropActive(false);
+            const file = e.dataTransfer.files?.[0];
+            if (file && file.name.toLowerCase().endsWith('.zip')) {
+              void importETransmitFile(file);
+            } else if (file) {
+              setStatus('Drop a .zip E-Transmit package to restore.');
+            }
+          }}
+          className={`p-1.5 rounded border space-y-1 transition-colors ${
+            etDropActive
+              ? 'border-[var(--cm-cyan)] bg-[var(--cm-accent-soft)]'
+              : 'border-[var(--cm-border)] bg-[var(--cm-surface-muted)]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-1 text-[9.5px] font-semibold uppercase tracking-wide text-[var(--cm-text-subtle)]">
+            <span>E-Transmit Package (.zip)</span>
+            <span className="font-mono-cad normal-case text-[9px] text-[var(--cm-cyan)]">
+              ~{(etPreview.estimatedZipBytes / 1024).toFixed(1)} KB
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px] text-[var(--cm-text-muted)]">
+            {(
+              [
+                ['includeDxf', 'DXF Copy'],
+                ['includePdf', 'PDF Book'],
+                ['includeFonts', 'Font Files'],
+                ['includePlotStyles', 'Plot Styles'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={etOpts[key]}
+                  onChange={(e) => setEtOpts((prev) => ({ ...prev, [key]: e.target.checked }))}
+                  className="w-3 h-3 accent-[var(--cm-accent)]"
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+          <div className="rounded border border-[var(--cm-border)] cm-surface-solid px-1.5 py-1 max-h-20 overflow-y-auto space-y-0.5">
+            {etPreview.items.map((it) => (
+              <div key={it.name} className="flex items-center justify-between gap-1.5 text-[9px] font-mono-cad text-[var(--cm-text-muted)]">
+                <span className="truncate">{it.name}</span>
+                <span className="shrink-0 opacity-70">{(it.rawBytes / 1024).toFixed(1)}K</span>
+              </div>
+            ))}
+          </div>
+          <div className="text-[8.5px] text-[var(--cm-text-subtle)] text-center">
+            {etDropActive ? 'Drop .zip here to restore' : 'Tip: drag & drop an E-Transmit .zip here to open'}
+          </div>
+          <div className="grid grid-cols-2 gap-1 pt-0.5">
+            <button
+              type="button"
+              onClick={handleExportETransmit}
+              className={btnGhostCls}
+              title="Bundle selected components into a downloadable ZIP archive"
+            >
+              Export .zip
+            </button>
+            <input
+              ref={etransmitInputRef}
+              type="file"
+              accept=".zip"
+              className="hidden"
+              onChange={handleImportETransmit}
+            />
+            <button
+              type="button"
+              onClick={() => etransmitInputRef.current?.click()}
+              className={btnGhostCls}
+              title="Restore drawing, custom font binaries, and plot styles from an E-Transmit ZIP"
+            >
+              Open .zip…
+            </button>
+          </div>
         </div>
         {status && <div className="text-[10px] text-[var(--cm-cyan)] px-1">{status}</div>}
       </div>

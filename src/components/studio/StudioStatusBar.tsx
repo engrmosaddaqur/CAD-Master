@@ -10,7 +10,11 @@ import {
   CmSnapIcon,
 } from './StudioIcons';
 import { StudioTooltip } from './StudioTooltip';
-import type { DrawingDocument } from '../../engine/types';
+import type { DrawingDocument, UnitName } from '../../engine/types';
+import {
+  SELECTION_TYPE_FILTER_OPTIONS,
+  type SelectionTypeFilter,
+} from '../../engine/selectionSystem';
 import type {
   StudioDockItemId,
   StudioDockLayoutState,
@@ -28,7 +32,14 @@ interface StudioStatusBarProps {
   isMovingVertex: boolean;
   coordRef: React.RefObject<HTMLDivElement | null>;
   dockLayout: StudioDockLayoutState;
-  onToggleSetting: (key: 'grid' | 'ortho' | 'osnap' | 'polar') => void;
+  selectionTypeFilter?: SelectionTypeFilter;
+  onChangeSelectionTypeFilter?: (filter: SelectionTypeFilter) => void;
+  onIsolateSelectedLayers?: () => void;
+  onRestoreIsolatedLayers?: () => void;
+  onSelectAllVisible?: () => void;
+  onInvertSelection?: () => void;
+  onChangeUnits?: (units: UnitName, scaleGeometry: boolean) => void;
+  onToggleSetting: (key: 'grid' | 'ortho' | 'osnap' | 'polar' | 'selectionCycling' | 'dragMoveSelected' | 'hoverTooltipEnabled') => void;
   onSelectActiveLayer: (layerId: string) => void;
   onToggleSpace: () => void;
   onZoomExtents: () => void;
@@ -49,6 +60,13 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
   isMovingVertex,
   coordRef,
   dockLayout,
+  selectionTypeFilter = 'all',
+  onChangeSelectionTypeFilter,
+  onIsolateSelectedLayers,
+  onRestoreIsolatedLayers,
+  onSelectAllVisible,
+  onInvertSelection,
+  onChangeUnits,
   onToggleSetting,
   onSelectActiveLayer,
   onToggleSpace,
@@ -60,6 +78,7 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
   onOpenLayouts,
 }) => {
   const [panelsOpen, setPanelsOpen] = useState(false);
+  const [pendingUnit, setPendingUnit] = useState<UnitName | null>(null);
   const [viewportMetrics, setViewportMetrics] = useState<{ w: number; h: number; dpr: number }>({
     w: typeof window !== 'undefined' ? window.innerWidth : 1440,
     h: typeof window !== 'undefined' ? window.innerHeight : 900,
@@ -145,8 +164,76 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
         </div>
 
         <span className="hidden xl:inline font-mono-cad text-[10.5px] text-[var(--cm-text-subtle)] tabular-nums whitespace-nowrap">
-          {doc.entities.length} objs · {units}
+          {doc.entities.length} objs
         </span>
+        {onChangeUnits ? (
+          <div className="relative hidden sm:block">
+            <select
+              aria-label="Drawing Units"
+              value={pendingUnit ?? units}
+              onChange={(e) => {
+                const next = e.target.value as UnitName;
+                if (next === units) {
+                  setPendingUnit(null);
+                  return;
+                }
+                setPendingUnit(next);
+              }}
+              title="Switch drawing units (label only or rescale geometry)"
+              className="h-5 bg-[var(--cm-surface-muted)] border border-[var(--cm-border)] rounded-sm px-1 text-[10px] font-mono-cad text-[var(--cm-text)] focus:outline-none focus:border-[var(--cm-accent)] cursor-pointer"
+            >
+              {(['mm', 'cm', 'm', 'in', 'ft'] as UnitName[]).map((u) => (
+                <option key={u} value={u} className="bg-[var(--cm-surface-solid)] text-[var(--cm-text)]">
+                  {u}
+                </option>
+              ))}
+            </select>
+            {pendingUnit && (
+              <div className="absolute left-0 bottom-7 z-50 w-56 p-2 rounded-lg cm-surface-solid border border-[var(--cm-border-strong)] shadow-xl space-y-1.5">
+                <div className="text-[10.5px] font-semibold text-[var(--cm-text)]">
+                  Units: <span className="font-mono-cad">{units} → {pendingUnit}</span>
+                </div>
+                <div className="text-[9.5px] text-[var(--cm-text-subtle)] leading-snug">
+                  Rescale existing geometry to keep real-world size, or update label only.
+                </div>
+                <div className="flex items-center gap-1 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChangeUnits(pendingUnit, true);
+                      setPendingUnit(null);
+                    }}
+                    className="flex-1 h-6 px-1.5 rounded bg-[var(--cm-accent)] text-[var(--cm-accent-fg)] text-[10px] font-semibold"
+                  >
+                    Scale Geometry
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChangeUnits(pendingUnit, false);
+                      setPendingUnit(null);
+                    }}
+                    className="flex-1 h-6 px-1.5 rounded border border-[var(--cm-border-strong)] text-[var(--cm-text)] text-[10px] font-medium hover:bg-[var(--cm-surface-hover)]"
+                  >
+                    Label Only
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingUnit(null)}
+                    aria-label="Cancel unit change"
+                    className="h-6 px-1.5 rounded border border-[var(--cm-border)] text-[var(--cm-text-subtle)] text-[10px] hover:text-[var(--cm-text)]"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <span className="hidden xl:inline font-mono-cad text-[10.5px] text-[var(--cm-text-subtle)] whitespace-nowrap">
+            · {units}
+          </span>
+        )}
       </div>
 
       {/* Center: Drafting Aid Toggles & Space Switch */}
@@ -175,6 +262,123 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
           label="POLAR"
           onClick={() => onToggleSetting('polar')}
         />
+        <span aria-hidden="true" className="hidden md:block h-3.5 w-px bg-[var(--cm-border)] mx-0.5" />
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onToggleSetting('selectionCycling')}
+          title="Toggle Selection Cycling for overlapping objects (Tab / repeat click)"
+          className={`hidden md:flex h-5 px-1.5 rounded-sm items-center text-[10px] font-semibold tracking-wide transition-colors whitespace-nowrap shrink-0 border ${
+            doc.settings.selectionCycling !== false
+              ? 'bg-[var(--cm-accent-soft)] border-[var(--cm-accent)]/70 text-[var(--cm-cyan)]'
+              : 'bg-transparent border-transparent text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+          }`}
+        >
+          CYCLE
+        </button>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onToggleSetting('dragMoveSelected')}
+          title="Toggle click-and-drag body move for already-selected unlocked objects"
+          className={`hidden md:flex h-5 px-1.5 rounded-sm items-center text-[10px] font-semibold tracking-wide transition-colors whitespace-nowrap shrink-0 border ${
+            doc.settings.dragMoveSelected
+              ? 'bg-[var(--cm-accent-soft)] border-[var(--cm-accent)]/70 text-[var(--cm-cyan)]'
+              : 'bg-transparent border-transparent text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+          }`}
+        >
+          DRAG
+        </button>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onToggleSetting('hoverTooltipEnabled')}
+          title="Toggle hover quick-info tooltip (type, layer, color, metric, lock state)"
+          className={`hidden md:flex h-5 px-1.5 rounded-sm items-center text-[10px] font-semibold tracking-wide transition-colors whitespace-nowrap shrink-0 border ${
+            doc.settings.hoverTooltipEnabled !== false
+              ? 'bg-[var(--cm-accent-soft)] border-[var(--cm-accent)]/70 text-[var(--cm-cyan)]'
+              : 'bg-transparent border-transparent text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+          }`}
+        >
+          INFO
+        </button>
+        {onChangeSelectionTypeFilter && (
+          <div className="hidden xl:flex items-center gap-0.5 shrink-0">
+            <select
+              aria-label="Selection Object Filter"
+              value={selectionTypeFilter}
+              onChange={(e) => onChangeSelectionTypeFilter(e.target.value as SelectionTypeFilter)}
+              title="Filter left-click, box, and polygon selection by object type"
+              className={`h-5 rounded-sm px-1 text-[10px] font-medium border focus:outline-none cursor-pointer ${
+                selectionTypeFilter !== 'all'
+                  ? 'bg-[var(--cm-accent-soft)] border-[var(--cm-accent)]/70 text-[var(--cm-cyan)]'
+                  : 'bg-[var(--cm-surface-muted)] border-[var(--cm-border)] text-[var(--cm-text)]'
+              }`}
+            >
+              {SELECTION_TYPE_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id} className="bg-[var(--cm-surface-solid)] text-[var(--cm-text)]">
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            {selectionTypeFilter !== 'all' && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onChangeSelectionTypeFilter('all')}
+                title="Reset selection filter to All Objects"
+                aria-label="Reset selection filter"
+                className="h-5 px-1 rounded-sm border border-[var(--cm-accent)]/60 bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)] text-[10px] leading-none hover:opacity-80"
+              >
+                ×
+              </button>
+            )}
+          </div>
+        )}
+        {onSelectAllVisible && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onSelectAllVisible}
+            title="Select all visible objects matching the active filter"
+            className="hidden 2xl:flex h-5 px-1.5 rounded-sm items-center text-[10px] font-medium border border-[var(--cm-border)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] whitespace-nowrap shrink-0"
+          >
+            ALL
+          </button>
+        )}
+        {onInvertSelection && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onInvertSelection}
+            title="Invert selection among visible objects matching the active filter"
+            className="hidden 2xl:flex h-5 px-1.5 rounded-sm items-center text-[10px] font-medium border border-[var(--cm-border)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] whitespace-nowrap shrink-0"
+          >
+            INV
+          </button>
+        )}
+        {selectedCount > 0 && onIsolateSelectedLayers && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onIsolateSelectedLayers}
+            title="Isolate layers of selected objects (LAYISO)"
+            className="hidden lg:flex h-5 px-1.5 rounded-sm items-center text-[10px] font-semibold border border-[var(--cm-border)] text-[var(--cm-cyan)] hover:bg-[var(--cm-accent-soft)] whitespace-nowrap shrink-0"
+          >
+            ISO
+          </button>
+        )}
+        {onRestoreIsolatedLayers && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onRestoreIsolatedLayers}
+            title="Restore all layers (LAYUNISO)"
+            className="hidden xl:flex h-5 px-1.5 rounded-sm items-center text-[10px] font-medium border border-[var(--cm-border)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)] whitespace-nowrap shrink-0"
+          >
+            UNISO
+          </button>
+        )}
 
         <span aria-hidden="true" className="hidden sm:block h-3.5 w-px bg-[var(--cm-border)] mx-0.5" />
 

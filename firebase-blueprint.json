@@ -2,7 +2,7 @@
   "entities": {
     "CadCloudProject": {
       "title": "CAD Cloud Project",
-      "description": "Synchronized CAD MASTER drawing document with ownership, revision count, and collaborator email access.",
+      "description": "Synchronized CAD MASTER drawing document with ownership, revision count, optional chunked storage mode, and collaborator email access.",
       "type": "object",
       "properties": {
         "projectId": {
@@ -51,9 +51,18 @@
           "maxLength": 32,
           "description": "Active CAD unit system (mm, m, ft, in)"
         },
+        "storageMode": {
+          "type": "string",
+          "enum": ["inline", "chunked"],
+          "description": "Whether entities are stored inline inside snapshotPayload or split across the chunks subcollection"
+        },
+        "chunkCount": {
+          "type": "integer",
+          "description": "Number of entity chunk documents stored under /projects/{projectId}/chunks when storageMode is chunked"
+        },
         "snapshotPayload": {
           "type": "object",
-          "description": "Firestore-safe DrawingDocument map (nested arrays encoded as keyed maps)"
+          "description": "Firestore-safe DrawingDocument map (nested arrays encoded as keyed maps; entities omitted/empty when storageMode is chunked)"
         },
         "createdAt": {
           "type": "string",
@@ -79,12 +88,85 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CadCloudProjectChunk": {
+      "title": "CAD Cloud Project Entity Chunk",
+      "description": "Bounded slice of Firestore-safe CAD entity maps for large drawings exceeding the single-document limit.",
+      "type": "object",
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Deterministic chunk document identifier (e.g., chunk_0000)"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent project document identifier"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Parent project owner Firebase Auth UID"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Parent project revision matching this chunk write"
+        },
+        "index": {
+          "type": "integer",
+          "description": "Zero-based chunk order index"
+        },
+        "totalChunks": {
+          "type": "integer",
+          "description": "Total number of chunks in this revision"
+        },
+        "byteSize": {
+          "type": "integer",
+          "description": "Approximate encoded UTF-8 byte size of this chunk"
+        },
+        "entities": {
+          "type": "array",
+          "description": "Bounded list (max 5000) of Firestore-safe entity maps"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp"
+        }
+      },
+      "required": [
+        "chunkId",
+        "projectId",
+        "ownerUid",
+        "revision",
+        "index",
+        "totalChunks",
+        "byteSize",
+        "entities",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/projects/{projectId}": {
       "schema": { "$ref": "#/entities/CadCloudProject" },
       "description": "Synchronized CAD drawings with owner and collaborator access control"
+    },
+    "/projects/{projectId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/CadCloudProjectChunk" },
+      "description": "Bounded native entity list chunks for drawings exceeding the 950 KB single-document limit"
     }
   }
 }

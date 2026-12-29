@@ -30,6 +30,20 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function hasProjectReadAccess(projectData) {
+      return projectData.ownerUid == request.auth.uid
+        || (isEmailVerified() && request.auth.token.email.lower() in projectData.sharedEmails)
+        || isAdmin();
+    }
+
+    function hasProjectWriteAccess(projectData) {
+      return isEmailVerified() && (
+        projectData.ownerUid == request.auth.uid
+        || request.auth.token.email.lower() in projectData.sharedEmails
+        || isAdmin()
+      );
+    }
+
     function isValidCadCloudProject(data) {
       return data.keys().hasAll([
         'projectId',
@@ -54,6 +68,8 @@ service cloud.firestore {
         'revision',
         'entityCount',
         'units',
+        'storageMode',
+        'chunkCount',
         'snapshotPayload',
         'createdAt',
         'updatedAt'
@@ -69,21 +85,53 @@ service cloud.firestore {
       && data.revision is int && data.revision >= 1
       && data.entityCount is int && data.entityCount >= 0
       && data.units is string && data.units.size() >= 1 && data.units.size() <= 32
+      && (!('storageMode' in data) || (data.storageMode is string && data.storageMode in ['inline', 'chunked']))
+      && (!('chunkCount' in data) || (data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 200))
       && data.snapshotPayload is map;
     }
 
-    match /projects/{projectId} {
-      allow get: if isSignedIn() && isValidId(projectId) && (
-        existing().ownerUid == request.auth.uid ||
-        (isEmailVerified() && request.auth.token.email.lower() in existing().sharedEmails) ||
-        isAdmin()
-      );
+    function isValidCadCloudProjectChunk(data) {
+      return data.keys().hasAll([
+        'chunkId',
+        'projectId',
+        'ownerUid',
+        'revision',
+        'index',
+        'totalChunks',
+        'byteSize',
+        'entities',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'chunkId',
+        'projectId',
+        'ownerUid',
+        'revision',
+        'index',
+        'totalChunks',
+        'byteSize',
+        'entities',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidId(data.chunkId)
+      && isValidId(data.projectId)
+      && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+      && data.revision is int && data.revision >= 1
+      && data.index is int && data.index >= 0 && data.index < 200
+      && data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 200
+      && data.index < data.totalChunks
+      && data.byteSize is int && data.byteSize >= 0 && data.byteSize <= 900000
+      && data.entities is list
+      && data.entities.size() <= 5000
+      && (data.entities.size() == 0 || data.entities[0] is map);
+    }
 
-      allow list: if isSignedIn() && (
-        existing().ownerUid == request.auth.uid ||
-        (isEmailVerified() && request.auth.token.email.lower() in existing().sharedEmails) ||
-        isAdmin()
-      );
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && hasProjectReadAccess(existing());
+
+      allow list: if isSignedIn() && hasProjectReadAccess(existing());
 
       allow create: if isSignedIn()
         && isEmailVerified()
@@ -113,6 +161,8 @@ service cloud.firestore {
               'revision',
               'entityCount',
               'units',
+              'storageMode',
+              'chunkCount',
               'snapshotPayload',
               'updatedAt'
             ])
@@ -123,6 +173,8 @@ service cloud.firestore {
               'revision',
               'entityCount',
               'units',
+              'storageMode',
+              'chunkCount',
               'snapshotPayload',
               'updatedAt'
             ])
@@ -133,6 +185,61 @@ service cloud.firestore {
         && isEmailVerified()
         && isValidId(projectId)
         && (existing().ownerUid == request.auth.uid || isAdmin());
+
+      // Master Gate subcollection for large drawings (> 950 KB inline payload)
+      match /chunks/{chunkId} {
+        allow get: if isSignedIn()
+          && isValidId(projectId)
+          && isValidId(chunkId)
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectReadAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow list: if isSignedIn()
+          && isValidId(projectId)
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectReadAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow create: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(projectId)
+          && isValidId(chunkId)
+          && isValidCadCloudProjectChunk(incoming())
+          && incoming().chunkId == chunkId
+          && incoming().projectId == projectId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && incoming().ownerUid == get(/databases/$(database)/documents/projects/$(projectId)).data.ownerUid
+          && hasProjectWriteAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow update: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(projectId)
+          && isValidId(chunkId)
+          && isValidCadCloudProjectChunk(incoming())
+          && incoming().chunkId == existing().chunkId
+          && incoming().projectId == existing().projectId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'revision',
+            'index',
+            'totalChunks',
+            'byteSize',
+            'entities',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectWriteAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow delete: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(projectId)
+          && isValidId(chunkId)
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectWriteAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+      }
     }
   }
 }

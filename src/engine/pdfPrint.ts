@@ -17,7 +17,7 @@ import { resolveGradientStops } from './hatchPatterns';
 import { buildTagShapePolygon, computeLeaderLayout } from './leaderGeometry';
 import { buildArrowheadPrimitives } from './arrowheads';
 import { hexToNearestAci } from './aciPalette';
-import { parseMTextRichLines, resolvePlotStylePen } from './dwgNativeSupport';
+import { loadGlobalPlotStyleLibrary, parseMTextRichLines, resolvePlotStylePen } from './dwgNativeSupport';
 import { getShxFont, layoutShxGlyphRuns } from './shxFont';
 import type {
   CadEntity,
@@ -256,10 +256,16 @@ function buildPdfPageContent(
   const dimStyleMap = new Map<string, DimensionStyle>();
   for (const s of doc.dimStyles) dimStyleMap.set(s.id, s);
   const plotStyleKey = setup.plotStyleFile || activeLayout?.pageSetup?.plotStyleFile;
+  const globalPlotLib =
+    setup.plotWithStyles !== false && plotStyleKey ? loadGlobalPlotStyleLibrary() : undefined;
   const customPens =
-    setup.plotWithStyles !== false && plotStyleKey && doc.customPlotStyles
-      ? doc.customPlotStyles[plotStyleKey] ||
-        doc.customPlotStyles[plotStyleKey.toLowerCase()]
+    setup.plotWithStyles !== false && plotStyleKey
+      ? doc.customPlotStyles?.[plotStyleKey] ||
+        doc.customPlotStyles?.[plotStyleKey.toLowerCase()] ||
+        globalPlotLib?.[plotStyleKey] ||
+        Object.entries(globalPlotLib || {}).find(
+          ([k]) => k.toLowerCase() === plotStyleKey.toLowerCase()
+        )?.[1]
       : undefined;
 
   const visibleEntities = doc.entities.filter((e) => {
@@ -1310,14 +1316,37 @@ export function generateMultiLayoutVectorPdf(
     );
   });
 
+  const outlineRootId = firstPageObjId + builtPages.length * 2;
+  const firstOutlineItemId = outlineRootId + 1;
+  const outlineObjects: string[] = [];
+  if (builtPages.length > 0) {
+    const lastOutlineItemId = firstOutlineItemId + builtPages.length - 1;
+    outlineObjects.push(
+      `${outlineRootId} 0 obj\n<< /Type /Outlines /First ${firstOutlineItemId} 0 R /Last ${lastOutlineItemId} 0 R /Count ${builtPages.length} >>\nendobj\n`
+    );
+    layoutsToPlot.forEach((lay, idx) => {
+      const itemId = firstOutlineItemId + idx;
+      const pageId = pageObjIds[idx];
+      const dwgNo = lay?.titleBlock?.drawingNo?.trim();
+      const rawTitle = dwgNo ? `${dwgNo} - ${lay?.name || `Sheet ${idx + 1}`}` : (lay?.name || `Sheet ${idx + 1}`);
+      const prevRef = idx > 0 ? ` /Prev ${itemId - 1} 0 R` : '';
+      const nextRef = idx < builtPages.length - 1 ? ` /Next ${itemId + 1} 0 R` : '';
+      outlineObjects.push(
+        `${itemId} 0 obj\n<< /Title (${escapePdfText(rawTitle)}) /Parent ${outlineRootId} 0 R${prevRef}${nextRef} /Dest [${pageId} 0 R /Fit] >>\nendobj\n`
+      );
+    });
+  }
+
+  const catalogOutlines = builtPages.length > 0 ? ` /Outlines ${outlineRootId} 0 R /PageMode /UseOutlines` : '';
   const objects: string[] = [
-    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    `1 0 obj\n<< /Type /Catalog /Pages 2 0 R${catalogOutlines} >>\nendobj\n`,
     `2 0 obj\n<< /Type /Pages /Kids [${pageObjIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageObjIds.length} >>\nendobj\n`,
     '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
     '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
     '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>\nendobj\n',
     '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-BoldOblique >>\nendobj\n',
     ...pageObjects,
+    ...outlineObjects,
   ];
 
   let body = '%PDF-1.4\n';

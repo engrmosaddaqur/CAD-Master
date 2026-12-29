@@ -320,17 +320,6 @@ export const StudioDockSurface: React.FC<StudioDockSurfaceProps> = ({
         <div className="flex items-center gap-0.5 pl-1 border-l border-[var(--cm-border)] ml-0.5">
           <button
             type="button"
-            onClick={() => onToggleCollapse(meta.id)}
-            aria-expanded={!state.collapsed}
-            title={state.collapsed ? `Expand ${meta.title}` : `Collapse ${meta.title}`}
-            className="w-5 h-5 flex items-center justify-center rounded text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]"
-          >
-            <span className="cad-chevron-rot inline-flex" data-open={!state.collapsed ? 'true' : 'false'}>
-              <CmChevronDownIcon size={11} />
-            </span>
-          </button>
-          <button
-            type="button"
             onClick={() => onClose(meta.id)}
             title={`Hide ${meta.title}`}
             className="w-5 h-5 flex items-center justify-center rounded text-[var(--cm-text-subtle)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]"

@@ -1253,6 +1253,35 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
     }
 
+    if (sectionPlane.enabled) {
+      const planeSize = Math.max(40, bounds.radius * 2.2);
+      const helperGeo = new THREE.PlaneGeometry(planeSize, planeSize);
+      const helperMat = new THREE.MeshBasicMaterial({
+        color: '#f59e0b',
+        transparent: true,
+        opacity: 0.12,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const helperMesh = new THREE.Mesh(helperGeo, helperMat);
+      helperMesh.userData = { isSectionHelper: true };
+      const borderGeo = new THREE.EdgesGeometry(helperGeo);
+      const borderMat = new THREE.LineBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.7 });
+      const borderLines = new THREE.LineSegments(borderGeo, borderMat);
+      helperMesh.add(borderLines);
+
+      if (sectionPlane.axis === 'x') {
+        helperMesh.rotation.y = Math.PI / 2;
+        helperMesh.position.set(bounds.center.x + sectionPlane.offset, bounds.center.y, bounds.center.z);
+      } else if (sectionPlane.axis === 'y') {
+        helperMesh.position.set(bounds.center.x, bounds.center.y, bounds.center.z - sectionPlane.offset);
+      } else {
+        helperMesh.rotation.x = Math.PI / 2;
+        helperMesh.position.set(bounds.center.x, Math.max(0, bounds.center.y + sectionPlane.offset), bounds.center.z);
+      }
+      solidsGroup.add(helperMesh);
+    }
+
     if (firstSelectedUnlockedMesh) {
       transform.attach(firstSelectedUnlockedMesh);
       transform.getHelper().visible = true;
@@ -1275,6 +1304,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const solidCount = useMemo(() => (doc.solids3d || []).length, [doc.solids3d]);
   const cogoCount = doc.cogoPoints?.length || 0;
   const alignmentCount = doc.civilAlignments?.length || 0;
+  const sectionRange = useMemo(
+    () => Math.max(150, Math.ceil(computeSceneBounds(doc).radius * 1.15)),
+    [doc.entities, doc.solids3d]
+  );
 
   return (
     <div className="relative flex-1 w-full h-full overflow-hidden bg-[#081323] select-none">
@@ -1603,15 +1636,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   </select>
                   <input
                     type="range"
-                    min={-150}
-                    max={150}
-                    step={1}
-                    value={sectionPlane.offset}
+                    min={-sectionRange}
+                    max={sectionRange}
+                    step={Math.max(1, Math.round(sectionRange / 150))}
+                    value={Math.max(-sectionRange, Math.min(sectionRange, sectionPlane.offset))}
                     onChange={(e) =>
                       onSectionPlaneChange({ ...sectionPlane, offset: Number(e.target.value) })
                     }
                     className="w-20 accent-amber-400"
-                    title="Section Cut Offset"
+                    title={`Section Cut Offset (±${sectionRange})`}
                   />
                   <button
                     type="button"

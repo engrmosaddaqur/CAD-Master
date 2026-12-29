@@ -4591,6 +4591,10 @@ function drawCrosshair(
   if (cursorMode === 'pickbox' || (cursorMode === 'text' && activeCommandId === 'TEXTEDIT')) {
     // AutoCAD Selection / Modify Pickbox Aperture ONLY (no full crosshair lines)
     const r = pickHalf + 1.5;
+    if (hovered) {
+      ctx.fillStyle = isErase ? 'rgba(239, 68, 68, 0.16)' : 'rgba(34, 197, 94, 0.16)';
+      ctx.fillRect(cursor.x - r, cursor.y - r, r * 2, r * 2);
+    }
     ctx.strokeStyle = strokeCol;
     ctx.lineWidth = hovered || isErase ? 1.8 : 1.35;
     ctx.strokeRect(cursor.x - r, cursor.y - r, r * 2, r * 2);
@@ -4636,7 +4640,11 @@ function drawCrosshair(
     ctx.moveTo(cursor.x, cursor.y + gap);
     ctx.lineTo(cursor.x, cursor.y + half);
     ctx.stroke();
-    ctx.lineWidth = hovered ? 1.6 : 1.1;
+    if (hovered) {
+      ctx.fillStyle = isErase ? 'rgba(239, 68, 68, 0.16)' : 'rgba(34, 197, 94, 0.18)';
+      ctx.fillRect(cursor.x - gap, cursor.y - gap, gap * 2, gap * 2);
+    }
+    ctx.lineWidth = hovered ? 1.65 : 1.1;
     ctx.strokeRect(cursor.x - gap, cursor.y - gap, gap * 2, gap * 2);
   } else {
     // AutoCAD Point-Entry / Draw / Dimension / Zoom / Text Crosshair (NO pickbox square)

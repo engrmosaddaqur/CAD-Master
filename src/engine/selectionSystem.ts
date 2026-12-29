@@ -577,3 +577,287 @@ export function summarizeSelection(
   }
   return { count: total, summaryLabel: `${total} objects (${typeCounts.size} types)` };
 }
+
+// ---------------------------------------------------------------------------
+// Comfortable Left-Click Mouse Selection Ergonomics
+// ---------------------------------------------------------------------------
+
+export const COMFORTABLE_PICK_PADDING_PX = 3;
+export const REPEAT_CLICK_CYCLE_RADIUS_PX = 6;
+export const REPEAT_CLICK_CYCLE_WINDOW_MS = 1800;
+
+export interface LastPickClickState {
+  screenX: number;
+  screenY: number;
+  timestamp: number;
+  cycleIndex: number;
+  hitIdsKey: string;
+}
+
+/**
+ * Computes a forgiving screen-space pick radius (px).
+ * Gives a gentle +3px cushion on mouse-down clicks so thin lines, arcs, and
+ * text baselines select smoothly without forcing constant zooming.
+ */
+export function computeEffectivePickTolerancePx(
+  pickboxSize?: number,
+  isClick = false
+): number {
+  const base = Math.max(10, Math.min(28, pickboxSize ?? 12));
+  return isClick ? base + COMFORTABLE_PICK_PADDING_PX : base;
+}
+
+export type ClickSelectionOutcome =
+  | { kind: 'none'; nextLastClick: null }
+  | { kind: 'cycle_menu'; nextLastClick: LastPickClickState }
+  | { kind: 'pick'; entity: CadEntity; cycled: boolean; nextLastClick: LastPickClickState };
+
+/**
+ * Resolves a left-click against overlapping hit candidates:
+ * - Single click always selects the closest/top hit immediately (no disruptive popup at corners).
+ * - Repeating left-click at the exact same spot (<= 6px within 1.8s) cycles smoothly through overlaps.
+ * - Explicit popup request (Ctrl+Shift+Click) opens the full Selection Cycling list menu.
+ */
+export function resolveClickSelectionCandidate(params: {
+  hits: readonly CadEntity[];
+  screenX: number;
+  screenY: number;
+  nowMs: number;
+  selectionCyclingEnabled: boolean;
+  explicitPopupRequested: boolean;
+  lastClick: LastPickClickState | null;
+}): ClickSelectionOutcome {
+  const {
+    hits,
+    screenX,
+    screenY,
+    nowMs,
+    selectionCyclingEnabled,
+    explicitPopupRequested,
+    lastClick,
+  } = params;
+
+  if (hits.length === 0) {
+    return { kind: 'none', nextLastClick: null };
+  }
+
+  const hitIdsKey = hits.map((h) => h.id).join(',');
+  if (hits.length > 1 && selectionCyclingEnabled && explicitPopupRequested) {
+    return {
+      kind: 'cycle_menu',
+      nextLastClick: {
+        screenX,
+        screenY,
+        timestamp: nowMs,
+        cycleIndex: 0,
+        hitIdsKey,
+      },
+    };
+  }
+
+  const isRepeatSameSpot =
+    hits.length > 1 &&
+    selectionCyclingEnabled &&
+    lastClick !== null &&
+    lastClick.hitIdsKey === hitIdsKey &&
+    nowMs - lastClick.timestamp <= REPEAT_CLICK_CYCLE_WINDOW_MS &&
+    Math.hypot(screenX - lastClick.screenX, screenY - lastClick.screenY) <= REPEAT_CLICK_CYCLE_RADIUS_PX;
+
+  const nextIndex = isRepeatSameSpot ? (lastClick!.cycleIndex + 1) % hits.length : 0;
+  return {
+    kind: 'pick',
+    entity: hits[nextIndex],
+    cycled: isRepeatSameSpot,
+    nextLastClick: {
+      screenX,
+      screenY,
+      timestamp: nowMs,
+      cycleIndex: nextIndex,
+      hitIdsKey,
+    },
+  };
+}
+
+export type EmptyReleaseAction = 'box' | 'clear' | 'keep_two_click';
+
+/**
+ * Decides what mouse-up on empty canvas space should do for left-click comfort:
+ * - PICKDRAG=0: always classic 2-click Window/Crossing box.
+ * - PICKDRAG=1: drag >= 5px selects box; short click clears selection when idle.
+ * - PICKDRAG=2 (default hybrid): drag >= 6px selects box immediately;
+ *   short click when objects are already selected clears them cleanly instead of
+ *   trapping the user in a 2-click box; short click with nothing selected enters 2-click box.
+ */
+export function resolveEmptyReleaseAction(params: {
+  pickDrag: PickDragMode;
+  isDragging: boolean;
+  movedPx: number;
+  hasSelection: boolean;
+  inCmdSelect: boolean;
+  hasModifier: boolean;
+}): EmptyReleaseAction {
+  const { pickDrag, isDragging, movedPx, hasSelection, inCmdSelect, hasModifier } = params;
+  if (pickDrag === 0) return 'keep_two_click';
+  if (pickDrag === 1) {
+    if (isDragging && movedPx >= 5) return 'box';
+    return !inCmdSelect && !hasModifier ? 'clear' : 'keep_two_click';
+  }
+  // PICKDRAG=2 hybrid
+  if (isDragging && movedPx >= 6) return 'box';
+  if (!inCmdSelect && !hasModifier && hasSelection) return 'clear';
+  return 'keep_two_click';
+}
+
+export interface EntityHoverSummary {
+  title: string;
+  layer: string;
+  color: string;
+  metric: string | null;
+  locked: boolean;
+}
+
+/**
+ * Formats a concise quick-info tooltip summary for a hovered CAD entity
+ * (type, layer name, resolved color label, lock status, and primary metric).
+ */
+export function formatEntityHoverSummary(
+  ent: CadEntity,
+  layerName?: string,
+  units = 'mm',
+  blocks?: Record<string, BlockDefinition>,
+  locked = false
+): EntityHoverSummary {
+  const unitSuffix = units ? ` ${units}` : '';
+  const fmt = (n: number): string => {
+    const abs = Math.abs(n);
+    if (abs >= 1000) return n.toFixed(1);
+    if (abs >= 10) return n.toFixed(2);
+    return n.toFixed(3);
+  };
+
+  let title = ent.type.toUpperCase();
+  if (ent.type === 'blockref') title = `BLOCK: ${ent.blockName}`;
+  else if (ent.type === 'hatch') title = `HATCH: ${ent.pattern}`;
+  else if (ent.type === 'dimension') title = `DIM (${ent.subtype.toUpperCase()})`;
+  else if (ent.type === 'polyline' && ent.closed) title = 'POLYLINE (CLOSED)';
+  else if (ent.type === 'text' || ent.type === 'mtext') {
+    const preview = ent.text.replace(/\s+/g, ' ').trim().slice(0, 22);
+    if (preview) title = `${ent.type.toUpperCase()}: "${preview}${ent.text.length > 22 ? '…' : ''}"`;
+  }
+
+  let metric: string | null = null;
+  if (ent.type === 'circle') {
+    metric = `R ${fmt(ent.radius)}${unitSuffix}`;
+  } else if (ent.type === 'arc') {
+    const len = getEntityMetricValue(ent, 'length', blocks);
+    metric = `R ${fmt(ent.radius)}${unitSuffix}${len !== null ? ` · L ${fmt(len)}${unitSuffix}` : ''}`;
+  } else if (ent.type === 'ellipse') {
+    metric = `Rx ${fmt(ent.rx)} · Ry ${fmt(ent.ry)}${unitSuffix}`;
+  } else if (ent.type === 'hatch') {
+    const area = getEntityMetricValue(ent, 'area', blocks);
+    const scaleTag = ent.scale && ent.scale !== 1 ? `×${fmt(ent.scale)}` : null;
+    const areaTag = area !== null && Number.isFinite(area) && area > 0 ? `Area ${fmt(area)}${units ? ` ${units}²` : ''}` : null;
+    metric = [areaTag, scaleTag].filter(Boolean).join(' · ') || null;
+  } else if (ent.type === 'rect' || ent.type === 'polygon' || (ent.type === 'polyline' && ent.closed)) {
+    const area = getEntityMetricValue(ent, 'area', blocks);
+    if (area !== null && Number.isFinite(area) && area > 0) {
+      metric = `Area ${fmt(area)}${units ? ` ${units}²` : ''}`;
+    }
+  } else if (ent.type === 'line' || ent.type === 'polyline') {
+    const len = getEntityMetricValue(ent, 'length', blocks);
+    if (len !== null && Number.isFinite(len) && len > 0) {
+      metric = `L ${fmt(len)}${unitSuffix}`;
+    }
+  } else if (ent.type === 'blockref') {
+    const attrCount = ent.attributes ? Object.keys(ent.attributes).length : 0;
+    const blkDefAttrs = blocks?.[ent.blockName]?.attributes?.length || 0;
+    const totalAttrs = Math.max(attrCount, blkDefAttrs);
+    const scalePart =
+      Math.abs((ent.scaleX ?? 1) - 1) > 1e-3 || Math.abs((ent.scaleY ?? 1) - 1) > 1e-3
+        ? `×${Number((ent.scaleX ?? 1).toFixed(2))}`
+        : null;
+    const parts = [totalAttrs > 0 ? `${totalAttrs} attr${totalAttrs === 1 ? '' : 's'}` : null, scalePart].filter(Boolean);
+    metric = parts.length > 0 ? parts.join(' · ') : null;
+  } else if (ent.type === 'dimension') {
+    const rawOverride = ent.overrideText?.trim();
+    if (rawOverride && rawOverride !== '<>') {
+      metric = `${ent.textPrefix || ''}${rawOverride}${ent.textSuffix || ''}`;
+    } else if (ent.subtype === 'radius' || ent.subtype === 'diameter') {
+      const r = Math.hypot(ent.p2.x - ent.p1.x, ent.p2.y - ent.p1.y);
+      const val = ent.subtype === 'diameter' ? r * 2 : r;
+      const prefix = ent.subtype === 'diameter' ? 'Ø' : 'R';
+      metric = `${ent.textPrefix || prefix}${fmt(val)}${ent.textSuffix || unitSuffix}`;
+    } else if (ent.subtype === 'linear' || ent.subtype === 'aligned') {
+      const d =
+        ent.subtype === 'linear' && ent.linearAxis === 'horizontal'
+          ? Math.abs(ent.p2.x - ent.p1.x)
+          : ent.subtype === 'linear' && ent.linearAxis === 'vertical'
+            ? Math.abs(ent.p2.y - ent.p1.y)
+            : Math.hypot(ent.p2.x - ent.p1.x, ent.p2.y - ent.p1.y);
+      metric = `${ent.textPrefix || ''}${fmt(d)}${ent.textSuffix || unitSuffix}`;
+    }
+  } else if (ent.type === 'text' || ent.type === 'mtext') {
+    metric = `H ${fmt(ent.height)}${unitSuffix}`;
+  } else if (ent.type === 'table') {
+    metric = `${ent.rows}×${ent.cols} cells`;
+  }
+
+  return {
+    title,
+    layer: layerName || ent.layerId,
+    color: (ent.color || 'BYLAYER').toUpperCase(),
+    metric,
+    locked,
+  };
+}
+
+export type SelectionTypeFilter = 'all' | 'lines' | 'text' | 'dimensions' | 'blocks' | 'hatches';
+
+export const SELECTION_TYPE_FILTER_OPTIONS: Array<{ id: SelectionTypeFilter; label: string }> = [
+  { id: 'all', label: 'All Objects' },
+  { id: 'lines', label: 'Lines / Curves' },
+  { id: 'text', label: 'Text / Leaders' },
+  { id: 'dimensions', label: 'Dimensions' },
+  { id: 'blocks', label: 'Blocks' },
+  { id: 'hatches', label: 'Hatches' },
+];
+
+/**
+ * Restricts candidate entities for hover preview, left-click picking, and
+ * box/lasso selection to a chosen object category.
+ */
+export function filterSelectableEntities(
+  entities: readonly CadEntity[],
+  filter: SelectionTypeFilter
+): CadEntity[] {
+  if (filter === 'all') return entities as CadEntity[];
+  return entities.filter((ent) => {
+    switch (filter) {
+      case 'lines':
+        return (
+          ent.type === 'line' ||
+          ent.type === 'polyline' ||
+          ent.type === 'circle' ||
+          ent.type === 'arc' ||
+          ent.type === 'ellipse' ||
+          ent.type === 'rect' ||
+          ent.type === 'polygon' ||
+          ent.type === 'spline' ||
+          ent.type === 'ray' ||
+          ent.type === 'xline'
+        );
+      case 'text':
+        return ent.type === 'text' || ent.type === 'mtext' || ent.type === 'attdef' || ent.type === 'leader';
+      case 'dimensions':
+        return ent.type === 'dimension';
+      case 'blocks':
+        return ent.type === 'blockref';
+      case 'hatches':
+        return ent.type === 'hatch';
+      default:
+        return true;
+    }
+  });
+}
+
+

@@ -1001,9 +1001,26 @@ export const CloudCollabModal: React.FC<{
     }
   };
 
-  const handleLoadProject = (target: CloudCadProjectRecord) => {
+  const handleLoadProject = async (target: CloudCadProjectRecord) => {
     if (!onLoadCloudDoc) return;
-    onLoadCloudDoc(target.doc);
+    let docToLoad = target.doc;
+    if (target.storageMode === 'chunked' && target.doc.entities.length === 0 && target.entityCount > 0 && user) {
+      setBusyAction(`load_${target.projectId}`);
+      setErrorMsg(null);
+      try {
+        const hydrated = await getCloudProjectById(target.projectId, user.uid);
+        if (hydrated) docToLoad = hydrated.doc;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to load chunked cloud drawing.';
+        setErrorMsg(msg);
+        onNotify?.(msg, 'error');
+        setBusyAction(null);
+        return;
+      } finally {
+        setBusyAction(null);
+      }
+    }
+    onLoadCloudDoc(docToLoad);
     onNotify?.(`Loaded "${target.name}" (Rev ${target.revision}) from Cloud.`, 'success');
     onClose();
   };
@@ -1197,7 +1214,17 @@ export const CloudCollabModal: React.FC<{
       {activeConflict && (
         <div className="px-3 py-2.5 rounded bg-[#2b1d12] border border-[#f97316]/70 text-[#fed7aa] text-[11px] space-y-2">
           <div className="font-semibold">
-            Revision Conflict: “{activeConflict.report.filename}” changed remotely (base Rev {activeConflict.report.baseRevision} → cloud Rev {activeConflict.report.remoteRevision}).
+            Revision Conflict: “{activeConflict.report.filename}” changed remotely
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-[10px] font-mono-cad">
+            <div className="px-2 py-1 rounded bg-[#1c130c] border border-[#f97316]/30">
+              <div className="text-[#fdba74] font-semibold">Local Copy</div>
+              <div>Base Rev {activeConflict.report.baseRevision} → {doc.entities.length} entities</div>
+            </div>
+            <div className="px-2 py-1 rounded bg-[#0c1a2b] border border-[#38bdf8]/35">
+              <div className="text-[#7dd3fc] font-semibold">Cloud Copy</div>
+              <div>Rev {activeConflict.report.remoteRevision} → {activeConflict.remote.entityCount ?? '?'} entities</div>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -1206,7 +1233,7 @@ export const CloudCollabModal: React.FC<{
               onClick={() => void handleOverwriteProject(activeConflict.target, true)}
               className="px-2.5 py-1 rounded bg-[#f97316] text-[#0b1018] font-semibold hover:bg-[#fb923c]"
             >
-              Keep Local (Save as Rev {activeConflict.report.remoteRevision + 1})
+              Keep Local (Rev {activeConflict.report.remoteRevision + 1})
             </button>
             <button
               type="button"
@@ -1218,7 +1245,36 @@ export const CloudCollabModal: React.FC<{
               }}
               className="px-2.5 py-1 rounded bg-[#0e2036] border border-[#38bdf8]/50 text-[#bae6fd] hover:bg-[#132844]"
             >
-              Keep Remote (Load Rev {activeConflict.report.remoteRevision})
+              Load Cloud (Rev {activeConflict.report.remoteRevision})
+            </button>
+            <button
+              type="button"
+              disabled={busyAction !== null || !user}
+              onClick={async () => {
+                if (!user) return;
+                setBusyAction('save_conflict_copy');
+                try {
+                  const baseTitle = activeConflict.report.filename.replace(/\.[^.]+$/, '');
+                  const copyName = `${baseTitle}_LocalCopy_${new Date().toISOString().slice(11, 16).replace(':', '')}.dwg`;
+                  const saved = await saveDrawingToCloud(doc, user, {
+                    nameOverride: copyName,
+                    sharedEmails: draftSharedEmails,
+                  });
+                  setProjects((prev) => [saved, ...prev]);
+                  setSelectedProjectId(saved.projectId);
+                  removeSyncJob(activeConflict.target.projectId);
+                  setPendingJobs(listPendingSyncJobs());
+                  setActiveConflict(null);
+                  onNotify?.(`Saved local version as "${saved.name}".`, 'success');
+                } catch (err) {
+                  onNotify?.(err instanceof Error ? err.message : 'Save copy failed.', 'error');
+                } finally {
+                  setBusyAction(null);
+                }
+              }}
+              className="px-2.5 py-1 rounded bg-[#14532d]/80 border border-[#22c55e]/50 text-[#bbf7d0] hover:bg-[#166534]"
+            >
+              Save as Copy
             </button>
             <button
               type="button"

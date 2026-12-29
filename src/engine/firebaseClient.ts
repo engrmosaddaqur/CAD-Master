@@ -267,6 +267,8 @@ export interface CloudCadProjectRecord {
   revision: number;
   entityCount: number;
   units: string;
+  storageMode?: 'inline' | 'chunked';
+  chunkCount?: number;
   updatedAtIso: string;
   isOwner: boolean;
   doc: DrawingDocument;
@@ -293,6 +295,8 @@ function decodeCloudDoc(raw: Record<string, unknown>, currentUid: string): Cloud
     revision: typeof raw.revision === 'number' ? raw.revision : 1,
     entityCount: typeof raw.entityCount === 'number' ? raw.entityCount : restoredDoc?.entities?.length ?? 0,
     units: String(raw.units || restoredDoc?.settings?.units || 'mm'),
+    storageMode: raw.storageMode === 'chunked' ? 'chunked' : 'inline',
+    chunkCount: typeof raw.chunkCount === 'number' ? raw.chunkCount : 0,
     updatedAtIso: formatFirestoreTimestamp(raw.updatedAt),
     isOwner: String(raw.ownerUid || '') === currentUid,
     doc: restoredDoc,
@@ -336,16 +340,93 @@ export async function listAccessibleCloudProjects(user: User): Promise<CloudCadP
   return Array.from(map.values()).sort((a, b) => b.updatedAtIso.localeCompare(a.updatedAtIso));
 }
 
+async function deleteProjectChunks(
+  firestore: Firestore,
+  projectId: string,
+  keepRevision?: number
+): Promise<void> {
+  const chunksRef = collection(firestore, 'projects', projectId, 'chunks');
+  const snap = await getDocs(query(chunksRef, limit(200)));
+  const deletions: Promise<void>[] = [];
+  snap.forEach((docSnap) => {
+    const data = docSnap.data() as Record<string, unknown>;
+    if (keepRevision === undefined || data.revision !== keepRevision) {
+      deletions.push(deleteDoc(doc(firestore, 'projects', projectId, 'chunks', docSnap.id)));
+    }
+  });
+  await Promise.all(deletions);
+}
+
+async function writeProjectChunks(
+  firestore: Firestore,
+  projectId: string,
+  ownerUid: string,
+  revision: number,
+  chunks: FirestoreEntityChunk[]
+): Promise<void> {
+  for (const ch of chunks) {
+    const chunkId = `chunk_r${revision}_${String(ch.index).padStart(4, '0')}`;
+    const chunkPath = `projects/${projectId}/chunks/${chunkId}`;
+    try {
+      await setDoc(doc(firestore, 'projects', projectId, 'chunks', chunkId), {
+        chunkId,
+        projectId,
+        ownerUid,
+        revision,
+        index: ch.index,
+        totalChunks: ch.totalChunks,
+        byteSize: ch.byteSize,
+        entities: ch.entities,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, chunkPath);
+    }
+  }
+}
+
 export async function getCloudProjectById(projectId: string, userUid: string): Promise<CloudCadProjectRecord | null> {
   const { db: firestore } = ensureFirebaseInitialized();
   const path = `projects/${projectId}`;
   try {
     const snap = await getDoc(doc(firestore, 'projects', projectId));
     if (!snap.exists()) return null;
-    return decodeCloudDoc({ ...snap.data(), projectId: snap.id }, userUid);
+    const record = decodeCloudDoc({ ...snap.data(), projectId: snap.id }, userUid);
+    if (record.storageMode === 'chunked') {
+      const chunksRef = collection(firestore, 'projects', projectId, 'chunks');
+      const chunkSnap = await getDocs(
+        query(chunksRef, where('revision', '==', record.revision), limit(200))
+      );
+      const loaded: Array<{ index: number; entities: Record<string, unknown>[] }> = [];
+      chunkSnap.forEach((cDoc) => {
+        const d = cDoc.data() as Record<string, unknown>;
+        if (Array.isArray(d.entities)) {
+          loaded.push({
+            index: typeof d.index === 'number' ? d.index : 0,
+            entities: d.entities as Record<string, unknown>[],
+          });
+        }
+      });
+      loaded.sort((a, b) => a.index - b.index);
+      const restoredEntities: DrawingDocument['entities'] = [];
+      for (const ch of loaded) {
+        for (const rawEnt of ch.entities) {
+          restoredEntities.push(fromFirestoreSafeValue(rawEnt) as DrawingDocument['entities'][number]);
+        }
+      }
+      record.doc = { ...record.doc, entities: restoredEntities };
+    }
+    return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
+}
+
+const UTF8_ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+function approxUtf8Bytes(val: unknown): number {
+  const s = JSON.stringify(val);
+  return UTF8_ENCODER ? UTF8_ENCODER.encode(s).byteLength : s.length;
 }
 
 export async function saveDrawingToCloud(
@@ -360,12 +441,28 @@ export async function saveDrawingToCloud(
   const { db: firestore } = ensureFirebaseInitialized();
   const rawName = (opts?.nameOverride || drawing.metadata.filename || 'CAD_Drawing.dwg').trim();
   const cleanName = (rawName || 'CAD_Drawing.dwg').slice(0, 120);
-  const safePayload = toFirestoreSafeValue(drawing) as Record<string, unknown>;
-  const approxBytes = JSON.stringify(safePayload).length;
-  if (approxBytes > 950_000) {
-    throw new Error(
-      `Drawing snapshot is ${(approxBytes / 1024).toFixed(0)} KB, which exceeds the 950 KB cloud sync limit. Remove heavy embedded raster images before syncing.`
-    );
+  const fullSafePayload = toFirestoreSafeValue(drawing) as Record<string, unknown>;
+  const approxBytes = approxUtf8Bytes(fullSafePayload);
+  const shouldChunk = approxBytes > 900_000;
+
+  let parentPayload = fullSafePayload;
+  let storageMode: 'inline' | 'chunked' = 'inline';
+  let entityChunks: FirestoreEntityChunk[] = [];
+
+  if (shouldChunk) {
+    const slimDoc: DrawingDocument = { ...drawing, entities: [] };
+    parentPayload = toFirestoreSafeValue(slimDoc) as Record<string, unknown>;
+    const slimBytes = approxUtf8Bytes(parentPayload);
+    if (slimBytes > 900_000) {
+      throw new Error(
+        `Drawing metadata/blocks/images alone are ${(slimBytes / 1024).toFixed(0)} KB, exceeding the 900 KB limit. Remove heavy embedded raster images before syncing.`
+      );
+    }
+    entityChunks = chunkFirestoreSafeEntities(drawing.entities, 600_000, 4_000);
+    if (entityChunks.length > 200) {
+      throw new Error(`Drawing requires ${entityChunks.length} entity chunks (max 200). Simplify geometry before syncing.`);
+    }
+    storageMode = 'chunked';
   }
 
   const units = String(drawing.settings?.units || 'mm').slice(0, 32) || 'mm';
@@ -378,6 +475,11 @@ export async function saveDrawingToCloud(
     const nextRevision = Math.max(1, target.revision + 1);
 
     try {
+      // Write new revision chunks BEFORE flipping parent revision pointer so readers see consistent state
+      if (storageMode === 'chunked') {
+        await writeProjectChunks(firestore, target.projectId, target.ownerUid, nextRevision, entityChunks);
+      }
+
       if (target.isOwner) {
         const nextShared = normalizeSharedEmails(
           opts.sharedEmails ?? target.sharedEmails,
@@ -390,9 +492,15 @@ export async function saveDrawingToCloud(
           revision: nextRevision,
           entityCount,
           units,
-          snapshotPayload: safePayload,
+          storageMode,
+          chunkCount: entityChunks.length,
+          snapshotPayload: parentPayload,
           updatedAt: serverTimestamp(),
         });
+        // Best-effort cleanup of stale older-revision chunks
+        if (target.storageMode === 'chunked' || storageMode === 'chunked') {
+          deleteProjectChunks(firestore, target.projectId, storageMode === 'chunked' ? nextRevision : undefined).catch(() => {});
+        }
         return {
           ...target,
           name: cleanName,
@@ -400,23 +508,32 @@ export async function saveDrawingToCloud(
           revision: nextRevision,
           entityCount,
           units,
+          storageMode,
+          chunkCount: entityChunks.length,
           updatedAtIso: new Date().toISOString(),
           doc: drawing,
         };
       } else {
-        // Shared collaborator update: rule restricts affectedKeys to revision, entityCount, units, snapshotPayload, updatedAt
+        // Shared collaborator update: rule restricts affectedKeys to revision, entityCount, units, storageMode, chunkCount, snapshotPayload, updatedAt
         await updateDoc(docRef, {
           revision: nextRevision,
           entityCount,
           units,
-          snapshotPayload: safePayload,
+          storageMode,
+          chunkCount: entityChunks.length,
+          snapshotPayload: parentPayload,
           updatedAt: serverTimestamp(),
         });
+        if (target.storageMode === 'chunked' || storageMode === 'chunked') {
+          deleteProjectChunks(firestore, target.projectId, storageMode === 'chunked' ? nextRevision : undefined).catch(() => {});
+        }
         return {
           ...target,
           revision: nextRevision,
           entityCount,
           units,
+          storageMode,
+          chunkCount: entityChunks.length,
           updatedAtIso: new Date().toISOString(),
           doc: drawing,
         };
@@ -442,10 +559,15 @@ export async function saveDrawingToCloud(
       revision: 1,
       entityCount,
       units,
-      snapshotPayload: safePayload,
+      storageMode,
+      chunkCount: entityChunks.length,
+      snapshotPayload: parentPayload,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    if (storageMode === 'chunked') {
+      await writeProjectChunks(firestore, projectId, user.uid, 1, entityChunks);
+    }
     return {
       projectId,
       name: cleanName,
@@ -456,6 +578,8 @@ export async function saveDrawingToCloud(
       revision: 1,
       entityCount,
       units,
+      storageMode,
+      chunkCount: entityChunks.length,
       updatedAtIso: new Date().toISOString(),
       isOwner: true,
       doc: drawing,
@@ -488,8 +612,115 @@ export async function deleteCloudProject(projectId: string): Promise<void> {
   const { db: firestore } = ensureFirebaseInitialized();
   const path = `projects/${projectId}`;
   try {
+    // Delete subcollection chunks first so parent exists() check inside chunk delete rule passes
+    await deleteProjectChunks(firestore, projectId).catch(() => {});
     await deleteDoc(doc(firestore, 'projects', projectId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export interface FirestoreEntityChunk {
+  index: number;
+  totalChunks: number;
+  byteSize: number;
+  entities: Record<string, unknown>[];
+}
+
+/**
+ * Splits a large DrawingDocument entity list into bounded native Firestore-safe
+ * entity map lists (no JSON strings) suitable for /projects/{projectId}/chunks/{chunkId}.
+ */
+export function chunkFirestoreSafeEntities(
+  entities: DrawingDocument['entities'],
+  maxBytesPerChunk = 600_000,
+  maxEntitiesPerChunk = 4_000
+): FirestoreEntityChunk[] {
+  if (entities.length === 0) return [];
+  const rawChunks: Array<{ entities: Record<string, unknown>[]; byteSize: number }> = [];
+  let bucket: Record<string, unknown>[] = [];
+  let bucketBytes = 2;
+
+  for (const ent of entities) {
+    const safeEnt = toFirestoreSafeValue(ent) as Record<string, unknown>;
+    const pieceBytes = approxUtf8Bytes(safeEnt) + 1;
+    if (
+      bucket.length > 0 &&
+      (bucketBytes + pieceBytes > maxBytesPerChunk || bucket.length >= maxEntitiesPerChunk)
+    ) {
+      rawChunks.push({ entities: bucket, byteSize: bucketBytes });
+      bucket = [];
+      bucketBytes = 2;
+    }
+    bucket.push(safeEnt);
+    bucketBytes += pieceBytes;
+  }
+  if (bucket.length > 0) {
+    rawChunks.push({ entities: bucket, byteSize: bucketBytes });
+  }
+
+  return rawChunks.map((rc, index) => ({
+    index,
+    totalChunks: rawChunks.length,
+    byteSize: rc.byteSize,
+    entities: rc.entities,
+  }));
+}
+
+export interface DrawingEntityChunk {
+  index: number;
+  totalChunks: number;
+  byteSize: number;
+  entitiesJson: string;
+}
+
+/**
+ * Splits a large DrawingDocument entity list into bounded Firestore-safe chunks
+ * (default 600 KB max each) so drawings over 950 KB can be persisted in subcollections.
+ */
+export function chunkDrawingEntities(
+  entities: DrawingDocument['entities'],
+  maxBytesPerChunk = 600_000
+): DrawingEntityChunk[] {
+  if (entities.length === 0) return [];
+  const rawChunks: Array<{ entities: DrawingDocument['entities']; byteSize: number }> = [];
+  let bucket: DrawingDocument['entities'] = [];
+  let bucketBytes = 2; // "[]"
+
+  for (const ent of entities) {
+    const pieceBytes = JSON.stringify(ent).length + 1;
+    if (bucket.length > 0 && bucketBytes + pieceBytes > maxBytesPerChunk) {
+      rawChunks.push({ entities: bucket, byteSize: bucketBytes });
+      bucket = [];
+      bucketBytes = 2;
+    }
+    bucket.push(ent);
+    bucketBytes += pieceBytes;
+  }
+  if (bucket.length > 0) {
+    rawChunks.push({ entities: bucket, byteSize: bucketBytes });
+  }
+
+  return rawChunks.map((rc, index) => ({
+    index,
+    totalChunks: rawChunks.length,
+    byteSize: rc.byteSize,
+    entitiesJson: JSON.stringify(rc.entities),
+  }));
+}
+
+/**
+ * Reassembles ordered entity chunks back into a flat CadEntity array.
+ */
+export function reassembleDrawingChunks(chunks: DrawingEntityChunk[]): DrawingDocument['entities'] {
+  const ordered = [...chunks].sort((a, b) => a.index - b.index);
+  const out: DrawingDocument['entities'] = [];
+  for (const ch of ordered) {
+    const parsed = JSON.parse(ch.entitiesJson) as DrawingDocument['entities'];
+    if (Array.isArray(parsed)) {
+      for (const e of parsed) out.push(e);
+    }
+  }
+  return out;
+}
+
