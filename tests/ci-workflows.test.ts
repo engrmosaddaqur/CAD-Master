@@ -76,4 +76,20 @@ test('Electron, Android, and binary assets support CAD MASTER .cmd, .dwg, and .d
   ]) {
     assert.ok(fs.existsSync(requiredAsset) && fs.statSync(requiredAsset).size > 0, `Missing asset: ${requiredAsset}`);
   }
+
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')) as {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+  const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8')) as {
+    packages?: Record<string, { version?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string> }>;
+  };
+  const lockPackages = lock.packages || {};
+  const lockRoot = lockPackages[''] || {};
+  for (const section of ['dependencies', 'devDependencies'] as const) {
+    for (const [dep, range] of Object.entries(pkg[section] || {})) {
+      assert.equal(lockRoot[section]?.[dep], range, `package-lock.json root ${section}.${dep} is out of sync with package.json`);
+      assert.ok(lockPackages[`node_modules/${dep}`], `package-lock.json is missing node_modules/${dep}`);
+    }
+  }
 });
