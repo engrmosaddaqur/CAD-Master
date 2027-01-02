@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronUp,
   ChevronDown,
@@ -186,7 +186,10 @@ import {
   createSampleParcel,
   createSamplePond,
 } from '../engine/civil3dEngineering';
-import { RailToolsModal, type RailToolModalId } from './RailToolsModal';
+import type { RailToolModalId } from './RailToolsModal';
+const RailToolsModal = lazy(() =>
+  import('./RailToolsModal').then((m) => ({ default: m.RailToolsModal }))
+);
 import type {
   Cad3DViewPreset,
   CadEditAction,
@@ -6066,12 +6069,14 @@ export const CadRibbon: React.FC<CadRibbonProps> = ({
       </PortalDropdown>
 
       {railModal && onUpdateDocument && (
-        <RailToolsModal
-          mode={railModal}
-          doc={doc}
-          onUpdateDocument={onUpdateDocument}
-          onClose={() => setRailModal(null)}
-        />
+        <Suspense fallback={null}>
+          <RailToolsModal
+            mode={railModal}
+            doc={doc}
+            onUpdateDocument={onUpdateDocument}
+            onClose={() => setRailModal(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

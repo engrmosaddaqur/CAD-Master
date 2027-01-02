@@ -61,7 +61,7 @@ import type {
 import { STUDIO_DOCK_CATALOG } from '../../engine/studioDocking';
 import type { RailToolModalId } from '../RailToolsModal';
 import type { PlatformHubTab } from './StudioPlatformHub';
-import type { StudioDrawingTab, StudioWorkspaceId } from './StudioHeader';
+import type { StudioDrawingTab, StudioWorkspaceId } from './studioTypes';
 import type { UiPreferencesState } from '../../engine/uiPreferences';
 
 interface MenuEntry {
@@ -117,6 +117,8 @@ interface StudioMenuBarProps {
   onSaveCmdFile: () => void;
   onSaveAsFile: () => void;
   onExportDxf: () => void;
+  onExportNativeDwg?: () => void;
+  dwgServerAvailable?: boolean | null;
   onExportSvg: () => void;
   onExportPdf: () => void;
   onOpenPlot: () => void;
@@ -187,6 +189,8 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
   onSaveCmdFile,
   onSaveAsFile,
   onExportDxf,
+  onExportNativeDwg,
+  dwgServerAvailable,
   onExportSvg,
   onExportPdf,
   onOpenPlot,
@@ -407,6 +411,20 @@ export const StudioMenuBar: React.FC<StudioMenuBarProps> = ({
                 ]
               : []),
             { id: 'f-exp-dxf', label: 'Export DXF', icon: <DxfFileIcon size={14} />, onClick: onExportDxf },
+            ...(onExportNativeDwg
+              ? [
+                  {
+                    id: 'f-exp-dwg-srv',
+                    label:
+                      dwgServerAvailable === false
+                        ? 'Export Binary DWG (Unavailable — Use DXF)'
+                        : 'Export Binary DWG (Server)',
+                    shortcut: dwgServerAvailable === true ? 'Ready' : undefined,
+                    icon: <DwgFileIcon size={14} />,
+                    onClick: onExportNativeDwg,
+                  },
+                ]
+              : []),
             { id: 'f-exp-svg', label: 'Export SVG', icon: <SvgFileIcon size={14} />, onClick: onExportSvg },
             { id: 'f-exp-pdf', label: 'Export PDF', icon: <PdfFileIcon size={14} />, onClick: onExportPdf },
             { id: 'f-exp-xml', label: 'LandXML / DXF Exchange', icon: <LandXmlFileIcon size={14} />, onClick: () => onOpenCivilStudio('data') },

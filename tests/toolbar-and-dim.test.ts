@@ -308,8 +308,8 @@ test('OPTIONS / OP command resolves cleanly and DEFAULT_SETTINGS includes AutoCA
   assert.equal(resolveCommandInput('OP')?.id, 'OPTIONS');
   assert.equal(resolveCommandInput('OPTIONS')?.id, 'OPTIONS');
   assert.equal(resolveCommandInput('PREFERENCES')?.id, 'OPTIONS');
-  assert.equal(DEFAULT_SETTINGS.pickboxSize, 10);
-  assert.equal(DEFAULT_SETTINGS.gripSize, 8);
+  assert.equal(DEFAULT_SETTINGS.pickboxSize, 12);
+  assert.equal(DEFAULT_SETTINGS.gripSize, 10);
   assert.equal(DEFAULT_SETTINGS.showGrips, true);
   assert.equal(DEFAULT_SETTINGS.applySolidFill, true);
 });

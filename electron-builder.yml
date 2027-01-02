@@ -54,3 +54,14 @@ nsis:
 portable:
   warningsAsErrors: false
   artifactName: CAD-Master-Portable.exe
+mac:
+  category: public.app-category.graphics-design
+  target:
+    - dmg
+    - zip
+linux:
+  category: Graphics
+  target:
+    - AppImage
+    - deb
+  artifactName: CAD-Master-${version}-${arch}.${ext}

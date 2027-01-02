@@ -26,24 +26,32 @@ const workerScope = self as unknown as {
   postMessage: (msg: DwgWorkerResponse) => void;
 };
 
-workerScope.onmessage = async (ev: MessageEvent<DwgWorkerRequest>) => {
+let jobQueue: Promise<void> = Promise.resolve();
+
+workerScope.onmessage = (ev: MessageEvent<DwgWorkerRequest>) => {
   const { id, mode, buffer, filename } = ev.data;
-  try {
-    const onProgress = (progress: DwgImportProgress) => {
-      workerScope.postMessage({ type: 'progress', id, progress });
-    };
-    const report =
-      mode === 'binary-dxf'
-        ? await importDxfViaLibreDwg(buffer, filename, onProgress)
-        : await importFromDwg(buffer, filename, onProgress);
-    workerScope.postMessage({ type: 'result', id, report });
-  } catch (err) {
-    workerScope.postMessage({
-      type: 'error',
-      id,
-      message: err instanceof Error ? err.message : String(err),
+  jobQueue = jobQueue
+    .then(async () => {
+      try {
+        const onProgress = (progress: DwgImportProgress) => {
+          workerScope.postMessage({ type: 'progress', id, progress });
+        };
+        const report =
+          mode === 'binary-dxf'
+            ? await importDxfViaLibreDwg(buffer, filename, onProgress)
+            : await importFromDwg(buffer, filename, onProgress);
+        workerScope.postMessage({ type: 'result', id, report });
+      } catch (err) {
+        workerScope.postMessage({
+          type: 'error',
+          id,
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    })
+    .catch(() => {
+      // Keep queue alive for subsequent requests
     });
-  }
 };
 
 workerScope.postMessage({ type: 'ready' });

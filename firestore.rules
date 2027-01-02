@@ -240,6 +240,277 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/projects/$(projectId))
           && hasProjectWriteAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
       }
+
+      match /presence/{userId} {
+        function isValidCadPresence(data) {
+          return data.keys().hasAll([
+            'userId',
+            'projectId',
+            'displayName',
+            'color',
+            'activeLayerId',
+            'cursorX',
+            'cursorY',
+            'createdAt',
+            'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'userId',
+            'projectId',
+            'displayName',
+            'color',
+            'activeLayerId',
+            'cursorX',
+            'cursorY',
+            'createdAt',
+            'updatedAt'
+          ])
+          && isValidId(data.userId)
+          && isValidId(data.projectId)
+          && data.userId == request.auth.uid
+          && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+          && data.color is string && data.color.size() >= 4 && data.color.size() <= 20
+          && data.activeLayerId is string && data.activeLayerId.size() <= 128
+          && data.cursorX is number
+          && data.cursorY is number;
+        }
+
+        allow get: if isSignedIn()
+          && isValidId(projectId)
+          && isValidId(userId)
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectReadAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow list: if isSignedIn()
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectReadAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow create: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(projectId)
+          && isValidId(userId)
+          && userId == request.auth.uid
+          && isValidCadPresence(incoming())
+          && incoming().projectId == projectId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectWriteAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow update: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(projectId)
+          && isValidId(userId)
+          && userId == request.auth.uid
+          && isValidCadPresence(incoming())
+          && incoming().projectId == existing().projectId
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'color',
+            'activeLayerId',
+            'cursorX',
+            'cursorY',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectWriteAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow delete: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(projectId)
+          && isValidId(userId)
+          && (userId == request.auth.uid || isAdmin())
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectReadAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+      }
+
+      match /locks/{lockId} {
+        function isValidCadDrawingLock(data) {
+          return data.keys().hasAll([
+            'lockId',
+            'projectId',
+            'holderUid',
+            'holderName',
+            'expiresAtIso',
+            'createdAt',
+            'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'lockId',
+            'projectId',
+            'holderUid',
+            'holderName',
+            'expiresAtIso',
+            'createdAt',
+            'updatedAt'
+          ])
+          && isValidId(data.lockId)
+          && isValidId(data.projectId)
+          && data.holderUid is string && data.holderUid.size() >= 1 && data.holderUid.size() <= 128
+          && data.holderName is string && data.holderName.size() >= 1 && data.holderName.size() <= 100
+          && data.expiresAtIso is string && data.expiresAtIso.size() >= 10 && data.expiresAtIso.size() <= 40;
+        }
+
+        allow get: if isSignedIn()
+          && isValidId(projectId)
+          && isValidId(lockId)
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectReadAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow list: if isSignedIn()
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectReadAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow create: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(projectId)
+          && isValidId(lockId)
+          && isValidCadDrawingLock(incoming())
+          && incoming().lockId == lockId
+          && incoming().projectId == projectId
+          && incoming().holderUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectWriteAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow update: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(projectId)
+          && isValidId(lockId)
+          && isValidCadDrawingLock(incoming())
+          && incoming().lockId == existing().lockId
+          && incoming().projectId == existing().projectId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().holderUid == request.auth.uid
+          && (
+            existing().holderUid == request.auth.uid
+            || isAdmin()
+            || get(/databases/$(database)/documents/projects/$(projectId)).data.ownerUid == request.auth.uid
+          )
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'holderUid',
+            'holderName',
+            'expiresAtIso',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectWriteAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow delete: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(projectId)
+          && isValidId(lockId)
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && (
+            existing().holderUid == request.auth.uid
+            || isAdmin()
+            || get(/databases/$(database)/documents/projects/$(projectId)).data.ownerUid == request.auth.uid
+          );
+      }
+
+      match /comments/{commentId} {
+        function isValidCadReviewComment(data) {
+          return data.keys().hasAll([
+            'commentId',
+            'projectId',
+            'authorUid',
+            'authorName',
+            'text',
+            'worldX',
+            'worldY',
+            'layerId',
+            'status',
+            'createdAt',
+            'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'commentId',
+            'projectId',
+            'authorUid',
+            'authorName',
+            'text',
+            'worldX',
+            'worldY',
+            'layerId',
+            'status',
+            'createdAt',
+            'updatedAt'
+          ])
+          && isValidId(data.commentId)
+          && isValidId(data.projectId)
+          && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+          && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+          && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+          && data.worldX is number
+          && data.worldY is number
+          && data.layerId is string && data.layerId.size() <= 128
+          && data.status is string && data.status in ['open', 'resolved'];
+        }
+
+        allow get: if isSignedIn()
+          && isValidId(projectId)
+          && isValidId(commentId)
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectReadAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow list: if isSignedIn()
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectReadAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow create: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(projectId)
+          && isValidId(commentId)
+          && isValidCadReviewComment(incoming())
+          && incoming().commentId == commentId
+          && incoming().projectId == projectId
+          && incoming().authorUid == request.auth.uid
+          && incoming().status == 'open'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectWriteAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow update: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(projectId)
+          && isValidId(commentId)
+          && isValidCadReviewComment(incoming())
+          && incoming().commentId == existing().commentId
+          && incoming().projectId == existing().projectId
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              existing().authorUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'status', 'updatedAt'])
+            )
+            || (
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+            || isAdmin()
+          )
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && hasProjectWriteAccess(get(/databases/$(database)/documents/projects/$(projectId)).data);
+
+        allow delete: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(projectId)
+          && isValidId(commentId)
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && (
+            existing().authorUid == request.auth.uid
+            || isAdmin()
+            || get(/databases/$(database)/documents/projects/$(projectId)).data.ownerUid == request.auth.uid
+          );
+      }
     }
   }
 }

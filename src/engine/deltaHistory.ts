@@ -85,6 +85,28 @@ export function applyDocumentDelta(
   };
 }
 
+export interface DeltaTimelineEntry {
+  steps: number;
+  label: string;
+  entityCount: number;
+  delta: number;
+  timestamp: string;
+}
+
+export function describeEntityDelta(
+  addedCount: number,
+  removedCount: number,
+  modifiedCount: number,
+  explicitLabel?: string
+): string {
+  if (explicitLabel && explicitLabel.trim()) return explicitLabel.trim();
+  const parts: string[] = [];
+  if (addedCount > 0) parts.push(`+${addedCount} added`);
+  if (removedCount > 0) parts.push(`-${removedCount} removed`);
+  if (modifiedCount > 0) parts.push(`${modifiedCount} edited`);
+  return parts.length > 0 ? parts.join(', ') : 'Edit';
+}
+
 export class DeltaUndoStack {
   private undoList: EntityDelta[] = [];
   private redoList: EntityDelta[] = [];
@@ -97,6 +119,12 @@ export class DeltaUndoStack {
   record(prevDoc: DrawingDocument, nextDoc: DrawingDocument, label?: string): boolean {
     const delta = computeDocumentDelta(prevDoc, nextDoc, label);
     if (!delta) return false;
+    delta.label = describeEntityDelta(
+      delta.added.length,
+      delta.removed.length,
+      delta.modified.length,
+      label
+    );
     this.undoList.push(delta);
     if (this.undoList.length > this.maxDepth) {
       this.undoList.shift();
@@ -117,6 +145,62 @@ export class DeltaUndoStack {
     if (!delta) return null;
     this.undoList.push(delta);
     return applyDocumentDelta(currentDoc, delta, 'redo');
+  }
+
+  jump(
+    currentDoc: DrawingDocument,
+    direction: 'undo' | 'redo',
+    steps: number
+  ): { doc: DrawingDocument; jumpedSteps: number } | null {
+    if (steps <= 0) return null;
+    let working = currentDoc;
+    let count = 0;
+    for (let i = 0; i < steps; i++) {
+      const next = direction === 'undo' ? this.undo(working) : this.redo(working);
+      if (!next) break;
+      working = next;
+      count += 1;
+    }
+    return count > 0 ? { doc: working, jumpedSteps: count } : null;
+  }
+
+  getTimeline(
+    currentEntityCount: number,
+    maxItems = 12
+  ): { undo: DeltaTimelineEntry[]; redo: DeltaTimelineEntry[] } {
+    const undo: DeltaTimelineEntry[] = [];
+    let runningUndoCount = currentEntityCount;
+    for (let i = this.undoList.length - 1; i >= 0 && undo.length < maxItems; i--) {
+      const d = this.undoList[i];
+      const netDelta = d.added.length - d.removed.length;
+      const beforeCount = Math.max(0, runningUndoCount - netDelta);
+      undo.push({
+        steps: this.undoList.length - i,
+        label: describeEntityDelta(d.added.length, d.removed.length, d.modified.length, d.label),
+        entityCount: beforeCount,
+        delta: netDelta,
+        timestamp: d.timestamp,
+      });
+      runningUndoCount = beforeCount;
+    }
+
+    const redo: DeltaTimelineEntry[] = [];
+    let runningRedoCount = currentEntityCount;
+    for (let i = this.redoList.length - 1; i >= 0 && redo.length < maxItems; i--) {
+      const d = this.redoList[i];
+      const netDelta = d.added.length - d.removed.length;
+      const afterCount = Math.max(0, runningRedoCount + netDelta);
+      redo.push({
+        steps: this.redoList.length - i,
+        label: describeEntityDelta(d.added.length, d.removed.length, d.modified.length, d.label),
+        entityCount: afterCount,
+        delta: netDelta,
+        timestamp: d.timestamp,
+      });
+      runningRedoCount = afterCount;
+    }
+
+    return { undo, redo };
   }
 
   clear(): void {

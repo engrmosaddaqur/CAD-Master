@@ -14,7 +14,7 @@ import {
   CmSystemIcon,
 } from './StudioIcons';
 import type { CadCommandId } from '../../engine/commands';
-import type { StudioWorkspaceId } from './StudioHeader';
+import type { StudioWorkspaceId } from './studioTypes';
 import type { UiThemePreference } from '../../engine/uiTheme';
 import type { RailToolModalId } from '../RailToolsModal';
 import {
@@ -43,12 +43,16 @@ interface StudioPaletteModalProps {
   onOpenPlanProfileSplit: () => void;
   onOpenRailTool: (tab: RailToolModalId) => void;
   onOpenPlatformHub: (tab: 'performance' | 'storage' | 'crs' | 'spiral' | 'exchange' | 'diff' | 'macros') => void;
-  onFileAction: (action: 'new' | 'open' | 'save' | 'save_cmd' | 'save_as' | 'export_dxf' | 'export_svg' | 'export_pdf' | 'plot') => void;
+  onFileAction: (action: 'new' | 'open' | 'save' | 'save_cmd' | 'save_as' | 'export_dxf' | 'export_dwg_server' | 'export_svg' | 'export_pdf' | 'plot') => void;
   onToggleClassicShell: () => void;
   onToggleDockItem?: (id: StudioDockItemId) => void;
   onApplyLayoutPreset?: (preset: StudioLayoutPresetId) => void;
   onResetDockLayout?: () => void;
   onOpenPhase1Viewer?: () => void;
+  onSelectAllVisible?: () => void;
+  onInvertSelection?: () => void;
+  onCycleSelectionFilter?: () => void;
+  onOpenCollab?: () => void;
 }
 
 export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
@@ -67,6 +71,10 @@ export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
   onApplyLayoutPreset,
   onResetDockLayout,
   onOpenPhase1Viewer,
+  onSelectAllVisible,
+  onInvertSelection,
+  onCycleSelectionFilter,
+  onOpenCollab,
 }) => {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -91,6 +99,7 @@ export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
     { id: 'f-save', title: 'Save Drawing (.dwg Default)', group: 'File', keywords: 'save dwg default', shortcut: 'Ctrl+S', icon: <DwgFileIcon size={17} />, run: () => onFileAction('save') },
     { id: 'f-cmd', title: 'Save as CAD MASTER Native (.cmd)', group: 'File', keywords: 'save cmd native cadmaster checksum', icon: <CmdFileIcon size={17} />, run: () => onFileAction('save_cmd') },
     { id: 'f-dxf', title: 'Export DXF', group: 'File', keywords: 'export dxf', icon: <DxfFileIcon size={17} />, run: () => onFileAction('export_dxf') },
+    { id: 'f-dwg-srv', title: 'Export Binary DWG (Server)', group: 'File', keywords: 'export binary dwg server dwgwrite oda', icon: <DwgFileIcon size={17} />, run: () => onFileAction('export_dwg_server') },
     { id: 'f-pdf', title: 'Export PDF', group: 'File', keywords: 'export pdf print', icon: <PdfFileIcon size={17} />, run: () => onFileAction('export_pdf') },
     { id: 'f-plot', title: 'Plot / Print Dialog', group: 'File', keywords: 'plot print sheet', shortcut: 'Ctrl+P', run: () => onFileAction('plot') },
 
@@ -135,8 +144,24 @@ export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
     { id: 'hub-crs', title: 'CRS / UTM / BTM & GeoJSON', group: 'Platform Hub', keywords: 'crs gis utm btm wgs84 geojson epsg', run: () => onOpenPlatformHub('crs') },
     { id: 'hub-spiral', title: 'Clothoid Spiral & Cant Ramp', group: 'Platform Hub', keywords: 'spiral clothoid euler ts sc cs st cant', run: () => onOpenPlatformHub('spiral') },
     { id: 'hub-xml', title: 'LandXML 1.2 & Batch Plot Book', group: 'Platform Hub', keywords: 'landxml batch sheet plot book pdf', icon: <LandXmlFileIcon size={17} />, run: () => onOpenPlatformHub('exchange') },
-    { id: 'hub-diff', title: 'Revisions & Drawing Diff Compare', group: 'Platform Hub', keywords: 'diff compare revision snapshot history', run: () => onOpenPlatformHub('diff') },
+    { id: 'hub-diff', title: 'Revisions & Drawing Diff Compare', group: 'Platform Hub', keywords: 'diff compare revision snapshot history', shortcut: 'Alt+D', run: () => onOpenPlatformHub('diff') },
     { id: 'hub-macro', title: 'Custom Shortcuts & Command Macros', group: 'Platform Hub', keywords: 'shortcut hotkey macro automate', run: () => onOpenPlatformHub('macros') },
+    ...(onOpenCollab
+      ? [{ id: 'hub-collab', title: 'Cloud Collaboration, Locks & Reviews', group: 'Platform Hub', keywords: 'collab presence lock comment review team share cloud', run: onOpenCollab }]
+      : []),
+
+    // Selection & Layers Quick Actions
+    ...(onCycleSelectionFilter
+      ? [{ id: 'sel-filter-cycle', title: 'Cycle Selection Object Filter', group: 'Selection', keywords: 'filter selection type cycle lines text dimensions blocks hatches', shortcut: 'Alt+F', run: onCycleSelectionFilter }]
+      : []),
+    ...(onSelectAllVisible
+      ? [{ id: 'sel-all-vis', title: 'Select All Visible Objects', group: 'Selection', keywords: 'select all visible filter objects', run: onSelectAllVisible }]
+      : []),
+    ...(onInvertSelection
+      ? [{ id: 'sel-invert', title: 'Invert Selection', group: 'Selection', keywords: 'invert reverse toggle selection', shortcut: 'Ctrl+Shift+I', run: onInvertSelection }]
+      : []),
+    { id: 'lay-iso-quick', title: 'Isolate Selected Layers (LAYISO)', group: 'Layers', keywords: 'isolate layer layiso focus hide others', shortcut: 'Alt+I', run: () => onExecuteCommand('LAYISO') },
+    { id: 'lay-uniso-quick', title: 'Restore Isolated Layers (LAYUNISO)', group: 'Layers', keywords: 'restore unisolate layer layuniso show all', shortcut: 'Alt+U', run: () => onExecuteCommand('LAYUNISO') },
 
     ...(onToggleDockItem
       ? STUDIO_DOCK_CATALOG.map((m) => ({
@@ -186,6 +211,10 @@ export const StudioPaletteModal: React.FC<StudioPaletteModalProps> = ({
     onOpenPlatformHub,
     onOpenRailTool,
     onResetDockLayout,
+    onSelectAllVisible,
+    onInvertSelection,
+    onCycleSelectionFilter,
+    onOpenCollab,
     onToggleClassicShell,
     onToggleDockItem,
   ]);

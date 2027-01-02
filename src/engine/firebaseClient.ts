@@ -429,6 +429,19 @@ function approxUtf8Bytes(val: unknown): number {
   return UTF8_ENCODER ? UTF8_ENCODER.encode(s).byteLength : s.length;
 }
 
+export class CloudRevisionConflictError extends Error {
+  readonly expectedRevision: number;
+  readonly remoteRevision: number;
+  constructor(expectedRevision: number, remoteRevision: number) {
+    super(
+      `Cloud revision conflict: expected rev ${expectedRevision}, but remote is at rev ${remoteRevision}. Reload or overwrite explicitly.`
+    );
+    this.name = 'CloudRevisionConflictError';
+    this.expectedRevision = expectedRevision;
+    this.remoteRevision = remoteRevision;
+  }
+}
+
 export async function saveDrawingToCloud(
   drawing: DrawingDocument,
   user: User,
@@ -436,6 +449,8 @@ export async function saveDrawingToCloud(
     existingProject?: CloudCadProjectRecord;
     sharedEmails?: string[];
     nameOverride?: string;
+    expectedRevision?: number;
+    forceOverwrite?: boolean;
   }
 ): Promise<CloudCadProjectRecord> {
   const { db: firestore } = ensureFirebaseInitialized();
@@ -472,7 +487,27 @@ export async function saveDrawingToCloud(
     const target = opts.existingProject;
     const path = `projects/${target.projectId}`;
     const docRef = doc(firestore, 'projects', target.projectId);
-    const nextRevision = Math.max(1, target.revision + 1);
+    let baseRevision = target.revision;
+
+    if (!opts.forceOverwrite) {
+      const expected = opts.expectedRevision ?? target.revision;
+      try {
+        const latestSnap = await getDoc(docRef);
+        if (latestSnap.exists()) {
+          const latestData = latestSnap.data() as Record<string, unknown>;
+          const remoteRev = typeof latestData.revision === 'number' ? latestData.revision : 1;
+          if (remoteRev > expected) {
+            throw new CloudRevisionConflictError(expected, remoteRev);
+          }
+          baseRevision = Math.max(baseRevision, remoteRev);
+        }
+      } catch (err) {
+        if (err instanceof CloudRevisionConflictError) throw err;
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    }
+
+    const nextRevision = Math.max(1, baseRevision + 1);
 
     try {
       // Write new revision chunks BEFORE flipping parent revision pointer so readers see consistent state

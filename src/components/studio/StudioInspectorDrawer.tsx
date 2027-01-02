@@ -17,7 +17,7 @@ import {
 } from './StudioIcons';
 import type { CadCommandId } from '../../engine/commands';
 import type { DrawingDocument } from '../../engine/types';
-import type { StudioWorkspaceId } from './StudioHeader';
+import type { StudioWorkspaceId } from './studioTypes';
 import type { RailToolModalId } from '../RailToolsModal';
 
 export type StudioInspectorTab = 'properties' | 'layers' | 'tools';

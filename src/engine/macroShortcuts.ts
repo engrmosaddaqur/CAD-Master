@@ -175,6 +175,11 @@ export const DEFAULT_SHORTCUTS: CustomShortcutEntry[] = [
   { actionId: 'audit', label: 'Audit Drawing', command: 'AUDIT', shortcut: 'AU', category: 'file', kind: 'alias' },
   { actionId: 'xref', label: 'External References', command: 'XREF', shortcut: 'XR', category: 'file', kind: 'alias' },
   { actionId: 'bedit', label: 'Block Editor', command: 'BEDIT', shortcut: 'BE', category: 'file', kind: 'alias' },
+  { actionId: 'cycle_sel_filter', label: 'Cycle Selection Type Filter', command: 'CYCLE_SEL_FILTER', shortcut: 'Alt+F', category: 'aids', kind: 'hotkey' },
+  { actionId: 'invert_selection', label: 'Invert Visible Selection', command: 'INVERT_SELECTION', shortcut: 'Ctrl+Shift+I', category: 'file', kind: 'hotkey' },
+  { actionId: 'layiso_quick', label: 'Isolate Selected Layers', command: 'LAYISO', shortcut: 'Alt+I', category: 'panels', kind: 'hotkey' },
+  { actionId: 'layuniso_quick', label: 'Restore Isolated Layers', command: 'LAYUNISO', shortcut: 'Alt+U', category: 'panels', kind: 'hotkey' },
+  { actionId: 'drawing_diff', label: 'Open Drawing Compare / Diff', command: 'DRAWING_DIFF', shortcut: 'Alt+D', category: 'file', kind: 'hotkey' },
 ];
 
 export const VIEWER_SHORTCUTS: Array<{

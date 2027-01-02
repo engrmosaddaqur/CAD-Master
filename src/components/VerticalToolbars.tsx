@@ -283,6 +283,7 @@ export const VerticalToolbarColumn: React.FC<VerticalToolbarProps> = ({
               }
             }}
             aria-label={`${displayLabel} toolbar grip`}
+            aria-expanded={!collapsed}
             title={
               locked
                 ? `${displayLabel} toolbar is locked (LOCKUI) · Click to ${collapsed ? 'expand' : 'collapse'}`

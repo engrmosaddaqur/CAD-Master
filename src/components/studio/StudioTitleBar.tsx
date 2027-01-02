@@ -28,7 +28,7 @@ import {
   captureCurrentWindowBounds,
   savePersistedWindowBounds,
 } from '../../engine/windowState';
-import type { StudioDrawingTab, StudioWorkspaceId } from './StudioHeader';
+import type { StudioDrawingTab, StudioWorkspaceId } from './studioTypes';
 import {
   DEFAULT_MODEL_WORKSPACE_BG,
   MODEL_WORKSPACE_BG_PRESETS,

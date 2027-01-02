@@ -30,6 +30,7 @@ import {
   resolveGradientStops,
 } from './hatchPatterns';
 import { getCachedSpatialIndex } from './spatialIndex';
+import { computeEntityLodDecision, shouldCullByScreenSize } from './rendererPerf';
 import { buildTagShapePolygon, computeLeaderLayout } from './leaderGeometry';
 import { buildArrowheadPrimitives } from './arrowheads';
 import { getTableGridAndTextGeometry, tessellatePolylinePoints } from './drawingTools';
@@ -1645,13 +1646,9 @@ function drawDocumentEntities(
       ) {
         return;
       }
-      if (!isSelected && !isHovered && ent.type !== 'point') {
-        const wPx = (eb.maxX - eb.minX) * camera.zoom;
-        const hPx = (eb.maxY - eb.minY) * camera.zoom;
-        const cullPx = fastLod ? 0.65 : 0.25;
-        if (wPx < cullPx && hPx < cullPx) {
-          return;
-        }
+      const lod = computeEntityLodDecision(fastLod, candidateCount, isSelected || isHovered);
+      if (shouldCullByScreenSize(eb, camera.zoom, lod.cullSubPixelPx, ent.type)) {
+        return;
       }
     }
 

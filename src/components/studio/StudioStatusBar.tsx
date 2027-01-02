@@ -21,6 +21,7 @@ import type {
   StudioLayoutPresetId,
 } from '../../engine/studioDocking';
 import { STUDIO_DOCK_CATALOG } from '../../engine/studioDocking';
+import type { UnifiedHistoryTimeline } from '../../engine/historyTimeline';
 
 interface StudioStatusBarProps {
   doc: DrawingDocument;
@@ -48,6 +49,10 @@ interface StudioStatusBarProps {
   onApplyPreset: (preset: StudioLayoutPresetId) => void;
   onResetLayout: () => void;
   onOpenLayouts?: () => void;
+  undoHistoryCounts?: number[];
+  redoHistoryCounts?: number[];
+  historyTimeline?: UnifiedHistoryTimeline;
+  onJumpHistory?: (direction: 'undo' | 'redo', steps: number) => void;
 }
 
 export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
@@ -76,8 +81,14 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
   onApplyPreset,
   onResetLayout,
   onOpenLayouts,
+  undoHistoryCounts = [],
+  redoHistoryCounts = [],
+  historyTimeline,
+  onJumpHistory,
 }) => {
   const [panelsOpen, setPanelsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [pendingUnit, setPendingUnit] = useState<UnitName | null>(null);
   const [viewportMetrics, setViewportMetrics] = useState<{ w: number; h: number; dpr: number }>({
     w: typeof window !== 'undefined' ? window.innerWidth : 1440,
@@ -85,6 +96,8 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
     dpr: typeof window !== 'undefined' ? Number((window.devicePixelRatio || 1).toFixed(1)) : 1,
   });
   const popRef = useRef<HTMLDivElement | null>(null);
+  const historyRef = useRef<HTMLDivElement | null>(null);
+  const moreRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -100,15 +113,22 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!panelsOpen) return;
+    if (!panelsOpen && !historyOpen && !moreOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (popRef.current && !popRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (panelsOpen && popRef.current && !popRef.current.contains(target)) {
         setPanelsOpen(false);
+      }
+      if (historyOpen && historyRef.current && !historyRef.current.contains(target)) {
+        setHistoryOpen(false);
+      }
+      if (moreOpen && moreRef.current && !moreRef.current.contains(target)) {
+        setMoreOpen(false);
       }
     };
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
-  }, [panelsOpen]);
+  }, [panelsOpen, historyOpen, moreOpen]);
 
   const activeLayer =
     doc.layers.find((l) => l.id === doc.activeLayerId) || doc.layers[0];
@@ -448,11 +468,299 @@ export const StudioStatusBar: React.FC<StudioStatusBarProps> = ({
           </StudioTooltip>
         )}
 
+        {/* Responsive Overflow Menu: keeps filter, ALL/INV, ISO/UNISO & units accessible below 2xl */}
+        {(onChangeSelectionTypeFilter || onSelectAllVisible || onInvertSelection || onIsolateSelectedLayers || onRestoreIsolatedLayers || onChangeUnits) && (
+          <div ref={moreRef} className="relative 2xl:hidden shrink-0">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setMoreOpen((v) => !v);
+                setPanelsOpen(false);
+                setHistoryOpen(false);
+              }}
+              title="Selection filter, layer isolation, and drawing units"
+              aria-label="More status bar controls"
+              className={`h-5 px-1.5 rounded-sm flex items-center gap-1 text-[10px] font-semibold border transition-colors whitespace-nowrap ${
+                moreOpen || selectionTypeFilter !== 'all'
+                  ? 'bg-[var(--cm-accent-soft)] border-[var(--cm-accent)]/70 text-[var(--cm-cyan)]'
+                  : 'border-[var(--cm-border)] text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+              }`}
+            >
+              <span>More</span>
+            </button>
+
+            {moreOpen && (
+              <div className="cad-anim-menu-up absolute right-0 bottom-full mb-1.5 w-60 rounded-xl border border-[var(--cm-border-strong)] cm-surface-solid shadow-[var(--cm-shadow)] p-2.5 z-[145] space-y-2 text-[11px]">
+                {onChangeSelectionTypeFilter && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cm-text-subtle)]">
+                      Selection Filter
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <select
+                        aria-label="Selection Object Filter (Overflow)"
+                        value={selectionTypeFilter}
+                        onChange={(e) => onChangeSelectionTypeFilter(e.target.value as SelectionTypeFilter)}
+                        className="flex-1 h-6 rounded-md px-1.5 text-[10.5px] border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] text-[var(--cm-text)] focus:outline-none focus:border-[var(--cm-accent)]"
+                      >
+                        {SELECTION_TYPE_FILTER_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id} className="bg-[var(--cm-surface-solid)] text-[var(--cm-text)]">
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      {selectionTypeFilter !== 'all' && (
+                        <button
+                          type="button"
+                          onClick={() => onChangeSelectionTypeFilter('all')}
+                          className="h-6 px-2 rounded-md border border-[var(--cm-accent)]/60 bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)] text-[10px] font-semibold"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {(onSelectAllVisible || onInvertSelection) && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cm-text-subtle)]">
+                      Selection
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {onSelectAllVisible && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectAllVisible();
+                            setMoreOpen(false);
+                          }}
+                          className="h-6 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] text-[var(--cm-text)] text-[10.5px] font-medium hover:bg-[var(--cm-surface-hover)]"
+                        >
+                          Select All (ALL)
+                        </button>
+                      )}
+                      {onInvertSelection && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onInvertSelection();
+                            setMoreOpen(false);
+                          }}
+                          className="h-6 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] text-[var(--cm-text)] text-[10.5px] font-medium hover:bg-[var(--cm-surface-hover)]"
+                        >
+                          Invert (INV)
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {(onIsolateSelectedLayers || onRestoreIsolatedLayers) && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cm-text-subtle)]">
+                      Layers
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {onIsolateSelectedLayers && (
+                        <button
+                          type="button"
+                          disabled={selectedCount === 0}
+                          onClick={() => {
+                            onIsolateSelectedLayers();
+                            setMoreOpen(false);
+                          }}
+                          className="h-6 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] text-[var(--cm-cyan)] text-[10.5px] font-medium hover:bg-[var(--cm-accent-soft)] disabled:opacity-40"
+                        >
+                          Isolate (ISO)
+                        </button>
+                      )}
+                      {onRestoreIsolatedLayers && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onRestoreIsolatedLayers();
+                            setMoreOpen(false);
+                          }}
+                          className="h-6 rounded-md border border-[var(--cm-border)] bg-[var(--cm-surface-muted)] text-[var(--cm-text)] text-[10.5px] font-medium hover:bg-[var(--cm-surface-hover)]"
+                        >
+                          Restore (UNISO)
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {onChangeUnits && (
+                  <div className="space-y-1 pt-1 border-t border-[var(--cm-border)]">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cm-text-subtle)]">
+                      Units ({units})
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {(['mm', 'cm', 'm', 'in', 'ft'] as UnitName[]).map((u) => (
+                        <button
+                          key={u}
+                          type="button"
+                          onClick={() => {
+                            if (u === units) {
+                              setPendingUnit(null);
+                              return;
+                            }
+                            setPendingUnit(u);
+                            setMoreOpen(false);
+                          }}
+                          className={`h-6 rounded-md font-mono-cad text-[10px] border transition-colors ${
+                            u === units
+                              ? 'border-[var(--cm-accent)] bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)] font-semibold'
+                              : 'border-[var(--cm-border)] bg-[var(--cm-surface-muted)] text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+                          }`}
+                        >
+                          {u}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Undo / Redo History Timeline Popover */}
+        {onJumpHistory && (
+          <div ref={historyRef} className="relative shrink-0">
+            {(() => {
+              const undoTotal = historyTimeline ? historyTimeline.undoCount : undoHistoryCounts.length;
+              const redoTotal = historyTimeline ? historyTimeline.redoCount : redoHistoryCounts.length;
+              return (
+                <>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setHistoryOpen((v) => !v);
+                      setPanelsOpen(false);
+                      setMoreOpen(false);
+                    }}
+                    title={
+                      historyTimeline?.mode === 'delta'
+                        ? 'Undo / Redo history timeline (Delta Mode)'
+                        : 'Undo / Redo history timeline'
+                    }
+                    aria-label="Open undo redo history timeline"
+                    className={`h-5 px-1.5 rounded-sm flex items-center gap-1 text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                      historyOpen
+                        ? 'bg-[var(--cm-accent-soft)] text-[var(--cm-cyan)]'
+                        : 'text-[var(--cm-text-muted)] hover:text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]'
+                    }`}
+                  >
+                    <span>History</span>
+                    {(undoTotal > 0 || redoTotal > 0) && (
+                      <span className="font-mono-cad text-[9.5px] text-[var(--cm-text-subtle)] tabular-nums">
+                        {undoTotal}
+                      </span>
+                    )}
+                  </button>
+
+                  {historyOpen && (() => {
+                    const currCount = historyTimeline ? historyTimeline.currentEntityCount : doc.entities.length;
+                    const redoEntries = historyTimeline
+                      ? [...historyTimeline.redo].reverse()
+                      : redoHistoryCounts.slice(-12).reverse().map((cnt, idx, arr) => ({
+                          steps: idx + 1,
+                          label: `Redo +${idx + 1}`,
+                          entityCount: cnt,
+                          delta: cnt - (idx === 0 ? currCount : arr[idx - 1]),
+                          source: 'snapshot' as const,
+                        }));
+                    const undoEntries = historyTimeline
+                      ? historyTimeline.undo
+                      : undoHistoryCounts.slice(-12).reverse().map((cnt, idx, arr) => ({
+                          steps: idx + 1,
+                          label: `Undo -${idx + 1}`,
+                          entityCount: cnt,
+                          delta: (idx === 0 ? currCount : arr[idx - 1]) - cnt,
+                          source: 'snapshot' as const,
+                        }));
+                    return (
+                      <div className="cad-anim-menu-up absolute right-0 bottom-full mb-1.5 w-72 max-h-[60vh] overflow-y-auto cad-scroll rounded-xl border border-[var(--cm-border-strong)] cm-surface-solid shadow-[var(--cm-shadow)] p-2 z-[145] text-[11px] space-y-1">
+                        <div className="flex items-center justify-between px-1.5 pb-1 border-b border-[var(--cm-border)]">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cm-text-subtle)] flex items-center gap-1.5">
+                            History Timeline
+                            {historyTimeline?.mode === 'delta' && (
+                              <span className="font-mono-cad text-[9px] text-[var(--cm-cyan)]">DELTA</span>
+                            )}
+                          </span>
+                          <span className="font-mono-cad text-[9.5px] text-[var(--cm-text-subtle)] tabular-nums">
+                            -{undoTotal} / +{redoTotal}
+                          </span>
+                        </div>
+
+                        {undoTotal === 0 && redoTotal === 0 ? (
+                          <div className="px-2 py-4 text-center text-[10.5px] text-[var(--cm-text-subtle)]">
+                            No undo/redo states yet.
+                          </div>
+                        ) : (
+                          <>
+                            {redoEntries.map((entry) => (
+                              <button
+                                key={`redo-${entry.steps}`}
+                                type="button"
+                                onClick={() => {
+                                  onJumpHistory('redo', entry.steps);
+                                  setHistoryOpen(false);
+                                }}
+                                className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded-md text-[var(--cm-text-subtle)] hover:bg-[var(--cm-surface-hover)] hover:text-[var(--cm-text)]"
+                              >
+                                <span className="truncate">{entry.label}</span>
+                                <span className="font-mono-cad text-[10px] tabular-nums shrink-0">
+                                  {entry.entityCount} obj
+                                </span>
+                              </button>
+                            ))}
+
+                            <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-[var(--cm-accent-soft)] border border-[var(--cm-accent)]/50 text-[var(--cm-cyan)] font-semibold">
+                              <span>Current State</span>
+                              <span className="font-mono-cad text-[10px] tabular-nums">{currCount} obj</span>
+                            </div>
+
+                            {undoEntries.map((entry) => (
+                              <button
+                                key={`undo-${entry.steps}`}
+                                type="button"
+                                onClick={() => {
+                                  onJumpHistory('undo', entry.steps);
+                                  setHistoryOpen(false);
+                                }}
+                                className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded-md text-[var(--cm-text)] hover:bg-[var(--cm-surface-hover)]"
+                              >
+                                <span className="truncate">{entry.label}</span>
+                                <span className="font-mono-cad text-[10px] text-[var(--cm-text-muted)] tabular-nums shrink-0">
+                                  {entry.entityCount} obj
+                                </span>
+                              </button>
+                            ))}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </>
+              );
+            })()}
+          </div>
+        )}
+
         {/* Quick Panels & Layout Popover */}
         <div ref={popRef} className="relative shrink-0">
           <button
             type="button"
-            onClick={() => setPanelsOpen((v) => !v)}
+            onClick={() => {
+              setPanelsOpen((v) => !v);
+              setHistoryOpen(false);
+              setMoreOpen(false);
+            }}
             title="Show/hide individual toolbars & panels"
             className={`h-5 px-1.5 rounded-sm flex items-center gap-1 text-[10.5px] font-medium transition-colors whitespace-nowrap ${
               panelsOpen

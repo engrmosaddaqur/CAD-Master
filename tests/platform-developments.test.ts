@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   DEFAULT_SHORTCUTS,
+  detectShortcutConflicts,
   formatKeyboardEventCombo,
   getShortcutForCommand,
   matchKeyboardEventToShortcut,
@@ -82,6 +85,49 @@ test('DXF round-trip preserves layers and entities across AC1015 to AC1032 versi
     assert.ok(
       imported.document.layers.length >= Math.min(source.layers.length, 2),
       `Layers missing for ${version}`
+    );
+  }
+});
+
+test('power-user shortcuts are registered without conflicts', () => {
+  const conflicts = detectShortcutConflicts(DEFAULT_SHORTCUTS);
+  assert.equal(conflicts.size, 0, `Unexpected shortcut conflicts: ${JSON.stringify([...conflicts.entries()])}`);
+
+  const expected = [
+    ['CYCLE_SEL_FILTER', 'Alt+F'],
+    ['INVERT_SELECTION', 'Ctrl+Shift+I'],
+    ['LAYISO', 'Alt+I'],
+    ['LAYUNISO', 'Alt+U'],
+    ['DRAWING_DIFF', 'Alt+D'],
+  ] as const;
+
+  for (const [cmd, combo] of expected) {
+    assert.equal(getShortcutForCommand(cmd, DEFAULT_SHORTCUTS), combo);
+  }
+});
+
+test('PWA manifest and icons exist and are consistent', () => {
+  const publicDir = path.resolve(process.cwd(), 'public');
+  const manifestPath = path.join(publicDir, 'manifest.json');
+
+  assert.ok(fs.existsSync(manifestPath), 'public/manifest.json must exist');
+
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+    name?: string;
+    display?: string;
+    start_url?: string;
+    icons?: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
+  };
+
+  assert.ok(manifest.name && manifest.name.length > 0);
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3);
+
+  for (const icon of manifest.icons) {
+    const cleanRel = icon.src.replace(/^\.\//, '').replace(/^\//, '');
+    assert.ok(
+      fs.existsSync(path.join(publicDir, cleanRel)),
+      `Manifest icon missing: public/${cleanRel}`
     );
   }
 });

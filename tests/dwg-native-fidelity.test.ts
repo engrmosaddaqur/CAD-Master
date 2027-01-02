@@ -16,7 +16,12 @@ import {
   resolveSpatialFilterPolygon,
   transformOcsPointToWcs,
 } from '../src/engine/dwgNativeSupport';
-import { mapDwgDatabaseToDocument } from '../src/engine/dwg';
+import {
+  importFromDwg,
+  importFromDwgAsync,
+  isUsableWasmProbeResponse,
+  mapDwgDatabaseToDocument,
+} from '../src/engine/dwg';
 import { generateVectorPdf } from '../src/engine/pdfPrint';
 import { createBlankMetricDocument } from '../src/engine/templates';
 import type { DwgDatabase } from '@mlightcad/libredwg-web';
@@ -521,4 +526,63 @@ test('generateVectorPdf emits Helvetica Bold/Oblique fonts, ACI CTB overrides, c
   assert.ok(pdfText.includes('/F4'), 'renders bold+italic MTEXT run with /F4');
   assert.ok(pdfText.includes('(1) Tj') && pdfText.includes('(2) Tj'), 'renders stacked fraction numerator and denominator');
   assert.ok(pdfText.includes('W n'), 'emits PDF clip path for block XCLIP');
+});
+
+test('isUsableWasmProbeResponse rejects SPA HTML fallbacks and non-OK statuses', () => {
+  const makeResp = (status: number, contentType: string) =>
+    new Response(null, { status, headers: { 'content-type': contentType } });
+
+  assert.equal(isUsableWasmProbeResponse(makeResp(200, 'application/wasm')), true);
+  assert.equal(isUsableWasmProbeResponse(makeResp(200, 'application/octet-stream')), true);
+  assert.equal(isUsableWasmProbeResponse(makeResp(405, 'text/plain')), true);
+  assert.equal(isUsableWasmProbeResponse(null), true);
+
+  assert.equal(isUsableWasmProbeResponse(makeResp(200, 'text/html; charset=utf-8')), false);
+  assert.equal(isUsableWasmProbeResponse(makeResp(200, 'application/json')), false);
+  assert.equal(isUsableWasmProbeResponse(makeResp(404, 'text/html')), false);
+  assert.equal(isUsableWasmProbeResponse(makeResp(500, 'application/wasm')), false);
+});
+
+test('importFromDwg reports clear errors for empty and corrupt DWG buffers with header tag', async () => {
+  await assert.rejects(
+    () => importFromDwg(new ArrayBuffer(0), 'empty.dwg'),
+    /empty \(0 bytes\)/i
+  );
+
+  const fakeAc1032 = new TextEncoder().encode('AC1032\0\0\0\0corrupt-payload-bytes');
+  await assert.rejects(
+    () => importFromDwg(fakeAc1032, 'broken.dwg'),
+    /AC1032/
+  );
+});
+
+test('importFromDwgAsync preserves caller ArrayBuffer without neutering it on worker failure', async () => {
+  const originalWorker = (globalThis as { Worker?: typeof Worker }).Worker;
+  class FailingWorker {
+    onmessage: ((ev: MessageEvent<any>) => void) | null = null;
+    onerror: ((ev: ErrorEvent) => void) | null = null;
+    constructor() {
+      setTimeout(() => this.onmessage?.({ data: { type: 'ready' } } as MessageEvent), 5);
+    }
+    postMessage(msg: { id: number; buffer: ArrayBuffer }, transfer?: Transferable[]) {
+      // Simulate browser transferring ownership to worker
+      assert.ok(transfer && transfer.length === 1);
+      setTimeout(() => {
+        this.onmessage?.({
+          data: { type: 'error', id: msg.id, message: 'DWG worker crashed while loading wasm' },
+        } as MessageEvent);
+      }, 5);
+    }
+    terminate() {}
+  }
+
+  (globalThis as { Worker?: unknown }).Worker = FailingWorker;
+  try {
+    const callerBuf = new TextEncoder().encode('AC1027\0\0\0\0not-a-real-dwg').buffer;
+    assert.ok(callerBuf.byteLength > 0);
+    await assert.rejects(() => importFromDwgAsync(callerBuf, 'sample.dwg'), /AC1027/);
+    assert.ok(callerBuf.byteLength > 0, 'caller ArrayBuffer must remain intact (not detached)');
+  } finally {
+    (globalThis as { Worker?: unknown }).Worker = originalWorker;
+  }
 });

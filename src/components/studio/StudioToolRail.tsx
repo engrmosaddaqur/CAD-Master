@@ -12,7 +12,7 @@ import {
   CmTransformIcon,
 } from './StudioIcons';
 import type { CadCommandId } from '../../engine/commands';
-import type { StudioWorkspaceId } from './StudioHeader';
+import type { StudioWorkspaceId } from './studioTypes';
 import type { RailToolModalId } from '../RailToolsModal';
 
 interface ToolAction {

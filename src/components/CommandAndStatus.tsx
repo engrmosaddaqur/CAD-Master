@@ -38,6 +38,10 @@ import {
   PortalDropdown,
 } from './UniversalWindow';
 import type { CadCommandId, CommandDefinition } from '../engine/commands';
+import {
+  SELECTION_TYPE_FILTER_OPTIONS,
+  type SelectionTypeFilter,
+} from '../engine/selectionSystem';
 import type { WorkspaceProfile } from '../engine/workspaceManager';
 import type {
   DraftingSettings,
@@ -214,6 +218,13 @@ interface CommandAndStatusProps {
   onToggleLockUi?: () => void;
   showStatusBar?: boolean;
   onOpenUiManager?: () => void;
+  selectionTypeFilter?: SelectionTypeFilter;
+  onChangeSelectionTypeFilter?: (filter: SelectionTypeFilter) => void;
+  onSelectAllVisible?: () => void;
+  onInvertSelection?: () => void;
+  onIsolateSelectedLayers?: () => void;
+  onRestoreIsolatedLayers?: () => void;
+  onChangeUnits?: (units: UnitName, scaleGeometry: boolean) => void;
 }
 
 type StatusMenuId = 'snap' | 'polar' | 'osnap' | 'anno' | 'vpScale' | 'visual' | 'units' | 'zoom' | 'workspace' | 'isolate' | 'customize';
@@ -287,6 +298,13 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   onToggleLockUi,
   showStatusBar = true,
   onOpenUiManager,
+  selectionTypeFilter = 'all',
+  onChangeSelectionTypeFilter,
+  onSelectAllVisible,
+  onInvertSelection,
+  onIsolateSelectedLayers,
+  onRestoreIsolatedLayers,
+  onChangeUnits,
 }) => {
   const cmdBarRef = useRef<HTMLDivElement | null>(null);
   const [input, setInput] = useState('');
@@ -298,6 +316,7 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
   const [vis, setVis] = useState<StatusBarVisibility>(loadStatusVisibility);
   const [statusMenu, setStatusMenu] = useState<{ id: StatusMenuId; anchor: HTMLElement } | null>(null);
   const [customVpScaleInput, setCustomVpScaleInput] = useState('');
+  const [scaleGeometryOnUnitChange, setScaleGeometryOnUnitChange] = useState(true);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const scales = annoScaleList && annoScaleList.length > 0 ? annoScaleList : DEFAULT_ANNO_SCALES;
@@ -690,16 +709,46 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
       return (
         <>
           <DropdownSection label="Drawing Insertion Units" />
+          {onChangeUnits && (
+            <div className="px-2 py-1.5 flex items-center gap-1 border-b border-[#1b3456]/70">
+              <button
+                type="button"
+                onClick={() => setScaleGeometryOnUnitChange(true)}
+                className={`flex-1 h-5 rounded text-[10px] font-semibold transition-colors ${
+                  scaleGeometryOnUnitChange
+                    ? 'bg-[#38bdf8] text-[#0f172a]'
+                    : 'bg-[#071120] text-[#94a3b8] border border-[#1b3456] hover:text-white'
+                }`}
+              >
+                Scale Geometry
+              </button>
+              <button
+                type="button"
+                onClick={() => setScaleGeometryOnUnitChange(false)}
+                className={`flex-1 h-5 rounded text-[10px] font-semibold transition-colors ${
+                  !scaleGeometryOnUnitChange
+                    ? 'bg-[#38bdf8] text-[#0f172a]'
+                    : 'bg-[#071120] text-[#94a3b8] border border-[#1b3456] hover:text-white'
+                }`}
+              >
+                Label Only
+              </button>
+            </div>
+          )}
           {QUICK_UNITS.map((u) => (
             <DropdownItem
               key={u.unit}
               label={u.label}
               checked={settings.units === u.unit}
               onClick={() => {
-                onUpdateSettings?.({
-                  units: u.unit,
-                  measurementSystem: u.unit === 'in' || u.unit === 'ft' || u.unit === 'yd' ? 'imperial' : 'metric',
-                });
+                if (onChangeUnits && u.unit !== settings.units) {
+                  onChangeUnits(u.unit, scaleGeometryOnUnitChange);
+                } else {
+                  onUpdateSettings?.({
+                    units: u.unit,
+                    measurementSystem: u.unit === 'in' || u.unit === 'ft' || u.unit === 'yd' ? 'imperial' : 'metric',
+                  });
+                }
                 close();
               }}
             />
@@ -1611,6 +1660,71 @@ export const CommandAndStatus: React.FC<CommandAndStatusProps> = ({
                   active={multiSelectMode}
                   title="Additive Pick Mode (PICKADD): Shift-click removes, or toggles Shift-to-Add"
                   onClick={onToggleMultiSelect}
+                />
+              )}
+              {onChangeSelectionTypeFilter && (
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <select
+                    aria-label="Selection Object Filter"
+                    value={selectionTypeFilter}
+                    onChange={(e) => onChangeSelectionTypeFilter(e.target.value as SelectionTypeFilter)}
+                    title="Filter left-click, box, and polygon selection by object type (Alt+F to cycle)"
+                    className={`h-[18px] rounded px-1 text-[9.5px] font-medium border focus:outline-none cursor-pointer ${
+                      selectionTypeFilter !== 'all'
+                        ? 'bg-[#38bdf8]/20 border-[#38bdf8]/70 text-[#7dd3fc]'
+                        : 'bg-[#071120] border-[#1b3456] text-[#cbd5e1]'
+                    }`}
+                  >
+                    {SELECTION_TYPE_FILTER_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className="bg-[#071120] text-white">
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  {selectionTypeFilter !== 'all' && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => onChangeSelectionTypeFilter('all')}
+                      title="Reset selection filter to All Objects"
+                      aria-label="Reset selection filter"
+                      className="h-[18px] px-1 rounded border border-[#38bdf8]/60 bg-[#38bdf8]/20 text-[#7dd3fc] text-[9.5px] leading-none hover:bg-[#38bdf8]/30"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              )}
+              {onSelectAllVisible && (
+                <StatusToggleBtn
+                  label="ALL"
+                  active={false}
+                  title="Select all visible objects matching the active filter"
+                  onClick={onSelectAllVisible}
+                />
+              )}
+              {onInvertSelection && (
+                <StatusToggleBtn
+                  label="INV"
+                  active={false}
+                  title="Invert selection among visible objects (Ctrl+Shift+I)"
+                  onClick={onInvertSelection}
+                />
+              )}
+              {selectedCount > 0 && onIsolateSelectedLayers && (
+                <StatusToggleBtn
+                  label="ISO"
+                  active={false}
+                  title="Isolate layers of selected objects (LAYISO / Alt+I)"
+                  onClick={onIsolateSelectedLayers}
+                />
+              )}
+              {onRestoreIsolatedLayers && (
+                <StatusToggleBtn
+                  label="UNISO"
+                  active={false}
+                  title="Restore all layers (LAYUNISO / Alt+U)"
+                  onClick={onRestoreIsolatedLayers}
                 />
               )}
             </>

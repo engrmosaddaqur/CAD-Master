@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { resolveFileIcon } from './StudioFileIcons';
 import { CmCloseIcon, CmPlusIcon } from './StudioIcons';
-import type { StudioDrawingTab } from './StudioHeader';
+import type { StudioDrawingTab } from './studioTypes';
 import type { LayoutTab } from '../../engine/types';
 
 interface StudioDrawingTabsBarProps {

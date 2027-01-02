@@ -14,4 +14,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openFileDialog: () => ipcRenderer.invoke('dialog:open-file'),
   saveFileDialog: (opts) => ipcRenderer.invoke('dialog:save-file', opts),
   writeFile: (payload) => ipcRenderer.invoke('fs:write-file', payload),
+  consumePendingOpenFile: () => ipcRenderer.invoke('app:consume-pending-open-file'),
+  onOpenFilePath: (cb) => {
+    const handler = (_event, payload) => cb(payload);
+    ipcRenderer.on('app:open-file-path', handler);
+    return () => ipcRenderer.removeListener('app:open-file-path', handler);
+  },
 });

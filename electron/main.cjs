@@ -93,7 +93,39 @@ function registerAppProtocol() {
 
 let mainWindow = null;
 let allowWindowClose = false;
+let pendingOpenFilePath = null;
 const detachedPanels = new Map();
+const SUPPORTED_OPEN_EXTS = new Set(['.dwg', '.dxf', '.cmd', '.cadmaster', '.json', '.dwt', '.dws', '.xml', '.geojson', '.svg', '.pdf']);
+
+function extractSupportedFileArg(argv) {
+  if (!Array.isArray(argv)) return null;
+  for (let i = 1; i < argv.length; i++) {
+    const arg = argv[i];
+    if (!arg || typeof arg !== 'string' || arg.startsWith('-')) continue;
+    const ext = path.extname(arg).toLowerCase();
+    if (SUPPORTED_OPEN_EXTS.has(ext) && fs.existsSync(arg)) {
+      return path.resolve(arg);
+    }
+  }
+  return null;
+}
+
+async function dispatchOpenFile(filePath) {
+  if (!filePath || !mainWindow || mainWindow.isDestroyed()) {
+    pendingOpenFilePath = filePath;
+    return;
+  }
+  try {
+    const buf = await fs.promises.readFile(filePath);
+    mainWindow.webContents.send('app:open-file-path', {
+      filePath,
+      fileName: path.basename(filePath),
+      bytes: new Uint8Array(buf),
+    });
+  } catch {
+    // Ignore unreadable launch paths
+  }
+}
 
 function getWindowStatePath() {
   return path.join(app.getPath('userData'), 'cadmaster-window-state.json');
@@ -308,15 +340,56 @@ ipcMain.handle('fs:write-file', async (_event, payload) => {
   }
 });
 
-app.whenReady().then(() => {
-  if (process.env.NODE_ENV !== 'development') {
-    registerAppProtocol();
+ipcMain.handle('app:consume-pending-open-file', async () => {
+  const fp = pendingOpenFilePath;
+  pendingOpenFilePath = null;
+  if (!fp || !fs.existsSync(fp)) return null;
+  try {
+    const buf = await fs.promises.readFile(fp);
+    return {
+      filePath: fp,
+      fileName: path.basename(fp),
+      bytes: new Uint8Array(buf),
+    };
+  } catch {
+    return null;
   }
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
 });
+
+pendingOpenFilePath = extractSupportedFileArg(process.argv);
+
+const singleLock = app.requestSingleInstanceLock();
+if (!singleLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, argv) => {
+    const fp = extractSupportedFileArg(argv);
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+    if (fp) void dispatchOpenFile(fp);
+  });
+
+  app.on('open-file', (event, filePath) => {
+    event.preventDefault();
+    if (app.isReady() && mainWindow) {
+      void dispatchOpenFile(filePath);
+    } else {
+      pendingOpenFilePath = filePath;
+    }
+  });
+
+  app.whenReady().then(() => {
+    if (process.env.NODE_ENV !== 'development') {
+      registerAppProtocol();
+    }
+    createWindow();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

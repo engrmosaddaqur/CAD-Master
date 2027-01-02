@@ -157,6 +157,211 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CadPresence": {
+      "title": "CAD Collaborator Presence",
+      "description": "Active collaborator session metadata and world cursor position on a shared cloud drawing.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of active collaborator"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent project document identifier"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Collaborator display name"
+        },
+        "color": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "description": "Presence cursor color hex"
+        },
+        "activeLayerId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Layer currently active for collaborator"
+        },
+        "cursorX": {
+          "type": "number",
+          "description": "Last reported world X coordinate"
+        },
+        "cursorY": {
+          "type": "number",
+          "description": "Last reported world Y coordinate"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server heartbeat timestamp"
+        }
+      },
+      "required": [
+        "userId",
+        "projectId",
+        "displayName",
+        "color",
+        "activeLayerId",
+        "cursorX",
+        "cursorY",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CadDrawingLock": {
+      "title": "CAD Drawing Check-Out Lock",
+      "description": "Advisory editing lock preventing simultaneous conflicting overwrites on a shared drawing.",
+      "type": "object",
+      "properties": {
+        "lockId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Lock identifier (e.g. drawing)"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent project document identifier"
+        },
+        "holderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID currently holding the lock"
+        },
+        "holderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name of lock holder"
+        },
+        "expiresAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40,
+          "description": "ISO timestamp when advisory lock expires"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp"
+        }
+      },
+      "required": [
+        "lockId",
+        "projectId",
+        "holderUid",
+        "holderName",
+        "expiresAtIso",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CadReviewComment": {
+      "title": "CAD Anchored Review Comment",
+      "description": "Coordinate-anchored review comment or redline attached to a shared cloud drawing.",
+      "type": "object",
+      "properties": {
+        "commentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique comment document identifier"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent project document identifier"
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of comment author"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name of comment author"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Review comment message body"
+        },
+        "worldX": {
+          "type": "number",
+          "description": "Anchored model X coordinate"
+        },
+        "worldY": {
+          "type": "number",
+          "description": "Anchored model Y coordinate"
+        },
+        "layerId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional related layer ID"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved"],
+          "description": "Review resolution status"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp"
+        }
+      },
+      "required": [
+        "commentId",
+        "projectId",
+        "authorUid",
+        "authorName",
+        "text",
+        "worldX",
+        "worldY",
+        "layerId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -167,6 +372,18 @@
     "/projects/{projectId}/chunks/{chunkId}": {
       "schema": { "$ref": "#/entities/CadCloudProjectChunk" },
       "description": "Bounded native entity list chunks for drawings exceeding the 950 KB single-document limit"
+    },
+    "/projects/{projectId}/presence/{userId}": {
+      "schema": { "$ref": "#/entities/CadPresence" },
+      "description": "Active collaborator session presence and cursor coordinates"
+    },
+    "/projects/{projectId}/locks/{lockId}": {
+      "schema": { "$ref": "#/entities/CadDrawingLock" },
+      "description": "Advisory editing check-out lock for shared drawings"
+    },
+    "/projects/{projectId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/CadReviewComment" },
+      "description": "Coordinate-anchored review comments and redline resolution state"
     }
   }
 }

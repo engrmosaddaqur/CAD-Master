@@ -29,14 +29,15 @@ import {
   applySplineditToEntity,
   autoNumberSelectedTexts,
   buildPolarArrayEntities,
-  generatePublishPackagePdf,
 } from '../engine/advancedDrafting';
+import { exportPublishPackagePdfAsync } from '../engine/exportClient';
 import { saveLocalFileWithPicker } from '../engine/localFile';
 import {
   deleteCloudProject,
   getCloudProjectById,
   listAccessibleCloudProjects,
   normalizeSharedEmails,
+  CloudRevisionConflictError,
   saveDrawingToCloud,
   signInWithGooglePopup,
   signOutFirebase,
@@ -45,14 +46,13 @@ import {
   type CloudCadProjectRecord,
 } from '../engine/firebaseClient';
 import {
-  detectRevisionConflict,
   enqueueSyncJob,
   flushSyncQueue,
   listPendingSyncJobs,
   removeSyncJob,
-  type ConflictReport,
   type SyncJobRecord,
 } from '../engine/syncQueue';
+import { useCloudSaveConflict } from '../hooks/useCloudSaveConflict';
 
 /* ============================================================================
  * 1. BATCH PUBLISH MULTI-SHEET PDF MODAL (PUBLISH)
@@ -82,7 +82,7 @@ export const PublishModal: React.FC<{
     }
     setPublishing(true);
     try {
-      const pdfBytes = generatePublishPackagePdf(doc, {
+      const { bytes: pdfBytes } = await exportPublishPackagePdfAsync(doc, {
         layoutIds: selectedLayoutIds,
         colorMode,
         includePlotStamp,
@@ -782,11 +782,23 @@ export const CloudCollabModal: React.FC<{
   const [newCollabEmail, setNewCollabEmail] = useState('');
   const [draftSharedEmails, setDraftSharedEmails] = useState<string[]>([]);
   const [pendingJobs, setPendingJobs] = useState<SyncJobRecord[]>(() => listPendingSyncJobs());
-  const [activeConflict, setActiveConflict] = useState<{
-    report: ConflictReport;
+  const {
+    activeConflict: conflictReport,
+    checkRevision,
+    clearConflict: clearConflictReport,
+  } = useCloudSaveConflict();
+  const [conflictMeta, setConflictMeta] = useState<{
     target: CloudCadProjectRecord;
     remote: CloudCadProjectRecord;
   } | null>(null);
+  const activeConflict =
+    conflictReport && conflictMeta
+      ? { report: conflictReport, target: conflictMeta.target, remote: conflictMeta.remote }
+      : null;
+  const clearConflict = () => {
+    clearConflictReport();
+    setConflictMeta(null);
+  };
 
   const loadProjects = async (activeUser: User) => {
     setLoadingList(true);
@@ -876,7 +888,16 @@ export const CloudCollabModal: React.FC<{
         const c = res.conflicts[0];
         const target = projects.find((p) => p.projectId === c.docKey);
         const remote = await getCloudProjectById(c.docKey, u.uid);
-        if (target && remote) setActiveConflict({ report: c, target, remote });
+        if (target && remote) {
+          checkRevision({
+            docKey: c.docKey,
+            filename: c.filename,
+            baseRevision: c.baseRevision,
+            localRevision: c.localRevision,
+            remoteRevision: remote.revision,
+          });
+          setConflictMeta({ target, remote });
+        }
         onNotify?.(`${res.conflicts.length} sync conflict(s) detected. Review to continue.`, 'error');
       } else if (res.synced.length > 0) {
         onNotify?.(`Flushed ${res.synced.length} queued cloud sync job(s).`, 'success');
@@ -949,17 +970,15 @@ export const CloudCollabModal: React.FC<{
       if (!forceKeepLocal) {
         const remote = await getCloudProjectById(target.projectId, user.uid);
         if (remote) {
-          const report = detectRevisionConflict(
-            {
-              docKey: target.projectId,
-              filename: target.name,
-              baseRevision: target.revision,
-              localRevision: target.revision + 1,
-            },
-            remote.revision
-          );
+          const report = checkRevision({
+            docKey: target.projectId,
+            filename: target.name,
+            baseRevision: target.revision,
+            localRevision: target.revision + 1,
+            remoteRevision: remote.revision,
+          });
           if (report.hasConflict) {
-            setActiveConflict({ report, target, remote });
+            setConflictMeta({ target, remote });
             onNotify?.(
               `Revision conflict on "${target.name}" (local base Rev ${target.revision}, cloud Rev ${remote.revision}).`,
               'error'
@@ -975,13 +994,30 @@ export const CloudCollabModal: React.FC<{
       const updated = await saveDrawingToCloud(doc, user, {
         existingProject: baseTarget,
         nameOverride: saveName.trim() || baseTarget.name,
+        expectedRevision: baseTarget.revision,
+        forceOverwrite: forceKeepLocal,
       });
       removeSyncJob(target.projectId);
       setPendingJobs(listPendingSyncJobs());
-      setActiveConflict(null);
+      clearConflict();
       setProjects((prev) => prev.map((p) => (p.projectId === updated.projectId ? updated : p)));
       onNotify?.(`Synced "${updated.name}" to Rev ${updated.revision}.`, 'success');
     } catch (err) {
+      if (err instanceof CloudRevisionConflictError) {
+        const latest = await getCloudProjectById(target.projectId, user.uid).catch(() => null);
+        if (latest) {
+          checkRevision({
+            docKey: target.projectId,
+            filename: target.name,
+            baseRevision: err.expectedRevision,
+            localRevision: err.expectedRevision + 1,
+            remoteRevision: latest.revision,
+          });
+          setConflictMeta({ target, remote: latest });
+        }
+        onNotify?.(err.message, 'error');
+        return;
+      }
       if (isOfflineError(err)) {
         const queued = enqueueSyncJob({
           docKey: target.projectId,
@@ -1212,7 +1248,11 @@ export const CloudCollabModal: React.FC<{
       )}
 
       {activeConflict && (
-        <div className="px-3 py-2.5 rounded bg-[#2b1d12] border border-[#f97316]/70 text-[#fed7aa] text-[11px] space-y-2">
+        <div
+          role="alert"
+          aria-label="Revision conflict detected"
+          className="px-3 py-2.5 rounded bg-[#2b1d12] border border-[#f97316]/70 text-[#fed7aa] text-[11px] space-y-2"
+        >
           <div className="font-semibold">
             Revision Conflict: “{activeConflict.report.filename}” changed remotely
           </div>
@@ -1241,7 +1281,7 @@ export const CloudCollabModal: React.FC<{
                 handleLoadProject(activeConflict.remote);
                 removeSyncJob(activeConflict.target.projectId);
                 setPendingJobs(listPendingSyncJobs());
-                setActiveConflict(null);
+                clearConflict();
               }}
               className="px-2.5 py-1 rounded bg-[#0e2036] border border-[#38bdf8]/50 text-[#bae6fd] hover:bg-[#132844]"
             >
@@ -1264,7 +1304,7 @@ export const CloudCollabModal: React.FC<{
                   setSelectedProjectId(saved.projectId);
                   removeSyncJob(activeConflict.target.projectId);
                   setPendingJobs(listPendingSyncJobs());
-                  setActiveConflict(null);
+                  clearConflict();
                   onNotify?.(`Saved local version as "${saved.name}".`, 'success');
                 } catch (err) {
                   onNotify?.(err instanceof Error ? err.message : 'Save copy failed.', 'error');
@@ -1278,7 +1318,7 @@ export const CloudCollabModal: React.FC<{
             </button>
             <button
               type="button"
-              onClick={() => setActiveConflict(null)}
+              onClick={clearConflict}
               className="px-2 py-1 rounded border border-[#94a3b8]/40 text-[#cbd5e1]"
             >
               Cancel

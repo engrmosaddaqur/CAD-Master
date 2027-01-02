@@ -47,7 +47,7 @@ import {
 } from './StudioIcons';
 import type { CadCommandId } from '../../engine/commands';
 import type { DrawingDocument } from '../../engine/types';
-import type { StudioDrawingTab, StudioWorkspaceId } from './StudioHeader';
+import type { StudioDrawingTab, StudioWorkspaceId } from './studioTypes';
 import type { RailToolModalId } from '../RailToolsModal';
 import type { PlatformHubTab } from './StudioPlatformHub';
 import {

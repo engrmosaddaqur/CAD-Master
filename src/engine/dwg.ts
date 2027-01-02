@@ -96,35 +96,54 @@ function getCandidateWasmDirs(): string[] {
   return Array.from(new Set(candidates));
 }
 
+export function isUsableWasmProbeResponse(probe: Response | null): boolean {
+  if (!probe) return true;
+  if (probe.status === 405) return true;
+  if (!probe.ok) return false;
+  const contentType = probe.headers?.get?.('content-type') || '';
+  if (/text\/html|application\/json|text\/plain/i.test(contentType)) return false;
+  return true;
+}
+
 export async function getLibreDwg(): Promise<LibreDwgEx> {
   if (!libreDwgPromise) {
     libreDwgPromise = (async () => {
       const dirs = getCandidateWasmDirs();
       const loc = typeof globalThis !== 'undefined' ? (globalThis as { location?: Location }).location : undefined;
+      const validDirs: string[] = [];
       let lastErr: unknown = null;
       for (const dir of dirs) {
         try {
           if (loc && loc.protocol !== 'file:') {
             const probe = await fetch(`${dir}/libredwg-web.wasm`, { method: 'HEAD' }).catch(() => null);
-            if (probe && probe.status === 404) continue;
+            if (!isUsableWasmProbeResponse(probe)) continue;
           }
+          validDirs.push(dir);
           return await LibreDwg.create(dir);
         } catch (err) {
           lastErr = err;
         }
       }
-      // Final fallback letting LibreDwg attempt its default path
+      // Final fallback: let LibreDwg resolve its bundled WASM asset directly (avoids bad/HTML /wasm dirs)
       try {
-        return await LibreDwg.create(dirs[0]);
+        return await LibreDwg.create();
       } catch (err) {
-        const finalErr = lastErr || err;
-        if (finalErr instanceof Error && /out of memory|wasm memory/i.test(finalErr.message)) {
-          throw new Error(
-            'Browser memory limit reached while initializing DWG engine. Close unused tabs or convert the .DWG to .DXF.'
-          );
-        }
-        throw finalErr;
+        lastErr = lastErr || err;
       }
+      if (validDirs.length > 0) {
+        try {
+          return await LibreDwg.create(validDirs[0]);
+        } catch (err) {
+          lastErr = lastErr || err;
+        }
+      }
+      const finalErr = lastErr || new Error('Unable to locate libredwg-web.wasm asset.');
+      if (finalErr instanceof Error && /out of memory|wasm memory/i.test(finalErr.message)) {
+        throw new Error(
+          'Browser memory limit reached while initializing DWG engine. Close unused tabs or convert the .DWG to .DXF.'
+        );
+      }
+      throw finalErr;
     })().catch((err) => {
       libreDwgPromise = null;
       throw err;
@@ -2733,11 +2752,60 @@ export function mapDwgDatabaseToDocument(
   };
 }
 
+function readDwgHeaderTag(buf: ArrayBuffer): string | null {
+  if (buf.byteLength < 6) return null;
+  const view = new Uint8Array(buf, 0, 6);
+  let tag = '';
+  for (let i = 0; i < 6; i++) {
+    const ch = view[i];
+    if (ch < 32 || ch > 126) return null;
+    tag += String.fromCharCode(ch);
+  }
+  return /^AC\d{4}$/.test(tag) ? tag : null;
+}
+
+function formatDwgVersion(
+  detected: unknown,
+  headerTag: string | null
+): { label: string; isInvalid: boolean } {
+  if (typeof detected === 'string') {
+    const trimmed = detected.trim();
+    if (trimmed) {
+      return {
+        label: trimmed,
+        isInvalid: /^invalid$/i.test(trimmed),
+      };
+    }
+  } else if (detected && typeof detected === 'object') {
+    const obj = detected as {
+      type?: unknown;
+      hdr?: unknown;
+      description?: unknown;
+      version?: unknown;
+    };
+    const typeStr = typeof obj.type === 'string' ? obj.type.trim() : '';
+    const hdrStr = typeof obj.hdr === 'string' ? obj.hdr.trim() : '';
+    const descStr = typeof obj.description === 'string' ? obj.description.trim() : '';
+    const isInvalid =
+      typeStr.toLowerCase() === 'invalid' ||
+      hdrStr.toUpperCase() === 'INVALI' ||
+      descStr.toLowerCase() === 'no dwg';
+    const label = isInvalid
+      ? headerTag || 'DWG'
+      : descStr || (typeStr && hdrStr ? `${typeStr} (${hdrStr})` : typeStr || hdrStr || headerTag || 'DWG');
+    return { label, isInvalid };
+  }
+  return { label: headerTag || 'DWG', isInvalid: false };
+}
+
 export async function importFromDwg(
   bytes: ArrayBuffer | Uint8Array,
   filename = 'Imported.dwg',
   onProgress?: (progress: DwgImportProgress) => void
 ): Promise<DxfConversionReport & { dwgVersion?: string }> {
+  if (!bytes || bytes.byteLength === 0) {
+    throw new Error(`The selected .DWG file "${filename}" is empty (0 bytes).`);
+  }
   const sizeMb = (bytes.byteLength / (1024 * 1024)).toFixed(1);
   onProgress?.({
     stage: 'wasm',
@@ -2747,33 +2815,57 @@ export async function importFromDwg(
   });
   const libredwg = await getLibreDwg();
   const buf = toArrayBuffer(bytes);
+  const headerTag = readDwgHeaderTag(buf);
   onProgress?.({
     stage: 'reading',
     label: `Decoding DWG binary structure (${sizeMb} MB)...`,
-    detail: filename,
+    detail: headerTag ? `${filename} · ${headerTag}` : filename,
     percent: 32,
   });
-  const dwgPtr = libredwg.dwg_read_data(buf, Dwg_File_Type.DWG);
+
+  let dwgPtr = 0;
+  let readErr: unknown = null;
+  try {
+    dwgPtr = libredwg.dwg_read_data(buf, Dwg_File_Type.DWG) || 0;
+  } catch (err) {
+    if (err instanceof Error && /out of memory|wasm memory/i.test(err.message)) {
+      throw new Error(
+        'Browser memory limit reached while decoding this .DWG file. Close unused tabs or convert it to .DXF.'
+      );
+    }
+    readErr = err;
+    dwgPtr = 0;
+  }
+
+  let versionInvalid = false;
 
   if (dwgPtr) {
     try {
-      const version = libredwg.dwg_get_version_type(dwgPtr);
+      let version = headerTag || 'DWG';
+      try {
+        const parsedVer = formatDwgVersion(libredwg.dwg_get_version_type(dwgPtr), headerTag);
+        version = parsedVer.label;
+        versionInvalid = parsedVer.isInvalid;
+      } catch {
+        // Keep headerTag fallback
+      }
       onProgress?.({
         stage: 'converting',
-        label: `Extracting ${String(version)} entities & blocks...`,
+        label: `Extracting ${version} entities & blocks...`,
         detail: `${sizeMb} MB · Model & Paper Space`,
         percent: 58,
       });
       const { database, stats } = libredwg.convertEx(dwgPtr);
+      const rawCount = database?.entities?.length ?? 0;
       onProgress?.({
         stage: 'mapping',
         label: `Building CAD scene geometry...`,
-        detail: `${database.entities?.length ?? 0} raw entity records`,
+        detail: `${rawCount} raw entity records`,
         percent: 82,
-        entityCount: database.entities?.length ?? 0,
+        entityCount: rawCount,
       });
-      const report = mapDwgDatabaseToDocument(database, filename, String(version));
-      if (stats.unknownEntityCount > 0) {
+      const report = mapDwgDatabaseToDocument(database, filename, version);
+      if (stats && stats.unknownEntityCount > 0) {
         report.warnings.push(`${stats.unknownEntityCount} unknown DWG entity object(s) omitted.`);
       }
       onProgress?.({
@@ -2809,15 +2901,23 @@ export async function importFromDwg(
           }
         }
       } catch {
-        // Return original report cleanly
+        // Fall through to check versionInvalid or return original report
       }
-      return report;
+      if (!versionInvalid || report.importedLayers > 0) {
+        return report;
+      }
+    } catch (err) {
+      readErr = err;
     } finally {
-      libredwg.dwg_free(dwgPtr);
+      try {
+        libredwg.dwg_free(dwgPtr);
+      } catch {
+        // Ignore cleanup failure after partial WASM fault
+      }
     }
   }
 
-  // Fallback: attempt direct DWG->DXF translation if dwg_read_data pointer returned null
+  // Fallback: attempt direct DWG->DXF translation if dwg_read_data/convertEx failed or returned null
   try {
     onProgress?.({
       stage: 'fallback',
@@ -2831,17 +2931,19 @@ export async function importFromDwg(
       if (dxfReport.importedEntities > 0) {
         return {
           ...dxfReport,
-          dwgVersion: 'DWG',
+          dwgVersion: headerTag || 'DWG',
           warnings: [...dxfReport.warnings, 'Recovered DWG via DXF fallback.'],
         };
       }
     }
-  } catch {
-    // Fall through to explicit error
+  } catch (fallbackErr) {
+    if (!readErr) readErr = fallbackErr;
   }
 
+  const verNote = headerTag ? ` (detected header ${headerTag})` : '';
+  const detail = readErr instanceof Error && readErr.message ? `: ${readErr.message}` : '';
   throw new Error(
-    'Unable to parse binary .DWG file (corrupted or unsupported DWG revision).'
+    `Unable to parse binary .DWG file${verNote}. The file may be corrupted or use an unsupported DWG revision${detail}`
   );
 }
 
@@ -2867,7 +2969,7 @@ export async function importDxfViaLibreDwg(
     throw new Error('LibreDWG could not parse this DXF file.');
   }
   try {
-    const version = libredwg.dwg_get_version_type(dwgPtr);
+    const version = formatDwgVersion(libredwg.dwg_get_version_type(dwgPtr), null).label;
     onProgress?.({
       stage: 'converting',
       label: `Converting DXF entities & blocks...`,
@@ -2880,7 +2982,7 @@ export async function importDxfViaLibreDwg(
       percent: 90,
       entityCount: database.entities?.length ?? 0,
     });
-    return mapDwgDatabaseToDocument(database, filename, String(version));
+    return mapDwgDatabaseToDocument(database, filename, version);
   } finally {
     libredwg.dwg_free(dwgPtr);
   }
@@ -2890,12 +2992,23 @@ interface PendingWorkerJob {
   resolve: (report: DxfConversionReport & { dwgVersion?: string }) => void;
   reject: (err: Error) => void;
   onProgress?: (progress: DwgImportProgress) => void;
+  idleTimer?: ReturnType<typeof globalThis.setTimeout>;
 }
+
+const WORKER_BOOT_TIMEOUT_MS = 12_000;
+const WORKER_JOB_IDLE_TIMEOUT_MS = 60_000;
 
 let cachedWorker: Worker | null = null;
 let cachedWorkerReadyPromise: Promise<Worker> | null = null;
 let workerJobSeq = 1;
 const pendingWorkerJobs = new Map<number, PendingWorkerJob>();
+
+function clearJobTimer(job: PendingWorkerJob): void {
+  if (job.idleTimer !== undefined) {
+    globalThis.clearTimeout(job.idleTimer);
+    job.idleTimer = undefined;
+  }
+}
 
 function resetDwgWorker(reason?: string): void {
   if (cachedWorker) {
@@ -2908,6 +3021,7 @@ function resetDwgWorker(reason?: string): void {
   }
   cachedWorkerReadyPromise = null;
   for (const job of pendingWorkerJobs.values()) {
+    clearJobTimer(job);
     job.reject(new Error(reason || 'DWG background worker terminated unexpectedly.'));
   }
   pendingWorkerJobs.clear();
@@ -2935,7 +3049,7 @@ function acquireDwgWorker(): Promise<Worker> {
           cachedWorkerReadyPromise = null;
           reject(new Error('DWG worker initialization timed out.'));
         }
-      }, 4500);
+      }, WORKER_BOOT_TIMEOUT_MS);
 
       worker.onmessage = (ev: MessageEvent<any>) => {
         const msg = ev.data;
@@ -2952,11 +3066,17 @@ function acquireDwgWorker(): Promise<Worker> {
         const job = pendingWorkerJobs.get(msg.id);
         if (!job) return;
         if (msg.type === 'progress') {
+          clearJobTimer(job);
+          job.idleTimer = globalThis.setTimeout(() => {
+            resetDwgWorker('DWG background worker timed out while parsing.');
+          }, WORKER_JOB_IDLE_TIMEOUT_MS);
           job.onProgress?.(msg.progress);
         } else if (msg.type === 'result') {
+          clearJobTimer(job);
           pendingWorkerJobs.delete(msg.id);
           job.resolve(msg.report);
         } else if (msg.type === 'error') {
+          clearJobTimer(job);
           pendingWorkerJobs.delete(msg.id);
           job.reject(new Error(msg.message || 'Failed to parse DWG file.'));
         }
@@ -2966,6 +3086,11 @@ function acquireDwgWorker(): Promise<Worker> {
         if (!readySettled) {
           readySettled = true;
           globalThis.clearTimeout(bootTimer);
+          try {
+            worker.terminate();
+          } catch {
+            // ignore
+          }
           cachedWorker = null;
           cachedWorkerReadyPromise = null;
           reject(new Error(ev.message || 'Failed to start DWG worker.'));
@@ -2982,6 +3107,27 @@ function acquireDwgWorker(): Promise<Worker> {
   return cachedWorkerReadyPromise;
 }
 
+function shouldFallbackToMainThread(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/file.*is empty \(0 bytes\)/i.test(msg)) return false;
+  if (/unable to parse binary \.dwg file/i.test(msg)) return false;
+  if (/libredwg could not parse this dxf file/i.test(msg)) return false;
+  return /worker|wasm|magic|expected|mime|text\/html|404|fetch|instantiate|network|crashed|terminated|timed out|failed to send|failed to locate/i.test(
+    msg
+  );
+}
+
+function runOnMainThread(
+  mode: 'dwg' | 'binary-dxf',
+  buf: ArrayBuffer,
+  filename: string,
+  onProgress?: (progress: DwgImportProgress) => void
+): Promise<DxfConversionReport & { dwgVersion?: string }> {
+  return mode === 'binary-dxf'
+    ? importDxfViaLibreDwg(buf, filename, onProgress)
+    : importFromDwg(buf, filename, onProgress);
+}
+
 async function runInDwgWorker(
   mode: 'dwg' | 'binary-dxf',
   bytes: ArrayBuffer | Uint8Array,
@@ -2994,28 +3140,67 @@ async function runInDwgWorker(
     worker = await acquireDwgWorker();
   } catch {
     // Seamless main-thread fallback if Workers cannot initialize (e.g. Node tests or restricted CSP)
-    return mode === 'binary-dxf'
-      ? importDxfViaLibreDwg(buf, filename, onProgress)
-      : importFromDwg(buf, filename, onProgress);
+    return runOnMainThread(mode, buf, filename, onProgress);
   }
 
-  // Transfer zero-copy when buffer is dedicated; slice if shared view
-  const transferBuf =
-    bytes instanceof Uint8Array &&
-    (bytes.byteOffset !== 0 || bytes.byteLength !== bytes.buffer.byteLength)
-      ? buf
-      : buf;
+  // Always copy before transferring so the caller's ArrayBuffer is never detached/neutered
+  // and remains intact for seamless main-thread fallback if the worker fails.
+  const transferBuf = buf.slice(0);
 
-  return new Promise((resolve, reject) => {
-    const id = workerJobSeq++;
-    pendingWorkerJobs.set(id, { resolve, reject, onProgress });
-    try {
-      worker.postMessage({ id, mode, buffer: transferBuf, filename }, [transferBuf]);
-    } catch (err) {
-      pendingWorkerJobs.delete(id);
-      reject(err instanceof Error ? err : new Error('Failed to send DWG bytes to worker.'));
+  const isLargeDwg = buf.byteLength >= 10 * 1024 * 1024;
+  try {
+    return await new Promise<DxfConversionReport & { dwgVersion?: string }>((resolve, reject) => {
+      const id = workerJobSeq++;
+      const job: PendingWorkerJob = { resolve, reject, onProgress };
+      job.idleTimer = globalThis.setTimeout(() => {
+        if (pendingWorkerJobs.has(id)) {
+          resetDwgWorker('DWG background worker timed out while parsing.');
+        }
+      }, WORKER_JOB_IDLE_TIMEOUT_MS);
+      pendingWorkerJobs.set(id, job);
+      try {
+        worker.postMessage({ id, mode, buffer: transferBuf, filename }, [transferBuf]);
+      } catch (err) {
+        clearJobTimer(job);
+        pendingWorkerJobs.delete(id);
+        reject(err instanceof Error ? err : new Error('Failed to send DWG bytes to worker.'));
+      }
+    });
+  } catch (err) {
+    if (shouldFallbackToMainThread(err)) {
+      return runOnMainThread(mode, buf, filename, onProgress);
     }
-  });
+    throw err;
+  } finally {
+    // Reclaim WebAssembly linear memory immediately after large DWG decodes
+    if (isLargeDwg && pendingWorkerJobs.size === 0) {
+      releaseDwgWorkerMemory();
+    }
+  }
+}
+
+/**
+ * Terminates the cached LibreDWG Web Worker so WebAssembly linear memory
+ * (often 250 MB–1 GB+ after decoding a 30 MB DWG) is returned to the OS.
+ */
+export function releaseDwgWorkerMemory(): void {
+  if (pendingWorkerJobs.size > 0) return;
+  if (cachedWorker) {
+    try {
+      cachedWorker.terminate();
+    } catch {
+      // ignore
+    }
+    cachedWorker = null;
+  }
+  cachedWorkerReadyPromise = null;
+}
+
+/**
+ * Cancels all in-flight DWG worker jobs and terminates the worker immediately.
+ */
+export function cancelActiveDwgImports(): void {
+  resetDwgWorker('DWG import canceled by user.');
 }
 
 export async function importFromDwgAsync(

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   add,
   arcAnglesFrom3Points,
@@ -73,6 +73,7 @@ import {
   removeBranchFromLeader,
 } from './engine/math';
 import {
+  SELECTION_TYPE_FILTER_OPTIONS,
   applyPickToSelection,
   computeEffectivePickTolerancePx,
   expandSelectionIdsWithGroups,
@@ -360,7 +361,21 @@ import {
   buildSampleCivil3dWorldDocument,
   resolveCivil3DSettings,
 } from './engine/civil3dWorld';
-import { Viewport3D } from './components/Viewport3D';
+import {
+  checkDwgServerExportStatus,
+  exportDxfViaServerToDwg,
+} from './engine/dwgServerExport';
+import {
+  exportDxfAsync,
+  exportPdfAsync,
+  exportSvgAsync,
+} from './engine/exportClient';
+import { parseDxfAsync } from './engine/dxfClient';
+import { assessBigFileGuardrails } from './engine/bigDwgScene';
+import { useSelectionFilters } from './hooks/useSelectionFilters';
+const Viewport3D = lazy(() =>
+  import('./components/Viewport3D').then((m) => ({ default: m.Viewport3D }))
+);
 import { ArrowStylePicker } from './components/ArrowStylePicker';
 import { TopChrome, type WorkspacePlatformMode, type WorkspacePreset } from './components/TopChrome';
 import type { CommandLaunchOptions, LayoutRibbonAction, RibbonTabId } from './components/CadRibbon';
@@ -439,10 +454,18 @@ import { MobileBottomDock, type MobileSheetMode } from './components/MobileDrawe
 import { UiLayoutManagerPanel } from './components/UiLayoutManagerPanel';
 import { ExpressModalRouter, type ExpressModalId } from './components/ExpressModals';
 import { Civil3DRightEdgeStrip, Civil3DToolspace } from './components/Civil3DToolspace';
-import { Civil3DStudioModal, type Civil3DStudioTab } from './components/Civil3DStudioModal';
-import { PlanProfileSplitView } from './components/PlanProfileSplitView';
-import { RailToolsModal, type RailToolModalId } from './components/RailToolsModal';
-import type { StudioWorkspaceId } from './components/studio/StudioHeader';
+import type { Civil3DStudioTab } from './components/Civil3DStudioModal';
+const Civil3DStudioModal = lazy(() =>
+  import('./components/Civil3DStudioModal').then((m) => ({ default: m.Civil3DStudioModal }))
+);
+import type { RailToolModalId } from './components/RailToolsModal';
+const PlanProfileSplitView = lazy(() =>
+  import('./components/PlanProfileSplitView').then((m) => ({ default: m.PlanProfileSplitView }))
+);
+const RailToolsModal = lazy(() =>
+  import('./components/RailToolsModal').then((m) => ({ default: m.RailToolsModal }))
+);
+import type { StudioWorkspaceId } from './components/studio/studioTypes';
 import { StudioTitleBar } from './components/studio/StudioTitleBar';
 import { StudioMenuBar } from './components/studio/StudioMenuBar';
 import { StudioStatusBar } from './components/studio/StudioStatusBar';
@@ -539,6 +562,17 @@ import { StudioShortcutsModal } from './components/studio/StudioShortcutsModal';
 import { StudioUnsavedDialog } from './components/studio/StudioUnsavedDialog';
 import { StudioRecoveryModal } from './components/studio/StudioRecoveryModal';
 import { OpenSourceAcknowledgementsModal } from './components/studio/OpenSourceAcknowledgementsModal';
+import { StudioCollabPanel } from './components/studio/StudioCollabPanel';
+import { StudioCollabCanvasOverlay } from './components/studio/StudioCollabCanvasOverlay';
+import type {
+  CollaboratorPresence,
+  DrawingLockInfo,
+  ReviewComment,
+} from './engine/collabService';
+import {
+  buildUnifiedHistoryTimeline,
+  jumpSnapshotHistory,
+} from './engine/historyTimeline';
 import {
   RIGHT_STRIP_PANEL_ORDER,
   activateSingleRightPanel,
@@ -944,7 +978,8 @@ function computePreviewData(
   spaceEntities: CadEntity[],
   shiftKey = false,
   leaderDraft?: LeaderDraftOptions,
-  clipboardPreview?: { entities: CadEntity[]; basePoint: Point2D | null }
+  clipboardPreview?: { entities: CadEntity[]; basePoint: Point2D | null },
+  selectionTypeFilter: SelectionTypeFilter = 'all'
 ): { previewEntities: CadEntity[]; previewHighlightIds: Set<string> } {
   const empty = { previewEntities: [] as CadEntity[], previewHighlightIds: new Set<string>() };
   if (!activeCommand) return empty;
@@ -971,7 +1006,8 @@ function computePreviewData(
   if ((c.id === 'FENCE' || (isSelectionPhase(c) && c.subSelectMode === 'fence')) && c.points.length >= 1) {
     const fencePts = [...c.points, targetPt];
     if (fencePts.length >= 2 && isSelectionPreviewAllowed(doc, c)) {
-      for (const ent of visibleEntities) {
+      const selectableFenceEnts = filterSelectableEntities(visibleEntities, selectionTypeFilter);
+      for (const ent of selectableFenceEnts) {
         if (entityIntersectsFence(ent, fencePts, doc.blocks)) {
           highlights.add(ent.id);
         }
@@ -1000,7 +1036,8 @@ function computePreviewData(
     const polyPts = [...c.points, targetPt];
     const isCrossPoly = c.id === 'CPOLYGON' || c.subSelectMode === 'cpolygon';
     if (polyPts.length >= 3 && isSelectionPreviewAllowed(doc, c)) {
-      const matched = selectEntitiesInPolygon(visibleEntities, polyPts, isCrossPoly, doc.blocks);
+      const selectablePolyEnts = filterSelectableEntities(visibleEntities, selectionTypeFilter);
+      const matched = selectEntitiesInPolygon(selectablePolyEnts, polyPts, isCrossPoly, doc.blocks);
       for (const ent of matched) {
         highlights.add(ent.id);
       }
@@ -2099,8 +2136,14 @@ function CadMasterApp() {
 
   const [camera, setCamera] = useState<ViewportCamera>(initialActiveTab.camera);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [selectionTypeFilter, setSelectionTypeFilter] = useState<SelectionTypeFilter>('all');
-  const selectionTypeFilterRef = useRef<SelectionTypeFilter>('all');
+  const {
+    selectionTypeFilter,
+    selectionTypeFilterRef,
+    setSelectionTypeFilter,
+    cycleSelectionFilter,
+    computeSelectAllIds,
+    computeInvertIds,
+  } = useSelectionFilters();
   const [isolatedHiddenIds, setIsolatedHiddenIds] = useState<Set<string>>(() => new Set());
   const [activeViewportId, setActiveViewportId] = useState<string | null>(null);
   const [selectedViewportId, setSelectedViewportId] = useState<string | null>(null);
@@ -2197,6 +2240,21 @@ function CadMasterApp() {
   const modelWorkspaceBgRef = useRef<string | null>(modelWorkspaceBg);
   modelWorkspaceBgRef.current = modelWorkspaceBg;
   const [studioPaletteOpen, setStudioPaletteOpen] = useState(false);
+  const [studioCollabOpen, setStudioCollabOpen] = useState(false);
+  const [collabPresence, setCollabPresence] = useState<CollaboratorPresence[]>([]);
+  const [collabCurrentUid, setCollabCurrentUid] = useState<string | null>(null);
+  const [collabComments, setCollabComments] = useState<ReviewComment[]>([]);
+  const [collabLock, setCollabLock] = useState<DrawingLockInfo | null>(null);
+  const [dwgServerAvailable, setDwgServerAvailable] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    void checkDwgServerExportStatus().then((status) => {
+      if (active) setDwgServerAvailable(status.available);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [studioDimensionsOpen, setStudioDimensionsOpen] = useState(false);
   const [openFileDialogOpen, setOpenFileDialogOpen] = useState(false);
   const [saveFileDialogMode, setSaveFileDialogMode] = useState<'save' | 'save_as' | null>(null);
@@ -4670,6 +4728,40 @@ function CadMasterApp() {
     appendLog('Redo completed.', 'command');
   }, [appendLog, getActiveDeltaUndo]);
 
+  const handleJumpHistory = useCallback(
+    (direction: 'undo' | 'redo', steps: number) => {
+      if (steps <= 0) return;
+      const curr = docRef.current;
+      if (curr.entities.length >= 2000) {
+        const jumped = getActiveDeltaUndo().jump(curr, direction, steps);
+        if (jumped) {
+          docRef.current = jumped.doc;
+          setDoc(jumped.doc);
+          setSelectedIds(new Set());
+          appendLog(
+            `Jumped ${direction === 'undo' ? 'back' : 'forward'} ${jumped.jumpedSteps} step(s) in delta history.`,
+            'command'
+          );
+          return;
+        }
+      }
+      const res = jumpSnapshotHistory(curr, undoStackRef.current, redoStackRef.current, direction, steps);
+      if (!res) return;
+      undoStackRef.current = res.nextUndo;
+      redoStackRef.current = res.nextRedo;
+      docRef.current = res.targetDoc;
+      setUndoStack(res.nextUndo);
+      setRedoStack(res.nextRedo);
+      setDoc(res.targetDoc);
+      setSelectedIds(new Set());
+      appendLog(
+        `Jumped ${direction === 'undo' ? 'back' : 'forward'} ${res.jumpedSteps} step(s) in history.`,
+        'command'
+      );
+    },
+    [appendLog, getActiveDeltaUndo]
+  );
+
   const zoomExtents = useCallback(
     (targetDoc?: DrawingDocument, immediate = false) => {
       const container = containerRef.current;
@@ -4822,7 +4914,8 @@ function CadMasterApp() {
       spaceEnts,
       shiftKeyPressedRef.current,
       leaderDraftOptsRef.current,
-      { entities: clipboardRef.current, basePoint: clipboardBasePointRef.current }
+      { entities: clipboardRef.current, basePoint: clipboardBasePointRef.current },
+      selectionTypeFilterRef.current
     );
     const spec = getCommandCursorSpec(cmd?.id ?? null, cmd?.step ?? 0, cmd?.points.length ?? 0, Boolean(cmd?.dimSelectObj));
     const hasLinearOrAlignedDim = Boolean(lastLinearDimRef.current) || spaceHasLinearDim;
@@ -6046,8 +6139,8 @@ function CadMasterApp() {
           colorMode: options?.colorMode || 'color',
           useLineweights: true,
         };
-        const res = await saveLocalFileWithPicker(suggestedName, 'pdf', () => {
-          const pdfBytes = generateVectorPdf(currentDoc, setup);
+        const res = await saveLocalFileWithPicker(suggestedName, 'pdf', async () => {
+          const { bytes: pdfBytes } = await exportPdfAsync(currentDoc, setup);
           return { bytes: pdfBytes, mimeType: 'application/pdf' };
         });
         if (res.status === 'canceled') return false;
@@ -6066,11 +6159,11 @@ function CadMasterApp() {
 
       if (diskExt === 'svg') {
         const nextFilename = normalizeSaveFilename(cleanBase, 'svg');
-        const res = await saveLocalFileWithPicker(nextFilename, 'svg', () => {
-          const { svgText } = exportToSvg(currentDoc, {
+        const res = await saveLocalFileWithPicker(nextFilename, 'svg', async () => {
+          const { result } = await exportSvgAsync(currentDoc, {
             background: options?.background || 'dark',
           });
-          return { text: svgText, mimeType: 'image/svg+xml' };
+          return { text: result.svgText, mimeType: 'image/svg+xml' };
         });
         if (res.status === 'canceled') return false;
         if (res.status === 'error') {
@@ -6198,21 +6291,23 @@ function CadMasterApp() {
         if (req.ext === 'pdf') {
           const activeLay =
             nextDoc.layouts.find((l) => l.id === nextDoc.activeLayoutId) || nextDoc.layouts[0];
+          const { bytes: pdfBytes } = await exportPdfAsync(nextDoc, {
+            paperSize: (!activeLay?.isModel && activeLay?.paperSize) || 'A3',
+            orientation: (!activeLay?.isModel && activeLay?.orientation) || 'landscape',
+            plotArea: 'extents',
+            scaleMode: 'fit',
+            customScale: 1,
+            colorMode: 'color',
+            useLineweights: true,
+          });
           payload = {
-            bytes: generateVectorPdf(nextDoc, {
-              paperSize: (!activeLay?.isModel && activeLay?.paperSize) || 'A3',
-              orientation: (!activeLay?.isModel && activeLay?.orientation) || 'landscape',
-              plotArea: 'extents',
-              scaleMode: 'fit',
-              customScale: 1,
-              colorMode: 'color',
-              useLineweights: true,
-            }),
+            bytes: pdfBytes,
             mimeType: 'application/pdf',
           };
         } else if (req.ext === 'svg') {
+          const { result: svgRes } = await exportSvgAsync(nextDoc, { background: 'dark' });
           payload = {
-            text: exportToSvg(nextDoc, { background: 'dark' }).svgText,
+            text: svgRes.svgText,
             mimeType: 'image/svg+xml',
           };
         } else if (req.ext === 'png') {
@@ -13471,6 +13566,35 @@ function CadMasterApp() {
             setPlanProfileSplitOpen((v) => !v);
             return;
           }
+          if (cmd === 'CYCLE_SEL_FILTER') {
+            e.preventDefault();
+            const curIdx = SELECTION_TYPE_FILTER_OPTIONS.findIndex((o) => o.id === selectionTypeFilterRef.current);
+            const nextOpt = SELECTION_TYPE_FILTER_OPTIONS[(curIdx + 1) % SELECTION_TYPE_FILTER_OPTIONS.length];
+            selectionTypeFilterRef.current = nextOpt.id;
+            setSelectionTypeFilter(nextOpt.id);
+            appendLog(`Selection filter: ${nextOpt.label}.`, 'info');
+            scheduleCanvasRender();
+            return;
+          }
+          if (cmd === 'INVERT_SELECTION') {
+            e.preventDefault();
+            const selectable = filterSelectableEntities(visibleEntitiesRef.current, selectionTypeFilterRef.current);
+            const cur = selectedIdsRef.current;
+            const next = new Set<string>();
+            for (const ent of selectable) {
+              if (!cur.has(ent.id)) next.add(ent.id);
+            }
+            selectedIdsRef.current = next;
+            setSelectedIds(next);
+            appendLog(`Inverted selection: ${next.size} object(s) selected.`, 'info');
+            scheduleCanvasRender();
+            return;
+          }
+          if (cmd === 'DRAWING_DIFF') {
+            e.preventDefault();
+            setStudioPlatformHubTab('diff');
+            return;
+          }
           if (cmd === 'TOGGLE_AUTOHIDE') {
             e.preventDefault();
             if (autoHideTimerRef.current !== null) {
@@ -15157,7 +15281,7 @@ function CadMasterApp() {
           }
           if (lower.endsWith('.dwg') && /^0\s*\r?\n\s*SECTION\b/i.test(textProbe)) {
             const text = await file.text();
-            const dxfRep = importFromDxf(text, file.name);
+            const dxfRep = (await parseDxfAsync(text, file.name)).report;
             if (dxfRep.document) {
               const preserved: DrawingDocument = {
                 ...dxfRep.document,
@@ -15180,14 +15304,31 @@ function CadMasterApp() {
               'info'
             );
             if (report.importedEntities === 0) {
+              const zeroMsg = `"${file.name}" contains 0 renderable 2D entities in Model/Paper Space.`;
               appendLog(
-                `Warning: "${file.name}" contains 0 renderable 2D entities in Model/Paper Space (may contain unsupported 3D solids or external XREFs).`,
+                `Warning: ${zeroMsg} (may contain unsupported 3D solids or external XREFs).`,
                 'error'
+              );
+              showSaveToast(zeroMsg, 'error');
+            }
+            const guard = assessBigFileGuardrails(buf.byteLength, report.importedEntities);
+            if (guard.isLargeFile) {
+              appendLog(
+                `Large DWG guardrails active: ${guard.reasons.join(' ')} WASM worker memory reclaimed; Fast Viewer mode recommended.`,
+                'info'
+              );
+              showSaveToast(
+                `Large DWG (${(buf.byteLength / (1024 * 1024)).toFixed(1)} MB) loaded — WASM heap reclaimed.`,
+                'success'
               );
             }
             if (report.warnings.length > 0) {
               appendLog(report.warnings.join(' '), 'error');
             }
+          } else {
+            const noDocMsg = `Failed to open "${file.name}": no drawing data was returned.`;
+            appendLog(noDocMsg, 'error');
+            showSaveToast(noDocMsg, 'error');
           }
           return;
         }
@@ -15205,7 +15346,8 @@ function CadMasterApp() {
               appendLog(`Opened "${file.name}" (${loaded.entities.length} entities).`, 'info');
               return;
             }
-            report = importFromDxf(text, file.name);
+            const parsedDxf = await parseDxfAsync(text, file.name);
+            report = parsedDxf.report;
             if (report.importedEntities === 0 && text.trim().length > 0 && lower.endsWith('.dxf')) {
               try {
                 const fallback = await importDxfViaLibreDwgAsync(text, file.name, handleDwgProgress);
@@ -15299,14 +15441,16 @@ function CadMasterApp() {
         applyImportedDocument(loaded, initialTarget);
         appendLog(`Opened "${file.name}" (${loaded.entities.length} entities).`, 'info');
       } catch (err) {
-        appendLog(`Failed to open "${file.name}": ${(err as Error).message}`, 'error');
+        const msg = err instanceof Error ? err.message : String(err);
+        appendLog(`Failed to open "${file.name}": ${msg}`, 'error');
+        showSaveToast(`Failed to open "${file.name}": ${msg}`, 'error');
       } finally {
         setImportingLabel(null);
         setImportingDetail(null);
         setImportingPercent(null);
       }
     },
-    [appendLog, applyImportedDocument]
+    [appendLog, applyImportedDocument, showSaveToast]
   );
   importFileObjectRef.current = importFileObject;
 
@@ -15338,7 +15482,7 @@ function CadMasterApp() {
           if (lower.endsWith('.dwg') && textProbe.startsWith('{')) {
             importedDoc = parseNativeDocument(await file.text());
           } else if (lower.endsWith('.dwg') && /^0\s*\r?\n\s*SECTION\b/i.test(textProbe)) {
-            importedDoc = importFromDxf(await file.text(), file.name).document || null;
+            importedDoc = (await parseDxfAsync(await file.text(), file.name)).report.document || null;
           } else {
             importedDoc = (await importFromDwgAsync(buf, file.name, handleDwgProgress)).document || null;
           }
@@ -15349,7 +15493,7 @@ function CadMasterApp() {
             const text = await file.text();
             importedDoc = text.trimStart().startsWith('{')
               ? parseNativeDocument(text)
-              : importFromDxf(text, file.name).document || null;
+              : (await parseDxfAsync(text, file.name)).report.document || null;
           }
         } else if (lower.endsWith('.svg')) {
           importedDoc = importFromSvg(await file.text(), file.name).document || null;
@@ -15528,7 +15672,7 @@ function CadMasterApp() {
             refKind = 'dwg';
             importedDoc = (await importFromDwgAsync(buf, file.name)).document || null;
           } else if (lower.endsWith('.dxf') || lower.endsWith('.dwt') || lower.endsWith('.dws')) {
-            importedDoc = importFromDxf(await file.text(), file.name).document || null;
+            importedDoc = (await parseDxfAsync(await file.text(), file.name)).report.document || null;
           } else if (lower.endsWith('.svg')) {
             importedDoc = importFromSvg(await file.text(), file.name).document || null;
           } else if (lower.endsWith('.pdf') || kind === 'pdfattach') {
@@ -15544,7 +15688,9 @@ function CadMasterApp() {
           } else if (kind === 'dwfattach' || lower.endsWith('.dwf') || lower.endsWith('.dwfx')) {
             refKind = 'dwf';
             const text = new TextDecoder('utf-8').decode(buf);
-            importedDoc = /^0\s*\r?\n\s*SECTION\b/i.test(text) ? importFromDxf(text, file.name).document || null : null;
+            importedDoc = /^0\s*\r?\n\s*SECTION\b/i.test(text)
+              ? (await parseDxfAsync(text, file.name)).report.document || null
+              : null;
             if (!importedDoc || importedDoc.entities.length === 0) {
               importedDoc = {
                 ...curDoc,
@@ -15555,7 +15701,9 @@ function CadMasterApp() {
           } else if (kind === 'dgnattach' || lower.endsWith('.dgn')) {
             refKind = 'dgn';
             const text = new TextDecoder('utf-8').decode(buf);
-            importedDoc = /^0\s*\r?\n\s*SECTION\b/i.test(text) ? importFromDxf(text, file.name).document || null : null;
+            importedDoc = /^0\s*\r?\n\s*SECTION\b/i.test(text)
+              ? (await parseDxfAsync(text, file.name)).report.document || null
+              : null;
             if (!importedDoc || importedDoc.entities.length === 0) {
               importedDoc = {
                 ...curDoc,
@@ -15652,7 +15800,7 @@ function CadMasterApp() {
           if (lower.endsWith('.dwg')) {
             entities = (await importFromDwgAsync(buf, file.name)).document?.entities || [];
           } else if (lower.endsWith('.dxf')) {
-            entities = importFromDxf(new TextDecoder('utf-8').decode(buf), file.name).document?.entities || [];
+            entities = (await parseDxfAsync(new TextDecoder('utf-8').decode(buf), file.name)).report.document?.entities || [];
           } else {
             entities = parseDxbToEntities(buf, curDoc.activeLayerId).entities;
           }
@@ -15766,12 +15914,39 @@ function CadMasterApp() {
       window.setTimeout(() => URL.revokeObjectURL(url), 1500);
       appendLog(`Converted "${file.name}" → "${a.download}" cleanly.`, 'info');
     } catch (err) {
-      appendLog(`DWG conversion failed: ${(err as Error).message}`, 'error');
+      const msg = err instanceof Error ? err.message : String(err);
+      appendLog(`DWG conversion failed: ${msg}`, 'error');
+      showSaveToast(`DWG conversion failed: ${msg}`, 'error');
     }
     e.target.value = '';
   };
 
   const handleExportDxf = () => startCommand('DXFOUT');
+  const handleExportNativeDwg = useCallback(async () => {
+    try {
+      const { report: dxfRes } = await exportDxfAsync(doc);
+      if (!dxfRes.dxfText) {
+        appendLog('Could not serialize drawing to DXF for DWG conversion.', 'error');
+        return;
+      }
+      const res = await exportDxfViaServerToDwg(dxfRes.dxfText, doc.metadata.filename || 'drawing');
+      if (res.ok && res.blob && res.filename) {
+        const url = URL.createObjectURL(res.blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = res.filename;
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showSaveToast(`Exported binary DWG "${res.filename}" (${res.engine || 'server'}).`, 'success');
+        appendLog(`Exported native binary DWG "${res.filename}".`, 'info');
+      } else {
+        showSaveToast(res.error || 'Native DWG export unavailable; use Export DXF.', 'error');
+        appendLog(res.error || 'Server binary DWG export unavailable (HTTP 501). Use Export DXF.', 'info');
+      }
+    } catch (err) {
+      appendLog(`Native DWG export failed: ${(err as Error).message}`, 'error');
+    }
+  }, [doc, appendLog, showSaveToast]);
   const handleExportSvg = () => startCommand('SVGOUT');
   const handleExportPng = () => startCommand('PNGOUT');
 
@@ -17490,6 +17665,8 @@ function CadMasterApp() {
             onSaveCmdFile={() => void saveDocumentAs('cmd', doc.metadata.filename)}
             onSaveAsFile={() => setSaveFileDialogMode('save_as')}
             onExportDxf={handleExportDxf}
+            onExportNativeDwg={() => void handleExportNativeDwg()}
+            dwgServerAvailable={dwgServerAvailable}
             onExportSvg={handleExportSvg}
             onExportPdf={() => setActiveModal('print')}
             onOpenPlot={() => setActiveModal('print')}
@@ -18848,6 +19025,28 @@ function CadMasterApp() {
               className={`pointer-events-none absolute inset-0 w-full h-full z-[5] ${
                 layoutSlideTransition ? 'block' : 'hidden'
               }`}
+            />
+            <StudioCollabCanvasOverlay
+              presence={collabPresence}
+              currentUserId={collabCurrentUid}
+              camera={camera}
+              comments={collabComments}
+              lock={collabLock}
+              onSelectComment={(c) => {
+                setStudioCollabOpen(true);
+                const container = containerRef.current;
+                if (!container) return;
+                const rect = container.getBoundingClientRect();
+                const zoom = Math.max(0.05, cameraRef.current.zoom);
+                animateCameraTo(
+                  {
+                    zoom,
+                    panX: rect.width / 2 - c.worldX * zoom,
+                    panY: rect.height / 2 + c.worldY * zoom,
+                  },
+                  { durationMs: 220 }
+                );
+              }}
             />
             <canvas
               ref={canvasRef}
@@ -20960,6 +21159,13 @@ function CadMasterApp() {
                   moduleMode === 'split' ? 'border-t sm:border-t-0 sm:border-l border-[#1b3456]' : ''
                 }`}
               >
+                <Suspense
+                  fallback={
+                    <div className="w-full h-full flex items-center justify-center text-xs text-slate-400 bg-[#081323]">
+                      Loading 3D viewport...
+                    </div>
+                  }
+                >
                 <Viewport3D
                   doc={doc}
                   selectedSolidIds={selectedSolidIds}
@@ -21097,6 +21303,7 @@ function CadMasterApp() {
                     )
                   }
                 />
+                </Suspense>
               </div>
             )}
           </div>
@@ -21544,6 +21751,15 @@ function CadMasterApp() {
             onApplyPreset={handleApplyStudioPreset}
             onResetLayout={handleResetStudioDockLayout}
             onOpenLayouts={() => setStudioLayoutsOpen(true)}
+            undoHistoryCounts={undoStack.map((d) => d.entities.length)}
+            redoHistoryCounts={redoStack.map((d) => d.entities.length)}
+            historyTimeline={buildUnifiedHistoryTimeline(
+              doc.entities.length,
+              undoStack,
+              redoStack,
+              doc.entities.length >= 2000 ? deltaUndoByTabRef.current.get(activeTabId) : null
+            )}
+            onJumpHistory={handleJumpHistory}
           />
 
           <StudioPaletteModal
@@ -21556,6 +21772,7 @@ function CadMasterApp() {
             onOpenPlanProfileSplit={() => setPlanProfileSplitOpen(true)}
             onOpenRailTool={(tab) => setStudioRailToolModal(tab)}
             onOpenPlatformHub={(t) => setStudioPlatformHubTab(t)}
+            onOpenCollab={() => setStudioCollabOpen(true)}
             onFileAction={(action) => {
               if (action === 'new') createNewDwgTab();
               else if (action === 'open') startCommand('OPEN');
@@ -21563,6 +21780,7 @@ function CadMasterApp() {
               else if (action === 'save_cmd') void saveDocumentAs('cmd', doc.metadata.filename);
               else if (action === 'save_as') setSaveFileDialogMode('save_as');
               else if (action === 'export_dxf') handleExportDxf();
+              else if (action === 'export_dwg_server') void handleExportNativeDwg();
               else if (action === 'export_svg') handleExportSvg();
               else if (action === 'export_pdf' || action === 'plot') setActiveModal('print');
             }}
@@ -21571,6 +21789,50 @@ function CadMasterApp() {
             onApplyLayoutPreset={handleApplyStudioPreset}
             onResetDockLayout={handleResetStudioDockLayout}
             onOpenPhase1Viewer={() => setViewerOnlyMode(true)}
+            onSelectAllVisible={() => {
+              const next = computeSelectAllIds(visibleEntities);
+              selectedIdsRef.current = next;
+              setSelectedIds(next);
+              appendLog(`Selected ${next.size} visible object(s).`, 'info');
+            }}
+            onInvertSelection={() => {
+              const next = computeInvertIds(visibleEntities, selectedIdsRef.current);
+              selectedIdsRef.current = next;
+              setSelectedIds(next);
+              appendLog(`Inverted selection: ${next.size} object(s) selected.`, 'info');
+            }}
+            onCycleSelectionFilter={() => {
+              const nextOpt = cycleSelectionFilter();
+              appendLog(`Selection filter: ${nextOpt.label}.`, 'info');
+            }}
+          />
+
+          <StudioCollabPanel
+            open={studioCollabOpen}
+            onClose={() => setStudioCollabOpen(false)}
+            activeLayerId={doc.activeLayerId}
+            cursorWorld={cursorWorldRef.current}
+            onZoomToPoint={(pt) => {
+              const container = containerRef.current;
+              if (!container) return;
+              const rect = container.getBoundingClientRect();
+              const zoom = Math.max(0.05, cameraRef.current.zoom);
+              const nextCam: ViewportCamera = {
+                zoom,
+                panX: rect.width / 2 - pt.x * zoom,
+                panY: rect.height / 2 + pt.y * zoom,
+              };
+              recordCameraHistory(cameraRef.current);
+              animateCameraTo(nextCam, { durationMs: 240 });
+              setStudioCollabOpen(false);
+            }}
+            onPresenceChange={(items, uid) => {
+              setCollabPresence(items);
+              setCollabCurrentUid(uid ?? null);
+            }}
+            onCommentsChange={setCollabComments}
+            onLockChange={setCollabLock}
+            onStatusToast={(msg) => showSaveToast(msg, 'success')}
           />
 
           <StudioDimensionsModal
@@ -21638,12 +21900,20 @@ function CadMasterApp() {
           />
 
           {studioRailToolModal && (
+            <Suspense
+              fallback={
+                <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[130] px-4 py-2 rounded-lg cm-surface-solid border border-[var(--cm-border)] text-xs text-[var(--cm-text)] shadow-lg">
+                  Loading Rail Tools...
+                </div>
+              }
+            >
             <RailToolsModal
               mode={studioRailToolModal}
               doc={doc}
               onUpdateDocument={updateDocument}
               onClose={() => setStudioRailToolModal(null)}
             />
+            </Suspense>
           )}
         </>
       )}
@@ -21869,6 +22139,40 @@ function CadMasterApp() {
         selectedCount={selectedIds.size}
         isolatedHiddenCount={isolatedHiddenIds.size}
         onToggleMultiSelect={toggleMultiSelectPickAdd}
+        selectionTypeFilter={selectionTypeFilter}
+        onChangeSelectionTypeFilter={(f) => {
+          selectionTypeFilterRef.current = f;
+          setSelectionTypeFilter(f);
+        }}
+        onSelectAllVisible={() => {
+          const selectable = filterSelectableEntities(visibleEntities, selectionTypeFilterRef.current);
+          const next = new Set(selectable.map((e) => e.id));
+          selectedIdsRef.current = next;
+          setSelectedIds(next);
+          appendLog(`Selected ${next.size} visible object(s).`, 'info');
+        }}
+        onInvertSelection={() => {
+          const selectable = filterSelectableEntities(visibleEntities, selectionTypeFilterRef.current);
+          const cur = selectedIdsRef.current;
+          const next = new Set<string>();
+          for (const ent of selectable) {
+            if (!cur.has(ent.id)) next.add(ent.id);
+          }
+          selectedIdsRef.current = next;
+          setSelectedIds(next);
+          appendLog(`Inverted selection: ${next.size} object(s) selected.`, 'info');
+        }}
+        onIsolateSelectedLayers={() => startCommand('LAYISO')}
+        onRestoreIsolatedLayers={() => startCommand('LAYUNISO')}
+        onChangeUnits={(u, scaleGeometry) =>
+          handleApplyUnitSystem({
+            targetUnit: u,
+            scaleGeometry,
+            scaleAnnotationStyles: scaleGeometry,
+            rescaleGridAndSnap: scaleGeometry,
+            settingsPatch: { units: u },
+          })
+        }
         touchCrosshairMode={touchCrosshairMode}
         onToggleTouchCrosshair={() => setTouchCrosshairMode((v) => !v)}
         onOpenGuide={() => setActiveModal('tool_guide')}
@@ -22521,6 +22825,13 @@ function CadMasterApp() {
       )}
 
       {civilStudioTab && (
+        <Suspense
+          fallback={
+            <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[130] px-4 py-2 rounded-lg cm-surface-solid border border-[var(--cm-border)] text-xs text-[var(--cm-text)] shadow-lg">
+              Loading Civil 3D Studio...
+            </div>
+          }
+        >
         <Civil3DStudioModal
           doc={doc}
           initialTab={civilStudioTab}
@@ -22534,15 +22845,24 @@ function CadMasterApp() {
           onOpenSplitViewport={() => setPlanProfileSplitOpen(true)}
           onStatusMessage={(msg) => showSaveToast(msg, 'success')}
         />
+        </Suspense>
       )}
 
       {planProfileSplitOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[130] px-4 py-2 rounded-lg cm-surface-solid border border-[var(--cm-border)] text-xs text-[var(--cm-text)] shadow-lg">
+              Loading Plan &amp; Profile Split View...
+            </div>
+          }
+        >
         <PlanProfileSplitView
           doc={doc}
           onUpdateDocument={updateDocument}
           onClose={() => setPlanProfileSplitOpen(false)}
           onStatusMessage={(msg) => showSaveToast(msg, 'success')}
         />
+        </Suspense>
       )}
 
       {systemModalState && (
