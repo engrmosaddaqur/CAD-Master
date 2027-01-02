@@ -2,14 +2,17 @@
 
 This repository includes automated GitHub Actions pipelines to verify, build, sign, checksum, and publish both **Android (`.apk` / `.aab`)** and **Windows x64 (`.exe`)** installers.
 
-## Workflows
+## Workflow
 
-| File | Purpose | Triggers |
+This repository uses **one single unified workflow**: `.github/workflows/release.yml` (**CAD MASTER — CI, Build & Release**).
+
+| Job | Purpose | Runs On |
 | --- | --- | --- |
-| `.github/workflows/release.yml` | Runs verification, builds **Android APK/AAB** and **Windows EXE** in parallel, generates `SHA256SUMS.txt`, and publishes a GitHub Release. | Push to `main`/`master`, tag `v*.*.*`, or manual **Run workflow** (choose `both`, `android`, or `windows`). |
-| `.github/workflows/android-build.yml` | Builds installable Release APK, Debug APK, and Play Store AAB with Capacitor 7 + Android SDK 35 + Java 21. | Reusable by `release.yml` or manual **Run workflow**. |
-| `.github/workflows/windows-build.yml` | Builds `CAD-Master-Setup.exe` (NSIS installer) and `CAD-Master-Portable.exe` with Electron 35 + electron-builder, registering `.cmd`, `.dwg`, and `.dxf` file associations. | Reusable by `release.yml` or manual **Run workflow**. |
-| `.github/workflows/ci-tests.yml` | Runs `npm run lint`, `npm test`, `npm run build`, and verifies `libredwg-web.wasm` and icon assets. | Reusable by `release.yml`, PRs, or manual **Run workflow**. |
+| `verify` | Runs `npm run lint`, `npx eslint firestore.rules`, `npm test`, `npm run build`, verifies `libredwg-web.wasm` and icons, and uploads `web-dist`. | Push (`main`/`master`/`v*.*.*`), PR, manual |
+| `e2e` | Downloads `web-dist`, ensures Playwright + Chromium are installed, and runs smoke E2E tests against `server.ts`. | Push, PR, manual |
+| `build-android` | Builds installable Release APK, Debug APK, and Play Store AAB with Capacitor 7 + Android SDK 35 + Java 21. | Push, manual (`both` / `android`) |
+| `build-windows` | Builds `CAD-Master-Setup.exe` (NSIS installer) and `CAD-Master-Portable.exe` with Electron 35 + electron-builder. | Push, manual (`both` / `windows`) |
+| `release` | Generates `SHA256SUMS.txt` and publishes a GitHub Release with all built artifacts. | Push, manual (when `publish_release` is true) |
 
 ## Output Files
 
@@ -38,4 +41,4 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-Or open the **Actions** tab → **Cross-Platform Release (Android APK & Windows EXE)** → **Run workflow**, choose `both`, `android`, or `windows`, and optionally specify a version override.
+Or open the **Actions** tab → **CAD MASTER — CI, Build & Release** → **Run workflow**, choose `both`, `android`, `windows`, or `verify_only`, and optionally specify a version override.

@@ -450,15 +450,18 @@ test('Capacitor Android native save & overwrite bridge + clean command aliases &
     else (globalThis as { window?: unknown }).window = origWindow;
   }
 
-  // CI Tests workflow avoids duplicate main pushes while keeping PR & workflow_call
-  const ciWf = fs.readFileSync(path.resolve('.github/workflows/ci-tests.yml'), 'utf8');
-  assert.ok(ciWf.includes('workflow_call'));
-  assert.ok(ciWf.includes('pull_request'));
-  assert.equal(/\n\s*push\s*:/m.test(ciWf), false);
+  // Unified workflow handles PR verification, E2E, Android, and Windows without duplicate workflows
+  const workflowFiles = fs
+    .readdirSync(path.resolve('.github/workflows'))
+    .filter((file) => /\.ya?ml$/i.test(file));
+  assert.deepEqual(workflowFiles, ['release.yml']);
 
   const releaseWf = fs.readFileSync(path.resolve('.github/workflows/release.yml'), 'utf8');
-  const androidWf = fs.readFileSync(path.resolve('.github/workflows/android-build.yml'), 'utf8');
-  assert.ok(releaseWf.includes('android-build.yml'));
-  assert.ok(androidWf.includes('@capacitor/filesystem'));
-  assert.ok(androidWf.includes('@capacitor/share'));
+  assert.ok(releaseWf.includes('pull_request:'));
+  assert.ok(releaseWf.includes('push:'));
+  assert.ok(releaseWf.includes('workflow_dispatch:'));
+  assert.ok(releaseWf.includes('\n  e2e:\n'));
+  assert.ok(releaseWf.includes('\n  build-android:\n'));
+  assert.ok(releaseWf.includes('\n  build-windows:\n'));
+  assert.ok(releaseWf.includes('npx cap sync android'));
 });

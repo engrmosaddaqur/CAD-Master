@@ -38,4 +38,4 @@ This report documents the automated test suite, static type verification, and pr
 
 ## 3. Platform & Packaging Notes
 - **Web / PWA Viewport**: Verified responsive switching across Windows Desktop, Android Tablet, and Android Phone layouts, including touch-crosshair precision mode and bottom command action controls.
-- **Desktop & Mobile Packaging**: Electron (`electron-builder.yml`) and Capacitor (`capacitor.config.ts`) targets are configured via GitHub Actions workflows (`.github/workflows/ci-tests.yml`, `windows-build.yml`, `android-build.yml`, `release.yml`). Native binary `.exe` and `.apk`/`.aab` installers are compiled in CI runners on Windows/Ubuntu runners.
+- **Desktop & Mobile Packaging**: Electron (`electron-builder.yml`) and Capacitor (`capacitor.config.json`) targets are configured via the single unified GitHub Actions workflow (`.github/workflows/release.yml`). Native binary `.exe` and `.apk`/`.aab` installers are compiled in CI runners on Windows/Ubuntu runners.

@@ -267,12 +267,16 @@ test('Packaging & GitHub CI artifacts are properly configured for Electron, Andr
   assert.ok(!ebYml.includes('signAndEditExecutable: false'));
   assert.ok(ebYml.includes('assets/icons/icon.ico'));
 
-  const winWf = fs.readFileSync(path.resolve('.github/workflows/windows-build.yml'), 'utf8');
-  assert.ok(winWf.includes('CSC_IDENTITY_AUTO_DISCOVERY: "false"'));
-  assert.ok(winWf.includes('electron@35.7.5'));
-  assert.ok(winWf.includes('CAD-Master-Setup.exe'));
-  assert.ok(winWf.includes('CAD-Master-Portable.exe'));
-  assert.ok(winWf.includes('dist/wasm/libredwg-web.wasm'));
+  const releaseWf = fs.readFileSync(path.resolve('.github/workflows/release.yml'), 'utf8');
+  const pkgJson = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8')) as {
+    devDependencies?: Record<string, string>;
+  };
+  assert.equal(pkgJson.devDependencies?.['electron'], '35.7.5');
+  assert.ok(releaseWf.includes('CSC_IDENTITY_AUTO_DISCOVERY: "false"'));
+  assert.ok(releaseWf.includes('electron-builder --win --x64'));
+  assert.ok(releaseWf.includes('CAD-Master-Setup.exe'));
+  assert.ok(releaseWf.includes('CAD-Master-Portable.exe'));
+  assert.ok(releaseWf.includes('dist/wasm/libredwg-web.wasm'));
 
   const androidGradle = fs.readFileSync(path.resolve('android/app/build.gradle'), 'utf8');
   assert.ok(androidGradle.includes('abortOnError false'));
@@ -302,16 +306,14 @@ test('Packaging & GitHub CI artifacts are properly configured for Electron, Andr
   }
   assert.ok(initialPages > 0 && initialPages <= 512, `Expected compact initial WASM pages <= 512 (32MB), got ${initialPages}`);
 
-  // Android GitHub workflow avoids deprecated setup-android@v3, accepts SDK 35 licenses, and signs APK
-  const androidWf = fs.readFileSync(path.resolve('.github/workflows/android-build.yml'), 'utf8');
-  assert.equal(androidWf.includes('android-actions/setup-android@v3'), false);
-  assert.ok(androidWf.includes('platforms;android-35'));
-  assert.ok(androidWf.includes('build-tools;35.0.0'));
-  assert.ok(androidWf.includes('apksigner'));
-  assert.ok(androidWf.includes('CAD-Master-Android.apk'));
+  // Unified workflow avoids deprecated setup-android@v3, accepts SDK 35 licenses, and signs APK
+  assert.equal(releaseWf.includes('android-actions/setup-android@v3'), false);
+  assert.ok(releaseWf.includes('platforms;android-35'));
+  assert.ok(releaseWf.includes('build-tools;35.0.0'));
+  assert.ok(releaseWf.includes('apksigner'));
+  assert.ok(releaseWf.includes('CAD-Master-Android.apk'));
 
-  // Release workflow publishes direct downloadable assets on main pushes and tags
-  const releaseWf = fs.readFileSync(path.resolve('.github/workflows/release.yml'), 'utf8');
+  // Unified workflow publishes direct downloadable assets on main pushes and tags
   assert.ok(releaseWf.includes('softprops/action-gh-release@v2'));
   assert.ok(releaseWf.includes('branches: [main, master]'));
 });

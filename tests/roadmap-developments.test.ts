@@ -192,7 +192,7 @@ test('new modular bounds, DXF async worker fallback, presence helpers, and relea
   assert.ok(serverSrc.includes('X-Content-Type-Options'));
   assert.ok(serverSrc.includes('MAX_CONCURRENT_DWG_EXPORTS'));
 
-  const ciSrc = fs.readFileSync(path.join(root, '.github', 'workflows', 'ci-tests.yml'), 'utf8');
+  const ciSrc = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8');
   assert.ok(ciSrc.includes('npx eslint firestore.rules'));
 
   const builderSrc = fs.readFileSync(path.join(root, 'electron-builder.yml'), 'utf8');

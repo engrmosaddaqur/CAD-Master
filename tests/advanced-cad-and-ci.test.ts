@@ -398,12 +398,9 @@ test('Firestore nested-array round-trip encoder and collaborator sanitizers', ()
   assert.match(pid, /^[a-zA-Z0-9_-]+$/);
 });
 
-test('CI/CD GitHub Actions APK/AAB/EXE workflows and Firebase rules exist', () => {
+test('CI/CD unified GitHub Actions APK/AAB/EXE workflow and Firebase rules exist', () => {
   const root = process.cwd();
   const requiredFiles = [
-    '.github/workflows/ci-tests.yml',
-    '.github/workflows/android-build.yml',
-    '.github/workflows/windows-build.yml',
     '.github/workflows/release.yml',
     'electron-builder.yml',
     'firestore.rules',
@@ -413,18 +410,16 @@ test('CI/CD GitHub Actions APK/AAB/EXE workflows and Firebase rules exist', () =
     assert.equal(fs.existsSync(path.join(root, rel)), true, `Missing ${rel}`);
   }
 
-  const androidYml = fs.readFileSync(path.join(root, '.github/workflows/android-build.yml'), 'utf8');
-  assert.match(androidYml, /assembleRelease|bundleRelease/);
-
-  const winYml = fs.readFileSync(path.join(root, '.github/workflows/windows-build.yml'), 'utf8');
-  assert.match(winYml, /electron-builder --win/);
+  const workflowFiles = fs
+    .readdirSync(path.join(root, '.github/workflows'))
+    .filter((file) => /\.ya?ml$/i.test(file));
+  assert.deepEqual(workflowFiles, ['release.yml']);
 
   const relYml = fs.readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8');
-  assert.match(relYml, /\.github\/workflows\/android-build\.yml/);
-  assert.match(relYml, /\.github\/workflows\/windows-build\.yml/);
-  const combined = `${relYml}\n${androidYml}\n${winYml}`;
-  assert.match(combined, /CAD-Master-Setup\.exe/);
-  assert.match(combined, /assembleDebug|assembleRelease/);
+  assert.match(relYml, /assembleRelease|bundleRelease/);
+  assert.match(relYml, /electron-builder --win/);
+  assert.match(relYml, /CAD-Master-Setup\.exe/);
+  assert.match(relYml, /assembleDebug|assembleRelease/);
 });
 
 test('3D World (Civil 3D) TIN Terrain, Railway Corridor, COGO Stakes & Commands', () => {

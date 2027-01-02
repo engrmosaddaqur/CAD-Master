@@ -1,14 +1,16 @@
-name: "Cross-Platform Release (Android APK & Windows EXE)"
+name: "CAD MASTER — CI, Build & Release"
 
 on:
   push:
     branches: [main, master]
     tags:
       - 'v*.*.*'
+  pull_request:
+    branches: [main, master]
   workflow_dispatch:
     inputs:
       target:
-        description: "Which platform installers to build"
+        description: "Which jobs to run"
         required: true
         type: choice
         default: both
@@ -16,8 +18,14 @@ on:
           - both
           - android
           - windows
+          - verify_only
       version_name:
         description: "Optional version override (e.g. 1.2.0 — blank uses tag/package.json)"
+        required: false
+        type: string
+        default: ""
+      version_code:
+        description: "Optional Android versionCode integer (blank uses workflow run number)"
         required: false
         type: string
         default: ""
@@ -27,52 +35,521 @@ on:
         type: boolean
         default: true
 
-permissions:
-  contents: write
-
 concurrency:
-  group: release-${{ github.ref }}
+  group: cad-master-pipeline-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   verify:
-    name: "Verify"
-    uses: ./.github/workflows/ci-tests.yml
+    name: "Verify (Typecheck, Rules, Tests & Build)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Dependencies
+        run: |
+          set -e
+          npm ci --no-audit --no-fund --legacy-peer-deps || npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: TypeScript Type Check
+        run: npm run lint
+
+      - name: Lint Firestore Security Rules
+        run: npx eslint firestore.rules
+
+      - name: Run Automated CAD MASTER Test Suite
+        run: npm test
+
+      - name: Build Production Web Bundle
+        run: npm run build
+
+      - name: Verify Production Web Bundle & Required Assets
+        run: |
+          set -e
+          test -s dist/index.html
+          test -s server.ts
+          test -s dist/wasm/libredwg-web.wasm
+          test -s dist/app-icon.png
+          test -s assets/icons/icon.ico
+          test -s assets/icons/icon.png
+          {
+            echo "### Web Verification Passed"
+            echo "- Typecheck, Firestore rules lint, tests, \`dist/index.html\`, \`server.ts\`, \`dist/wasm/libredwg-web.wasm\`, and icons verified."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Built Web Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          if-no-files-found: error
+          retention-days: 3
+          path: dist
+
+  e2e:
+    name: "Playwright Smoke E2E"
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Dependencies
+        run: |
+          set -e
+          npm ci --no-audit --no-fund --legacy-peer-deps || npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Download Built Web Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+
+      - name: Ensure Playwright & Chromium
+        run: |
+          set -e
+          if ! node -e "require.resolve('@playwright/test')" >/dev/null 2>&1; then
+            npm install --no-save --no-audit --no-fund --legacy-peer-deps @playwright/test
+          fi
+          npx playwright install --with-deps chromium
+
+      - name: Run Smoke E2E Tests
+        env:
+          CI: "true"
+        run: npm run test:e2e
 
   build-android:
-    name: "Android APK & AAB"
+    name: "Android Build (APK & AAB)"
     needs: verify
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'both' || inputs.target == 'android' }}
-    uses: ./.github/workflows/android-build.yml
-    with:
-      version_name: ${{ inputs.version_name || '' }}
-    secrets: inherit
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.target == 'both' || inputs.target == 'android')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Resolve Android Version Metadata
+        id: version
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version_name || '' }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code || '' }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -e
+          PKG_VER="$(node -p "require('./package.json').version || '1.0.0'")"
+          if [ -n "$INPUT_VERSION_NAME" ]; then
+            VER_NAME="${INPUT_VERSION_NAME#v}"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            VER_NAME="${REF_NAME#v}"
+          else
+            VER_NAME="$PKG_VER"
+          fi
+
+          if [ -n "$INPUT_VERSION_CODE" ] && echo "$INPUT_VERSION_CODE" | grep -Eq '^[0-9]+$'; then
+            VER_CODE="$INPUT_VERSION_CODE"
+          else
+            VER_CODE="$RUN_NUMBER"
+          fi
+
+          echo "name=$VER_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$VER_CODE" >> "$GITHUB_OUTPUT"
+          echo "Android versionName=$VER_NAME, versionCode=$VER_CODE"
+
+      - name: Configure Android SDK 35 & Accept Licenses
+        run: |
+          set -e
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_DIR" ]; then
+            SDK_DIR="$HOME/android-sdk"
+            mkdir -p "$SDK_DIR"
+          fi
+          if [ ! -w "$SDK_DIR" ]; then
+            sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR" || true
+          fi
+
+          mkdir -p "$SDK_DIR/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$SDK_DIR/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_DIR/licenses/android-sdk-preview-license"
+          printf "\n8403addf88ab4874007e1c1e80a0025de2550a37\n" > "$SDK_DIR/licenses/android-sdk-arm-dbt-license"
+          printf "\n33b6a2b64607f11b759f320ef9dff4ae5c47d97a\n" > "$SDK_DIR/licenses/google-gdk-license"
+
+          SDKMANAGER="$(find "$SDK_DIR" -path "*cmdline-tools*" -name sdkmanager \( -type f -o -type l \) 2>/dev/null | head -n 1 || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager 2>/dev/null || true)"
+          fi
+          if [ -n "$SDKMANAGER" ] && ! "$SDKMANAGER" --version >/dev/null 2>&1; then
+            SDKMANAGER=""
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            mkdir -p "$SDK_DIR/cmdline-tools"
+            rm -rf "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/cmdline-tools/cmdline-tools"
+            unzip -qo /tmp/cmdline-tools.zip -d "$SDK_DIR/cmdline-tools"
+            mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
+            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+          export ANDROID_HOME="$SDK_DIR"
+          export ANDROID_SDK_ROOT="$SDK_DIR"
+
+          (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+          if [ ! -d "$SDK_DIR/platforms/android-35" ] || [ ! -d "$SDK_DIR/build-tools/35.0.0" ] || [ ! -d "$SDK_DIR/platform-tools" ]; then
+            (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Dependencies
+        run: |
+          set -e
+          npm ci --no-audit --no-fund --legacy-peer-deps || npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Download Built Web Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+
+      - name: Sync Capacitor Android Project
+        env:
+          CI: "true"
+        run: |
+          set -e
+          test -s dist/index.html
+          test -s dist/wasm/libredwg-web.wasm
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          printf 'sdk.dir=%s\n' "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > android/local.properties
+          npx cap sync android
+          test -f android/capacitor-cordova-android-plugins/cordova.variables.gradle
+          test -s android/app/src/main/assets/public/index.html
+          test -s android/app/src/main/assets/public/wasm/libredwg-web.wasm
+          if [ -f android/gradle.properties ]; then
+            grep -q "org.gradle.jvmargs" android/gradle.properties || echo "org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" >> android/gradle.properties
+          fi
+
+      - name: Build Release & Debug APK + Release AAB
+        working-directory: android
+        env:
+          VER_NAME: ${{ steps.version.outputs.name }}
+          VER_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          set -e
+          chmod +x gradlew
+          ./gradlew assembleRelease assembleDebug bundleRelease \
+            -PappVersionName="$VER_NAME" \
+            -PappVersionCode="$VER_CODE" \
+            --no-daemon --stacktrace --max-workers=2
+
+      - name: Align, Sign & Verify Android Packages
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VER_NAME: ${{ steps.version.outputs.name }}
+          VER_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          set -e
+          cleanup() {
+            rm -f release.keystore release-adhoc.keystore app-release-aligned.apk
+          }
+          trap cleanup EXIT
+
+          APK_SRC=""
+          if [ -f android/app/build/outputs/apk/release/app-release-unsigned.apk ]; then
+            APK_SRC="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          elif [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          else
+            APK_SRC="$(find android/app/build/outputs/apk/release -name "*.apk" -type f 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -z "$APK_SRC" ] || [ ! -s "$APK_SRC" ]; then
+            echo "Release APK not found!" >&2
+            find android/app/build/outputs -maxdepth 4 2>/dev/null || true
+            exit 1
+          fi
+
+          DEBUG_APK_SRC="$(find android/app/build/outputs/apk/debug -name "*.apk" -type f 2>/dev/null | head -n 1 || true)"
+          if [ -n "$DEBUG_APK_SRC" ] && [ -s "$DEBUG_APK_SRC" ]; then
+            cp "$DEBUG_APK_SRC" CAD-Master-Android-Debug.apk
+          fi
+
+          AAB_SRC="android/app/build/outputs/bundle/release/app-release.aab"
+          if [ ! -s "$AAB_SRC" ]; then
+            AAB_SRC="$(find android/app/build/outputs/bundle -name "*.aab" -type f 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -z "$AAB_SRC" ] || [ ! -s "$AAB_SRC" ]; then
+            echo "Release AAB not found!" >&2
+            find android/app/build/outputs -maxdepth 4 2>/dev/null || true
+            exit 1
+          fi
+
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ZIPALIGN_BIN="$(find "$SDK_DIR/build-tools" -name zipalign \( -type f -o -type l \) 2>/dev/null | grep -v -- "-rc" | sort -V | tail -n 1 || true)"
+          [ -z "$ZIPALIGN_BIN" ] && ZIPALIGN_BIN="$(find "$SDK_DIR/build-tools" -name zipalign \( -type f -o -type l \) 2>/dev/null | sort -V | tail -n 1 || true)"
+          APKSIGNER_BIN="$(find "$SDK_DIR/build-tools" -name apksigner \( -type f -o -type l \) 2>/dev/null | grep -v -- "-rc" | sort -V | tail -n 1 || true)"
+          [ -z "$APKSIGNER_BIN" ] && APKSIGNER_BIN="$(find "$SDK_DIR/build-tools" -name apksigner \( -type f -o -type l \) 2>/dev/null | sort -V | tail -n 1 || true)"
+
+          ALIGNED_APK="app-release-aligned.apk"
+          if [ -n "$ZIPALIGN_BIN" ]; then
+            "$ZIPALIGN_BIN" -p -f 4 "$APK_SRC" "$ALIGNED_APK"
+          else
+            cp "$APK_SRC" "$ALIGNED_APK"
+          fi
+
+          rm -f CAD-Master-Android.apk CAD-Master-Android.aab
+
+          SIGNING_MODE="ad-hoc test keystore (set ANDROID_KEYSTORE_* secrets for Play Store signing)"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_PASS" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > release.keystore
+            SIGNING_MODE="production release keystore"
+            if [ -n "$APKSIGNER_BIN" ]; then
+              "$APKSIGNER_BIN" sign --ks release.keystore --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS --ks-key-alias "$KEY_ALIAS" --out CAD-Master-Android.apk "$ALIGNED_APK"
+            else
+              jarsigner -keystore release.keystore -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" "$ALIGNED_APK" "$KEY_ALIAS"
+              cp "$ALIGNED_APK" CAD-Master-Android.apk
+            fi
+            cp "$AAB_SRC" CAD-Master-Android.aab
+            jarsigner -keystore release.keystore -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" CAD-Master-Android.aab "$KEY_ALIAS"
+          else
+            keytool -genkeypair -keystore release-adhoc.keystore -alias cadmaster \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=CAD MASTER, OU=Engineering, O=CAD MASTER, L=Dhaka, S=Dhaka, C=BD"
+            if [ -n "$APKSIGNER_BIN" ]; then
+              "$APKSIGNER_BIN" sign --ks release-adhoc.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias cadmaster --out CAD-Master-Android.apk "$ALIGNED_APK"
+            else
+              jarsigner -keystore release-adhoc.keystore -storepass android -keypass android "$ALIGNED_APK" cadmaster
+              cp "$ALIGNED_APK" CAD-Master-Android.apk
+            fi
+            cp "$AAB_SRC" CAD-Master-Android.aab
+            jarsigner -keystore release-adhoc.keystore -storepass android -keypass android CAD-Master-Android.aab cadmaster
+          fi
+
+          if [ -n "$APKSIGNER_BIN" ]; then
+            "$APKSIGNER_BIN" verify --print-certs CAD-Master-Android.apk
+          fi
+
+          test -s CAD-Master-Android.apk
+          test -s CAD-Master-Android.aab
+
+          {
+            echo "### Android Build Complete"
+            echo "- Version: \`$VER_NAME\` (code \`$VER_CODE\`)"
+            echo "- Signing: $SIGNING_MODE"
+            echo '```'
+            ls -lh CAD-Master-Android*.apk CAD-Master-Android.aab
+            sha256sum CAD-Master-Android*.apk CAD-Master-Android.aab
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Android Artifacts (APK & AAB)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CAD-Master-Android
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            CAD-Master-Android.apk
+            CAD-Master-Android-Debug.apk
+            CAD-Master-Android.aab
 
   build-windows:
-    name: "Windows EXE"
+    name: "Windows Build (.EXE)"
     needs: verify
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'both' || inputs.target == 'windows' }}
-    uses: ./.github/workflows/windows-build.yml
-    with:
-      version_name: ${{ inputs.version_name || '' }}
-    secrets: inherit
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.target == 'both' || inputs.target == 'windows')) }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Resolve Windows App Version
+        id: version
+        shell: pwsh
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version_name || '' }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkgVer = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if (-not $pkgVer) { $pkgVer = "1.0.0" }
+          if ($env:INPUT_VERSION_NAME) {
+            $ver = $env:INPUT_VERSION_NAME -replace '^v', ''
+          } elseif ($env:REF_TYPE -eq 'tag') {
+            $ver = $env:REF_NAME -replace '^v', ''
+          } else {
+            $ver = $pkgVer
+          }
+          "name=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Windows build version: $ver"
+
+      - name: Install Dependencies
+        shell: pwsh
+        run: |
+          npm ci --no-audit --no-fund --legacy-peer-deps
+          if ($LASTEXITCODE -ne 0) {
+            npm install --no-audit --no-fund --legacy-peer-deps
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Download Built Web Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+
+      - name: Verify Web Bundle, DWG WASM & Windows Icon
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path "dist/index.html")) { throw "Missing dist/index.html" }
+          if (-not (Test-Path "dist/wasm/libredwg-web.wasm")) { throw "Missing dist/wasm/libredwg-web.wasm" }
+          if (-not (Test-Path "assets/icons/icon.ico") -or ((Get-Item "assets/icons/icon.ico").Length -le 0)) {
+            throw "Missing or empty assets/icons/icon.ico"
+          }
+
+      - name: Prepare Windows Build Cache (Skip macOS Symlinks)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ebCache = Join-Path $env:RUNNER_TEMP "electron-builder-cache"
+          New-Item -ItemType Directory -Force -Path $ebCache | Out-Null
+          "ELECTRON_BUILDER_CACHE=$ebCache" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          $targetDir = Join-Path $ebCache "winCodeSign\winCodeSign-2.6.0"
+          if (-not (Test-Path (Join-Path $targetDir "rcedit-x64.exe"))) {
+            New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+            $archive = Join-Path $env:RUNNER_TEMP "winCodeSign-2.6.0.7z"
+            Invoke-WebRequest -Uri "https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z" -OutFile $archive
+            $sevenZip = Join-Path $PWD "node_modules\7zip-bin\win\x64\7za.exe"
+            if (-not (Test-Path $sevenZip)) { $sevenZip = "C:\Program Files\7-Zip\7z.exe" }
+            if (-not (Test-Path $sevenZip)) { $sevenZip = "7z" }
+            & $sevenZip x $archive "-o$targetDir" "-xr!darwin" -y
+            if ($LASTEXITCODE -ne 0) { throw "7z extraction failed with exit code $LASTEXITCODE" }
+            if (-not (Test-Path (Join-Path $targetDir "rcedit-x64.exe"))) {
+              throw "winCodeSign cache extraction failed: missing rcedit-x64.exe"
+            }
+          }
+
+      - name: Package Windows x64 Installer & Portable EXE
+        shell: pwsh
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: "true"
+          VER_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          if ($env:WIN_CSC_LINK -and $env:WIN_CSC_KEY_PASSWORD) {
+            $env:CSC_LINK = $env:WIN_CSC_LINK
+            $env:CSC_KEY_PASSWORD = $env:WIN_CSC_KEY_PASSWORD
+            Write-Host "Using Authenticode code-signing certificate."
+          } else {
+            Write-Host "No WIN_CSC_* secrets found; building unsigned Windows executables."
+          }
+          npx electron-builder --win --x64 --config electron-builder.yml --publish never "-c.extraMetadata.version=$env:VER_NAME"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify Windows .EXE Outputs & Write Summary
+        shell: pwsh
+        env:
+          VER_NAME: ${{ steps.version.outputs.name }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = "release/windows/CAD-Master-Setup.exe"
+          $portable = "release/windows/CAD-Master-Portable.exe"
+          if (-not (Test-Path $setup) -or ((Get-Item $setup).Length -le 0)) { throw "Missing or empty $setup" }
+          if (-not (Test-Path $portable) -or ((Get-Item $portable).Length -le 0)) { throw "Missing or empty $portable" }
+
+          $sSize = [math]::Round((Get-Item $setup).Length / 1MB, 2)
+          $pSize = [math]::Round((Get-Item $portable).Length / 1MB, 2)
+          $sHash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLower()
+          $pHash = (Get-FileHash -Algorithm SHA256 $portable).Hash.ToLower()
+          $signMode = if ($env:WIN_CSC_LINK -and $env:WIN_CSC_KEY_PASSWORD) { "Authenticode signed" } else { "unsigned (add WIN_CSC_* secrets to code-sign)" }
+
+          @(
+            "### Windows Build Complete"
+            "- Version: ``$env:VER_NAME`` (x64)"
+            "- Signing: $signMode"
+            "- ``CAD-Master-Setup.exe`` ($sSize MB) — SHA256: ``$sHash``"
+            "- ``CAD-Master-Portable.exe`` ($pSize MB) — SHA256: ``$pHash``"
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+      - name: Upload Windows Artifacts (.EXE)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CAD-Master-Windows-x64
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            release/windows/CAD-Master-Setup.exe
+            release/windows/CAD-Master-Portable.exe
 
   release:
     name: "Publish GitHub Release"
     needs: [build-android, build-windows]
-    if: ${{ !cancelled() && (needs.build-android.result == 'success' || needs.build-windows.result == 'success') && (github.event_name != 'workflow_dispatch' || inputs.publish_release) }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (needs.build-android.result == 'success' || needs.build-windows.result == 'success') && (github.event_name != 'workflow_dispatch' || inputs.publish_release) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Download Release Artifacts
+        uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: CAD-Master-*
 
       - name: Generate SHA-256 Checksums & Release Summary
         run: |
           set -e
           find artifacts -type f -exec ls -lh {} +
-          (cd artifacts && find . -type f ! -name 'SHA256SUMS.txt' | sort | xargs sha256sum > SHA256SUMS.txt)
+          (cd artifacts && find . -type f ! -name 'SHA256SUMS.txt' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
           {
             echo "### Release Artifacts Ready"
             echo '```'
@@ -85,7 +562,7 @@ jobs:
         env:
           REF: ${{ github.ref }}
           REF_NAME: ${{ github.ref_name }}
-          INPUT_VER: ${{ inputs.version_name }}
+          INPUT_VER: ${{ inputs.version_name || '' }}
         run: |
           set -e
           if echo "$REF" | grep -q '^refs/tags/'; then

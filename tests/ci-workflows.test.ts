@@ -2,41 +2,46 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-test('GitHub Actions workflows for APK and EXE automation are modular and complete', () => {
-  const ci = fs.readFileSync('.github/workflows/ci-tests.yml', 'utf8');
-  const android = fs.readFileSync('.github/workflows/android-build.yml', 'utf8');
-  const windows = fs.readFileSync('.github/workflows/windows-build.yml', 'utf8');
+test('GitHub Actions workflow is consolidated into one unified CI, APK, EXE, and Release pipeline', () => {
+  const workflowFiles = fs
+    .readdirSync('.github/workflows')
+    .filter((file) => /\.ya?ml$/i.test(file));
+  assert.deepEqual(workflowFiles, ['release.yml']);
+
   const release = fs.readFileSync('.github/workflows/release.yml', 'utf8');
 
-  // Reusable workflow orchestration
-  assert.ok(ci.includes('workflow_call:'));
-  assert.ok(android.includes('workflow_call:'));
-  assert.ok(windows.includes('workflow_call:'));
-  assert.ok(release.includes('uses: ./.github/workflows/ci-tests.yml'));
-  assert.ok(release.includes('uses: ./.github/workflows/android-build.yml'));
-  assert.ok(release.includes('uses: ./.github/workflows/windows-build.yml'));
-  assert.ok(release.includes('secrets: inherit'));
+  // Unified pipeline jobs & triggers
+  assert.ok(release.includes('push:'));
+  assert.ok(release.includes('pull_request:'));
+  assert.ok(release.includes('workflow_dispatch:'));
+  assert.ok(release.includes('\n  verify:\n'));
+  assert.ok(release.includes('\n  e2e:\n'));
+  assert.ok(release.includes('\n  build-android:\n'));
+  assert.ok(release.includes('\n  build-windows:\n'));
+  assert.ok(release.includes('\n  release:\n'));
+  assert.ok(release.includes('npx eslint firestore.rules'));
   assert.ok(release.includes('softprops/action-gh-release@v2'));
   assert.ok(release.includes('SHA256SUMS.txt'));
+  assert.ok(release.includes('name: web-dist'));
 
   // Android build safety & outputs
-  assert.ok(android.includes('assembleRelease assembleDebug bundleRelease'));
-  assert.ok(android.includes('-PappVersionName='));
-  assert.ok(android.includes('-PappVersionCode='));
-  assert.ok(android.includes('apksigner'));
-  assert.ok(android.includes('verify --print-certs'));
-  assert.ok(android.includes('trap cleanup EXIT'));
-  assert.ok(android.includes('CAD-Master-Android.apk'));
-  assert.ok(android.includes('CAD-Master-Android.aab'));
-  assert.ok(android.includes('CAD-Master-Android-Debug.apk'));
+  assert.ok(release.includes('assembleRelease assembleDebug bundleRelease'));
+  assert.ok(release.includes('-PappVersionName='));
+  assert.ok(release.includes('-PappVersionCode='));
+  assert.ok(release.includes('apksigner'));
+  assert.ok(release.includes('verify --print-certs'));
+  assert.ok(release.includes('trap cleanup EXIT'));
+  assert.ok(release.includes('CAD-Master-Android.apk'));
+  assert.ok(release.includes('CAD-Master-Android.aab'));
+  assert.ok(release.includes('CAD-Master-Android-Debug.apk'));
 
   // Windows build outputs & signing fallback
-  assert.ok(windows.includes('windows-latest'));
-  assert.ok(windows.includes('electron-builder --win --x64 --config electron-builder.yml'));
-  assert.ok(windows.includes('-c.extraMetadata.version='));
-  assert.ok(windows.includes('CAD-Master-Setup.exe'));
-  assert.ok(windows.includes('CAD-Master-Portable.exe'));
-  assert.ok(windows.includes('WIN_CSC_LINK'));
+  assert.ok(release.includes('windows-latest'));
+  assert.ok(release.includes('electron-builder --win --x64 --config electron-builder.yml'));
+  assert.ok(release.includes('-c.extraMetadata.version='));
+  assert.ok(release.includes('CAD-Master-Setup.exe'));
+  assert.ok(release.includes('CAD-Master-Portable.exe'));
+  assert.ok(release.includes('WIN_CSC_LINK'));
 });
 
 test('Electron, Android, and binary assets support CAD MASTER .cmd, .dwg, and .dxf builds', () => {
